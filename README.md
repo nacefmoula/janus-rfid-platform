@@ -240,7 +240,7 @@ janus-rfid-platform/
 │           ├── features/                             # Pages métier : dashboard/, simulator/, cards/, audit/
 │           └── shared/                               # Composants réutilisables (header, sidebar, badge, toast) et pipe millimes.pipe.ts
 └── tests/
-    ├── test_api.py                                   # 41 tests d'intégration API boîte noire en Python (concurrence, RBAC, pagination, en-têtes)
+    ├── test_api.py                                   # 41 tests d'intégration API boîte noire en Python (concurrence, RBAC, pagination, en-têtes) ; une carte propre par test qui valide, donc relançable sans attendre la fenêtre anti-passback
     ├── verify_metrics.py                             # Vérificateur de collecte et de cardinalité des métriques dans Prometheus
     ├── Janus.Domain.Tests/                           # 145 tests unitaires du domaine (sans base de données, ~0,1 s)
     └── Janus.Api.Tests/                              # Projet de tests xUnit .NET 10 (127 tests d'intégration sur PostgreSQL réel)

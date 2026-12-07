@@ -81,6 +81,15 @@ def prepare_card(uid, balance_millimes, status="Active", label=None, reason=None
         payload["expectedBalanceMillimes"] = b_current["balanceMillimes"]
     return call(f"/api/cards/{uid}", method="PUT", payload=payload, token=token)
 
+def fresh_active_card(prefix, balance_millimes=10000):
+    """Carte active propre au test : aucune validation antérieure, donc aucun effet de l'anti-passback
+    d'une exécution précédente (relancer le script moins de 30 s après reste déterministe)."""
+    uid = f"{prefix}{uuid.uuid4().hex[:8].upper()}"
+    s, _ = prepare_card(uid, balance_millimes=balance_millimes, status="Active")
+    if s != 200:
+        raise AssertionError(f"card preparation failed for {uid}: HTTP {s}")
+    return uid
+
 def event(uid="04A1B2C3D4E5F6", event_id=None):
     return {
         "eventId": event_id or str(uuid.uuid4()),
@@ -116,20 +125,20 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(b["service"], "janus-api")
 
     def test_active_card(self):
-        s, b = call("/api/validations", "POST", event())
+        s, b = call("/api/validations", "POST", event(fresh_active_card("04ACT")))
         self.assertEqual(s, 200)
         self.assertEqual(b["decision"], "ACCEPTED")
         self.assertFalse(b["duplicate"])
 
     def test_exact_replay(self):
-        p = event()
+        p = event(fresh_active_card("04RPL"))
         s1, _ = call("/api/validations", "POST", p)
         s2, b2 = call("/api/validations", "POST", p)
         self.assertEqual((s1, s2), (200, 200))
         self.assertTrue(b2["duplicate"])
 
     def test_changed_payload_conflicts(self):
-        p = event()
+        p = event(fresh_active_card("04CHP"))
         s1, _ = call("/api/validations", "POST", p)
         p2 = dict(p)
         p2["cardUid"] = "04DEAD00000001"
@@ -154,7 +163,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(s, 401)
 
     def test_client_cannot_choose_terminal_identity(self):
-        p = event()
+        p = event(fresh_active_card("04TID"))
         p["terminalId"] = "ATTACKER"
         s, b = call("/api/validations", "POST", p)
         self.assertEqual(s, 200)
