@@ -37,7 +37,7 @@ JANUS est un **monolithe modulaire .NET 10 / PostgreSQL 18** de cartes sans cont
 4. sauvegardes, tests de charge et tests de chaos réseau ;
 5. authentification cryptographique des cartes (matériel DESFire EV3).
 
-**Direction en cours :** l'[ADR-006](adr/ADR-006-validation-autonome.md) (validation autonome des bornes, avec synchronisation différée) est **proposé et en attente de cinq décisions du propriétaire**. Le lot 5B et le lot qualité sont suspendus à son profit.
+**Direction en cours :** la validation autonome des bornes. L'[ADR-009](adr/ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md) aligne l'[ADR-006](adr/ADR-006-validation-autonome.md) sur le cahier des charges (porte-monnaie hybride) et tranche les décisions 4a à 4e ; il est accepté par le propriétaire. Le lot 5B est suspendu à son profit.
 
 ## 2. Ce qui a changé depuis l'analyse de novembre
 
@@ -211,7 +211,7 @@ Les suites .NET d'intégration doivent tourner sur une **base jetable**, jamais 
 
 L'ordre ci-dessous est **ma recommandation d'architecte**, à valider par le propriétaire ; l'ordre en vigueur aujourd'hui (ADR-006 en tête, 5B et lot qualité suspendus) est une décision de direction.
 
-1. **Trancher l'ADR-006** (décisions 4a à 4e). Recommandation : créance séparée (a3), allocation hors ligne bornée (e1), horloge recalée à chaque synchronisation. Tant que ce n'est pas tranché, le lot 6A est bloqué.
+1. **ADR-009 accepté** (porte-monnaie hybride, réponses aux décisions 4a à 4e de l'ADR-006). Prochaine étape : **simuler la carte DESFire et le SAM** derrière les ports matériels, avec le kit de conformité.
 2. **TLS et gestion des secrets** : prérequis de toute exposition hors machine locale, y compris pour les lots de bornes autonomes (les jetons circuleraient en clair sur le réseau des bornes).
 3. **Lot 5B (RLS, opérateurs)** avant d'accueillir un second client réel, et de préférence **avant** `Janus.Edge`, car les nouvelles tables (listes, anomalies) doivent naître sous RLS (ADR-007 §5). Trancher d'abord l'unicité de l'UID.
 4. **Lot 6A puis 6B** (serveur : lots d'événements, listes signées), puis **6C** (`Janus.Edge`) et **6D** (bout en bout, tableaux Grafana de fenêtre de risque).

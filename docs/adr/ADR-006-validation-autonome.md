@@ -1,6 +1,6 @@
 # ADR-006 — Validation autonome des bornes (edge) et synchronisation différée
 
-- **Statut :** Proposé — en attente des décisions du propriétaire (§4). Aucun code écrit.
+- **Statut :** **Remplacé en partie par l'[ADR-009](ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md)** (7 décembre 2026), qui aligne la validation autonome sur le cahier des charges (porte-monnaie hybride, §9.1). Remplacés : le modèle de l'option B et sa fenêtre de double dépense (§1.2 à §1.4), le contenu des listes (§3), les choix 4a à 4e (§4) et le découpage en lots (§7). Restent valables, avec les adaptations de l'ADR-009 §4 : le contrat de lot (§2), ce qui reste valable dans l'existant (§5) et le composant borne (§6). Aucun code écrit.
 - **Date :** 28 novembre 2026
 - **Contexte de décision :** la direction demande que les bornes de transport ne contactent plus le serveur à chaque passage. Le lot 5B (Row-Level Security, opérateurs) et le lot qualité sont mis en pause.
 - **Remplace partiellement :** le modèle « en ligne » actuel (`POST /api/validations`, une décision serveur par passage sous verrou de ligne), qui reste disponible pour les bornes connectées (§5).
