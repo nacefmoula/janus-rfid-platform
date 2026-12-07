@@ -1,0 +1,4 @@
+# Migrations EF Core générées par `dotnet ef migrations add` : jamais modifiées à la main une fois appliquées.
+# Marquées comme code généré pour que les analyseurs (CA1861 notamment) ne les signalent pas.
+[*.cs]
+generated_code = true

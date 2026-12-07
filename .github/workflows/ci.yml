@@ -406,7 +406,7 @@ jobs:
             /d:sonar.cs.opencover.reportsPaths="coverage/**/coverage.opencover.xml" \
             /d:sonar.javascript.lcov.reportPaths="src/Janus.Web/coverage/janus.web/lcov.info" \
             /d:sonar.scanner.scanAll=true \
-            /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/.angular/**,**/bin/**,**/obj/**" \
+            /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/.angular/**,**/bin/**,**/obj/**,**/Migrations/**" \
             /d:sonar.coverage.exclusions="tests/**,**/*.spec.ts,**/Program.cs,**/Migrations/**" \
             /d:sonar.cpd.exclusions="**/Migrations/**" \
             /d:sonar.qualitygate.wait=true

@@ -88,6 +88,12 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         return (code, body.GetProperty("token").GetString()!);
     }
 
+    /// <summary>Envoie une requête dont seul l'effet compte, puis libère la réponse.</summary>
+    private static async Task SendAndDisposeAsync(Task<HttpResponseMessage> request)
+    {
+        using var response = await request;
+    }
+
     private Task<HttpResponseMessage> RevokeAsync(string terminalCode, string reason = "Borne volée")
         => _client.SendAsync(Authed(HttpMethod.Post, $"/api/terminals/{terminalCode}/revocation", JanusApiFactory.AdminToken, new { reason }));
 
@@ -575,12 +581,12 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         var (codeB, tokenB) = await EnrollAsync(orgB);
         var uidA = await CreateCardAsync(null, 4000);
         var uidB = await CreateCardAsync(orgB, 4000);
-        using (await ValidateAsync(tokenB, uidB)) { }
-        using (await ValidateAsync(tokenB, uidA)) { }
-        using (await ValidateAsync(JanusApiFactory.TerminalToken, uidA)) { }
-        using (await _client.SendAsync(Authed(HttpMethod.Post, $"/api/cards/{uidB}/credits", JanusApiFactory.AdminToken, new { operationId = Guid.NewGuid(), amountMillimes = 1000, reason = "Recharge" }))) { }
-        using (await _client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uidB}", JanusApiFactory.AdminToken, new { balanceMillimes = 100, expectedBalanceMillimes = 3500, reason = "Correction" }))) { }
-        using (await RevokeAsync(codeB)) { }
+        await SendAndDisposeAsync(ValidateAsync(tokenB, uidB));
+        await SendAndDisposeAsync(ValidateAsync(tokenB, uidA));
+        await SendAndDisposeAsync(ValidateAsync(JanusApiFactory.TerminalToken, uidA));
+        await SendAndDisposeAsync(_client.SendAsync(Authed(HttpMethod.Post, $"/api/cards/{uidB}/credits", JanusApiFactory.AdminToken, new { operationId = Guid.NewGuid(), amountMillimes = 1000, reason = "Recharge" })));
+        await SendAndDisposeAsync(_client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uidB}", JanusApiFactory.AdminToken, new { balanceMillimes = 100, expectedBalanceMillimes = 3500, reason = "Correction" })));
+        await SendAndDisposeAsync(RevokeAsync(codeB));
 
         var mig = _factory.MigrationConnectionString;
         // Contrôle sur toute la base (pas seulement le scénario).
@@ -741,10 +747,10 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         var org = await CreateOrganizationAsync();
         var (code, token) = await EnrollAsync(org);
         var uid = await CreateCardAsync(org);
-        using (await ValidateAsync(token, uid)) { }
-        using (await ValidateAsync(JanusApiFactory.TerminalToken, uid)) { }
-        using (await RevokeAsync(code)) { }
-        using (await ValidateAsync(token, uid)) { }
+        await SendAndDisposeAsync(ValidateAsync(token, uid));
+        await SendAndDisposeAsync(ValidateAsync(JanusApiFactory.TerminalToken, uid));
+        await SendAndDisposeAsync(RevokeAsync(code));
+        await SendAndDisposeAsync(ValidateAsync(token, uid));
 
         using var resp = await _client.SendAsync(Authed(HttpMethod.Get, "/metrics", JanusApiFactory.AdminToken));
         var metrics = await resp.Content.ReadAsStringAsync();

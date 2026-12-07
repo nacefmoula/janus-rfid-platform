@@ -34,15 +34,7 @@ public static class PostgresLeastPrivilegeProvisioner
             return true;
         }
 
-        foreach (var candidate in KnownDevDatabasePasswords)
-        {
-            if (string.Equals(trimmed, candidate, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return KnownDevDatabasePasswords.Any(candidate => string.Equals(trimmed, candidate, StringComparison.OrdinalIgnoreCase));
     }
 
     public static void ValidateProductionDatabaseConfiguration(

@@ -292,6 +292,9 @@ public class FinancialConcurrencyTests : IAsyncLifetime
         Assert.Equal("REJECTED", body1.GetProperty("decision").GetString());
         Assert.Equal("CARD_REVOKED", body1.GetProperty("reason").GetString());
         Assert.Equal(0, body1.GetProperty("amountDebited").GetInt32());
+        Assert.Equal("REJECTED", body2.GetProperty("decision").GetString());
+        Assert.Equal("CARD_REVOKED", body2.GetProperty("reason").GetString());
+        Assert.Equal(0, body2.GetProperty("amountDebited").GetInt32());
 
         using var db = _factory.CreateDbContext();
         var fareTxs = await db.FareTransactions.Where(t => t.CardUid == uid).ToListAsync();
