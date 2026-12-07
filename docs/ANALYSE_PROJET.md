@@ -1,584 +1,236 @@
-# JANUS — Analyse complète du dépôt (état au commit `3edefe4`)
+# JANUS — Analyse de l'état du projet
 
-> **Date d'analyse :** 27 novembre 2026 — **Branche :** `main` (synchronisée avec `origin/main`)
-> **Méthode :** lecture directe du code source, des migrations, de la configuration, de la CI et des tests. Aucune modification de code, aucun commit, aucune migration n'a été effectué.
-> **Légende :** ✅ **Vérifié** dans le code (référence `chemin:ligne`) · 🔎 **Supposé** (déduction non prouvée par exécution) · ⚠️ partiel · ❌ écart / absent.
-> **Secrets :** `.env` et `GEMINI.md` existent à la racine (ignorés par git, `.gitignore`) et **n'ont pas été lus**. Aucun `appsettings*.json` n'existe dans le dépôt.
+> **Date :** décembre 2026 — **Référence :** `main` au commit `e301a0b` (lot 5S.3c, PR #38).
+> **Remplace** l'analyse de novembre 2026 (état au commit `3edefe4`, avant les lots 3 à 5A), toujours consultable dans l'historique git. Les risques qu'elle listait ont été traités ; leur sort est détaillé au §5.
+> **Méthode :** lecture directe du code source, des migrations, de la configuration, de la CI, des tests et des documents du dépôt. **Aucun test n'a été relancé pour cette mise à jour** : les chiffres de tests sont ceux annoncés par le README (relevé du 27 novembre 2026, lot 5A), et les lots 5S n'ont depuis touché que le front et ses dépendances.
+> **Légende :** ✅ vérifié dans le code · ⚠️ partiel · ❌ absent ou écart · 🔎 déduit, non prouvé par exécution.
+> **Secrets :** `.env`, `GEMINI.md` et `monitoring/prometheus/metrics_token` n'ont pas été lus.
+> **Documents liés :** [ARCHITECTURE.md](ARCHITECTURE.md) · [REGLES_METIER.md](REGLES_METIER.md) · [adr/README.md](adr/README.md).
 
 ---
 
 ## Sommaire
-1. [Cartographie](#1-cartographie)
-2. [Architecture](#2-architecture)
-3. [Modèle de données](#3-modèle-de-données)
-4. [API, authentification et autorisation](#4-api-authentification-et-autorisation)
-5. [Flux métier](#5-flux-métier)
-6. [Tests](#6-tests)
-7. [Qualité et risques](#7-qualité-et-risques)
-8. [Écart avec la cible](#8-écart-avec-la-cible)
-9. [Tableau « Vérifié / Écart avec le README »](#9-tableau--vérifié--écart-avec-le-readme-)
-10. [Top 10 des risques](#10-top-10-des-risques-classés-par-gravité)
+1. [Résumé](#1-résumé)
+2. [Ce qui a changé depuis l'analyse de novembre](#2-ce-qui-a-changé-depuis-lanalyse-de-novembre)
+3. [Cartographie actuelle](#3-cartographie-actuelle)
+4. [Décisions prises (côté technique et côté fonctionnel)](#4-décisions-prises-côté-technique-et-côté-fonctionnel)
+5. [Sort des risques de l'analyse précédente](#5-sort-des-risques-de-lanalyse-précédente)
+6. [Risques et écarts actuels](#6-risques-et-écarts-actuels)
+7. [Tests et qualité](#7-tests-et-qualité)
+8. [Écart avec la cible produit](#8-écart-avec-la-cible-produit)
+9. [Feuille de route recommandée](#9-feuille-de-route-recommandée)
+10. [Dette technique et documentaire](#10-dette-technique-et-documentaire)
 
 ---
 
-## 1. Cartographie
+## 1. Résumé
 
-### 1.1 Arborescence utile (112 fichiers suivis, 72 commits)
+JANUS est un **monolithe modulaire .NET 10 / PostgreSQL 18** de cartes sans contact, d'accès et de paiement, avec un premier module de **billettique de transport** et une SPA Angular 22 d'exploitation. Les cartes et les bornes sont simulées.
+
+**Le cœur financier est solide.** Débit atomique sous verrou de ligne, idempotence par clé unique, réconciliation après commit ambigu, journal comptable append-only, recharge par crédit delta, droits PostgreSQL au strict minimum : ces garanties reposent sur la base, pas seulement sur le code.
+
+**Le produit n'est pas qualifié pour la production.** Ce qui manque n'est plus la logique métier mais l'environnement de confiance :
+
+1. TLS et gestion des secrets ;
+2. identités d'opérateurs nominatives et isolation par organisation garantie par la base (RLS, lot 5B suspendu) ;
+3. rôle de migration non superutilisateur et export de l'audit vers un stockage non modifiable ;
+4. sauvegardes, tests de charge et tests de chaos réseau ;
+5. authentification cryptographique des cartes (matériel DESFire EV3).
+
+**Direction en cours :** l'[ADR-006](adr/ADR-006-validation-autonome.md) (validation autonome des bornes, avec synchronisation différée) est **proposé et en attente de cinq décisions du propriétaire**. Le lot 5B et le lot qualité sont suspendus à son profit.
+
+## 2. Ce qui a changé depuis l'analyse de novembre
+
+| Lot | PR | Apport |
+|---|---|---|
+| 3A | #26 | Tarif obligatoire au démarrage (fail-fast), entrées bornées (400 au lieu de 500 PostgreSQL 22001), horloge injectée (`TimeProvider`). |
+| 3B | #27 | **Journal comptable `WalletLedgerEntries`**, crédit idempotent, consultation du ledger avec contrôle de réconciliation, garde optimiste `expectedBalanceMillimes`. |
+| 3C | #28 | Synthèse financière réservée aux administrateurs : **les bornes ne voient plus d'agrégats**. |
+| 3D | #29 | Garde de solde obligatoire sur les corrections absolues (428), l'interface ne réécrit plus jamais un solde (recharge par crédit avec `operationId` réutilisé). |
+| 4 | #30 | **Architecture modulaire** : `Janus.Domain` pur, `Features/*`, `Program.cs` de 1 638 à 44 lignes, `FinancialTransactionRunner` unique, droits PostgreSQL par règle, `TreatWarningsAsErrors`, tests unitaires du domaine. |
+| 5A | #32 | **Organisations et bornes en base** : jetons opaques hachés, expirants, révocables sans cache, `OrganizationId` partout, clés étrangères composites, droits par colonne, audit des bornes. |
+| 5S.1 à 5S.3c | #34 à #38 | Dépendances : correctifs de sécurité du tooling, bascule vers `@angular/build`, montée **Angular 19 → 20 → 21 → 22.3 et TypeScript 6**. |
+
+## 3. Cartographie actuelle
+
+### 3.1 Arborescence utile
+
 ```text
 janus-rfid-platform/
-├── JanusRfid.slnx                 # Solution : Janus.Api + Janus.Api.Tests
-├── compose.yaml                   # 6 services, 2 réseaux, 1 secret, 3 volumes
-├── .env.example                   # Modèle de variables (valeurs "change-me")
-├── .github/workflows/ci.yml       # 5 jobs CI
-├── scripts/init-postgres-least-privilege.sh   # Création du rôle janus_runtime + GRANT
-├── monitoring/                    # prometheus.yml, provisioning + dashboard Grafana
-├── simulator/                     # janus_simulator.py (CLI), demo_scenario.py (E2E)
-├── src/
-│   ├── Janus.Api/                 # Backend (TOUT le métier est dans Program.cs)
-│   │   ├── Program.cs             # 1291 lignes : config, pipeline, migrations, 14 routes
-│   │   ├── Models.cs              # 4 entités, DTO, JanusDbContext
-│   │   ├── JanusMetrics.cs        # Instruments OpenTelemetry + hook de test post-COMMIT
-│   │   ├── Security/              # Auth Bearer, handler 401/403, provisioning PG, normalisation chemins
-│   │   └── Migrations/            # 6 migrations EF Core
-│   └── Janus.Web/                 # SPA Angular 19 (dashboard, cards, simulator, audit)
-└── tests/
-    ├── Janus.Api.Tests/           # 72 tests xUnit (intégration, PostgreSQL réel)
-    ├── test_api.py                # 41 tests boîte noire HTTP
-    └── verify_metrics.py          # Vérification Prometheus
+├── JanusRfid.slnx, Directory.Build.props   # Solution ; TreatWarningsAsErrors
+├── compose.yaml, .env.example               # 6 services, 2 réseaux
+├── .github/workflows/ci.yml                 # 5 jobs
+├── scripts/init-postgres-least-privilege.sh # Rôle runtime + droits à l'initialisation
+├── monitoring/                              # Prometheus, Grafana
+├── simulator/                               # Simulateur de borne, scénario de bout en bout
+├── src/Janus.Domain/                        # Règles pures
+├── src/Janus.Api/                           # Features, Infrastructure, Security, Configuration, Observability, 8 migrations
+├── src/Janus.Web/                           # SPA Angular 22
+├── tests/                                   # Domain.Tests, Api.Tests, test_api.py, verify_metrics.py
+└── docs/                                    # Ce dossier
 ```
 
-### 1.2 Stack et versions (✅ extraites des manifestes)
-| Composant | Version | Source |
+### 3.2 Stack (✅ `package.json`, `.csproj`, `compose.yaml`)
+
+.NET 10 / ASP.NET Core Minimal APIs · EF Core 10 + Npgsql · PostgreSQL 18 · Angular 22.3 / TypeScript 6 / RxJS 7.8 / Karma-Jasmine · Nginx 1.27 · OpenTelemetry 1.20 · Prometheus v2.54.1 · Grafana 11.2.0 · Docker Compose · GitHub Actions · Trivy · SonarCloud.
+
+### 3.3 Surface d'API (✅ code actuel)
+
+| Domaine | Routes | Accès |
 |---|---|---|
-| Langage / runtime | C# / .NET `net10.0` (SDK local 10.0.115) | `src/Janus.Api/Janus.Api.csproj:2` |
-| Framework | ASP.NET Core Minimal APIs | `src/Janus.Api/Janus.Api.csproj:1` (`Microsoft.NET.Sdk.Web`) |
-| ORM | EF Core + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.0 | `Janus.Api.csproj:4-8` |
-| Base de données | PostgreSQL 18 (`postgres:18` compose, `postgres:18-alpine` CI Sonar) | `compose.yaml:3`, `ci.yml:337` |
-| Observabilité | OpenTelemetry 1.20.0, exporteur Prometheus 1.20.0-beta.1, Prometheus v2.54.1, Grafana 11.2.0 | `Janus.Api.csproj:11-14`, `compose.yaml:107,135` |
-| Tests .NET | xUnit 2.9.3, Mvc.Testing 10.0.13, coverlet 6.0.4 | `tests/Janus.Api.Tests/Janus.Api.Tests.csproj:10-15` |
-| Front | Angular ^19.2, TypeScript ~5.7.2, RxJS ~7.8, Karma/Jasmine | `src/Janus.Web/package.json` |
-| Serveur web | Nginx 1.27-alpine (build Node 22-alpine) | `src/Janus.Web/Dockerfile` |
-| Scripts | Python 3 (stdlib uniquement : `urllib`, `unittest`) | `tests/test_api.py:1-10` |
+| Validation | `POST /api/validations` | Borne |
+| Portefeuille | `POST /api/cards/{uid}/credits`, `GET /api/cards/{uid}/ledger` | Admin |
+| Cartes | `GET/PUT /api/cards/{uid}`, `GET /api/cards`, `GET /api/cards/{uid}/audit`, `GET /api/demo/cards` | Admin (audit : `audit:read`) |
+| Organisations et bornes | `POST/GET /api/organizations`, `POST/GET /api/organizations/{code}/terminals`, `POST /api/terminals/{code}/revocation` | Admin |
+| Simulateur | `GET /api/simulator/cards`, `GET /api/simulator/cards/{uid}/presence` | Borne ou Admin (sans solde ; une borne ne voit que son organisation) |
+| Tableau de bord | `GET /api/dashboard/summary` | **Admin seulement** |
+| Exploitation | `GET /metrics` (jeton dédié), `/health`, `/health/live`, `/health/ready` | Scraper/Admin ; anonyme |
 
-### 1.3 Points d'entrée
-- **API** : `src/Janus.Api/Program.cs` (top-level statements). Retourne `0`/`1` en mode migrateur (`Program.cs:456,501`) ou exécute `app.RunAsync()` (`Program.cs:1290`).
-- **Migrateur** : même binaire, avec `Database__MigrateOnly=true` ou `--migrate-only` (`Program.cs:292-293`). Il est utilisé par le service `db-migrator` (`compose.yaml:31-55`).
-- **Front** : `src/Janus.Web/src/main.ts`, routes dans `app.routes.ts` (dashboard, cards, simulator, audit).
-- **Simulateur terminal** : `simulator/janus_simulator.py` (modes `normal`, `replay`, `conflict`, `revoked`, `unknown`, `bad-token`).
+## 4. Décisions prises (côté technique et côté fonctionnel)
 
-### 1.4 Configuration
-- ✅ **100 % par variables d'environnement**, sans `appsettings.json`. Le mapping est fait dans `compose.yaml:61-82` (`Section__Cle`).
-- Clés lues par le code : `ConnectionStrings:JanusDb|MigrationDb`, `TerminalAuth:DemoToken|Terminal2Token`, `AdminAuth:DemoToken`, `MetricsAuth:ScrapeToken`, `Fare:AmountMillimes`, `AntiPassback:Enabled|WindowSeconds`, `Database:MigrateOnly|SkipMigration|LockTimeoutMs|StatementTimeoutMs|CommandTimeoutSeconds|MigrationMaxRetries`, `RateLimiting:*`, `ReverseProxy:TrustedProxies|TrustedNetworks`, `Testing:EnableFaultEndpoint`.
-- ✅ `ASPNETCORE_ENVIRONMENT` vaut `Development` **par défaut dans tous les services compose** (`compose.yaml:6,35,60`). Les gardes « Production » ne sont donc jamais exercées par le compose par défaut.
+Chaque décision est développée, avec ses alternatives écartées, dans l'ADR indiqué.
 
-### 1.5 Docker / Compose (`compose.yaml`)
-| Service | Rôle | Réseau | Port hôte |
-|---|---|---|---|
-| `db` | PostgreSQL 18 + script d'init du moindre privilège | backend_net | `127.0.0.1:5433` |
-| `db-migrator` | One-shot : migrations EF + GRANT, puis sortie avec le code 0 | backend_net | – |
-| `api` | API, rôle `janus_runtime`, `SkipMigration=true` | frontend_net + backend_net | `127.0.0.1:5080` |
-| `web` | Nginx + SPA, proxy `/api/` et `/health` (pas `/metrics`) | frontend_net (IP fixe 172.28.0.10) | `0.0.0.0:4280` |
-| `prometheus` | Scrape `api:8080/metrics` toutes les 2 s avec un secret | frontend_net | `127.0.0.1:9090` |
-| `grafana` | Dashboard provisionné | frontend_net | `127.0.0.1:3000` |
+### 4.1 Décisions techniques
 
-Les deux images applicatives tournent sans root : `USER $APP_UID` (`src/Janus.Api/Dockerfile:12`) et `USER nginx` (`src/Janus.Web/Dockerfile`).
-
-### 1.6 CI (`.github/workflows/ci.yml`)
-1. **build-dotnet** : `dotnet restore` + `dotnet build -c Release`.
-2. **test-and-build-frontend** : Karma headless avec couverture, puis build de production.
-3. **integration-tests** : `docker compose up --build`, puis `dotnet test`, `test_api.py`, `demo_scenario.py` et `verify_metrics.py`.
-4. **security-scan** : Trivy (SARIF ; bloque uniquement sur les CRITICAL corrigeables).
-5. **sonarcloud** : PostgreSQL de service, script d'init, `--migrate-only`, tests avec OpenCover. Le job est ignoré si `SONAR_TOKEN` est absent.
-
-Les actions sont épinglées par SHA (bonne pratique ✅).
-
----
-
-## 2. Architecture
-
-### 2.1 Vue en couches (réelle)
-✅ **Il n'y a pas de couches applicatives.** Les 14 routes sont des lambdas inline dans `Program.cs:505-1288`, qui injectent directement `JanusDbContext`. On n'y trouve ni service métier, ni repository, ni contrôleur, ni validateur dédié. Les règles de tarification, d'anti-passback et d'idempotence sont toutes dans le handler `POST /api/validations` (`Program.cs:971-1288`, environ 320 lignes).
-
-```mermaid
-flowchart LR
-    subgraph Clients
-        T[Terminal simulé\nPython / SPA]
-        A[Admin SPA]
-        P[Prometheus]
-    end
-    subgraph API["Janus.Api (Program.cs)"]
-        MW[Pipeline\nExceptionHandler → Routing → ForwardedHeaders\n→ AuthN JanusToken → RateLimiter → AuthZ]
-        R1[POST /api/validations]
-        R2[PUT/GET /api/cards...]
-        R3[GET /api/dashboard, /simulator, /health]
-        M[/metrics OTel/]
-        DB[(JanusDbContext\nEF Core / Npgsql)]
-    end
-    PG[(PostgreSQL 18\njanus_runtime)]
-    T --> MW
-    A --> MW
-    P --> MW
-    MW --> R1 & R2 & R3 & M
-    R1 & R2 & R3 --> DB --> PG
-```
-
-### 2.2 Projets et dépendances
-- `Janus.Api` ne dépend d'aucun autre projet.
-- `Janus.Api.Tests` → `ProjectReference` vers `Janus.Api` (`Janus.Api.Tests.csproj:22-24`), via `WebApplicationFactory<Program>`.
-- `Janus.Web` est indépendant et ne parle à l'API que par HTTP (`proxy.conf.json` vers `localhost:5080` en dev).
-
-### 2.3 Injection de dépendances (✅ `Program.cs:96-259`)
-| Service | Durée de vie | Ligne |
+| Décision | Raison principale | ADR |
 |---|---|---|
-| `JanusDbContext` (Npgsql, CommandTimeout configurable 1-120 s, 10 par défaut) | Scoped | 97-102 |
-| `TimeProvider.System` (remplacé par `SimulatedTimeProvider` en test) | Singleton | 103 |
-| `JanusTransactionCommitHook` (point d'injection de panne post-COMMIT pour les tests) | Singleton | 104 |
-| `ForwardedHeadersOptions` (proxies et réseaux de confiance) | Options | 107-134 |
-| RateLimiter : Global anonyme par IP + 3 politiques par identité | – | 137-245 |
-| Authentification `JanusTokenAuthHandler` | – | 248-249 |
-| 6 politiques d'autorisation | – | 251-257 |
-| `IAuthorizationMiddlewareResultHandler` → JSON 401/403 | Singleton | 259 |
-| OpenTelemetry Metrics + exporteur Prometheus | – | 261-276 |
+| Monolithe modulaire, domaine pur sans infrastructure | Tester les règles sans base ; les réutiliser côté borne ; éviter les microservices pour une transaction financière unique | [001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md) |
+| Verrou pessimiste par carte (`FOR UPDATE`) en `READ COMMITTED` | Sérialiser exactement la ressource en conflit, sans échecs de sérialisation | [002](adr/ADR-002-ecritures-financieres-transactionnelles.md) |
+| Idempotence par contrainte unique `(TerminalId, EventId)` et empreinte du payload | Distinguer rejeu et conflit ; garantie qui survit au redémarrage et au multi-instance | [002](adr/ADR-002-ecritures-financieres-transactionnelles.md) |
+| Réconciliation dans un scope DI neuf après un commit ambigu ; pas de retry sur timeout de verrou | Ne jamais rejouer une écriture à l'aveugle ; ne pas amplifier une saturation | [002](adr/ADR-002-ecritures-financieres-transactionnelles.md) |
+| Un seul `FinancialTransactionRunner` | Une boucle de résilience à auditer au lieu de trois | [002](adr/ADR-002-ecritures-financieres-transactionnelles.md), [001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md) |
+| Montants entiers en millimes | Aucune erreur d'arrondi | [003](adr/ADR-003-journal-comptable-append-only.md) |
+| Journal comptable unique, append-only, invariant `SUM = solde` | Preuve et réconciliation de chaque mouvement | [003](adr/ADR-003-journal-comptable-append-only.md) |
+| Deux rôles PostgreSQL, migrateur isolé, droits par règle et par colonne, triggers d'immuabilité | Une API compromise ne peut ni changer le schéma ni réécrire l'audit | [004](adr/ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md) |
+| Garde-fous de démarrage hors Development (jetons, mots de passe, tarif) | Aucun secret de démonstration ni tarif implicite en production | [004](adr/ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md) |
+| Jetons de borne opaques, hachés, expirants, sans cache | Révocation immédiate ; aucun secret exploitable en base | [005](adr/ADR-005-organisations-et-bornes-enrolees.md) |
+| `OrganizationId` partout, FK composites, aucun `DEFAULT` en base | La base garantit l'appartenance ; un oubli échoue au lieu de se rattacher en silence | [005](adr/ADR-005-organisations-et-bornes-enrolees.md) |
+| Métriques à cardinalité bornée | Éviter l'explosion de séries (plus d'UID ni de code de borne en label) | [ARCHITECTURE §9](ARCHITECTURE.md) |
+| Base partagée + RLS fermée par défaut (prévue) | Isolation garantie par la base, pas par un `Where` | [007](adr/ADR-007-isolation-multi-organisation-rls.md) |
+| Bornes autonomes avec règle partagée, listes signées et file locale (proposée) | Service sans réseau, une seule implémentation de la règle | [006](adr/ADR-006-validation-autonome.md) |
 
-### 2.4 Middlewares (✅ `Program.cs:356-392`)
-`UseExceptionHandler` (JSON `internal_error` + `traceId`, sans pile) → `UseRouting` → `UseForwardedHeaders` (seulement si des proxies de confiance sont configurés) → `UseAuthentication` → `UseRateLimiter` → `UseAuthorization`.
+### 4.2 Décisions fonctionnelles
 
-### 2.5 Gestion des erreurs
-- Les erreurs non gérées passent par le handler global, qui renvoie 500 (`Program.cs:356-377`).
-- Les erreurs PostgreSQL sont classées par SQLSTATE (`TryGetPostgresSqlState`, `Program.cs:33-44`) :
-  - `23505` : collision d'unicité, réconciliée ;
-  - `55P03` / `57014` : timeout de verrou ou d'instruction, réponse 503 `database_busy` sans retry ;
-  - `40001` / `40P01` : sérialisation ou deadlock, jusqu'à 2 retries avec backoff de 15 ms × n ;
-  - tout le reste : `throw`, donc 500.
-- Les timeouts transactionnels sont posés via `set_config('lock_timeout'|'statement_timeout', …, true)` (`Program.cs:68-74`). Les valeurs par défaut sont 5000 ms et 10000 ms, bornées.
-
-### 2.6 Journalisation et observabilité
-- `ILogger` structuré, sans secrets. Les événements de sécurité (auth, authz) sont journalisés en Warning (`JanusTokenAuthHandler.cs:111-120`).
-- 6 instruments métier (`JanusMetrics.cs`) : `janus_validations_total{decision,reason,terminal_id,duplicate}`, `janus_validation_duration_seconds`, `janus_fare_amount_millimes_total{terminal_id}`, `janus_security_auth_failures_total{endpoint,reason}`, `janus_security_authz_denials_total`, `janus_db_transaction_events_total{operation,outcome}`.
-- La cardinalité est bornée grâce à la normalisation des chemins (`SecurityPathHelper.cs`).
-- Il n'y a pas de traces distribuées (seul `WithMetrics` est configuré, `Program.cs:263`) ni de logs centralisés. 🔎
-
----
-
-## 3. Modèle de données
-
-### 3.1 Entités (✅ `Models.cs`)
-| Entité (table) | Clé | Champs principaux | Contraintes |
-|---|---|---|---|
-| `TransitCard` (`Cards`) | `Id int` | `Uid` (64), `Status` (enum int : 0=Active, 1=Revoked), `Label` (120), `BalanceMillimes int` | `IX_Cards_Uid` UNIQUE, `CK_Cards_BalanceMillimes_NonNegative` (≥ 0), défaut 0 (`Models.cs:82-89`) |
-| `ValidationEvent` (`Validations`) | `Id bigint` | `TerminalId` (80), `EventId uuid`, `CardUid` (64), `PayloadHash` (64), `EventType` (80), `Decision` (0=Accepted, 1=Rejected), `Reason` (80), `OccurredAt?`, `ReceivedAt` | UNIQUE `(TerminalId, EventId)` ; index `(TerminalId, CardUid, Decision, ReceivedAt)` pour l'anti-passback (`Models.cs:90-99`) |
-| `FareTransaction` (`FareTransactions`) | `Id bigint` | `CardId` FK, `CardUid`, `TerminalId`, `EventId`, `AmountMillimes`, `BalanceAfterMillimes`, `CreatedAt` | UNIQUE `(TerminalId, EventId)`, index `CardId`, FK → Cards `ON DELETE RESTRICT` (`Models.cs:100-110`) |
-| `CardAuditLog` (`CardAuditLogs`) | `Id bigint` | `CardUid`, `Action` (32), `Previous/NewBalanceMillimes`, `Previous/NewStatus`, `Reason` (256), `Actor` (64), `CreatedAt` | index `CardUid` ; triggers `BEFORE UPDATE/DELETE/TRUNCATE` → exception (migration `20261019215017`) |
-
-**Absences notables (✅ vérifiées) :**
-- Pas de FK entre `Validations` ou `CardAuditLogs` et `Cards`, qui sont liées par l'UID texte.
-- Pas de CHECK sur `Status`, `Decision` ou `AmountMillimes > 0`.
-- Pas de `TenantId`, d'entité terminal, d'utilisateur, de produit ou de tarif.
-
-### 3.2 Diagramme entités-relations
-```mermaid
-erDiagram
-    Cards ||--o{ FareTransactions : "CardId (FK, RESTRICT)"
-    Cards ||..o{ Validations : "CardUid (logique, sans FK)"
-    Cards ||..o{ CardAuditLogs : "CardUid (logique, sans FK)"
-    Validations ||..o| FareTransactions : "(TerminalId, EventId) logique"
-
-    Cards {
-        int Id PK
-        varchar64 Uid UK
-        int Status "0 Active / 1 Revoked"
-        varchar120 Label
-        int BalanceMillimes "CHECK >= 0"
-    }
-    Validations {
-        bigint Id PK
-        varchar80 TerminalId "UK(TerminalId,EventId)"
-        uuid EventId
-        varchar64 CardUid
-        varchar64 PayloadHash "SHA-256 hex"
-        varchar80 EventType
-        int Decision "0 Accepted / 1 Rejected"
-        varchar80 Reason
-        timestamptz OccurredAt "nullable, client"
-        timestamptz ReceivedAt "horloge serveur"
-    }
-    FareTransactions {
-        bigint Id PK
-        int CardId FK
-        varchar64 CardUid
-        varchar80 TerminalId "UK(TerminalId,EventId)"
-        uuid EventId
-        int AmountMillimes
-        int BalanceAfterMillimes
-        timestamptz CreatedAt
-    }
-    CardAuditLogs {
-        bigint Id PK
-        varchar64 CardUid
-        varchar32 Action "ADMIN_CARD_CREATED / UPDATED"
-        int PreviousBalanceMillimes
-        int NewBalanceMillimes
-        varchar32 PreviousStatus
-        varchar32 NewStatus
-        varchar256 Reason
-        varchar64 Actor
-        timestamptz CreatedAt
-    }
-```
-
-### 3.3 Migrations (6, ✅ `src/Janus.Api/Migrations/`)
-| Migration | Contenu |
-|---|---|
-| `20261015151954_InitialCreate` | Tables `Cards` et `Validations`, index uniques |
-| `20261015155513_AddFareTransactionsAndBalance` | `Cards.BalanceMillimes`, table `FareTransactions` + FK |
-| `20261015165352_AddCardAuditLogs` | Table `CardAuditLogs` |
-| `20261016151210_AddAntiPassbackIndexOnValidations` | Index composite pour l'anti-passback |
-| `20261016182125_AddCheckConstraintBalanceNonNegative` | CHECK solde ≥ 0 |
-| `20261019215017_AddCardAuditLogsProtectionTrigger` | Triggers append-only + GRANT runtime (SQL brut) |
-
-### 3.4 Moindre privilège PostgreSQL (✅)
-- `janus_runtime` (`PostgresLeastPrivilegeProvisioner.cs:256-293`) :
-  - `Cards` : SELECT, INSERT, UPDATE ;
-  - `Validations`, `FareTransactions`, `CardAuditLogs` : SELECT et INSERT uniquement ;
-  - séquences : USAGE et SELECT ;
-  - aucun droit sur `__EFMigrationsHistory`, pas de CREATE sur le schéma.
-- ⚠️ **La même logique SQL de GRANT existe en trois exemplaires** :
-  - la migration `20261019215017` ;
-  - `PostgresLeastPrivilegeProvisioner.EnsureProvisionedAsync` ;
-  - `scripts/init-postgres-least-privilege.sh`.
-  Toute nouvelle table doit être ajoutée aux trois.
-- ⚠️ `janus_app` correspond au `POSTGRES_USER` de l'image officielle, **qui est donc superutilisateur** (le README le signale lui-même, §16 risque 3).
-
----
-
-## 4. API, authentification et autorisation
-
-### 4.1 Authentification (✅ `Security/JanusTokenAuthHandler.cs`)
-- Schéma `JanusToken` : en-tête `Authorization: Bearer <jeton>`.
-- Les en-têtes `Bearer` vide, non-Bearer ou contenant des espaces sont rejetés, avec une métrique distincte pour chaque raison (`JanusTokenAuthHandler.cs:47-67`).
-- La comparaison se fait **en temps constant** (`CryptographicOperations.FixedTimeEquals`, ligne 142) contre **4 jetons statiques de configuration**. Chacun correspond à une **identité codée en dur** :
-
-| Jeton (config) | Identité (`Name`) | Rôle | Permissions |
-|---|---|---|---|
-| `TerminalAuth:DemoToken` | `TERMINAL-DEMO-01` | Terminal | validations:create, cards:read, dashboard:read |
-| `TerminalAuth:Terminal2Token` | `TERMINAL-DEMO-02` | Terminal | idem |
-| `AdminAuth:DemoToken` | `ADMIN` | Admin | cards:admin, cards:read, audit:read, metrics:scrape, demo:read, dashboard:read |
-| `MetricsAuth:ScrapeToken` | `PROMETHEUS-SCRAPER` | Scraper | metrics:scrape |
-
-- Au démarrage, hors Development (`Program.cs:318-345`), chaque jeton doit faire au moins 16 caractères et ne pas figurer dans la liste des valeurs par défaut. Les 4 jetons doivent être distincts **dans tous les environnements**.
-- Il n'y a pas d'expiration, de rotation, de JWT, d'OIDC ni de mTLS.
-
-### 4.2 Politiques (✅ `Program.cs:251-257`)
-| Politique | Règle |
-|---|---|
-| `TerminalOnly` | rôle `Terminal` + `validations:create` |
-| `AdminOnly` | rôle `Admin` + `cards:admin` |
-| `CardsRead` | `cards:read` (Terminal ou Admin) |
-| `DashboardRead` | `dashboard:read` **ou** `cards:read` |
-| `AuditRead` | rôle `Admin` + `audit:read` |
-| `MetricsScrape` | `metrics:scrape` **ou** rôle `Admin` |
-
-### 4.3 Endpoints (liste complète, ✅ `Program.cs`)
-| Méthode | Route | Politique / Rate-limit | Entrée | Sortie / codes | Ligne |
-|---|---|---|---|---|---|
-| GET | `/health` | Anonyme / Global 30 req/s par IP | – | 200 `{status:"healthy"}` | 505 |
-| GET | `/health/live` | Anonyme | – | 200 | 509 |
-| GET | `/health/ready` | Anonyme | – | 200 `database:"connected"` ; 503 si la DB est injoignable (timeout 2 s) | 513-533 |
-| GET | `/test-fault/unhandled-exception` | Anonyme, **seulement si Development** ou `Testing:EnableFaultEndpoint` | – | 500 JSON masqué | 535-541 |
-| GET | `/metrics` | `MetricsScrape` / CardsReadPolicy | – | 200 texte Prometheus ; 401/403 | 390-392 |
-| GET | `/api/cards` | `AdminOnly` / AdminPolicy 15 req/s | `page≥1`, `pageSize 1..100` (25), `status` Active/Revoked/ALL, `q` | 200 `PagedResult<AdminTransitCardDto>` ; 400 `invalid_status` | 544-597 |
-| GET | `/api/demo/cards` | `AdminOnly` | `limit 1..100` (50), `offset` | 200 tableau `{uid,status,label,balanceMillimes}` | 599-620 |
-| GET | `/api/simulator/cards` | `CardsRead` / 60 req/s | `limit 1..50` (20), `offset` | 200 `{uid,status,label}` **sans solde** | 623-643 |
-| GET | `/api/simulator/cards/{uid}/presence` | `CardsRead` | uid ≤ 64 | 200 `{uid,status}` ; 400 `invalid_uid` ; 404 `card_not_found` | 646-660 |
-| GET | `/api/dashboard/summary` | `DashboardRead` | – | 200 agrégats (validations, débit total, cartes, **masse monétaire**, conflits 409 en mémoire) | 663-695 |
-| GET | `/api/cards/{uid}` | `AdminOnly` | `limit`, `offset` | 200 carte + transactions paginées ; 404 | 697-732 |
-| GET | `/api/cards/{uid}/audit` | `AuditRead` | `page/pageSize` **ou** `limit/offset` | 200 `{items, auditLogs, page, …}` ; 400 ; 404 | 734-816 |
-| PUT | `/api/cards/{uid}` | `AdminOnly` | `CardUpsertRequest {balanceMillimes:int≥0, status?, label?, reason?}` | 200 `{uid,status,label,balanceMillimes}` ; 400 `invalid_uid/invalid_balance/invalid_status` ; 503 `database_busy` | 818-969 |
-| POST | `/api/validations` | `TerminalOnly` / ValidationsPolicy (token bucket 30/s, rafale 60) | `ValidationRequest {eventId:uuid, cardUid≤64, occurredAt?, eventType:"TRANSPORT_VALIDATION"}` | 200 `{decision, reason, balanceMillimes, amountDebited, duplicate, receivedAt…}` ; 400 `invalid_request` ; 409 `idempotency_conflict` ; 500 `invalid_fare_configuration` ; 503 `database_busy/database_unavailable` | 971-1288 |
-
-Codes transverses :
-- 401 `unauthorized` / 403 `forbidden` avec un message contextualisé (`JanusAuthorizationMiddlewareResultHandler.cs`) ;
-- 429 `rate_limit_exceeded` (`Program.cs:139-146`) ;
-- 500 `internal_error`.
-
----
-
-## 5. Flux métier
-
-### 5.1 Validation d'une carte (✅ `Program.cs:971-1288`)
-1. **Authentification** : `terminalId` est tiré du jeton (`user.Identity.Name`, ligne 973), jamais du corps JSON.
-2. **Validation de forme** (ligne 978) :
-   - `eventId ≠ Guid.Empty` ;
-   - `cardUid` non vide et d'au plus 64 caractères ;
-   - `eventType == "TRANSPORT_VALIDATION"` (valeur figée).
-   En cas d'échec : 400, plus une métrique `INVALID_REQUEST`.
-3. **Tarif** : lecture de `Fare:AmountMillimes`. S'il est absent ou ≤ 0, la réponse est un **500** (lignes 990-992).
-4. **Anti-passback** : actif sauf si `AntiPassback:Enabled` vaut `"false"`. Fenêtre de 30 s par défaut (lignes 994-999).
-5. **Normalisation et hash** :
-   - `uid = Trim().ToUpperInvariant()` ;
-   - JSON canonique `{eventId, cardUid, occurredAt (UTC), eventType}`, puis **SHA-256** hexadécimal (lignes 1001-1003).
-6. **Boucle de 3 tentatives au plus**, chacune dans un **nouveau scope DI** (lignes 1057-1060) :
-   1. **Pré-contrôle d'idempotence** hors transaction : si `(terminalId, eventId)` existe déjà, la réponse est un 200 `duplicate:true` (hash identique) ou un 409 (hash différent) (lignes 1063-1066, 1008-1055).
-   2. `BEGIN` en ReadCommitted, puis `set_config(lock_timeout, statement_timeout)`.
-   3. `SELECT * FROM "Cards" WHERE "Uid"=@uid FOR UPDATE` : la ligne de la carte est **verrouillée** (ligne 1073).
-   4. Décision dans cet ordre : `UNKNOWN_CARD`, puis `CARD_REVOKED`, puis `PASSBACK_VIOLATION` (une validation *acceptée* existe-t-elle sur **la même borne** et la même carte avec `ReceivedAt ≥ now - fenêtre` ?), puis `INSUFFICIENT_FUNDS`, sinon **ACCEPTED** (raison `ACTIVE_CARD`) (lignes 1077-1114).
-   5. Si la validation est acceptée : `Balance -= fare` et INSERT dans `FareTransactions` (lignes 1101-1112).
-   6. Dans **tous** les cas : INSERT d'un `ValidationEvent` (lignes 1116-1127), puis `SaveChanges` et `COMMIT`.
-   7. Mise à jour des métriques et réponse 200.
-7. **Erreurs** :
-   - **après** COMMIT (commit ambigu) : relecture dans un scope neuf. Si l'événement est trouvé, on renvoie sa décision (rejeu). Sinon, une seule nouvelle tentative, puis 503 (lignes 1165-1228) ;
-   - `23505` / `DbUpdateException` : relecture du gagnant, puis réponse de rejeu ou 409 (lignes 1234-1251) ;
-   - `55P03` / `57014` : 503 ; `40001` / `40P01` : retry.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant T as Terminal (simulé)
-    participant MW as Pipeline ASP.NET
-    participant H as Handler POST /api/validations
-    participant PG as PostgreSQL (janus_runtime)
-
-    T->>MW: POST /api/validations (Bearer, eventId, cardUid, occurredAt, eventType)
-    MW->>MW: AuthN JanusToken → TerminalId (serveur)
-    MW->>MW: RateLimiter ValidationsPolicy (token bucket / terminal)
-    MW->>MW: AuthZ TerminalOnly
-    MW->>H: requête autorisée
-    H->>H: contrôle de forme, tarif, normalisation UID, SHA-256 canonique
-    H->>PG: SELECT Validations WHERE (TerminalId, EventId)
-    alt Événement déjà connu
-        PG-->>H: enregistrement existant
-        H-->>T: 200 duplicate=true (même hash) / 409 idempotency_conflict
-    else Nouvel événement
-        H->>PG: BEGIN (ReadCommitted) + set_config(lock_timeout, statement_timeout)
-        H->>PG: SELECT * FROM Cards WHERE Uid=@uid FOR UPDATE
-        PG-->>H: carte verrouillée (ou absente)
-        H->>PG: EXISTS Validations accepted (même terminal, même carte, ReceivedAt ≥ now-30s)
-        H->>H: décision UNKNOWN / REVOKED / PASSBACK / INSUFFICIENT / ACCEPTED
-        opt ACCEPTED
-            H->>PG: UPDATE Cards SET Balance = Balance - fare
-            H->>PG: INSERT FareTransactions
-        end
-        H->>PG: INSERT Validations (décision, raison, hash)
-        H->>PG: COMMIT
-        alt COMMIT OK
-            H-->>T: 200 {decision, reason, balanceMillimes, amountDebited, duplicate=false}
-        else Échec pendant/après COMMIT (ambigu)
-            H->>PG: (nouveau scope) SELECT Validations WHERE (TerminalId, EventId)
-            H-->>T: 200 duplicate=true si engagé, sinon 1 retry puis 503
-        else 23505 concurrent
-            H->>PG: (nouveau scope) relecture du gagnant
-            H-->>T: 200 duplicate=true / 409
-        else 55P03 / 57014
-            H-->>T: 503 database_busy (sans retry)
-        end
-    end
-```
-
-### 5.2 « Recharge » (✅ `Program.cs:818-969`, ⚠️ sémantique)
-1. `PUT /api/cards/{uid}` (Admin) avec `balanceMillimes` **obligatoire**, `status`, `label` et `reason` facultatifs.
-2. Transaction + `FOR UPDATE` sur la carte. Si la carte n'existe pas, elle est créée (statut `Active` par défaut).
-3. **`card.BalanceMillimes = request.BalanceMillimes`** (ligne 881) : c'est une **affectation absolue**, pas un crédit.
-4. INSERT d'un `CardAuditLog` (`ADMIN_CARD_CREATED` / `ADMIN_CARD_UPDATED`, ancien et nouveau solde, ancien et nouveau statut, motif, acteur tiré du jeton).
-5. Si deux créations concurrentes déclenchent un `23505`, la transaction est rejouée une fois et la seconde opération devient une mise à jour (lignes 924-933).
-6. **Côté UI** (`src/Janus.Web/src/app/features/cards/cards.component.ts:367, 396-398, 425-430`) :
-   - à l'ouverture de la modale, le solde *lu* est copié ;
-   - les boutons « + montant » l'incrémentent **localement** ;
-   - la valeur absolue obtenue est ensuite envoyée.
-   ➜ **Un débit qui survient entre l'ouverture de la modale et l'envoi est écrasé.** Le verrou `FOR UPDATE` ne protège pas d'une valeur métier périmée envoyée par le client. Voir le risque n°1.
-7. Aucun mouvement de crédit n'est écrit dans `FareTransactions`. Seul l'audit en garde la trace.
-
-### 5.3 Révocation
-- Elle passe par le même `PUT` avec `status:"Revoked"` (lignes 826-836, 863-865). Le statut est réversible (`Active`).
-- Comme `balanceMillimes` est obligatoire (`int` non nullable, `Models.cs:48`), **révoquer réécrit aussi le solde** avec la valeur envoyée par le client (même risque de valeur périmée).
-- À la validation suivante, la carte révoquée est rejetée avec `CARD_REVOKED` et un débit nul (ligne 1080). Un événement `Rejected` est tout de même enregistré.
-- Il n'y a pas de liste noire diffusée aux terminaux, de motif de révocation typé, ni de date d'effet.
-
-### 5.4 Idempotence (✅)
-- La clé est `(TerminalId, EventId)` : index unique sur `Validations` **et** sur `FareTransactions` (`Models.cs:92,102`).
-- Le hash SHA-256 du payload canonique distingue le **rejeu exact** (200 `duplicate:true`, avec la décision d'origine et sans nouveau débit) du **conflit** (409).
-- La décision est rejouée telle quelle : un rejet `INSUFFICIENT_FUNDS` reste un rejet, même si la carte a été rechargée depuis.
-- En cas de course, l'index unique tranche (`23505`), puis une relecture a lieu dans un scope neuf.
-- ⚠️ La forme de la réponse de rejeu varie : sans `balanceMillimes` ni `amountDebited` (lignes 1046-1054), alors qu'ils sont présents dans le cas réconcilié (lignes 1031-1044).
-- 🔎 La clé ne contient pas l'organisation. En multi-tenant, deux organisations qui partagent un `TerminalId` entreraient en collision.
-
-### 5.5 Anti-passback (✅)
-- Il est évalué **sous le verrou de la carte**. Deux validations concurrentes de la même carte sur la même borne sont donc sérialisées : la seconde voit la première une fois celle-ci validée, car ReadCommitted prend un nouveau snapshot à chaque instruction. Ce cas est couvert par `AntiPassbackTests.Test12`.
-- La portée est **la même borne uniquement**. Une autre borne accepte la carte dans la fenêtre (`AntiPassbackTests.Test04`).
-- Seules les validations **acceptées** ouvrent la fenêtre (`Test07`), et l'horloge utilisée est celle du serveur (`ReceivedAt`), pas `occurredAt`.
-- L'idempotence prime sur l'anti-passback (`Test11`).
-
----
-
-## 6. Tests
-
-### 6.1 Inventaire réel
-| Suite | Type | Nombre | Dépendances |
-|---|---|---|---|
-| `tests/Janus.Api.Tests` (xUnit) | **Intégration** via `WebApplicationFactory` sur un **PostgreSQL réel** (127.0.0.1:5433). Il n'y a aucun test unitaire pur. | **72** (✅ `dotnet test --list-tests`) | PostgreSQL avec les rôles `janus_app` / `janus_runtime` |
-| ↳ `AntiPassbackTests` | Horloge simulée, concurrence | 14 | |
-| ↳ `FinancialConcurrencyTests` | Doubles débits, rejeu, commit ambigu, 23505, lock_timeout | 11 | |
-| ↳ `PaginationTests` | Pagination et RBAC | 10 | |
-| ↳ `PostgresSecurityTests` | Privilèges, triggers, gardes Production, MigrateOnly | 15 | Le test 13 exécute le script bash |
-| ↳ `SecurityHardeningTests` | RBAC, rate limit, ForwardedHeaders, santé, gestion des exceptions | 22 | |
-| `tests/test_api.py` | Boîte noire HTTP | **41** | Stack compose démarrée (API :5080, Nginx :4280) |
-| `src/Janus.Web/**/*.spec.ts` | Unitaires Angular (Karma/Jasmine) | **118** | Chrome/Chromium (`CHROME_BIN`) |
-| `simulator/demo_scenario.py`, `tests/verify_metrics.py` | Scénario E2E, vérification Prometheus | – | Stack complète |
-| **Total** | | **231** | |
-
-### 6.2 Résultats d'exécution dans cet environnement
-| Action | Résultat |
-|---|---|
-| `dotnet build JanusRfid.slnx -c Release` | ✅ **Succès : 0 avertissement, 0 erreur** |
-| `dotnet test --list-tests` (découverte seule) | ✅ 72 tests découverts |
-| Exécution xUnit / Python | ⏸️ **Non lancée** : elles exigent PostgreSQL sur :5433, qui n'est pas démarré (vérifié par `ss -ltn`), et la stack Docker |
-| Exécution Karma | ⏸️ **Non lancée** : aucun Chrome/Chromium installé |
-
-**Aucun résultat de réussite n'est donc affirmé ici.** Le README annonce 72/72, 41/41 et 118/118, ce qui n'a pas été reproduit.
-
-### 6.3 Comment les lancer
-```bash
-cp .env.example .env                      # puis remplacer les valeurs si besoin
-docker compose up -d --build              # db, db-migrator, api, web, prometheus, grafana
-dotnet test tests/Janus.Api.Tests -c Release
-python3 tests/test_api.py
-python3 simulator/demo_scenario.py
-python3 tests/verify_metrics.py
-cd src/Janus.Web && npm ci --ignore-scripts && CHROME_BIN=/usr/bin/chromium npm test -- --watch=false
-docker compose down        # ⚠️ ne PAS ajouter -v si les données doivent être conservées
-```
-
-### 6.4 Couverture des flux critiques
-| Flux | Couvert | Tests |
+| Décision | Raison principale | Détail |
 |---|---|---|
-| Débit nominal, solde insuffisant, révoquée, inconnue | ✅ | AntiPassback 01/05/06, test_api 1-4 |
-| Double débit concurrent / solde négatif | ✅ | Financial 02, AntiPassback 12, test_api 8 |
-| Rejeu exact et conflit (y compris en concurrence) | ✅ | Financial 03/04, AntiPassback 09-11/13, test_api 5-7/11 |
-| Commit ambigu | ⚠️ par injection applicative seulement (pas de coupure TCP réelle) | Financial 09 |
-| Admin concurrent avec un débit | ⚠️ teste la cohérence de l'audit, **pas la perte de mise à jour métier due à une valeur absolue périmée** | Financial 01/07 |
-| Moindre privilège et immuabilité de l'audit | ✅ | PostgresSecurity 01-10 |
-| Champs trop longs dans le PUT (`label` > 120, `reason` > 256) | ❌ non couvert | – |
-| Tarif absent | ❌ non couvert | – |
+| La recharge **ajoute** un montant, elle n'affecte pas un solde | Ne jamais effacer un passage concurrent | [REGLES_METIER §4.2](REGLES_METIER.md) |
+| Correction d'un solde = exception, avec solde attendu déclaré | Refuser plutôt qu'écraser | [REGLES_METIER §4.3](REGLES_METIER.md) |
+| Aucune recharge sur une carte révoquée | Ne pas créditer une carte volée | [REGLES_METIER §4.2](REGLES_METIER.md) |
+| Ordre de décision : inconnue, révoquée, anti-passback, fonds | Du plus définitif au plus conjoncturel | [REGLES_METIER §3.2](REGLES_METIER.md) |
+| Anti-passback par borne, sur l'horloge serveur, sur validations acceptées | Autoriser la correspondance, empêcher l'antidatage | [REGLES_METIER §3.4](REGLES_METIER.md) |
+| Rejeu = décision d'origine, jamais recalculée | Réponse déterministe | [REGLES_METIER §3.5](REGLES_METIER.md) |
+| Les bornes ne voient jamais de soldes | Équipement exposé physiquement | [REGLES_METIER §1](REGLES_METIER.md) |
+| Une carte ne change jamais d'organisation | Responsabilité comptable | [REGLES_METIER §2](REGLES_METIER.md) |
+| Révocation d'une borne immédiate et définitive | Réponse à incident sans exception | [REGLES_METIER §5.2](REGLES_METIER.md) |
+| Tarif sans valeur par défaut | Un prix implicite est une décision cachée | [REGLES_METIER §3.3](REGLES_METIER.md) |
 
-🔎 Les tests xUnit écrivent dans la **même base que le développement** (UID aléatoires, sans nettoyage, `FinancialConcurrencyTests.cs:33-45`). Les données s'accumulent et les tests ne sont pas totalement isolés.
+## 5. Sort des risques de l'analyse précédente
 
----
+| # | Risque de novembre | Statut | Remarque |
+|---|---|---|---|
+| 1 | Perte de mise à jour financière (PUT absolu périmé) | ✅ **Corrigé** (3B, 3D) | Crédit delta idempotent ; PUT protégé (428 / 409). |
+| 2 | Journal comptable incomplet | ✅ **Corrigé** (3B) | `WalletLedgerEntries`, invariant testé. |
+| 3 | Identités et périmètre codés en dur | ⚠️ **Partiel** (5A) | Bornes et organisations en base ; administrateur et collecteur restent statiques ; `eventType` reste unique (`TRANSPORT_VALIDATION`). |
+| 4 | Jetons statiques en HTTP clair | ⚠️ **Partiel** | Jetons de borne hachés et expirants ✅ ; **pas de TLS** ❌ ; jeton admin statique ❌. |
+| 5 | Rôle de migration superutilisateur | ❌ **Ouvert** | Propre à l'image locale ; à traiter en production. |
+| 6 | Tarif manquant → 500 silencieux | ✅ **Corrigé** (3A) | Refus de démarrage. |
+| 7 | Validation d'entrée incomplète | ✅ **Corrigé** (3A) | `JanusSchemaLimits`, 400 explicites. |
+| 8 | Agrégats financiers exposés aux bornes | ✅ **Corrigé** (3C) | `DashboardRead` réservé aux administrateurs. |
+| 9 | `Program.cs` monolithique, GRANT en trois copies | ✅ **Corrigé** (4) | Modulaire ; droits par règle ; deux copies de la liste de colonnes subsistent (SQL + script), liées par test. |
+| 10 | État en mémoire, tests non isolés | ⚠️ **Partiel** | Compteur de conflits toujours statique ; tests d'intégration désormais sur une **base jetable** (procédure dans `CLAUDE.md`). |
 
-## 7. Qualité et risques
+**Autres écarts de l'ancienne analyse :** `ANALYSE_PROJET` indiquait « horloge `DateTimeOffset.UtcNow` dans le PUT et le dashboard » (corrigé au 3A) ; « seed dupliquée » (corrigé au lot 4) ; « `GET /api/cards/{uid}` ne vérifie pas la longueur » (corrigé).
 
-### 7.1 Dette technique
-- **Monolithe `Program.cs`** de 1291 lignes : routes, règles métier, résilience, migrations et seed dans un seul fichier. La logique de pagination et de lecture de la configuration est dupliquée dans chaque handler.
-- **Seed de démonstration dupliquée** (`Program.cs:423-428` et `470-475`).
-- **SQL de privilèges triplée** (§3.4).
-- **Endpoints hérités** :
-  - `/api/demo/cards` fait doublon avec `/api/cards` ;
-  - le contrat d'audit est double (`items` + `auditLogs`, `page/pageSize` + `limit/offset`, `Program.cs:742-815`).
-- **Incohérence d'horloge** : le PUT utilise `DateTimeOffset.UtcNow` (ligne 897) et le dashboard aussi (ligne 691), au lieu du `TimeProvider` injecté.
-- **Enums stockés en int sans CHECK** : l'ajout d'un statut doit être pensé côté base.
-- **Raison `ACTIVE_CARD`** pour une validation acceptée : la sémantique est ambiguë.
-- **Aucun TODO, FIXME ni HACK** dans le code (recherche `grep` ; la seule occurrence est la chaîne `"Hacked Card"` dans un test).
+## 6. Risques et écarts actuels
 
-### 7.2 Sécurité
-- ✅ **Points forts** :
-  - comparaison en temps constant ;
-  - identité tirée du serveur ;
-  - gardes de configuration Production ;
-  - séparation migrateur / runtime ;
-  - triggers d'audit ;
-  - rate limiting par identité ;
-  - ForwardedHeaders restreint ;
-  - en-têtes Nginx (CSP, XFO…) ;
-  - images non-root ;
-  - Trivy et actions épinglées.
-- ❌ **Jetons statiques** sans expiration ni rotation, et **HTTP uniquement** : pas de TLS ni de HSTS (`nginx.conf` écoute sur 8080 en HTTP).
-- ❌ **`janus_app` superutilisateur** : il peut désactiver les triggers d'audit.
-- ⚠️ `/api/dashboard/summary` est accessible aux **terminaux** et expose `totalCirculatingBalanceMillimes` et `totalDebitedMillimes` (`Program.cs:255, 671-690`).
-- ⚠️ Validation d'entrée incomplète :
-  - `Label` et `Reason` du PUT ne sont pas bornés : une erreur PostgreSQL 22001 entraîne un `throw` puis une **500** (lignes 876-899, 963-964) ;
-  - `GET /api/cards/{uid}` ne vérifie pas la longueur (ligne 698) ;
-  - `occurredAt` n'est pas borné dans le passé ou le futur.
-- ⚠️ La route `/test-fault/unhandled-exception` est active en Development, et Development est l'environnement par défaut du compose. Elle est exposée sur `127.0.0.1:5080` seulement, pas via Nginx.
-- 🔎 Avec de vraies cartes, l'API ne fait confiance qu'à un **UID** clonable : il n'y a pas d'authentification cryptographique de la carte.
+Classés par gravité pour une mise en production. La priorité reprend celle du README §16.
 
-### 7.3 Concurrence
-| Scénario | État |
-|---|---|
-| Deux validations simultanées, même carte | ✅ Sérialisées par `FOR UPDATE`, CHECK ≥ 0 en dernier rempart |
-| Même événement envoyé deux fois simultanément | ✅ Index unique + réconciliation `23505` |
-| Commit ambigu | ✅ Réconciliation dans un scope neuf, sans retry financier aveugle |
-| **Admin (valeur absolue lue plus tôt) en concurrence avec un débit** | ❌ **Perte de mise à jour métier** : le débit est annulé par l'écrasement (pas de concurrence optimiste, ni de `expectedBalance`, ni d'opération delta) |
-| Deux PUT de création simultanés | ✅ Retry unique sur `23505` |
-| Compteur `conflictValidations` | ⚠️ `static` en mémoire (`JanusMetrics.cs:78-83`) : faux en multi-instance et remis à zéro au redémarrage |
-
-### 7.4 Valeurs codées en dur
-- Identités `TERMINAL-DEMO-01/02`, `ADMIN`, `PROMETHEUS-SCRAPER` et leurs permissions (`JanusTokenAuthHandler.cs:77-101`).
-- `eventType == "TRANSPORT_VALIDATION"` (`Program.cs:978`).
-- Fenêtre anti-passback de 30 s par défaut (ligne 996). Fallback `terminalId = "TERMINAL-DEMO-01"` (ligne 973).
-- Liste des jetons de développement interdits (lignes 311-316). Retries `maxTransientRetries = 2`, backoff de 15 et 20 ms.
-- Clés de verrou consultatif `20261019,1/2`.
-- Cartes de démonstration `04A1B2C3D4E5F6` et `04DEAD00000001`.
-- Label Prometheus `environment: 'production'` alors que le compose tourne en Development (`prometheus.yml`).
-- IP de proxy `172.28.0.10` (compose, `.env.example`).
-
-### 7.5 Code mort / inutile
-- `GetAmbiguousCommitRecoveredCount()` (`JanusMetrics.cs:85`) : n'est utilisé que par les tests. 🔎
-- La permission `demo:read` est attribuée (`JanusTokenAuthHandler.cs:93`) mais **aucune politique ne l'utilise** ✅.
-- `/api/demo/cards` (doublon d'inventaire).
-
----
-
-## 8. Écart avec la cible
-
-| Point de la vision | ✅ Existe | ⚠️ Partiel | ❌ Manque | Fichiers à toucher |
+| # | Gravité | Risque | Preuve | Remédiation |
 |---|---|---|---|---|
-| **Multi-organisation (multi-tenant)** | – | – | Entité `Organization` ; `OrganizationId` sur toutes les tables ; terminaux, admins et opérateurs **en base** (et non en configuration) ; clé d'idempotence `(Org, Terminal, Event)` ; isolation (filtres EF globaux et/ou RLS PostgreSQL) ; RBAC par organisation | `Models.cs`, nouvelles migrations, `Security/JanusTokenAuthHandler.cs` (réécriture), toutes les routes de `Program.cs`, `PostgresLeastPrivilegeProvisioner.cs` + `scripts/init-postgres-least-privilege.sh` + GRANT de migration, tests |
-| **Portefeuille monétaire** | Solde `int` en millimes, CHECK ≥ 0, débit atomique | Le crédit est un **écrasement**, sans écriture de ledger | Entité `Wallet` séparée de la carte ; ledger en partie double (crédit et débit, `BalanceAfter`) ; opérations de crédit idempotentes (`POST …/credits` avec `operationId`) ; réconciliation solde = Σ ledger | `Models.cs`, `Program.cs:818-969` (scinder statut / crédit), `Program.cs:1097-1112`, `cards.component.ts:396-430` |
-| **Portefeuille de titres (ex. 10 trajets)** | – | – | Catalogue de produits, contrats ou titres par carte, décompte d'unités, priorité titre / monétaire, validité temporelle | `Models.cs`, nouveau module de tarification, `Program.cs:990-1114` |
-| **Modules par secteur** (transport, hôtellerie, événementiel, campus) | – | Anti-passback (spécifique au transport) | `eventType` extensible, règles d'accès par module (zones, créneaux, chambres, billets), stratégie de décision enfichable | `Program.cs:978, 994-1114` → extraire `IValidationRule` / services ; nouveaux projets ou dossiers par module |
-| **Interface web d'administration** | SPA Angular 19 : cartes, audit, dashboard, simulateur | Pas de connexion réelle (jetons collés manuellement), rôles Terminal/Admin uniquement | Gestion des organisations, utilisateurs, terminaux, produits et tarifs ; authentification OIDC | `src/Janus.Web/src/app/features/*`, `core/services/session.service.ts`, `auth.interceptor.ts` |
-| **Vraies cartes DESFire EV3 et lecteurs** | – | `cardUid` est une chaîne de 64 caractères au plus | Authentification AES (EV2/EV3 Secure Messaging), diversification des clés, SAM, applications et fichiers DESFire par organisation, intégration lecteur (PC/SC ou SDK). L'API devrait recevoir une preuve cryptographique et pas seulement un UID | Nouveau composant `Janus.Edge` / driver ; contrat `ValidationRequest` (`Models.cs:47`) ; gestion des clés hors dépôt |
-| **Mode hors ligne / Edge** | Fondations : `eventId` généré par le terminal, idempotence, `occurredAt`, rafale de 60 tokens | – | Endpoint batch de synchronisation différée, listes blanches et noires téléchargeables, politique de conflits (débit hors ligne sur solde insuffisant), décision fondée sur `occurredAt` | `Program.cs` (nouvel endpoint, extraction du cœur de décision), `Models.cs` |
-| **HTTPS et déploiement en production** | Gardes Production (jetons, mots de passe DB), migrateur isolé, images non-root, Trivy, healthchecks | Compose en `Development` par défaut, SonarCloud conditionnel | TLS et HSTS (Nginx ou ingress), gestionnaire de secrets, rôle de migration `NOSUPERUSER`, sauvegardes et PRA, logs et traces centralisés, manifeste de déploiement (K8s / PaaS) | `src/Janus.Web/nginx.conf`, `compose.yaml` (ou nouveau `deploy/`), `Program.cs:263` (traces), `scripts/` |
+| 1 | 🔴 Critique | **Pas de TLS ni de HSTS** : les jetons Bearer circulent en clair | `nginx.conf` écoute en HTTP (8080) ; compose en `Development` par défaut | Terminaison TLS 1.2/1.3 en amont (Nginx ou ingress), HSTS, certificats gérés hors dépôt |
+| 2 | 🟠 Élevé | **Isolation entre organisations uniquement applicative** : un `Where` oublié suffit à fuiter ; les routes d'administration voient toutes les organisations | `CardsEndpoints`, `WalletEndpoints`, `DashboardEndpoints` sans filtre d'organisation (cohérent avec un admin de plateforme unique) | Lot 5B (RLS, [ADR-007](adr/ADR-007-isolation-multi-organisation-rls.md)) **avant d'héberger plusieurs clients réels** |
+| 3 | 🟠 Élevé | **Administrateur unique et statique** : pas de nominativité (acteur toujours `ADMIN`), pas de rotation ni d'expiration | `JanusTokenAuthHandler` : `CreatePrincipal("ADMIN", …)` | Opérateurs en base (5B.2), puis OIDC |
+| 4 | 🟠 Élevé | **`janus_app` superutilisateur** dans l'image `postgres:18` : il peut désactiver les triggers | README §9.2, §16 risque 3 | Rôle propriétaire `NOSUPERUSER` en production ; documenter l'interaction avec la RLS (ADR-007 §3) |
+| 5 | 🟠 Élevé | **Audit modifiable par un superutilisateur** : les triggers couvrent l'erreur, pas la malveillance | README §16 risque 4 | Export continu vers un stockage non modifiable (WORM) ou un SIEM |
+| 6 | 🟡 Moyen | **Unicité globale de l'UID de carte** (`IX_Cards_Uid`) : deux organisations ne peuvent pas émettre le même UID ; `organization_mismatch` révèle l'existence d'une carte ailleurs | `TransitCardConfiguration`, `CardsEndpoints` (note « Note 5B » dans le code) | Trancher avant 5B.1 ; décision déjà prise : `409 card_uid_unavailable` générique |
+| 7 | 🟡 Moyen | **Un aller-retour serveur et un verrou par passage** : la borne est inutilisable sans réseau | Architecture de `POST /api/validations` | [ADR-006](adr/ADR-006-validation-autonome.md) (décisions 4a à 4e en attente) |
+| 8 | 🟡 Moyen | **Réconciliation du commit ambigu non testée sous coupure TCP réelle** | Test par injection d'exception (`Test09`) | `toxiproxy` ou `tc netem` |
+| 9 | 🟡 Moyen | **Aucune sauvegarde ni plan de reprise**, aucun test de charge | README §16 risque 7, §15.2 | Sauvegardes chiffrées, archivage WAL, restauration testée, tests k6 ou Locust |
+| 10 | 🟡 Moyen | **UID seul = identité clonable** | Cartes simulées | DESFire EV3 avec authentification AES et SAM (ADR-006 option A) |
+| 11 | 🟢 Faible | Compteur de conflits statique (faux en multi-instance) | `JanusMetrics` | Calculer depuis Prometheus ou la base |
+| 12 | 🟢 Faible | Fenêtre entre authentification d'une borne et sa transaction : une requête peut encore aboutir juste avant une révocation | Test `CON01` | Relire la borne sous verrou si nécessaire (coût sur le chemin critique) |
+| 13 | 🟢 Faible | Séries Prometheus historiques avec `terminal_id` jusqu'à expiration | README §16 risque 11 | Aucune |
 
----
+## 7. Tests et qualité
 
-## 9. Tableau « Vérifié / Écart avec le README »
+### 7.1 Suites (chiffres annoncés par le README, relevé du 27 novembre 2026, non relancés pour cette mise à jour)
 
-| Affirmation du README | Verdict | Détail et preuve |
+| Suite | Nature | Annoncé |
 |---|---|---|
-| Solde des cartes en millimes | ✅ Vérifié | `int BalanceMillimes` (`Models.cs:10`), CHECK ≥ 0 (`Models.cs:88`, migration `20261016182125`) |
-| Recharge admin auditée | ⚠️ **Partiel** | Auditée ✅ (`Program.cs:888-899`), mais ce n'est **pas une recharge** : c'est une affectation absolue (`Program.cs:881`), sans écriture de ledger |
-| Débit par validation | ✅ Vérifié | `Program.cs:1101-1112`, sous `FOR UPDATE` (ligne 1073) |
-| Idempotence (TerminalId, EventId) | ✅ Vérifié | Index uniques (`Models.cs:92,102`), hash (`Program.cs:1002-1003`), 409 (`Program.cs:1011-1021`) |
-| Refus CARD_REVOKED / INSUFFICIENT_FUNDS | ✅ Vérifié | `Program.cs:1080-1099` ; plus UNKNOWN_CARD et PASSBACK_VIOLATION |
-| Anti-passback 30 s | ✅ Vérifié | `Program.cs:996-999, 1085-1092`. Portée : **même borne**, validations acceptées seulement |
-| Prometheus / Grafana | ✅ Vérifié | `JanusMetrics.cs`, `prometheus.yml` (secret bearer), dashboard provisionné |
-| ≈ 231 tests | ✅ Compté / ⏸️ non exécuté | 72 + 41 + 118 = 231 ; les résultats « PASS » n'ont pas été reproduits ici |
-| « Tarif 1500 par défaut ; sinon échec immédiat au démarrage » (README §1.3 et tableau des variables) | ❌ **Écart** | La valeur 1500 n'existe **que dans `compose.yaml:69`**. Si la clé manque, l'API démarre et chaque validation renvoie une **500** `invalid_fare_configuration` (`Program.cs:281-283, 990-992`) |
-| Rate limiting et en-têtes testés par `test_api.py` `test_31` à `test_37` (README §5, lignes 247 et 251) | ❌ **Écart** | `test_api.py` ne contient que `test_1` à `test_31`, plus 10 tests nommés. `test_31` porte sur les en-têtes Nginx ; `test_32` à `test_37` n'existent pas |
-| « Commits des lots 1 à 2C.1 non poussés », référence `849650e` (README en-tête et §16) | ❌ **Obsolète** | `main` = `origin/main` = `3edefe4` (deux commits après `849650e`) |
-| Pipeline ExceptionHandler → … → Authorization | ✅ Vérifié | `Program.cs:356-388` |
-| 6 politiques, 3 rôles | ✅ Vérifié | `Program.cs:251-257`, `JanusTokenAuthHandler.cs` |
-| Moindre privilège `janus_runtime` | ✅ Vérifié | `PostgresLeastPrivilegeProvisioner.cs:256-293` |
-| Migrateur isolé `db-migrator` | ✅ Vérifié | `compose.yaml:31-55`, `Program.cs:395-503` |
-| HTTP uniquement, pas de TLS | ✅ Vérifié (limite assumée) | `nginx.conf` écoute en HTTP sur 8080 |
+| `tests/Janus.Domain.Tests` | Unitaires, sans base | 85 |
+| `tests/Janus.Api.Tests` | Intégration sur PostgreSQL réel, concurrence, privilèges, RBAC | 127 |
+| `src/Janus.Web` | Unitaires Angular (Karma, Chrome sans interface) | 126 |
+| `tests/test_api.py` | Boîte noire HTTP sur la pile compose | 41 |
+| `simulator/demo_scenario.py`, `tests/verify_metrics.py` | Scénario de bout en bout ; vérification Prometheus (dont cardinalité) | — |
 
----
+Les suites .NET d'intégration doivent tourner sur une **base jetable**, jamais sur la base de développement (procédure dans `CLAUDE.md`).
 
-## 10. Top 10 des risques (classés par gravité)
+### 7.2 Couverture des flux critiques
 
-| # | Gravité | Risque | Preuve | Remédiation proposée |
-|---|---|---|---|---|
-| 1 | 🔴 Critique | **Perte de mise à jour financière** : l'admin envoie un solde absolu calculé à partir d'une lecture périmée, ce qui annule les débits intervenus entre-temps (création d'argent). La révocation est aussi concernée | `Program.cs:881`, `cards.component.ts:367,396-430`, `Models.cs:48` | Opération de **crédit delta** idempotente + changement de statut séparé ; ou `expectedBalance` / version (concurrence optimiste) |
-| 2 | 🔴 Critique | **Ledger incomplet** : les crédits sont absents de `FareTransactions`, donc pas de réconciliation comptable ni de preuve financière | `Program.cs:872-899` | Ledger en partie double (type CREDIT/DEBIT), invariant solde = Σ mouvements |
-| 3 | 🟠 Élevée | **Identités et périmètre codés en dur** : 2 terminaux, 1 admin, pas d'organisation, `eventType` figé. Bloque la vision | `JanusTokenAuthHandler.cs:74-104`, `Program.cs:978` | Terminaux et opérateurs en base, `OrganizationId`, idempotence par organisation |
-| 4 | 🟠 Élevée | **Jetons Bearer statiques en HTTP clair** : pas d'expiration, de rotation, ni de TLS | `JanusTokenAuthHandler.cs:69-104`, `nginx.conf` | TLS et HSTS ; JWT / OIDC (admins), mTLS ou jetons par terminal révocables |
-| 5 | 🟠 Élevée | **Rôle de migration superutilisateur** : il peut contourner l'immuabilité de l'audit | `compose.yaml:8` (POSTGRES_USER), README §16 | Rôle propriétaire NOSUPERUSER distinct ; export de l'audit vers un puits WORM |
-| 6 | 🟡 Moyenne | **Tarif manquant = service dégradé silencieux** (500 sur chaque validation), contraire au README | `Program.cs:281-283, 990-992` | Exiger la clé au démarrage (fail-fast) ; à terme, tarif par produit et par organisation |
-| 7 | 🟡 Moyenne | **Validation d'entrée incomplète** : `label` > 120 ou `reason` > 256 donnent une 500 ; uid non borné sur `GET /api/cards/{uid}` ; `occurredAt` libre | `Program.cs:698, 868-878, 963-964` | Validateurs explicites qui renvoient 400 |
-| 8 | 🟡 Moyenne | **Agrégats financiers exposés aux terminaux** (masse monétaire, total débité) | `Program.cs:255, 663-695` | Restreindre `DashboardRead` aux admins ou filtrer la réponse selon le rôle |
-| 9 | 🟡 Moyenne | **Maintenabilité** : Program.cs monolithique ; SQL de GRANT en trois copies (oubli d'une table → 42501 en production) | `Program.cs`, `PostgresLeastPrivilegeProvisioner.cs`, script `.sh`, migration `20261019215017` | Extraire endpoints et services ; une seule source SQL de privilèges |
-| 10 | 🟢 Faible | **État en mémoire et tests non isolés** : compteur de conflits `static` (faux en multi-instance) ; tests xUnit sur la base de dev sans nettoyage | `JanusMetrics.cs:78-83`, `FinancialConcurrencyTests.cs:33-45` | Persister ou ne s'appuyer que sur Prometheus ; base de test éphémère (Testcontainers) |
+| Flux | État |
+|---|---|
+| Débit nominal, solde insuffisant, révoquée, inconnue | ✅ |
+| Double débit concurrent, solde jamais négatif | ✅ |
+| Rejeu exact, conflit d'idempotence (dont en concurrence) | ✅ |
+| Commit ambigu | ⚠️ injection applicative seulement |
+| Crédit idempotent, invariant `SUM = solde`, immuabilité du ledger | ✅ |
+| Garde `expectedBalance`, `stale_balance` | ✅ |
+| Moindre privilège, triggers, gardes de production, migrateur | ✅ |
+| Isolation entre organisations, révocation, expiration, suspension | ✅ |
+| Perte de paquets réelle, charge soutenue, restauration de sauvegarde | ❌ |
+| Matériel RFID | ❌ simulé |
 
----
+### 7.3 Qualité statique
 
-*Fin du rapport. Toutes les références de ligne correspondent au commit `3edefe4`.*
+`TreatWarningsAsErrors` bloque tout avertissement du build. L'audit Roslyn complet (`AnalysisMode=All`) reste non bloquant, avec plusieurs centaines d'avertissements de convention connus. Dix points SonarCloud de la PR #32 sont à traiter dans le lot qualité suspendu : `CA1861` dans une migration déjà appliquée (à exclure par règle, ne pas modifier la migration), `CA1873` dans `DemoTerminalEnrollment`, `CA1822` sur `ValidationMetrics.RecordDebit`.
+
+## 8. Écart avec la cible produit
+
+| Élément | ✅ Existe | ⚠️ Partiel | ❌ Manque |
+|---|---|---|---|
+| **Multi-organisation** | Organisations, `OrganizationId` partout, bornes en base, isolation applicative, FK composites | Administrateur unique | RLS, opérateurs par organisation, suspension et réactivation, rotation de jeton, unicité d'UID à arbitrer |
+| **Porte-monnaie** | Solde en millimes, ledger, crédit idempotent, correction protégée | Une seule monnaie, un seul tarif | Créance hors ligne (ADR-006 §4a), remboursement, plafonds par organisation |
+| **Titres et produits** | — | — | Catalogue, carnets de trajets, validité temporelle, tarifs par ligne ou zone |
+| **Modules par secteur** | Transport | `eventType` figé | Accès (hôtel, campus), événementiel, paiement ; stratégie de décision enfichable |
+| **Administration web** | Cartes, audit, tableau de bord, simulateur | Jetons collés manuellement dans l'interface | Authentification réelle, gestion des organisations, des bornes et des opérateurs depuis l'interface |
+| **Cartes et lecteurs réels** | — | `cardUid` de 64 caractères | DESFire EV3, SAM, diversification des clés, preuve cryptographique |
+| **Hors ligne** | Fondations (`eventId` côté borne, idempotence, rafale de 60) | ADR-006 proposé | Endpoint de lot, listes signées, `Janus.Edge`, quarantaine ou créance |
+| **Production** | Gardes de démarrage, migrateur isolé, images non-root, Trivy, sondes | Compose en `Development` par défaut | TLS, gestionnaire de secrets, rôle `NOSUPERUSER`, sauvegardes, journaux et traces centralisés, manifeste de déploiement |
+
+## 9. Feuille de route recommandée
+
+L'ordre ci-dessous est **ma recommandation d'architecte**, à valider par le propriétaire ; l'ordre en vigueur aujourd'hui (ADR-006 en tête, 5B et lot qualité suspendus) est une décision de direction.
+
+1. **Trancher l'ADR-006** (décisions 4a à 4e). Recommandation : créance séparée (a3), allocation hors ligne bornée (e1), horloge recalée à chaque synchronisation. Tant que ce n'est pas tranché, le lot 6A est bloqué.
+2. **TLS et gestion des secrets** : prérequis de toute exposition hors machine locale, y compris pour les lots de bornes autonomes (les jetons circuleraient en clair sur le réseau des bornes).
+3. **Lot 5B (RLS, opérateurs)** avant d'accueillir un second client réel, et de préférence **avant** `Janus.Edge`, car les nouvelles tables (listes, anomalies) doivent naître sous RLS (ADR-007 §5). Trancher d'abord l'unicité de l'UID.
+4. **Lot 6A puis 6B** (serveur : lots d'événements, listes signées), puis **6C** (`Janus.Edge`) et **6D** (bout en bout, tableaux Grafana de fenêtre de risque).
+5. **Lot qualité** (points Sonar, exclusion des migrations, suppression des endpoints hérités, centralisation de la pagination, compteur de conflits).
+6. **Exploitation** : sauvegardes et restauration testée, tests de charge et de chaos réseau, export WORM de l'audit, rôle de migration `NOSUPERUSER`.
+7. **Matériel (6E)** : DESFire EV3 avec SAM, vérification des compteurs et MAC côté serveur.
+
+## 10. Dette technique et documentaire
+
+**Technique**
+- Pagination et lecture de paramètres dupliquées dans plusieurs handlers de `CardsEndpoints` et `WalletEndpoints`.
+- Endpoints hérités : `/api/demo/cards` (doublon de `/api/cards`), contrat d'audit double (`items` + `auditLogs`, `page/pageSize` + `limit/offset`).
+- Forme de la réponse de rejeu variable (solde et montant présents seulement dans le cas réconcilié).
+- La permission `demo:read` est attribuée à l'administrateur mais aucune politique ne l'utilise 🔎.
+- Raison `ACTIVE_CARD` pour un passage accepté : sémantique ambiguë, mais figée par contrat.
+- `SecurityPathHelper` n'énumère pas les routes d'organisations et de bornes (elles tombent dans `other`, ce qui garde la cardinalité bornée mais réduit la lisibilité).
+- Les listes `v_column_updates` (SQL du provisionneur et script shell) doivent rester identiques à la main.
+
+**Documentaire**
+- Le **README** reste la référence détaillée (plus de 800 lignes). Son statut des lots (5A fusionné, 5S) a été aligné par la PR #33 ; cette analyse n'ajoute que des liens vers les documents de `docs/`. Seul l'historique des lots P1 à P5 (§14.1) cite légitimement Angular 19.
+- Les ADR 001 à 005 et 007 sont **rétrospectifs** : ils reflètent le code et les décisions connus, mais certaines dates précises de décision n'ont pas été conservées.
+- Toute évolution de contrat d'API ou de règle métier doit être annoncée avant le code, puis consignée dans un ADR et dans le README (§17.2).

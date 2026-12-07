@@ -5,6 +5,7 @@
 **Documentation officielle de référence du projet d'ingénierie — État vérifié au 27 novembre 2026**
 
 - **Branche de référence :** `main` (Lots 1 à 5A et 5S intégrés ; PR #26 à #32 et #34 à #38, CI GitHub Actions verte sur `main`). Prochain lot : 6 (validation autonome des bornes, conception en cours) ; le lot 5B (Row-Level Security, opérateurs par organisation) est en pause.
+- **Documentation complémentaire :** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (architecture et raisons des choix), [`docs/REGLES_METIER.md`](docs/REGLES_METIER.md) (règles fonctionnelles), [`docs/ANALYSE_PROJET.md`](docs/ANALYSE_PROJET.md) (état, risques, feuille de route) et [`docs/adr/`](docs/adr/README.md) (décisions d'architecture 001 à 007).
 - **Jalons précédents :** Lot 2C.1 `849650e` (fin de la chaîne sécurité / résilience) ; `main` avant Lot 1 : `0bd75e6` (PR #25)
 - **Technologies principales :** ASP.NET Core 10 Minimal APIs (C# / `.NET 10.0`), Entity Framework Core 10.0.0, PostgreSQL 18, Angular 22.3 (TypeScript 6.0), Nginx 1.27 Alpine, OpenTelemetry 1.20, Prometheus v2.54.1, Grafana 11.2.0, Docker Compose, GitHub Actions, SonarCloud, Trivy v0.36.0.
 
