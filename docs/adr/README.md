@@ -1,0 +1,27 @@
+# Décisions d'architecture (ADR)
+
+Un ADR (*Architecture Decision Record*) consigne **une décision structurante, son contexte, les alternatives écartées et ses conséquences**. Il se lit avant de modifier la zone concernée.
+
+| ADR | Titre | Statut |
+|---|---|---|
+| [001](ADR-001-monolithe-modulaire-et-domaine-pur.md) | Monolithe modulaire et domaine pur | Accepté, implémenté (lots 4.1, 4.2) |
+| [002](ADR-002-ecritures-financieres-transactionnelles.md) | Écritures financières : verrou pessimiste, idempotence, réconciliation | Accepté, implémenté |
+| [003](ADR-003-journal-comptable-append-only.md) | Journal comptable append-only et recharge par crédit delta | Accepté, implémenté (lots 3B, 3D) |
+| [004](ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md) | Moindre privilège PostgreSQL, migrateur isolé, triggers | Accepté, implémenté (lots 2B à 2C.1, 4.2, 5A) |
+| [005](ADR-005-organisations-et-bornes-enrolees.md) | Organisations et bornes enrôlées en base | Accepté, implémenté (lot 5A) |
+| [006](ADR-006-validation-autonome.md) | Validation autonome des bornes et synchronisation différée | **Proposé**, en attente des décisions du propriétaire |
+| [007](ADR-007-isolation-multi-organisation-rls.md) | Isolation par Row-Level Security et opérateurs (lot 5B) | Décisions de principe prises, mise en œuvre **suspendue** |
+
+Les ADR 001 à 005 et 007 ont été rédigés **a posteriori** (décembre 2026) à partir du code, de l'historique des lots et des décisions du propriétaire ; ils documentent des choix réellement appliqués. L'ADR 006 a été écrit avant tout code. Le numéro 007 vient de l'ordre de rédaction, pas de l'ordre des décisions.
+
+## Convention
+
+- Un ADR n'est **jamais réécrit** pour changer d'avis : on en crée un nouveau qui remplace l'ancien (champ « Statut » mis à jour : *Remplacé par ADR-xxx*).
+- Format : contexte, décision, alternatives écartées, conséquences et limites.
+- Une décision de contrat d'API ou de règle métier est **annoncée avant le code** et consignée ici.
+
+## Documents liés
+
+- [ARCHITECTURE.md](../ARCHITECTURE.md) : structure technique et flux.
+- [REGLES_METIER.md](../REGLES_METIER.md) : règles fonctionnelles et leurs raisons.
+- [ANALYSE_PROJET.md](../ANALYSE_PROJET.md) : état du projet, risques, feuille de route.

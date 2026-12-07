@@ -1,0 +1,229 @@
+# JANUS — Architecture technique
+
+> **État :** `main` au commit `e301a0b` (lot 5S.3c, PR #38), décembre 2026.
+> **Public :** ingénieurs qui reprennent le projet, jury, futurs exploitants.
+> **Principe de lecture :** chaque choix est suivi de sa **raison**. Les décisions structurantes ont un ADR dans [`docs/adr/`](adr/README.md).
+> Les règles métier sont dans [REGLES_METIER.md](REGLES_METIER.md) ; l'état, les risques et la feuille de route dans [ANALYSE_PROJET.md](ANALYSE_PROJET.md).
+
+---
+
+## 1. Vue d'ensemble
+
+JANUS est une plateforme de cartes sans contact, d'accès et de paiement. Le premier module livré est la **billettique de transport** : une borne présente l'UID d'une carte, le serveur décide, débite le porte-monnaie et trace tout. Les bornes et les cartes sont **simulées** (scripts Python et simulateur Angular) ; DESFire EV3 est prévu.
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        T[Borne simulée<br/>Python / simulateur Angular]
+        A[Administrateur<br/>SPA Angular]
+        P[Prometheus]
+    end
+    subgraph Réseau frontend
+        W[Nginx + SPA<br/>:4280]
+    end
+    subgraph API["Janus.Api (ASP.NET Core 10)"]
+        MW[Pipeline : erreurs, routage, en-têtes proxy,<br/>authentification, limitation de débit, autorisation]
+        F[Features : Validations, Wallet, Cards, Terminals,<br/>Organizations, Dashboard, Simulator, Health]
+        R[FinancialTransactionRunner]
+        D[Janus.Domain<br/>règles pures]
+    end
+    subgraph Réseau backend
+        PG[(PostgreSQL 18)]
+        M[db-migrator<br/>one-shot, rôle janus_app]
+    end
+    T -->|Bearer jeton de borne| API
+    A --> W --> API
+    P -->|Bearer dédié| API
+    MW --> F --> R --> PG
+    F --> D
+    M -->|DDL + droits| PG
+    API -->|DML minimal, rôle janus_runtime| PG
+```
+
+## 2. Pile technique et raisons
+
+| Composant | Choix | Raison |
+|---|---|---|
+| Backend | ASP.NET Core 10, Minimal APIs, C# | Performances, typage fort, un seul langage pour le domaine, l'API et la future borne `Janus.Edge`. |
+| ORM | EF Core 10 + Npgsql | Migrations versionnées ; le SQL brut reste possible pour les verrous (`FOR UPDATE`) et les triggers. |
+| Base | PostgreSQL 18 | Transactions, verrous de ligne, contraintes `CHECK`, triggers, droits par colonne et RLS (prévue) : la base porte une partie des garanties. |
+| Front | Angular 22.3, TypeScript 6, builders `@angular/build` | Composants standalone ; le bundler a quitté webpack au lot 5S.2 pour réduire la surface de dépendances vulnérables. |
+| Observabilité | OpenTelemetry, Prometheus v2.54.1, Grafana 11.2.0 | Standard ouvert ; métriques à cardinalité bornée. |
+| Conteneurs | Docker Compose, images non-root, `init: true` | Reproductibilité ; PID 1 correct pour les signaux. |
+| CI | GitHub Actions, Trivy, SonarCloud | Voir §10. |
+
+## 3. Organisation du code
+
+```text
+src/
+├── Janus.Domain/            # Règles métier pures, aucune dépendance d'infrastructure
+│   ├── Cards/               # TransitCard (Debit/Credit), CardStatus, CardOrganizationPolicy, CardAuditLog
+│   ├── Wallet/              # CreditPolicy, WalletLedgerEntry, LedgerEntryTypes, LedgerIdempotencyKeys, FareTransaction
+│   ├── Validations/         # ValidationPolicy, ValidationPayloadFingerprint, ValidationEvent, ValidationReasons
+│   ├── Organizations/       # Organization, OrganizationCodes, OrganizationDefaults (DEMO-TRANSIT, Id 1)
+│   ├── Terminals/           # Terminal, TerminalToken, TerminalAccessPolicy, TerminalTokenLifetime, audit
+│   └── JanusSchemaLimits.cs # Longueurs maximales partagées entre persistance et validation d'entrée
+├── Janus.Api/
+│   ├── Program.cs           # Racine de composition (44 lignes)
+│   ├── Features/<Nom>/      # Endpoints + contrats, un dossier par fonctionnalité
+│   ├── Infrastructure/      # Persistence (DbContext, runner, migrations, seed), ErrorHandling
+│   ├── Security/            # Auth des jetons, politiques, limitation de débit, provisionneur PostgreSQL
+│   ├── Configuration/       # Lecture bornée de la configuration, validation fail-fast au démarrage
+│   ├── Observability/       # JanusMetrics, export Prometheus authentifié
+│   └── Migrations/          # 8 migrations EF Core
+└── Janus.Web/               # SPA Angular : dashboard, cartes, audit, simulateur de borne
+tests/                       # Janus.Domain.Tests, Janus.Api.Tests (PostgreSQL réel), test_api.py, verify_metrics.py
+simulator/                   # janus_simulator.py, demo_scenario.py (scénario de bout en bout)
+monitoring/                  # Prometheus, Grafana (dashboard provisionné)
+scripts/                     # init-postgres-least-privilege.sh
+```
+
+**Règle de dépendance :** `Janus.Domain` ne référence rien ; `Janus.Api` référence `Janus.Domain` ; `Janus.Web` ne parle à l'API que par HTTP. Raison : le domaine doit pouvoir être exécuté ailleurs (tests sans base, et demain la borne autonome). Voir [ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md).
+
+## 4. Pipeline HTTP
+
+Ordre strict (modifié uniquement avec un test) : **gestionnaire d'exceptions → routage → en-têtes de proxy → authentification → limitation de débit → autorisation**.
+
+- **Gestionnaire d'exceptions :** toute exception non gérée donne un 500 JSON générique avec `traceId`, jamais de pile ni de chaîne de connexion.
+- **En-têtes de proxy (`X-Forwarded-*`) :** activés seulement si des proxies de confiance sont configurés (`ReverseProxy:TrustedProxies/TrustedNetworks`), avec `ForwardLimit = 1`. Raison : empêcher un client d'usurper son IP pour contourner la limitation de débit. Nginx écrase `X-Forwarded-For` avec `$remote_addr`.
+- **Authentification avant limitation de débit :** les limiteurs sont partitionnés **par identité authentifiée**. Les requêtes anonymes partagent un quota par IP.
+- **Limitation de débit :**
+
+| Politique | Partition | Défaut |
+|---|---|---|
+| Globale (anonyme) | IP | 30 req/s, fenêtre glissante |
+| `ValidationsPolicy` | borne | seau de jetons : 30 req/s, rafale de 60 (absorbe la reprise d'un tampon hors ligne) |
+| `AdminPolicy` | identité admin | 15 req/s |
+| `CardsReadPolicy` | identité | 60 req/s |
+
+Les valeurs se règlent par configuration. Le rejet est un 429 JSON `rate_limit_exceeded`.
+
+## 5. Authentification et autorisation
+
+| Identité | Mécanisme | Droits |
+|---|---|---|
+| **Borne** | Jeton opaque `jt_…` recherché par son **empreinte SHA-256** dans `Terminals`, sans cache. Contrôle de révocation, d'expiration et de suspension d'organisation. | rôle `Terminal` : `validations:create`, `cards:read`. Le principal porte `OrganizationId` et le code de la borne. |
+| **Administrateur de plateforme** | Jeton statique de configuration, comparé en **temps constant** (`CryptographicOperations.FixedTimeEquals`). | rôle `Admin` : `cards:admin`, `cards:read`, `audit:read`, `metrics:scrape`, `dashboard:read`. |
+| **Collecteur Prometheus** | Jeton statique dédié. | `metrics:scrape` uniquement. |
+
+Politiques : `TerminalOnly`, `AdminOnly`, `CardsRead`, `DashboardRead` (Admin), `AuditRead` (Admin), `MetricsScrape`. La synthèse financière (`/api/dashboard/summary`) est réservée aux administrateurs : **les bornes ne voient jamais de soldes ni d'agrégats financiers** (lot 3C).
+
+Les échecs d'authentification et d'autorisation incrémentent des métriques à raisons bornées et sont journalisés en Warning, sans secret. Les messages 401/403 sont des JSON contextualisés.
+
+**Pourquoi deux mécanismes ?** Les bornes sont nombreuses, enrôlées dynamiquement et doivent se révoquer instantanément : elles vivent en base. L'administrateur et le collecteur sont des identités de plateforme, peu nombreuses : un secret de configuration suffit **pour l'instant** ; le remplacement par des opérateurs nominatifs est le lot 5B ([ADR-007](adr/ADR-007-isolation-multi-organisation-rls.md)).
+
+## 6. Modèle de données
+
+```mermaid
+erDiagram
+    Organizations ||--o{ Cards : "OrganizationId"
+    Organizations ||--o{ Terminals : "OrganizationId"
+    Cards ||--o{ FareTransactions : "(CardId, OrganizationId) FK composite"
+    Cards ||--o{ WalletLedgerEntries : "(CardId, OrganizationId) FK composite"
+    Cards ||..o{ CardAuditLogs : "CardUid logique"
+    Cards ||..o{ Validations : "CardUid logique"
+    Terminals ||..o{ Validations : "TerminalId = Code (logique)"
+    Terminals ||--o{ TerminalAuditLogs : "TerminalId"
+```
+
+| Table | Rôle | Garanties en base |
+|---|---|---|
+| `Organizations` | Clients de la plateforme | `CK_Organizations_Code` (format), statut 0/1 |
+| `Cards` | Carte et **solde courant** | `Uid` unique, `CK_Cards_BalanceMillimes_NonNegative`, clé alternative `(Id, OrganizationId)`, trigger d'identité immuable |
+| `Validations` | Chaque passage (accepté ou rejeté) | **Unique `(TerminalId, EventId)`** ; index `(TerminalId, CardUid, Decision, ReceivedAt)` pour l'anti-passback |
+| `FareTransactions` | Registre des débits de validation | Unique `(TerminalId, EventId)`, FK composite vers la carte |
+| `WalletLedgerEntries` | **Journal comptable unique, append-only** | Unique `IdempotencyKey`, montant non nul, solde après ≥ 0, type fermé, FK composite, triggers |
+| `CardAuditLogs` | Audit administratif des cartes | Append-only (triggers) |
+| `Terminals` | Bornes enrôlées (empreinte du jeton, jamais le jeton) | `Code` et `TokenHash` uniques, formats vérifiés, cohérence de révocation, identité immuable, jamais supprimée |
+| `TerminalAuditLogs` | Audit des bornes | Append-only (triggers) |
+
+**Décisions de modélisation**
+
+- **Montants en millimes entiers (`int`/`long`), jamais de flottant ni de décimal.** Raison : exactitude des sommes, pas d'arrondi ; 1 TND = 1 000 millimes. Plafond `int.MaxValue` contrôlé à chaque crédit.
+- **Pas de clé étrangère de `Validations` vers `Cards`** : la validation d'une carte inconnue doit pouvoir être enregistrée (`UNKNOWN_CARD`) sans carte.
+- **Statuts stockés en entier** avec `CHECK` pour les tables récentes (`Terminals`, `Organizations`).
+- **`Validations.ReceivedAt`** (horloge serveur) est la référence de l'anti-passback ; `OccurredAt` (déclaré par la borne) est informatif.
+
+## 7. Cycle de vie du schéma et des droits
+
+1. `db` démarre ; `scripts/init-postgres-least-privilege.sh` crée le rôle runtime à la première initialisation.
+2. `db-migrator` (rôle `janus_app`) applique les migrations sous verrou consultatif, puis ré-applique de façon idempotente les triggers et les droits (`PostgresLeastPrivilegeProvisioner`), puis termine (code 0 ou 1).
+3. `api` ne démarre qu'après le succès du migrateur et se connecte avec `janus_runtime`.
+
+Détails et raisons : [ADR-004](adr/ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md).
+
+**Les huit migrations** : `InitialCreate`, `AddFareTransactionsAndBalance`, `AddCardAuditLogs`, `AddAntiPassbackIndexOnValidations`, `AddCheckConstraintBalanceNonNegative`, `AddCardAuditLogsProtectionTrigger`, `AddWalletLedger` (reprise des soldes en `OPENING_BALANCE`), `AddOrganizationsAndTerminals` (organisation de reprise, `OrganizationId` partout sans `UPDATE`, FK composites, triggers).
+
+## 8. Flux principaux
+
+### 8.1 Validation d'un passage
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Borne
+    participant MW as Pipeline
+    participant V as ValidationEndpoints
+    participant R as FinancialTransactionRunner
+    participant PG as PostgreSQL
+
+    B->>MW: POST /api/validations (Bearer jt_…)
+    MW->>PG: empreinte du jeton → borne, organisation, statut
+    MW->>MW: limitation de débit (par borne), autorisation
+    MW->>V: requête
+    V->>V: forme (eventId, cardUid, eventType), tarif, UID normalisé, empreinte SHA-256
+    V->>R: FinancialOperation
+    R->>PG: pré-contrôle idempotence (TerminalId, EventId)
+    alt déjà connu
+        R-->>B: 200 duplicate=true (même empreinte) ou 409
+    else nouveau
+        R->>PG: BEGIN + lock_timeout/statement_timeout
+        R->>PG: SELECT carte WHERE Uid ET OrganizationId FOR UPDATE
+        R->>PG: anti-passback (validation acceptée récente, même borne)
+        R->>R: ValidationPolicy.Decide
+        opt accepté
+            R->>PG: carte.Debit + FareTransactions + WalletLedgerEntries (fare:…)
+        end
+        R->>PG: INSERT Validations (toujours) puis COMMIT
+        R-->>B: 200 {decision, reason, balanceMillimes, amountDebited}
+    end
+```
+
+Une carte d'une autre organisation est traitée comme inconnue. En cas d'échec autour du `COMMIT`, voir la réconciliation ([ADR-002](adr/ADR-002-ecritures-financieres-transactionnelles.md) §2.3).
+
+### 8.2 Recharge
+
+`POST /api/cards/{uid}/credits` : crédit delta idempotent par `operationId`, écrit carte + ledger + audit dans une transaction ([ADR-003](adr/ADR-003-journal-comptable-append-only.md)).
+
+### 8.3 Enrôlement et révocation d'une borne
+
+`POST /api/organizations/{code}/terminals` génère le jeton, écrit l'empreinte, l'audit et renvoie le jeton **une seule fois**. `POST /api/terminals/{code}/revocation` verrouille la ligne, révoque et audite, avec un motif obligatoire ([ADR-005](adr/ADR-005-organisations-et-bornes-enrolees.md)).
+
+## 9. Observabilité
+
+Métriques OpenTelemetry exposées sur `/metrics` (jeton dédié) et collectées toutes les 2 s :
+
+| Métrique | Labels | Usage |
+|---|---|---|
+| `janus_validations_total` | `decision`, `reason`, `duplicate` | Volume et motifs de refus |
+| `janus_validation_duration_seconds` | `decision` | Latence |
+| `janus_fare_amount_millimes_total` | aucun | Recettes |
+| `janus_security_auth_failures_total` | `endpoint` normalisé, `reason` | Attaques et jetons invalides |
+| `janus_security_authz_denials_total` | `endpoint`, `policy` | Accès refusés |
+| `janus_db_transaction_events_total` | `operation`, `outcome` | Conflits, retries, commits ambigus récupérés |
+
+**Cardinalité bornée :** jamais d'UID de carte, d'`eventId`, d'`operationId` ni de code de borne en label (le nombre de bornes n'est plus borné depuis le lot 5A). `SecurityPathHelper` ramène tout chemin à une liste fermée, et `tests/verify_metrics.py` vérifie l'absence de ces labels. Le suivi par borne se fait en SQL.
+
+Le compteur `conflictValidations` du tableau de bord est **statique en mémoire** (faux en multi-instance, remis à zéro au redémarrage) : dette connue, la source fiable est la métrique Prometheus.
+
+Sondes : `/health` (sans dépendance), `/health/live`, `/health/ready` (connexion à PostgreSQL, timeout de 2 s).
+
+## 10. Déploiement local et CI
+
+**Compose (6 services, 2 réseaux)** : `db`, `db-migrator`, `api`, `web`, `prometheus`, `grafana`. Réseaux `backend_net` (base) et `frontend_net`. Ports exposés sur `127.0.0.1` sauf le web (`:4280`). Limites CPU et mémoire par service. Le jeton de Prometheus passe par un secret Docker (`bearer_token_file`).
+
+**CI (`.github/workflows/ci.yml`, 5 jobs)** : 1. build .NET Release et tests de domaine ; 2. tests Angular (Chrome sans interface) et build de production ; 3. intégration (pile compose isolée, `dotnet test`, `test_api.py`, `demo_scenario.py`, `verify_metrics.py`) ; 4. Trivy sur les deux images (bloque sur les failles CRITICAL corrigeables) ; 5. SonarCloud (ignoré si le jeton est absent). Actions épinglées par SHA.
+
+## 11. Limites techniques actuelles
+
+Voir le détail et les priorités dans [ANALYSE_PROJET.md](ANALYSE_PROJET.md) §6. En résumé : pas de TLS, administrateur unique et statique, rôle de migration superutilisateur dans l'image locale, isolation applicative seulement (pas de RLS), cartes et lecteurs simulés, un aller-retour serveur par passage.
