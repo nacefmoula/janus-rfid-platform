@@ -11,6 +11,7 @@ Un ADR (*Architecture Decision Record*) consigne **une décision structurante, s
 | [005](ADR-005-organisations-et-bornes-enrolees.md) | Organisations et bornes enrôlées en base | Accepté, implémenté (lot 5A) |
 | [006](ADR-006-validation-autonome.md) | Validation autonome des bornes et synchronisation différée | **Proposé**, en attente des décisions du propriétaire |
 | [007](ADR-007-isolation-multi-organisation-rls.md) | Isolation par Row-Level Security et opérateurs (lot 5B) | Décisions de principe prises, mise en œuvre **suspendue** |
+| [008](ADR-008-contrats-de-pagination-uniques.md) | Un seul contrat par liste : suppression de `/api/demo/cards` et du contrat d'audit historique | Proposé (lot qualité) |
 
 Les ADR 001 à 005 et 007 ont été rédigés **a posteriori** (décembre 2026) à partir du code, de l'historique des lots et des décisions du propriétaire ; ils documentent des choix réellement appliqués. L'ADR 006 a été écrit avant tout code. Le numéro 007 vient de l'ordre de rédaction, pas de l'ordre des décisions.
 

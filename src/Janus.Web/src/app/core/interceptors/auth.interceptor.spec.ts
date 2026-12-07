@@ -35,13 +35,13 @@ describe('authInterceptor', () => {
     reqHealth.flush({});
   });
 
-  it('devrait injecter le Bearer token admin sur /api/demo/cards si présent en rôle ADMIN', () => {
+  it('devrait injecter le Bearer token admin sur /api/cards si présent en rôle ADMIN', () => {
     session.setAdminToken('mon-token-admin-demo');
 
-    httpClient.get('/api/demo/cards').subscribe();
-    const reqDemo = httpMock.expectOne('/api/demo/cards');
-    expect(reqDemo.request.headers.get('Authorization')).toBe('Bearer mon-token-admin-demo');
-    reqDemo.flush([]);
+    httpClient.get('/api/cards').subscribe();
+    const reqInventory = httpMock.expectOne('/api/cards');
+    expect(reqInventory.request.headers.get('Authorization')).toBe('Bearer mon-token-admin-demo');
+    reqInventory.flush([]);
   });
 
   it('devrait injecter le Bearer token de borne sur /api/validations si présent en mémoire', () => {
@@ -108,8 +108,8 @@ describe('authInterceptor', () => {
     expect(reqDash.request.headers.has('Authorization')).toBeFalse();
     reqDash.flush({});
 
-    httpClient.get('/api/demo/cards').subscribe();
-    const reqAdmin = httpMock.expectOne('/api/demo/cards');
+    httpClient.get('/api/cards').subscribe();
+    const reqAdmin = httpMock.expectOne('/api/cards');
     expect(reqAdmin.request.headers.has('Authorization')).toBeFalse();
     reqAdmin.flush({});
 
@@ -131,8 +131,8 @@ describe('authInterceptor', () => {
     expect(reqDash.request.headers.get('Authorization')).toBe('Bearer token-borne-uniquement');
     reqDash.flush({});
 
-    httpClient.get('/api/demo/cards').subscribe();
-    const reqCards = httpMock.expectOne('/api/demo/cards');
+    httpClient.get('/api/cards').subscribe();
+    const reqCards = httpMock.expectOne('/api/cards');
     expect(reqCards.request.headers.get('Authorization')).toBe('Bearer token-borne-uniquement');
     reqCards.flush({});
 
@@ -154,8 +154,8 @@ describe('authInterceptor', () => {
     expect(reqVal.request.headers.get('Authorization')).toBe('Bearer token-admin-uniquement');
     reqVal.flush({});
 
-    httpClient.get('/api/demo/cards').subscribe();
-    const reqCards = httpMock.expectOne('/api/demo/cards');
+    httpClient.get('/api/cards').subscribe();
+    const reqCards = httpMock.expectOne('/api/cards');
     expect(reqCards.request.headers.get('Authorization')).toBe('Bearer token-admin-uniquement');
     reqCards.flush({});
   });

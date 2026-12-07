@@ -192,7 +192,7 @@ Les suites .NET d'intégration doivent tourner sur une **base jetable**, jamais 
 
 ### 7.3 Qualité statique
 
-`TreatWarningsAsErrors` bloque tout avertissement du build. L'audit Roslyn complet (`AnalysisMode=All`) reste non bloquant, avec plusieurs centaines d'avertissements de convention connus. Dix points SonarCloud de la PR #32 sont à traiter dans le lot qualité suspendu : `CA1861` dans une migration déjà appliquée (à exclure par règle, ne pas modifier la migration), `CA1873` dans `DemoTerminalEnrollment`, `CA1822` sur `ValidationMetrics.RecordDebit`.
+`TreatWarningsAsErrors` bloque tout avertissement du build. L'audit Roslyn complet (`AnalysisMode=All`) reste non bloquant, avec plusieurs centaines d'avertissements de convention connus. Les points SonarCloud de la PR #32 sont traités par le lot qualité : migrations déclarées code généré et exclues de l'analyse (la migration n'est pas modifiée), journalisation de `DemoTerminalEnrollment` passée en `[LoggerMessage]` (`CA1873`, `S6667`), `ValidationMetrics.RecordDebit` statique (`CA1822`), boucles simplifiées (`S3267`), ternaire imbriqué extrait (`S3358`), blocs vides et variables inutilisées des tests (`S108`, `S1481`). Reste volontairement `CA1862` sur la recherche de `GET /api/cards` : `ToUpper().Contains` est traduit en SQL par EF Core, la surcharge avec `StringComparison` ne l'est pas.
 
 ## 8. Écart avec la cible produit
 
@@ -215,15 +215,13 @@ L'ordre ci-dessous est **ma recommandation d'architecte**, à valider par le pro
 2. **TLS et gestion des secrets** : prérequis de toute exposition hors machine locale, y compris pour les lots de bornes autonomes (les jetons circuleraient en clair sur le réseau des bornes).
 3. **Lot 5B (RLS, opérateurs)** avant d'accueillir un second client réel, et de préférence **avant** `Janus.Edge`, car les nouvelles tables (listes, anomalies) doivent naître sous RLS (ADR-007 §5). Trancher d'abord l'unicité de l'UID.
 4. **Lot 6A puis 6B** (serveur : lots d'événements, listes signées), puis **6C** (`Janus.Edge`) et **6D** (bout en bout, tableaux Grafana de fenêtre de risque).
-5. **Lot qualité** (points Sonar, exclusion des migrations, suppression des endpoints hérités, centralisation de la pagination, compteur de conflits).
+5. **Lot qualité** : points Sonar, exclusion des migrations, suppression des endpoints hérités et centralisation de la pagination faits ([ADR-008](adr/ADR-008-contrats-de-pagination-uniques.md)) ; reste le compteur de conflits.
 6. **Exploitation** : sauvegardes et restauration testée, tests de charge et de chaos réseau, export WORM de l'audit, rôle de migration `NOSUPERUSER`.
 7. **Matériel (6E)** : DESFire EV3 avec SAM, vérification des compteurs et MAC côté serveur.
 
 ## 10. Dette technique et documentaire
 
 **Technique**
-- Pagination et lecture de paramètres dupliquées dans plusieurs handlers de `CardsEndpoints` et `WalletEndpoints`.
-- Endpoints hérités : `/api/demo/cards` (doublon de `/api/cards`), contrat d'audit double (`items` + `auditLogs`, `page/pageSize` + `limit/offset`).
 - Forme de la réponse de rejeu variable (solde et montant présents seulement dans le cas réconcilié).
 - La permission `demo:read` est attribuée à l'administrateur mais aucune politique ne l'utilise 🔎.
 - Raison `ACTIVE_CARD` pour un passage accepté : sémantique ambiguë, mais figée par contrat.

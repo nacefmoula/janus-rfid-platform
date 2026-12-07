@@ -27,7 +27,7 @@ describe('DashboardComponent', () => {
   };
 
   beforeEach(async () => {
-    apiSpy = jasmine.createSpyObj('JanusApiService', ['getHealth', 'getDemoCards', 'getMetricsSummary']);
+    apiSpy = jasmine.createSpyObj('JanusApiService', ['getHealth', 'getCards', 'getMetricsSummary']);
     apiSpy.getHealth.and.returnValue(of({ status: 'healthy', service: 'janus-api' }));
     apiSpy.getMetricsSummary.and.returnValue(of(mockSummary));
 
@@ -51,7 +51,7 @@ describe('DashboardComponent', () => {
     expect(component).toBeTruthy();
     expect(apiSpy.getHealth).toHaveBeenCalled();
     expect(apiSpy.getMetricsSummary).not.toHaveBeenCalled();
-    expect(apiSpy.getDemoCards).not.toHaveBeenCalled();
+    expect(apiSpy.getCards).not.toHaveBeenCalled();
     expect(component.isLoading()).toBeFalse();
     expect(component.metrics()).toBeNull();
 
