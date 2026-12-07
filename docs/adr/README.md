@@ -9,9 +9,10 @@ Un ADR (*Architecture Decision Record*) consigne **une décision structurante, s
 | [003](ADR-003-journal-comptable-append-only.md) | Journal comptable append-only et recharge par crédit delta | Accepté, implémenté (lots 3B, 3D) |
 | [004](ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md) | Moindre privilège PostgreSQL, migrateur isolé, triggers | Accepté, implémenté (lots 2B à 2C.1, 4.2, 5A) |
 | [005](ADR-005-organisations-et-bornes-enrolees.md) | Organisations et bornes enrôlées en base | Accepté, implémenté (lot 5A) |
-| [006](ADR-006-validation-autonome.md) | Validation autonome des bornes et synchronisation différée | **Proposé**, en attente des décisions du propriétaire |
+| [006](ADR-006-validation-autonome.md) | Validation autonome des bornes et synchronisation différée | Remplacé en partie par l'ADR-009 (modèle, listes, décisions 4a à 4e) |
 | [007](ADR-007-isolation-multi-organisation-rls.md) | Isolation par Row-Level Security et opérateurs (lot 5B) | Décisions de principe prises, mise en œuvre **suspendue** |
 | [008](ADR-008-contrats-de-pagination-uniques.md) | Un seul contrat par liste : suppression de `/api/demo/cards` et du contrat d'audit historique | Proposé (lot qualité) |
+| [009](ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md) | Porte-monnaie hybride et actions de recharge (aligné sur le cahier des charges) | **Proposé** ; décision 4d à valider par le propriétaire |
 
 Les ADR 001 à 005 et 007 ont été rédigés **a posteriori** (décembre 2026) à partir du code, de l'historique des lots et des décisions du propriétaire ; ils documentent des choix réellement appliqués. L'ADR 006 a été écrit avant tout code. Le numéro 007 vient de l'ordre de rédaction, pas de l'ordre des décisions.
 
