@@ -1,0 +1,121 @@
+using Janus.Domain.Offline;
+using Janus.Domain.Validations;
+
+namespace Janus.Edge.Hardware;
+
+/// <summary>
+/// Journal local de la borne (DT §9.3) : chaque décision y est écrite avant le signal, et chaque
+/// écriture carte y est inscrite « en cours » avant la validation de la carte, puis confirmée.
+/// Implémentations : en mémoire (lot 6.0b), puis SQLite (lot 6C).
+/// </summary>
+public interface IEventJournal
+{
+    /// <summary>Inscrit un événement définitif (aucune écriture carte). Retourne sa séquence.</summary>
+    /// <exception cref="JournalUnavailableException">Journal indisponible.</exception>
+    long Append(EdgeJournalEntry entry);
+
+    /// <summary>Inscrit un événement « en cours », avant la validation de la carte. Retourne sa séquence.</summary>
+    /// <exception cref="JournalUnavailableException">Journal indisponible : la carte ne doit pas être écrite.</exception>
+    long Begin(EdgeJournalEntry entry);
+
+    /// <summary>Confirme un événement en cours avec la preuve de la carte.</summary>
+    /// <exception cref="JournalUnavailableException">Journal indisponible.</exception>
+    void Confirm(long sequence, CardTransactionProof proof);
+
+    /// <summary>Marque un événement en cours comme abandonné : la carte n'a pas été écrite.</summary>
+    /// <exception cref="JournalUnavailableException">Journal indisponible.</exception>
+    void Abort(long sequence, string reason);
+}
+
+/// <summary>Type d'un événement du journal.</summary>
+public enum EdgeJournalEventType
+{
+    /// <summary>Passage, accepté ou refusé.</summary>
+    Validation = 0,
+    /// <summary>Passage refusé, mais des actions de recharge ont été écrites sur la carte (correction 1 du propriétaire).</summary>
+    ActionApplied = 1,
+    /// <summary>Écriture carte abandonnée (carte retirée) : aucune valeur financière.</summary>
+    CardWriteAborted = 2
+}
+
+/// <summary>État d'un événement du journal.</summary>
+public enum EdgeJournalStatus
+{
+    /// <summary>Définitif, sans écriture carte.</summary>
+    Final = 0,
+    /// <summary>Écriture carte en cours : inscrit avant la validation de la carte.</summary>
+    InProgress = 1,
+    /// <summary>Écriture carte validée, preuve jointe.</summary>
+    Confirmed = 2,
+    /// <summary>Écriture carte abandonnée : la carte n'a pas changé.</summary>
+    Aborted = 3
+}
+
+/// <summary>
+/// Événement du journal, futur élément d'un lot remonté à la plateforme (ADR-009 §4.1).
+/// La séquence est attribuée par le journal.
+/// </summary>
+public sealed record EdgeJournalEntry
+{
+    /// <summary>Séquence monotone du calculateur, attribuée par le journal.</summary>
+    public long Sequence { get; init; }
+    /// <summary>Identifiant d'idempotence de l'événement vers la plateforme.</summary>
+    public required Guid EventId { get; init; }
+    /// <summary>Type d'événement.</summary>
+    public required EdgeJournalEventType EventType { get; init; }
+    /// <summary>État.</summary>
+    public required EdgeJournalStatus Status { get; init; }
+    /// <summary>Heure du passage selon le véhicule.</summary>
+    public required DateTimeOffset OccurredAt { get; init; }
+    /// <summary>Équipement.</summary>
+    public required string EquipmentId { get; init; }
+    /// <summary>UID de la carte (connu dès l'anticollision).</summary>
+    public required string CardUid { get; init; }
+    /// <summary>Décision.</summary>
+    public required ValidationDecision Decision { get; init; }
+    /// <summary>Raison de la décision.</summary>
+    public required string Reason { get; init; }
+    /// <summary>Usage.</summary>
+    public required PassageUsage Usage { get; init; }
+    /// <summary>Titre utilisé.</summary>
+    public int? ContractIndex { get; init; }
+    /// <summary>Tarif calculé.</summary>
+    public int? FareMillimes { get; init; }
+    /// <summary>Version de la grille appliquée.</summary>
+    public string? FareGridVersion { get; init; }
+    /// <summary>Montant débité.</summary>
+    public int DebitMillimes { get; init; }
+    /// <summary>Solde de la carte avant.</summary>
+    public int? WalletBeforeMillimes { get; init; }
+    /// <summary>Solde de la carte après (prévu tant que l'événement est en cours).</summary>
+    public int? WalletAfterMillimes { get; init; }
+    /// <summary>Numéros des actions appliquées.</summary>
+    public IReadOnlyList<long> AppliedActionNumbers { get; init; } = [];
+    /// <summary>Fichier 05 après le passage.</summary>
+    public long? AppliedActionNumber { get; init; }
+    /// <summary>Marqueurs, dont les anomalies (<see cref="OfflinePassageMarkers.FareNotFound"/>).</summary>
+    public OfflinePassageMarkers Markers { get; init; }
+    /// <summary>Version des listes appliquées.</summary>
+    public long ListVersion { get; init; }
+    /// <summary>Ligne de montée.</summary>
+    public required string LineId { get; init; }
+    /// <summary>Zone de montée.</summary>
+    public required string ZoneId { get; init; }
+    /// <summary>Origine de la zone.</summary>
+    public ZoneSource ZoneSource { get; init; }
+    /// <summary>Preuve de la carte, une fois l'écriture confirmée.</summary>
+    public CardTransactionProof? Proof { get; init; }
+    /// <summary>Raison de l'abandon de l'écriture carte.</summary>
+    public string? AbortReason { get; init; }
+}
+
+/// <summary>Journal indisponible (disque plein, base corrompue…).</summary>
+public sealed class JournalUnavailableException : Exception
+{
+    /// <summary>Crée l'exception.</summary>
+    public JournalUnavailableException() : base("The local event journal is unavailable.") { }
+    /// <summary>Crée l'exception avec un message.</summary>
+    public JournalUnavailableException(string message) : base(message) { }
+    /// <summary>Crée l'exception avec un message et une cause.</summary>
+    public JournalUnavailableException(string message, Exception innerException) : base(message, innerException) { }
+}

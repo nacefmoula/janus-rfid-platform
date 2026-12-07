@@ -2,9 +2,11 @@
   <Folder Name="/src/">
     <Project Path="src/Janus.Api/Janus.Api.csproj" />
     <Project Path="src/Janus.Domain/Janus.Domain.csproj" />
+    <Project Path="src/Janus.Edge.Core/Janus.Edge.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Janus.Api.Tests/Janus.Api.Tests.csproj" />
     <Project Path="tests/Janus.Domain.Tests/Janus.Domain.Tests.csproj" />
+    <Project Path="tests/Janus.Edge.Tests/Janus.Edge.Tests.csproj" />
   </Folder>
 </Solution>

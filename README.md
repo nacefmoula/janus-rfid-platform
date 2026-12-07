@@ -228,6 +228,7 @@ janus-rfid-platform/
 │   │   ├── Observability/                            # JanusMetrics (OpenTelemetry) et exposition /metrics
 │   │   ├── Migrations/                               # 8 migrations EF Core séquentielles + JanusDbContextModelSnapshot.cs
 │   │   └── Security/                                 # Auth Bearer, politiques (JanusPolicies), rate limiting, provisionnement PostgreSQL
+│   ├── Janus.Edge.Core/                              # Borne (lot 6.0b, ADR-009) : ports matériels, traitement d'un passage, carte DESFire virtuelle et SAM logiciel
 │   └── Janus.Web/                                    # Frontend Single Page Application Angular 22
 │       ├── .dockerignore                             # Exclusions Docker frontend
 │       ├── Dockerfile                                # Build multi-stage Node 22 Alpine (npm ci --ignore-scripts) -> Nginx 1.27 Alpine (USER nginx)
@@ -243,6 +244,7 @@ janus-rfid-platform/
     ├── test_api.py                                   # 41 tests d'intégration API boîte noire en Python (concurrence, RBAC, pagination, en-têtes)
     ├── verify_metrics.py                             # Vérificateur de collecte et de cardinalité des métriques dans Prometheus
     ├── Janus.Domain.Tests/                           # 145 tests unitaires du domaine (sans base de données, ~0,1 s)
+    ├── Janus.Edge.Tests/                             # 39 tests de la borne : vecteurs RFC 4493 et AN10922, carte et SAM simulés, passages
     └── Janus.Api.Tests/                              # Projet de tests xUnit .NET 10 (127 tests d'intégration sur PostgreSQL réel)
         ├── AntiPassbackTests.cs                      # Tests de la fenêtre Anti-Passback avec horloge simulée déterministe
         ├── FinancialConcurrencyTests.cs              # Tests de concurrence financière, réconciliation post-COMMIT (Test09), course 23505 (Test10) et lock_timeout (Test11)
@@ -678,6 +680,7 @@ Les résultats ci-dessous ont été **effectivement exécutés et observés le 2
 | :--- | :--- | :---: | :--- |
 | **Compilation Release** | `dotnet build JanusRfid.slnx -c Release` | **PASS** (`0 Warning(s)`, `0 Error(s)`, `TreatWarningsAsErrors`) | Compilation stricte .NET 10 de l'ensemble de la solution ; tout avertissement casse le build. |
 | **Tests unitaires du domaine (xUnit)** | `dotnet test tests/Janus.Domain.Tests -c Release` | **145 / 145 PASS** (`~0,1 s`, sans base de données) | Décision de validation (ordre normatif), règles de crédit, invariants `Debit`/`Credit`, formats contractuels d'idempotence (empreinte de référence recalculée indépendamment) ; Lot 5A : format et empreinte de référence des jetons de borne, règle d'accès (révocation, expiration à la borne, suspension), formats de codes, durée de validité, rattachement des cartes. Lot 6.0a : règle de décision hors ligne à 9 étapes de l'ADR-009 (authentification, opposition, expiration, anti-retour de 60 s lu sur la carte, actions de recharge consécutives et plafonnées, titre, correspondance de 60 min, porte-monnaie, solde insuffisant), bornes exactes des fenêtres et invariants des entrées (image de carte, listes, grille tarifaire complète). |
+| **Tests de la borne (xUnit, lot 6.0b)** | `dotnet test tests/Janus.Edge.Tests -c Release` | **39 / 39 PASS** (`~0,1 s`, sans base ni réseau) | Vecteurs officiels AES-CMAC (RFC 4493) et diversification de clés (NXP AN10922) ; carte DESFire virtuelle (authentification préalable, validation groupée tout ou rien, porte-monnaie jamais négatif ni au-dessus de sa limite, fichier 05 croissant, fichier 04 cyclique, sceau vérifié et falsifications refusées) ; SAM (carte clonée et SAM d'un autre émetteur refusés, SAM absent) ; traitement d'un passage (journal confirmé avant le signal, refus journalisé, action appliquée sur refus, carte retirée, journal indisponible avant écriture : carte jamais débitée, panne du journal après écriture, `FARE_NOT_FOUND`, deux bus déconnectés sans double dépense). |
 | **Tests d'intégration .NET 10 (xUnit, PostgreSQL réel)** | `dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj -c Release` | **127 / 127 PASS** (`0 Failed`, `0 Skipped`, `~20 s`, 4 exécutions consécutives) | Concurrence financière (`SELECT FOR UPDATE`), réconciliation post-COMMIT (`Test09`), course `23505` sur création de carte (`Test10`), `lock_timeout` `55P03` (`Test11`), Anti-Passback avec `SimulatedTimeProvider`, RBAC, pagination, moindre privilège PostgreSQL (`SEC_LOT2B*`), rejet des mots de passe dev en `Production` (`SEC_LOT2B1_11`, `SEC_LOT2C_13`) et code de sortie `1` de `MigrateOnly` sur erreur `28P01` (`SEC_LOT2C_15`). |
 | **Tests unitaires Frontend Angular 22 (Karma)** | `npm --prefix src/Janus.Web test -- --watch=false` | **125 / 125 PASS** (`~1,5 s`, local + CI) | Composants standalone (`Dashboard`, `Simulator`, `Cards`, `Audit`, `Sidebar`), intercepteurs HTTP (`auth`, `error`), `SessionService`, `ApiService` et `MillimesPipe`. |
 | **Tests d'intégration API E2E (Python)** | `python3 tests/test_api.py` | **41 / 41 PASS** (`~21 s`, CI GitHub Actions sur pile Docker isolée) | Tests boîte noire HTTP contre la pile Docker Compose : débits, rejeux idempotents, conflits `409`, courses concurrentes, Anti-Passback, RBAC, anti-BOLA (`test_24`), rate limiting (`429`), `X-Forwarded-For`, en-têtes de sécurité Nginx et masquage des exceptions `500`. |
@@ -705,14 +708,14 @@ Les résultats ci-dessous ont été **effectivement exécutés et observés le 2
 
 ```mermaid
 flowchart LR
-    J1["1. build-dotnet\n.NET 10 Release Build\n145 tests unitaires du domaine"] --> J3["3. integration-tests\nDocker Compose + Sondes\n127 xUnit intégration + 41 Python E2E\ndemo_scenario + verify_metrics"]
+    J1["1. build-dotnet\n.NET 10 Release Build\n145 tests du domaine\n39 tests de la borne"] --> J3["3. integration-tests\nDocker Compose + Sondes\n127 xUnit intégration + 41 Python E2E\ndemo_scenario + verify_metrics"]
     J2["2. test-and-build-frontend\nnpm ci --ignore-scripts\n125 tests Karma + LCOV\nBuild Angular production"] --> J3
     J3 --> J4["4. security-scan (Trivy)\nScan OS + libs (janus-api & janus-web)\nUpload SARIF GitHub Security\nGate bloquant sur CRITICAL corrigibles"]
     J1 --> J5["5. sonarcloud\nPostgres 18 service + init-postgres-least-privilege.sh\nCouverture OpenCover (.NET) + LCOV (Angular)\nQuality Gate SonarCloud (si SONAR_TOKEN présent)"]
     J2 --> J5
 ```
 
-1. **`build-dotnet` (`1. Build .NET 10 (Release)`) :** restaure les paquets NuGet, compile la solution en configuration `Release` (`TreatWarningsAsErrors`) et exécute les **145 tests unitaires du domaine** (`tests/Janus.Domain.Tests`, sans base de données).
+1. **`build-dotnet` (`1. Build .NET 10 (Release)`) :** restaure les paquets NuGet, compile la solution en configuration `Release` (`TreatWarningsAsErrors`) et exécute les **145 tests unitaires du domaine** (`tests/Janus.Domain.Tests`) puis les **39 tests de la borne** (`tests/Janus.Edge.Tests`), sans base de données.
 2. **`test-and-build-frontend` (`2. Frontend Angular (Tests & Build)`) :** installe les dépendances via `npm ci --ignore-scripts`, exécute les tests unitaires Karma sous Chrome Headless avec couverture LCOV, normalise les chemins `SF:src/Janus.Web/src/`, publie l'artefact `frontend-coverage` et compile le bundle de production Angular.
 3. **`integration-tests` (`3. Integration Tests & E2E Validation`) :** démarre la pile complète via `docker compose up --build -d` avec des comptes distincts (`janus_ci_user` pour la migration et `janus_runtime` pour l'exécution), attend `/health/ready`, Prometheus (`/-/healthy`), Grafana (`/api/health`) et le frontend (`:4280`), puis exécute séquentiellement :
    - `dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj --configuration Release` (127 tests d'intégration)
@@ -721,7 +724,7 @@ flowchart LR
    - `python3 tests/verify_metrics.py`
    avant de nettoyer l'environnement éphémère (`docker compose down -v`).
 4. **`security-scan` (`4. Container Security Scan (Trivy DevSecOps)`) :** construit les images `janus-api` et `janus-web`, génère et téléverse les rapports SARIF (`CRITICAL,HIGH`) vers l'onglet GitHub Security, et applique un **Quality Gate bloquant (`exit-code: '1'`)** sur toute vulnérabilité `CRITICAL` disposant d'un correctif (`ignore-unfixed: true`).
-5. **`sonarcloud` (`5. SonarCloud Code Analysis & Quality Gate`) :** démarre un service `postgres:18-alpine`, exécute `./scripts/init-postgres-least-privilege.sh` pour initialiser `janus_runtime`, collecte la couverture C# au format OpenCover (127 tests d'intégration + 145 tests du domaine), importe l'artefact LCOV Angular et évalue le Quality Gate SonarCloud (`sonar.qualitygate.wait=true`). Si le secret `SONAR_TOKEN` n'est pas défini sur le dépôt (par exemple sur un fork), le job émet un avertissement explicite et ignore les étapes SonarScanner sans faire échouer le pipeline.
+5. **`sonarcloud` (`5. SonarCloud Code Analysis & Quality Gate`) :** démarre un service `postgres:18-alpine`, exécute `./scripts/init-postgres-least-privilege.sh` pour initialiser `janus_runtime`, collecte la couverture C# au format OpenCover (127 tests d'intégration + 145 tests du domaine + 39 tests de la borne), importe l'artefact LCOV Angular et évalue le Quality Gate SonarCloud (`sonar.qualitygate.wait=true`). Si le secret `SONAR_TOKEN` n'est pas défini sur le dépôt (par exemple sur un fork), le job émet un avertissement explicite et ignore les étapes SonarScanner sans faire échouer le pipeline.
 
 ---
 
@@ -786,7 +789,7 @@ Avant toute qualification pour une exploitation réelle, les travaux suivants do
 4. **Rôle de migration non-superutilisateur en production (`PLANIFIÉ`) :** utiliser sur PostgreSQL de production un rôle propriétaire dédié `NOSUPERUSER` pour `db-migrator` au lieu du compte superutilisateur initial du conteneur.
 5. **Puits d'audit externe immuable WORM / SIEM et sauvegardes (`PLANIFIÉ`) :** diffuser en temps réel `CardAuditLogs` et `FareTransactions` vers un stockage WORM externe et automatiser les sauvegardes chiffrées (`pg_backrest` / WAL archiving) avec tests périodiques de restauration.
 6. **Tests de chaos réseau et de charge (`PLANIFIÉ`) :** valider la réconciliation post-COMMIT sous coupure réseau physique (`tc netem` / `toxiproxy`) et réaliser des campagnes de tests de charge soutenue (k6 / Locust).
-7. **Intégration matérielle RFID et mode Edge-to-Cloud (`EN COURS`, [ADR-009](docs/adr/ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md) ; lot 6.0a : règle de décision hors ligne dans `Janus.Domain`) :** interfacer de véritables valideurs NFC avec authentification cryptographique matérielle MIFARE DESFire EV3 + SAM et synchronisation hors-ligne.
+7. **Intégration matérielle RFID et mode Edge-to-Cloud (`EN COURS`, [ADR-009](docs/adr/ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md) ; lot 6.0a : règle de décision hors ligne dans `Janus.Domain` ; lot 6.0b : carte DESFire virtuelle, SAM logiciel et traitement d'un passage dans `Janus.Edge.Core`) :** interfacer de véritables valideurs NFC avec authentification cryptographique matérielle MIFARE DESFire EV3 + SAM et synchronisation hors-ligne.
 
 ---
 
