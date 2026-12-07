@@ -62,6 +62,7 @@ src/
 │   ├── Validations/         # ValidationPolicy, ValidationPayloadFingerprint, ValidationEvent, ValidationReasons
 │   ├── Organizations/       # Organization, OrganizationCodes, OrganizationDefaults (DEMO-TRANSIT, Id 1)
 │   ├── Terminals/           # Terminal, TerminalToken, TerminalAccessPolicy, TerminalTokenLifetime, audit
+│   ├── Offline/             # Règle hors ligne à 9 étapes (ADR-009) : OfflineValidationPolicy, CardImage, EdgeLists, FareGrid
 │   └── JanusSchemaLimits.cs # Longueurs maximales partagées entre persistance et validation d'entrée
 ├── Janus.Api/
 │   ├── Program.cs           # Racine de composition (44 lignes)
@@ -71,14 +72,19 @@ src/
 │   ├── Configuration/       # Lecture bornée de la configuration, validation fail-fast au démarrage
 │   ├── Observability/       # JanusMetrics, export Prometheus authentifié
 │   └── Migrations/          # 8 migrations EF Core
+├── Janus.Edge.Core/         # Borne (lot 6.0b) : ports matériels, PassageProcessor, carte DESFire virtuelle, SAM logiciel
+│   ├── Crypto/              # AES-CMAC (RFC 4493), diversification AN10922, clés et sceau de l'application JANUS
+│   ├── Hardware/            # ICardReader, ISecureModule, IPassengerSignal, IEventJournal
+│   ├── Processing/          # PassageProcessor : décision, journal « en cours », écriture carte, confirmation, signal
+│   └── Simulated/           # VirtualDesfireCard, SoftwareSam, SimulatedCardReader, InMemoryEventJournal (+ pannes injectables)
 └── Janus.Web/               # SPA Angular : dashboard, cartes, audit, simulateur de borne
-tests/                       # Janus.Domain.Tests, Janus.Api.Tests (PostgreSQL réel), test_api.py, verify_metrics.py
+tests/                       # Janus.Domain.Tests, Janus.Edge.Tests, Janus.Api.Tests (PostgreSQL réel), test_api.py, verify_metrics.py
 simulator/                   # janus_simulator.py, demo_scenario.py (scénario de bout en bout)
 monitoring/                  # Prometheus, Grafana (dashboard provisionné)
 scripts/                     # init-postgres-least-privilege.sh
 ```
 
-**Règle de dépendance :** `Janus.Domain` ne référence rien ; `Janus.Api` référence `Janus.Domain` ; `Janus.Web` ne parle à l'API que par HTTP. Raison : le domaine doit pouvoir être exécuté ailleurs (tests sans base, et demain la borne autonome). Voir [ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md).
+**Règle de dépendance :** `Janus.Domain` ne référence rien ; `Janus.Api` et `Janus.Edge.Core` référencent `Janus.Domain`, jamais l'un l'autre ; `Janus.Web` ne parle à l'API que par HTTP. Raison : le domaine doit pouvoir être exécuté ailleurs (tests sans base, et demain la borne autonome). Voir [ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md).
 
 ## 4. Pipeline HTTP
 
@@ -190,6 +196,21 @@ sequenceDiagram
 ```
 
 Une carte d'une autre organisation est traitée comme inconnue. En cas d'échec autour du `COMMIT`, voir la réconciliation ([ADR-002](adr/ADR-002-ecritures-financieres-transactionnelles.md) §2.3).
+
+### 8.1 bis Passage sur une borne autonome (lot 6.0b, simulé)
+
+`PassageProcessor` déroule un passage sans réseau (ADR-009 §2.2) :
+
+1. le lecteur détecte la carte (UID connu dès l'anticollision) ;
+2. le SAM authentifie la carte par défi-réponse avec sa clé diversifiée (AN10922) ; SAM absent ou échec : refus ;
+3. la carte est lue (fichiers 01 à 06) et `OfflineValidationPolicy.Decide` calcule la décision et les écritures ;
+4. sans écriture carte : l'événement est journalisé comme définitif, puis le signal est allumé ;
+5. avec écriture carte : l'événement est d'abord journalisé **« en cours »** ; si le journal est indisponible, la carte n'est **pas** écrite et le signal est rouge (`JOURNAL_UNAVAILABLE`, borne en défaut) ;
+6. crédits d'actions, débit, passage et fichier 05 sont validés en une transaction carte ; la carte incrémente son compteur et calcule son sceau ;
+7. carte retirée : rien n'est écrit, l'événement passe à « abandonné » (`CARD_WRITE_ABORTED`) et le signal est rouge ;
+8. sinon l'événement est confirmé avec la preuve de la carte, puis le signal suit la décision. Si la confirmation échoue, le voyageur a payé : signal selon la décision, borne en défaut, trace « en cours » conservée.
+
+Le format du sceau et l'authentification sont des formats de simulation JANUS ; les adaptateurs réels (lot 6E) les remplaceront derrière les mêmes ports.
 
 ### 8.2 Recharge
 

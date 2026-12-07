@@ -1,0 +1,186 @@
+using System.Security.Cryptography;
+using Janus.Domain.Offline;
+using Janus.Edge.Crypto;
+using Janus.Edge.Hardware;
+
+namespace Janus.Edge.Simulated;
+
+/// <summary>Personnalisation des cartes virtuelles avec les clés d'un SAM logiciel.</summary>
+public static class VirtualCardIssuer
+{
+    /// <summary>Émet une carte dont les clés sont diversifiées depuis les clés maîtres (AN10922).</summary>
+    public static VirtualDesfireCard Issue(SimulationKeySet keys, VirtualCardPersonalization data)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(data);
+        return new VirtualDesfireCard(data,
+            JanusCardKeys.DeriveCardKey(keys.AuthMasterKey(), data.Uid),
+            JanusCardKeys.DeriveCardKey(keys.MacMasterKey(), data.Uid),
+            keys.KeyVersion);
+    }
+
+    /// <summary>
+    /// Injection de fraude : copie exacte de l'UID et du contenu d'une carte, mais sans ses clés,
+    /// que le fraudeur ne peut pas extraire. L'authentification doit échouer.
+    /// </summary>
+    public static VirtualDesfireCard ForgeClone(VirtualDesfireCard original)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        var forger = SimulationKeySet.CreateRandom(original.KeyVersion);
+        return original.CopyWithKeys(
+            JanusCardKeys.DeriveCardKey(forger.AuthMasterKey(), original.Uid),
+            JanusCardKeys.DeriveCardKey(forger.MacMasterKey(), original.Uid));
+    }
+}
+
+/// <summary>Lecteur simulé : on y pose et on en retire une carte virtuelle.</summary>
+public sealed class SimulatedCardReader : ICardReader
+{
+    private VirtualDesfireCard? _card;
+
+    /// <summary>Pose une carte dans le champ.</summary>
+    public void Present(VirtualDesfireCard card) => _card = card ?? throw new ArgumentNullException(nameof(card));
+
+    /// <summary>Retire la carte du champ.</summary>
+    public void RemoveCard() => _card = null;
+
+    /// <inheritdoc />
+    public ICardSession? DetectCard() => _card?.OpenSession();
+}
+
+/// <summary>SAM logiciel : clés maîtres de simulation, authentification et vérification des sceaux.</summary>
+/// <param name="keys">Clés maîtres.</param>
+public sealed class SoftwareSam(SimulationKeySet keys) : ISecureModule
+{
+    private readonly SimulationKeySet _keys = keys ?? throw new ArgumentNullException(nameof(keys));
+
+    /// <summary>Injection de panne : faux = SAM absent ou muet.</summary>
+    public bool IsAvailable { get; set; } = true;
+
+    /// <inheritdoc />
+    public CardAuthenticationStatus Authenticate(ICardSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!IsAvailable)
+            return CardAuthenticationStatus.SecureModuleUnavailable;
+
+        byte[] expected;
+        try
+        {
+            expected = JanusCardKeys.DeriveCardKey(_keys.AuthMasterKey(), session.Uid);
+        }
+        catch (ArgumentException)
+        {
+            return CardAuthenticationStatus.Failed;
+        }
+        var challenge = RandomNumberGenerator.GetBytes(16);
+        var response = session.RespondToChallenge(challenge);
+        var reference = JanusCardKeys.ChallengeResponse(expected, challenge, session.Uid);
+        return CryptographicOperations.FixedTimeEquals(response, reference)
+            ? CardAuthenticationStatus.Authenticated
+            : CardAuthenticationStatus.Failed;
+    }
+
+    /// <inheritdoc />
+    public bool VerifyTransactionMac(string cardUid, TransactionContext context, CardTransactionProof proof)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(proof);
+        if (proof.KeyVersion != _keys.KeyVersion || proof.TransactionMac.Length != 2 * JanusCardKeys.TransactionMacLength)
+            return false;
+        byte[] received;
+        try
+        {
+            received = Convert.FromHexString(proof.TransactionMac);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+        var macKey = JanusCardKeys.DeriveCardKey(_keys.MacMasterKey(), cardUid);
+        var expected = JanusCardKeys.ComputeTransactionMac(macKey, cardUid, context, proof.TransactionCounter,
+            proof.WalletBeforeMillimes, proof.WalletAfterMillimes, proof.LastAppliedActionNumber);
+        return CryptographicOperations.FixedTimeEquals(expected, received);
+    }
+}
+
+/// <summary>Journal en mémoire (le journal SQLite arrive au lot 6C).</summary>
+public sealed class InMemoryEventJournal : IEventJournal
+{
+    private readonly List<EdgeJournalEntry> _entries = [];
+    private long _lastSequence;
+
+    /// <summary>Injection de panne : faux = toute écriture lève <see cref="JournalUnavailableException"/>.</summary>
+    public bool IsAvailable { get; set; } = true;
+
+    /// <summary>Appelé après l'inscription d'un événement en cours (pour simuler une panne entre deux écritures).</summary>
+    public Action<EdgeJournalEntry>? AfterBegin { get; set; }
+
+    /// <summary>Événements, par séquence croissante.</summary>
+    public IReadOnlyList<EdgeJournalEntry> Entries => _entries;
+
+    /// <inheritdoc />
+    public long Append(EdgeJournalEntry entry) => Add(entry, EdgeJournalStatus.Final);
+
+    /// <inheritdoc />
+    public long Begin(EdgeJournalEntry entry)
+    {
+        var sequence = Add(entry, EdgeJournalStatus.InProgress);
+        AfterBegin?.Invoke(_entries[^1]);
+        return sequence;
+    }
+
+    /// <inheritdoc />
+    public void Confirm(long sequence, CardTransactionProof proof)
+    {
+        ArgumentNullException.ThrowIfNull(proof);
+        Update(sequence, e => e with
+        {
+            Status = EdgeJournalStatus.Confirmed,
+            Proof = proof,
+            WalletBeforeMillimes = proof.WalletBeforeMillimes,
+            WalletAfterMillimes = proof.WalletAfterMillimes,
+            AppliedActionNumber = proof.LastAppliedActionNumber,
+        });
+    }
+
+    /// <inheritdoc />
+    public void Abort(long sequence, string reason) =>
+        Update(sequence, e => e with { Status = EdgeJournalStatus.Aborted, EventType = EdgeJournalEventType.CardWriteAborted, AbortReason = reason });
+
+    private long Add(EdgeJournalEntry entry, EdgeJournalStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        EnsureAvailable();
+        var sequence = ++_lastSequence;
+        _entries.Add(entry with { Sequence = sequence, Status = status });
+        return sequence;
+    }
+
+    private void Update(long sequence, Func<EdgeJournalEntry, EdgeJournalEntry> change)
+    {
+        EnsureAvailable();
+        var index = _entries.FindIndex(e => e.Sequence == sequence);
+        if (index < 0 || _entries[index].Status != EdgeJournalStatus.InProgress)
+            throw new InvalidOperationException($"No in-progress journal entry with sequence {sequence}.");
+        _entries[index] = change(_entries[index]);
+    }
+
+    private void EnsureAvailable()
+    {
+        if (!IsAvailable)
+            throw new JournalUnavailableException();
+    }
+}
+
+/// <summary>Signal voyageur simulé : garde la liste des signaux allumés.</summary>
+public sealed class RecordingPassengerSignal : IPassengerSignal
+{
+    private readonly List<PassengerSignal> _signals = [];
+
+    /// <summary>Signaux allumés, dans l'ordre.</summary>
+    public IReadOnlyList<PassengerSignal> Signals => _signals;
+
+    /// <inheritdoc />
+    public void Show(PassengerSignal signal) => _signals.Add(signal ?? throw new ArgumentNullException(nameof(signal)));
+}

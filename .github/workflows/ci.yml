@@ -41,6 +41,9 @@ jobs:
       - name: Run domain unit tests (Janus.Domain.Tests, no database)
         run: dotnet test tests/Janus.Domain.Tests/Janus.Domain.Tests.csproj --configuration Release --no-build
 
+      - name: Run edge unit tests (Janus.Edge.Tests, simulated card and SAM, no database)
+        run: dotnet test tests/Janus.Edge.Tests/Janus.Edge.Tests.csproj --configuration Release --no-build
+
   test-and-build-frontend:
     name: 2. Frontend Angular (Tests & Build)
     runs-on: ubuntu-latest
@@ -434,6 +437,11 @@ jobs:
             --collect:"XPlat Code Coverage;Format=opencover" \
             --results-directory ./coverage
           dotnet test tests/Janus.Domain.Tests/Janus.Domain.Tests.csproj \
+            --configuration Release \
+            --no-build \
+            --collect:"XPlat Code Coverage;Format=opencover" \
+            --results-directory ./coverage
+          dotnet test tests/Janus.Edge.Tests/Janus.Edge.Tests.csproj \
             --configuration Release \
             --no-build \
             --collect:"XPlat Code Coverage;Format=opencover" \

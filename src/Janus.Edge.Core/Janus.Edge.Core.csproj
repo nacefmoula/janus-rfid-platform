@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Cœur de la borne (lot 6.0b, ADR-009 §6) : ports matériels (lecteur, module de sécurité,
+    signal voyageur, journal), traitement d'un passage et adaptateurs simulés (carte DESFire
+    virtuelle, SAM logiciel). Aucune dépendance vers l'API ni la base de la plateforme.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Janus.Edge</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Janus.Domain\Janus.Domain.csproj" />
+  </ItemGroup>
+</Project>

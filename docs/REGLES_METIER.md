@@ -180,6 +180,21 @@ Précisions validées par le propriétaire le 7 décembre 2026, en plus de l'ADR
 | Étape 8 | Profils et types de ligne sont des codes opaques de la grille, qui doit être complète. Un code absent (profil inconnu) donne un refus `FARE_NOT_FOUND`, sauf si un titre couvre le passage ; c'est une erreur de configuration, journalisée comme anomalie (marqueur `FareNotFound`). |
 | Marqueurs | `ListsStale` au-delà de 24 h (le passage reste décidé normalement), `ZoneDefaulted` si la zone est celle de la ligne par défaut, `ActionDeferredByCap`, `FareNotFound`. |
 
+### 8.2 Passage sur la borne (lot 6.0b, simulé)
+
+Règles de traitement validées par le propriétaire le 7 décembre 2026 :
+
+| Situation | Règle |
+|---|---|
+| Ordre | Décision, journal, **puis** signal : le signal n'est jamais allumé avant la trace locale. |
+| Écriture carte | L'événement est journalisé « en cours » **avant** la validation de la carte, puis confirmé avec la preuve (compteur et sceau). |
+| Journal indisponible avant l'écriture | La carte n'est **jamais** écrite : signal rouge `JOURNAL_UNAVAILABLE`, borne en défaut. Un voyageur ne peut pas être débité sans trace. |
+| Carte retirée pendant l'écriture | Rien n'est écrit (validation groupée tout ou rien) ; événement `CARD_WRITE_ABORTED` sans valeur financière ; signal rouge, présenter à nouveau la carte. |
+| Journal en panne après l'écriture | La carte est débitée et l'événement « en cours » existe déjà : signal selon la décision, borne en défaut. La plateforme rapprochera par le compteur de la carte. |
+| Refus avec action appliquée | Événement `ActionApplied` confirmé avec la preuve de la carte (§8.1). |
+| `FARE_NOT_FOUND` | Refus journalisé avec le marqueur d'anomalie `FareNotFound`. |
+| Dernier compteur connu par carte | Journalisé à chaque écriture ; sa comparaison (compteur qui recule) est testée par le kit de conformité (lot 6.0c). |
+
 ## 9. Hors périmètre actuel
 
 - Produits et titres (carnet de 10 trajets), tarifs par ligne, zone ou heure.
