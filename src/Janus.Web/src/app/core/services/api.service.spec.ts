@@ -35,21 +35,6 @@ describe('JanusApiService', () => {
     req.flush({ status: 'healthy', service: 'janus-api' });
   });
 
-  it('devrait appeler GET /api/demo/cards pour lister les cartes de démonstration', () => {
-    service.getDemoCards().subscribe(cards => {
-      expect(cards.length).toBe(2);
-      expect(cards[0].uid).toBe('04A1B2C3D4E5F6');
-      expect(cards[0].balanceMillimes).toBe(10000);
-    });
-
-    const req = httpMock.expectOne('/api/demo/cards');
-    expect(req.request.method).toBe('GET');
-    req.flush([
-      { uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Carte démo active', balanceMillimes: 10000 },
-      { uid: '04DEAD00000001', status: 'Revoked', label: 'Carte démo révoquée', balanceMillimes: 5000 }
-    ]);
-  });
-
   it('devrait soumettre une validation transport via POST /api/validations', () => {
     const payload: ValidationRequest = {
       eventId: '11111111-2222-3333-4444-555555555555',
@@ -186,7 +171,7 @@ describe('JanusApiService', () => {
     service.getCardAudit('04A1B2C3D4E5F6', 1, 25).subscribe(res => {
       expect(res.cardUid).toBe('04A1B2C3D4E5F6');
       expect(res.totalCount).toBe(1);
-      expect(res.auditLogs.length).toBe(0);
+      expect(res.items.length).toBe(0);
     });
 
     const req = httpMock.expectOne('/api/cards/04A1B2C3D4E5F6/audit?page=1&pageSize=25');
@@ -194,9 +179,6 @@ describe('JanusApiService', () => {
     req.flush({
       cardUid: '04A1B2C3D4E5F6',
       totalCount: 1,
-      limit: 25,
-      offset: 0,
-      auditLogs: [],
       items: [],
       page: 1,
       pageSize: 25,

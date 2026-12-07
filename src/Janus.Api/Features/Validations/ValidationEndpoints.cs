@@ -180,7 +180,7 @@ public static class ValidationEndpoints
                     metrics.RecordOutcome(record.Decision, record.Reason, duplicate: false);
                     if (outcome.IsAccepted)
                     {
-                        metrics.RecordDebit(fareAmount);
+                        ValidationMetrics.RecordDebit(fareAmount);
                     }
 
                     return Results.Ok(new {
@@ -224,7 +224,7 @@ public static class ValidationEndpoints
                 JanusMetrics.RecordDbTransactionEvent(OperationName, "ambiguous_commit_recovered");
                 if (committed.Decision == ValidationDecision.Accepted)
                 {
-                    metrics.RecordDebit(fareAmount);
+                    ValidationMetrics.RecordDebit(fareAmount);
                 }
 
                 return BuildIdempotentOrConflictResponse(committed, reconciledBalance);
@@ -250,7 +250,7 @@ public static class ValidationEndpoints
         public void RecordOutcome(ValidationDecision decision, string reason, bool duplicate) =>
             Record(decision.ToString().ToUpperInvariant(), reason, duplicate);
 
-        public void RecordDebit(int fareAmount) =>
+        public static void RecordDebit(int fareAmount) =>
             JanusMetrics.FareAmountDebitedMillimesTotal.Add(fareAmount);
 
         private void Record(string decision, string reason, bool duplicate)

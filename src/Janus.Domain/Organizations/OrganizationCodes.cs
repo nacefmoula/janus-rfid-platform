@@ -29,12 +29,7 @@ public static class OrganizationCodes
             return false;
         if (!IsUpperAlphanumeric(code[0]))
             return false;
-        foreach (var c in code)
-        {
-            if (!IsUpperAlphanumeric(c) && c != '-')
-                return false;
-        }
-        return true;
+        return code.All(c => IsUpperAlphanumeric(c) || c == '-');
     }
 
     private static bool IsUpperAlphanumeric(char c) => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9');

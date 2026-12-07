@@ -54,12 +54,12 @@ def get_card(uid, token=ADMIN_TOKEN, query=""):
 def get_presence(uid, token=TERMINAL_TOKEN):
     return call(f"/api/simulator/cards/{uid}/presence", token=token)
 
-def get_audit(uid, token=ADMIN_TOKEN, limit=None, offset=None, query=""):
+def get_audit(uid, token=ADMIN_TOKEN, page=None, page_size=None, query=""):
     params = []
-    if limit is not None:
-        params.append(f"limit={limit}")
-    if offset is not None:
-        params.append(f"offset={offset}")
+    if page is not None:
+        params.append(f"page={page}")
+    if page_size is not None:
+        params.append(f"pageSize={page_size}")
     if query:
         params.append(query)
     q = f"?{'&'.join(params)}" if params else ""
@@ -507,7 +507,7 @@ class ApiTests(unittest.TestCase):
         s_aud, aud_body = get_audit(uid)
         self.assertEqual(s_aud, 200)
         self.assertGreaterEqual(aud_body["totalCount"], 2)
-        latest_audit = aud_body["auditLogs"][0]
+        latest_audit = aud_body["items"][0]
         self.assertEqual(latest_audit["action"], "ADMIN_CARD_UPDATED")
         self.assertEqual(latest_audit["previousStatus"], "Revoked")
         self.assertEqual(latest_audit["newStatus"], "Revoked")
@@ -531,7 +531,7 @@ class ApiTests(unittest.TestCase):
 
         s_aud, aud_body = get_audit(uid)
         self.assertEqual(s_aud, 200)
-        latest_audit = aud_body["auditLogs"][0]
+        latest_audit = aud_body["items"][0]
         self.assertEqual(latest_audit["previousStatus"], "Active")
         self.assertEqual(latest_audit["newStatus"], "Active")
         self.assertEqual(latest_audit["previousBalanceMillimes"], 6000)
@@ -552,7 +552,7 @@ class ApiTests(unittest.TestCase):
 
         s_aud, aud_body = get_audit(uid)
         self.assertEqual(s_aud, 200)
-        latest_audit = aud_body["auditLogs"][0]
+        latest_audit = aud_body["items"][0]
         self.assertEqual(latest_audit["action"], "ADMIN_CARD_CREATED")
         self.assertIsNone(latest_audit["previousStatus"])
         self.assertIsNone(latest_audit["previousBalanceMillimes"])
@@ -576,7 +576,7 @@ class ApiTests(unittest.TestCase):
 
         s_aud_rev, aud_rev_body = get_audit(uid)
         self.assertEqual(s_aud_rev, 200)
-        audit_rev = aud_rev_body["auditLogs"][0]
+        audit_rev = aud_rev_body["items"][0]
         self.assertEqual(audit_rev["previousStatus"], "Active")
         self.assertEqual(audit_rev["newStatus"], "Revoked")
 
@@ -591,7 +591,7 @@ class ApiTests(unittest.TestCase):
 
         s_aud_act, aud_act_body = get_audit(uid)
         self.assertEqual(s_aud_act, 200)
-        audit_act = aud_act_body["auditLogs"][0]
+        audit_act = aud_act_body["items"][0]
         self.assertEqual(audit_act["previousStatus"], "Revoked")
         self.assertEqual(audit_act["newStatus"], "Active")
 
@@ -642,7 +642,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(s_aud, 200)
         self.assertEqual(audit_body["cardUid"], uid)
         self.assertGreaterEqual(audit_body["totalCount"], 1)
-        latest_audit = audit_body["auditLogs"][0]
+        latest_audit = audit_body["items"][0]
         self.assertEqual(latest_audit["reason"], "Remboursement suite réclamation voyageur #1042")
         self.assertNotEqual(latest_audit["reason"], card["label"])
 
@@ -692,26 +692,27 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(s_aud, 200)
         self.assertEqual(b_aud["cardUid"], uid)
         self.assertEqual(b_aud["totalCount"], 3)
-        self.assertEqual(len(b_aud["auditLogs"]), 3)
+        self.assertEqual(len(b_aud["items"]), 3)
 
-        # Test pagination limit=1, offset=0
-        s_p1, b_p1 = get_audit(uid, limit=1, offset=0)
+        # Test pagination page=1, pageSize=1
+        s_p1, b_p1 = get_audit(uid, page=1, page_size=1)
         self.assertEqual(s_p1, 200)
-        self.assertEqual(b_p1["limit"], 1)
-        self.assertEqual(b_p1["offset"], 0)
+        self.assertEqual(b_p1["page"], 1)
+        self.assertEqual(b_p1["pageSize"], 1)
+        self.assertEqual(b_p1["totalPages"], 3)
         self.assertEqual(b_p1["totalCount"], 3)
-        self.assertEqual(len(b_p1["auditLogs"]), 1)
-        self.assertEqual(b_p1["auditLogs"][0]["reason"], "Recharge 2")
-        first_id = b_p1["auditLogs"][0]["id"]
+        self.assertEqual(len(b_p1["items"]), 1)
+        self.assertEqual(b_p1["items"][0]["reason"], "Recharge 2")
+        first_id = b_p1["items"][0]["id"]
 
-        # Test pagination limit=1, offset=1
-        s_p2, b_p2 = get_audit(uid, limit=1, offset=1)
+        # Test pagination page=2, pageSize=1
+        s_p2, b_p2 = get_audit(uid, page=2, page_size=1)
         self.assertEqual(s_p2, 200)
-        self.assertEqual(b_p2["limit"], 1)
-        self.assertEqual(b_p2["offset"], 1)
-        self.assertEqual(len(b_p2["auditLogs"]), 1)
-        self.assertEqual(b_p2["auditLogs"][0]["reason"], "Recharge 1")
-        self.assertNotEqual(first_id, b_p2["auditLogs"][0]["id"])
+        self.assertEqual(b_p2["page"], 2)
+        self.assertEqual(b_p2["pageSize"], 1)
+        self.assertEqual(len(b_p2["items"]), 1)
+        self.assertEqual(b_p2["items"][0]["reason"], "Recharge 1")
+        self.assertNotEqual(first_id, b_p2["items"][0]["id"])
 
     # --- Tests Anti-Passback ---
 
@@ -830,28 +831,31 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(b_pres["uid"], uid)
         self.assertNotIn("balanceMillimes", b_pres)
 
-    def test_25_demo_cards_endpoint_security(self):
-        """25. SEC-01 : GET /api/demo/cards exige les droits administrateur (refus anonyme 401 et terminal 403)."""
+    def test_25_card_inventory_endpoint_security(self):
+        """25. SEC-01 : GET /api/cards exige les droits administrateur (refus anonyme 401 et terminal 403)."""
         # Anonyme -> 401
-        s_anon, b_anon = call("/api/demo/cards", token=None)
+        s_anon, b_anon = call("/api/cards", token=None)
         self.assertEqual(s_anon, 401)
         self.assertEqual(b_anon.get("error"), "unauthorized")
 
         # Terminal 1 -> 403
-        s_term1, b_term1 = call("/api/demo/cards", token=TERMINAL_TOKEN)
+        s_term1, b_term1 = call("/api/cards", token=TERMINAL_TOKEN)
         self.assertEqual(s_term1, 403)
         self.assertEqual(b_term1.get("error"), "forbidden")
 
         # Terminal 2 -> 403
-        s_term2, b_term2 = call("/api/demo/cards", token=TERMINAL_02_TOKEN)
+        s_term2, b_term2 = call("/api/cards", token=TERMINAL_02_TOKEN)
         self.assertEqual(s_term2, 403)
         self.assertEqual(b_term2.get("error"), "forbidden")
 
         # Admin -> 200
-        s_admin, b_admin = call("/api/demo/cards", token=ADMIN_TOKEN)
+        s_admin, b_admin = call("/api/cards", token=ADMIN_TOKEN)
         self.assertEqual(s_admin, 200)
-        self.assertIsInstance(b_admin, list)
-        self.assertTrue(len(b_admin) > 0)
+        self.assertIsInstance(b_admin["items"], list)
+        self.assertTrue(len(b_admin["items"]) > 0)
+
+        # L'ancien doublon /api/demo/cards n'existe plus
+        self.assertEqual(call("/api/demo/cards", token=ADMIN_TOKEN)[0], 404)
 
     def test_26_metrics_endpoint_security(self):
         """26. SEC-05 : GET /metrics protégé contre l'accès anonyme (401) et terminal (403), accessible par l'admin (200)."""
@@ -876,7 +880,7 @@ class ApiTests(unittest.TestCase):
         s_aud, b_aud = get_audit(uid, token=ADMIN_TOKEN)
         self.assertEqual(s_aud, 200)
         self.assertGreaterEqual(b_aud["totalCount"], 1)
-        self.assertEqual(b_aud["auditLogs"][0]["actor"], "ADMIN")
+        self.assertEqual(b_aud["items"][0]["actor"], "ADMIN")
 
     def test_28_scraper_role_least_privilege(self):
         """28. REV-01 : Le jeton de scraping Prometheus accède uniquement à /metrics et reçoit 403 sur tous les autres endpoints."""
@@ -887,7 +891,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(call("/api/cards/04A1B2C3D4E5F6", token=SCRAPE_TOKEN)[0], 403)
         self.assertEqual(call("/api/cards/04A1B2C3D4E5F6", method="PUT", payload={"balanceMillimes": 5000}, token=SCRAPE_TOKEN)[0], 403)
         self.assertEqual(call("/api/cards/04A1B2C3D4E5F6/audit", token=SCRAPE_TOKEN)[0], 403)
-        self.assertEqual(call("/api/demo/cards", token=SCRAPE_TOKEN)[0], 403)
+        self.assertEqual(call("/api/cards", token=SCRAPE_TOKEN)[0], 403)
         self.assertEqual(call("/api/simulator/cards", token=SCRAPE_TOKEN)[0], 403)
         self.assertEqual(call("/api/dashboard/summary", token=SCRAPE_TOKEN)[0], 403)
         self.assertEqual(call("/api/validations", method="POST", payload=event(), token=SCRAPE_TOKEN)[0], 403)

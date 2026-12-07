@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Janus.Api.Common;
 using Janus.Api.Configuration;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
@@ -42,24 +43,15 @@ public static class WalletEndpoints
             var card = await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Uid == normalized);
             if (card is null) return Results.NotFound(new { error = "card_not_found" });
 
-            int page = 1;
-            if (http.Query.TryGetValue("page", out var pageStr) && int.TryParse(pageStr, out var parsedPage))
-                page = Math.Max(1, parsedPage);
-
-            int pageSize = 25;
-            if (http.Query.TryGetValue("pageSize", out var sizeStr) && int.TryParse(sizeStr, out var parsedSize))
-                pageSize = Math.Clamp(parsedSize, 1, 100);
-
+            var paging = PageRequest.FromQuery(http.Query);
             var entries = db.WalletLedgerEntries.AsNoTracking().Where(e => e.CardId == card.Id);
             var totalCount = await entries.CountAsync();
             var ledgerSum = await entries.SumAsync(e => (long)e.AmountMillimes);
-            var totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling((double)totalCount / pageSize);
-            var offset = checked((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue));
 
             var items = await entries
                 .OrderByDescending(e => e.Id)
-                .Skip(offset)
-                .Take(pageSize)
+                .Skip(paging.Offset)
+                .Take(paging.PageSize)
                 .Select(e => new LedgerEntryDto(e.Id, e.EntryType, e.AmountMillimes, e.BalanceAfterMillimes, e.Actor, e.Reason, e.CreatedAt))
                 .ToListAsync();
 
@@ -69,10 +61,10 @@ public static class WalletEndpoints
                 ledgerSumMillimes = ledgerSum,
                 isBalanced = ledgerSum == card.BalanceMillimes,
                 items,
-                page,
-                pageSize,
+                page = paging.Page,
+                pageSize = paging.PageSize,
                 totalCount,
-                totalPages
+                totalPages = paging.TotalPages(totalCount)
             });
         }).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
 

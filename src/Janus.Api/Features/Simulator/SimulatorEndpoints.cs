@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Janus.Api.Common;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
 
@@ -13,13 +14,7 @@ public static class SimulatorEndpoints
     {
         // REV-02 / FIN-02: Endpoint dédié au simulateur ne retournant que les informations minimales (sans solde financier ni métadonnées internes), avec limite paginée
         endpoints.MapGet("/api/simulator/cards", async (HttpRequest http, ClaimsPrincipal user, JanusDbContext db) => {
-            int limit = 20;
-            if (http.Query.TryGetValue("limit", out var limitStr) && int.TryParse(limitStr, out var parsedLimit))
-                limit = Math.Clamp(parsedLimit, 1, 50);
-
-            int offset = 0;
-            if (http.Query.TryGetValue("offset", out var offsetStr) && int.TryParse(offsetStr, out var parsedOffset))
-                offset = Math.Max(0, parsedOffset);
+            var (limit, offset) = OffsetRequest.FromQuery(http.Query, defaultLimit: 20, maxLimit: 50);
 
             return Results.Ok(await VisibleCards(db, user)
                 .OrderBy(c => c.Uid)

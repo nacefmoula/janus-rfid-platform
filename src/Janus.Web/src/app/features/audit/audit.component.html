@@ -90,7 +90,7 @@
       </div>
 
       <div class="card-panel-body p-0">
-        @if (auditData()!.auditLogs.length === 0) {
+        @if (auditData()!.items.length === 0) {
           <div class="empty-state">
             <span class="empty-glyph" aria-hidden="true">📜</span>
             <p>Aucun événement d'audit enregistré pour cette carte.</p>
@@ -109,7 +109,7 @@
                 </tr>
               </thead>
               <tbody>
-                @for (log of auditData()!.auditLogs; track log.id) {
+                @for (log of auditData()!.items; track log.id) {
                   <tr>
                     <td>{{ log.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
                     <td>

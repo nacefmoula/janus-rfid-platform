@@ -80,9 +80,11 @@ export class AuditComponent implements OnInit, OnDestroy {
     this.cardsSub?.unsubscribe();
     const expectedVersion = this.session.sessionVersion();
 
-    this.cardsSub = this.api.getDemoCards().subscribe({
-      next: (cards) => {
+    // Sélecteur de carte : première page de l'inventaire paginé (taille maximale acceptée par l'API).
+    this.cardsSub = this.api.getCards(1, 100).subscribe({
+      next: (result) => {
         if (this.session.sessionVersion() !== expectedVersion) return;
+        const cards = result.items;
         this.demoCards.set(cards);
         if (cards.length > 0 && !this.selectedUid()) {
           this.selectedUid.set(cards[0].uid);
@@ -119,7 +121,7 @@ export class AuditComponent implements OnInit, OnDestroy {
         if (this.session.sessionVersion() !== expectedVersion) return;
         this.auditData.set(res);
         this.totalAuditCount.set(res.totalCount);
-        this.totalPages.set(res.totalPages || Math.max(1, Math.ceil(res.totalCount / this.pageSize())));
+        this.totalPages.set(res.totalPages);
         this.isLoading.set(false);
       },
       error: (err) => {

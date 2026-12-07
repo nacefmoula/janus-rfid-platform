@@ -19,14 +19,7 @@ public static class CardsEndpoints
     {
         // PAG-01: Endpoint administratif paginé pour l'inventaire des cartes (avec filtres recherche et statut, tri déterministe)
         endpoints.MapGet("/api/cards", async (HttpRequest http, JanusDbContext db) => {
-            int page = 1;
-            if (http.Query.TryGetValue("page", out var pageStr) && int.TryParse(pageStr, out var parsedPage))
-                page = Math.Max(1, parsedPage);
-
-            int pageSize = 25;
-            if (http.Query.TryGetValue("pageSize", out var sizeStr) && int.TryParse(sizeStr, out var parsedSize))
-                pageSize = Math.Clamp(parsedSize, 1, 100);
-
+            var paging = PageRequest.FromQuery(http.Query);
             var query = db.Cards.AsNoTracking();
 
             if (http.Query.TryGetValue("status", out var statusStr) && !string.IsNullOrWhiteSpace(statusStr)) {
@@ -46,14 +39,11 @@ public static class CardsEndpoints
             }
 
             var totalCount = await query.CountAsync();
-            var totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling((double)totalCount / pageSize);
-
-            var offset = checked((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue));
 
             var items = await query
                 .OrderBy(c => c.Uid)
-                .Skip(offset)
-                .Take(pageSize)
+                .Skip(paging.Offset)
+                .Take(paging.PageSize)
                 .Select(c => new AdminTransitCardDto(
                     c.Uid,
                     c.Status.ToString(),
@@ -62,36 +52,7 @@ public static class CardsEndpoints
                 ))
                 .ToListAsync();
 
-            return Results.Ok(new PagedResult<AdminTransitCardDto>(
-                items,
-                page,
-                pageSize,
-                totalCount,
-                totalPages
-            ));
-        })
-            .RequireAuthorization(JanusPolicies.AdminOnly)
-            .RequireRateLimiting(JanusRateLimitPolicies.Admin);
-
-        endpoints.MapGet("/api/demo/cards", async (HttpRequest http, JanusDbContext db) => {
-            int limit = 50;
-            if (http.Query.TryGetValue("limit", out var limitStr) && int.TryParse(limitStr, out var parsedLimit))
-                limit = Math.Clamp(parsedLimit, 1, 100);
-
-            int offset = 0;
-            if (http.Query.TryGetValue("offset", out var offsetStr) && int.TryParse(offsetStr, out var parsedOffset))
-                offset = Math.Max(0, parsedOffset);
-
-            return Results.Ok(await db.Cards.AsNoTracking()
-                .OrderBy(c => c.Uid)
-                .Skip(offset)
-                .Take(limit)
-                .Select(c => new {
-                    c.Uid,
-                    status = c.Status.ToString(),
-                    c.Label,
-                    balanceMillimes = c.BalanceMillimes
-                }).ToListAsync());
+            return Results.Ok(paging.ToResult(items, totalCount));
         })
             .RequireAuthorization(JanusPolicies.AdminOnly)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
@@ -104,13 +65,7 @@ public static class CardsEndpoints
             var card = await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Uid == normalized);
             if (card is null) return Results.NotFound(new { error = "card_not_found" });
 
-            int limit = 50;
-            if (http.Query.TryGetValue("limit", out var limitStr) && int.TryParse(limitStr, out var parsedLimit))
-                limit = Math.Clamp(parsedLimit, 1, 100);
-
-            int offset = 0;
-            if (http.Query.TryGetValue("offset", out var offsetStr) && int.TryParse(offsetStr, out var parsedOffset))
-                offset = Math.Max(0, parsedOffset);
+            var (limit, offset) = OffsetRequest.FromQuery(http.Query, defaultLimit: 50, maxLimit: 100);
 
             var totalTxs = await db.FareTransactions.AsNoTracking().CountAsync(t => t.CardId == card.Id);
 
@@ -137,63 +92,23 @@ public static class CardsEndpoints
         }).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapGet("/api/cards/{uid}/audit", async (string uid, HttpRequest http, JanusDbContext db) => {
-            if (string.IsNullOrWhiteSpace(uid) || uid.Length > 64)
+            if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
                 return Results.BadRequest(new { error = "invalid_uid", message = "Valid card UID is required." });
 
             var normalized = uid.Trim().ToUpperInvariant();
             var card = await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Uid == normalized);
             if (card is null) return Results.NotFound(new { error = "card_not_found" });
 
-            // PAG-02: Gestion duale des paramètres modernes (page/pageSize) et historiques (limit/offset)
-            // Règle de priorité : les paramètres modernes prévalent s'ils sont explicitement fournis.
-            int page = 1;
-            int pageSize = 25;
-            int limit = 50;
-            int offset = 0;
-
-            bool hasModernParams = http.Query.ContainsKey("page") || http.Query.ContainsKey("pageSize");
-            bool hasLegacyParams = http.Query.ContainsKey("limit") || http.Query.ContainsKey("offset");
-
-            if (hasModernParams)
-            {
-                if (http.Query.TryGetValue("page", out var pageStr) && int.TryParse(pageStr, out var parsedPage))
-                    page = Math.Max(1, parsedPage);
-
-                if (http.Query.TryGetValue("pageSize", out var sizeStr) && int.TryParse(sizeStr, out var parsedSize))
-                    pageSize = Math.Clamp(parsedSize, 1, 100);
-
-                offset = checked((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue));
-                limit = pageSize;
-            }
-            else if (hasLegacyParams)
-            {
-                if (http.Query.TryGetValue("limit", out var limitStr) && int.TryParse(limitStr, out var parsedLimit))
-                    limit = Math.Clamp(parsedLimit, 1, 100);
-
-                if (http.Query.TryGetValue("offset", out var offsetStr) && int.TryParse(offsetStr, out var parsedOffset))
-                    offset = Math.Max(0, parsedOffset);
-
-                pageSize = limit;
-                page = (offset / limit) + 1;
-            }
-            else
-            {
-                // Défaut historique : limit = 50, offset = 0
-                limit = 50;
-                offset = 0;
-                pageSize = limit;
-                page = 1;
-            }
+            var paging = PageRequest.FromQuery(http.Query);
 
             var totalAudits = await db.CardAuditLogs.AsNoTracking().CountAsync(a => a.CardUid == normalized);
-            var totalPages = totalAudits == 0 ? 1 : (int)Math.Ceiling((double)totalAudits / pageSize);
 
             var audits = await db.CardAuditLogs.AsNoTracking()
                 .Where(a => a.CardUid == normalized)
                 .OrderByDescending(a => a.CreatedAt)
                 .ThenByDescending(a => a.Id)
-                .Skip(offset)
-                .Take(limit)
+                .Skip(paging.Offset)
+                .Take(paging.PageSize)
                 .Select(a => new CardAuditLogDto(
                     a.Id,
                     a.Action,
@@ -208,15 +123,12 @@ public static class CardsEndpoints
                 .ToListAsync();
 
             return Results.Ok(new {
-                items = audits,
-                page,
-                pageSize,
-                totalCount = totalAudits,
-                totalPages,
                 cardUid = normalized,
-                limit,
-                offset,
-                auditLogs = audits
+                items = audits,
+                page = paging.Page,
+                pageSize = paging.PageSize,
+                totalCount = totalAudits,
+                totalPages = paging.TotalPages(totalAudits)
             });
         }).RequireAuthorization(JanusPolicies.AuditRead).RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
@@ -355,9 +267,8 @@ public static class CardsEndpoints
                     : (requestedStatus ?? card.Status);
 
                 // Motif d'audit distinct du libellé de la carte
-                var auditReason = !string.IsNullOrWhiteSpace(request.Reason)
-                    ? request.Reason.Trim()
-                    : (card is null ? "Initial card provisioning" : "Admin balance/status update");
+                var defaultReason = card is null ? "Initial card provisioning" : "Admin balance/status update";
+                var auditReason = string.IsNullOrWhiteSpace(request.Reason) ? defaultReason : request.Reason.Trim();
 
                 var movementAt = timeProvider.GetUtcNow();
                 int balanceDelta;

@@ -69,10 +69,10 @@ public class SecurityHardeningTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SEC01_DemoCards_AnonymousCall_Returns401Unauthorized()
+    public async Task SEC01_CardInventory_AnonymousCall_Returns401Unauthorized()
     {
         // Act
-        var response = await _client.GetAsync("/api/demo/cards");
+        var response = await _client.GetAsync("/api/cards");
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -81,10 +81,10 @@ public class SecurityHardeningTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SEC01_DemoCards_TerminalCaller_Returns403Forbidden()
+    public async Task SEC01_CardInventory_TerminalCaller_Returns403Forbidden()
     {
         // Act: Terminal 1
-        using var req1 = new HttpRequestMessage(HttpMethod.Get, "/api/demo/cards");
+        using var req1 = new HttpRequestMessage(HttpMethod.Get, "/api/cards");
         req1.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TerminalToken);
         var resp1 = await _client.SendAsync(req1);
 
@@ -94,7 +94,7 @@ public class SecurityHardeningTests : IAsyncLifetime
         Assert.Equal("forbidden", content1.GetProperty("error").GetString());
 
         // Act: Terminal 2
-        using var req2 = new HttpRequestMessage(HttpMethod.Get, "/api/demo/cards");
+        using var req2 = new HttpRequestMessage(HttpMethod.Get, "/api/cards");
         req2.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Terminal02Token);
         var resp2 = await _client.SendAsync(req2);
 
@@ -103,19 +103,20 @@ public class SecurityHardeningTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SEC01_DemoCards_AdminCaller_Returns200WithCardRegistry()
+    public async Task SEC01_CardInventory_AdminCaller_Returns200WithCardRegistry()
     {
         // Arrange
         await PrepareCardAsync(5000);
 
         // Act
-        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/demo/cards");
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/cards");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
         var response = await _client.SendAsync(req);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var cards = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var cards = page.GetProperty("items");
         Assert.Equal(JsonValueKind.Array, cards.ValueKind);
         Assert.True(cards.GetArrayLength() > 0);
     }
@@ -289,8 +290,8 @@ public class SecurityHardeningTests : IAsyncLifetime
         auditReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ScrapeToken);
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(auditReq)).StatusCode);
 
-        // 5. Scraper cannot access admin demo cards -> 403 Forbidden
-        using var demoCardsReq = new HttpRequestMessage(HttpMethod.Get, "/api/demo/cards");
+        // 5. Scraper cannot access the admin card inventory -> 403 Forbidden
+        using var demoCardsReq = new HttpRequestMessage(HttpMethod.Get, "/api/cards");
         demoCardsReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ScrapeToken);
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(demoCardsReq)).StatusCode);
 
@@ -321,7 +322,7 @@ public class SecurityHardeningTests : IAsyncLifetime
     [Fact]
     public async Task REV02_DashboardSummary_And_SimulatorCards_EnforceLeastPrivilegeAndReturnSafePayloads()
     {
-        var cardUid = await PrepareCardAsync(6000);
+        await PrepareCardAsync(6000);
 
         // 1. Anonymous calls -> 401 Unauthorized
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/dashboard/summary")).StatusCode);

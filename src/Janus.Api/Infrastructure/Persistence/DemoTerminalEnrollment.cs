@@ -15,7 +15,7 @@ namespace Janus.Api.Infrastructure.Persistence;
 /// Si une borne de démo existe déjà avec une autre empreinte (jeton de .env modifié), l'API refuse de démarrer avec un message
 /// explicite plutôt que de répondre 401 sans explication. Procédure : README §11.6.
 /// </summary>
-public static class DemoTerminalEnrollment
+public static partial class DemoTerminalEnrollment
 {
     /// <summary>Acteur inscrit à l'audit des enrôlements automatiques.</summary>
     public const string BootstrapActor = "DEV-BOOTSTRAP";
@@ -58,7 +58,7 @@ public static class DemoTerminalEnrollment
         {
             // Base injoignable au démarrage : l'API démarre quand même (sondes /health/live et /health/ready) ; la vérification
             // est refaite au prochain démarrage. Une incohérence de jeton, elle, arrête toujours le démarrage (voir ci-dessous).
-            logger.LogWarning("Demo terminals not checked at startup: the database is unavailable ({ExceptionType}). Restart the API once PostgreSQL is reachable.", ex.GetType().Name);
+            LogDatabaseUnavailable(logger, ex, ex.GetType().Name);
             return null;
         }
     }
@@ -75,7 +75,7 @@ public static class DemoTerminalEnrollment
             var token = app.Configuration[demo.ConfigKey];
             if (string.IsNullOrWhiteSpace(token))
             {
-                logger.LogInformation("Demo terminal {TerminalCode} not enrolled: '{ConfigKey}' is not configured.", demo.Code, demo.ConfigKey);
+                LogNotConfigured(logger, demo.Code, demo.ConfigKey);
                 continue;
             }
 
@@ -91,33 +91,20 @@ public static class DemoTerminalEnrollment
             if (existing is null)
             {
                 // Le code est libre mais l'insertion n'a rien produit : l'empreinte est déjà utilisée par une autre borne.
-                logger.LogCritical(
-                    "Demo terminal {TerminalCode} cannot be enrolled: the token configured in '{ConfigKey}' is already used by another terminal. " +
-                    "The API refuses to start so that this terminal never fails silently with 401. Set a distinct value for {EnvVar} in .env, " +
-                    "then run 'docker compose up -d api' (no data is lost). See README §11.6.",
-                    demo.Code, demo.ConfigKey, demo.EnvVar);
+                LogTokenAlreadyUsed(logger, demo.Code, demo.ConfigKey, demo.EnvVar);
                 return 1;
             }
 
             if (!string.Equals(existing.TokenHash, tokenHash, StringComparison.Ordinal))
             {
-                logger.LogCritical(
-                    "Demo terminal {TerminalCode} is already enrolled with a different token than the one configured in '{ConfigKey}' " +
-                    "(the token in .env was probably changed after the database was created). Enrolled token hashes are immutable. " +
-                    "The API refuses to start so that this terminal never fails silently with 401. Fix without deleting data: " +
-                    "(1) restore the previous value of {EnvVar} in .env, then run 'docker compose up -d api'; or " +
-                    "(2) enroll a new terminal with POST /api/organizations/{OrganizationCode}/terminals and use the returned token. See README §11.6.",
-                    demo.Code, demo.ConfigKey, demo.EnvVar, OrganizationDefaults.DemoOrganizationCode);
+                LogTokenMismatch(logger, demo.Code, demo.ConfigKey, demo.EnvVar, OrganizationDefaults.DemoOrganizationCode);
                 return 1;
             }
 
             var decision = TerminalAccessPolicy.Evaluate(existing.Status, existing.ExpiresAt, OrganizationStatus.Active, timeProvider.GetUtcNow());
             if (TerminalAccessPolicy.ToFailureReason(decision) is { } refusal)
             {
-                logger.LogWarning(
-                    "Demo terminal {TerminalCode} is enrolled but refused: its requests are answered 401 {Reason}. " +
-                    "Enroll a new terminal with POST /api/organizations/{OrganizationCode}/terminals to keep testing. See README §11.6.",
-                    demo.Code, refusal, OrganizationDefaults.DemoOrganizationCode);
+                LogTerminalRefused(logger, demo.Code, refusal, OrganizationDefaults.DemoOrganizationCode);
             }
         }
 
@@ -157,4 +144,31 @@ RETURNING ""Id"" AS ""Value""").ToListAsync();
     }
 
     private sealed record DemoTerminal(string Code, string ConfigKey, string EnvVar, string Label);
+
+    // Messages journalisés générés à la compilation (aucune évaluation d'argument si le niveau est désactivé).
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Demo terminals not checked at startup: the database is unavailable ({ExceptionType}). Restart the API once PostgreSQL is reachable.")]
+    private static partial void LogDatabaseUnavailable(ILogger logger, Exception exception, string exceptionType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Demo terminal {TerminalCode} not enrolled: '{ConfigKey}' is not configured.")]
+    private static partial void LogNotConfigured(ILogger logger, string terminalCode, string configKey);
+
+    [LoggerMessage(Level = LogLevel.Critical,
+        Message = "Demo terminal {TerminalCode} cannot be enrolled: the token configured in '{ConfigKey}' is already used by another terminal. " +
+                  "The API refuses to start so that this terminal never fails silently with 401. Set a distinct value for {EnvVar} in .env, " +
+                  "then run 'docker compose up -d api' (no data is lost). See README §11.6.")]
+    private static partial void LogTokenAlreadyUsed(ILogger logger, string terminalCode, string configKey, string envVar);
+
+    [LoggerMessage(Level = LogLevel.Critical,
+        Message = "Demo terminal {TerminalCode} is already enrolled with a different token than the one configured in '{ConfigKey}' " +
+                  "(the token in .env was probably changed after the database was created). Enrolled token hashes are immutable. " +
+                  "The API refuses to start so that this terminal never fails silently with 401. Fix without deleting data: " +
+                  "(1) restore the previous value of {EnvVar} in .env, then run 'docker compose up -d api'; or " +
+                  "(2) enroll a new terminal with POST /api/organizations/{OrganizationCode}/terminals and use the returned token. See README §11.6.")]
+    private static partial void LogTokenMismatch(ILogger logger, string terminalCode, string configKey, string envVar, string organizationCode);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Demo terminal {TerminalCode} is enrolled but refused: its requests are answered 401 {Reason}. " +
+                  "Enroll a new terminal with POST /api/organizations/{OrganizationCode}/terminals to keep testing. See README §11.6.")]
+    private static partial void LogTerminalRefused(ILogger logger, string terminalCode, string reason, string organizationCode);
 }

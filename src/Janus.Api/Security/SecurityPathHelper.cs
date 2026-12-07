@@ -23,8 +23,8 @@ public static class SecurityPathHelper
         }
         if (p.Equals("/api/validations", StringComparison.OrdinalIgnoreCase))
             return "/api/validations";
-        if (p.Equals("/api/demo/cards", StringComparison.OrdinalIgnoreCase))
-            return "/api/demo/cards";
+        if (p.Equals("/api/cards", StringComparison.OrdinalIgnoreCase))
+            return "/api/cards";
         if (p.Equals("/api/simulator/cards", StringComparison.OrdinalIgnoreCase))
             return "/api/simulator/cards";
         if (p.Equals("/api/dashboard/summary", StringComparison.OrdinalIgnoreCase))

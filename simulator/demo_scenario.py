@@ -200,7 +200,7 @@ def main():
     status_aud, body_aud = http_call(f"/api/cards/{card_uid}/audit", token=ADMIN_TOKEN)
     print(f"HTTP {status_aud} : totalCount={body_aud.get('totalCount')}, cardUid={body_aud.get('cardUid')}")
     print("Détails des traces d'audit administratives :")
-    for log in body_aud.get("auditLogs", []):
+    for log in body_aud.get("items", []):
         print(f" - [{log['createdAt']}] Action={log['action']} | Status={log['newStatus']} | Solde={log['newBalanceMillimes']} m | Motif='{log['reason']}'")
 
     print("\n" + "=" * 70)

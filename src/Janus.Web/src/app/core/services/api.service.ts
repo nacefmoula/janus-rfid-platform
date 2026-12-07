@@ -48,19 +48,6 @@ export class JanusApiService {
   }
 
   /**
-   * Récupère la liste complète des cartes enregistrées pour l'administration.
-   * Requiert STRICTEMENT les droits Admin : GET /api/demo/cards
-   */
-  getDemoCards(limit?: number, offset?: number): Observable<TransitCard[]> {
-    let params = new HttpParams();
-    if (limit !== undefined) params = params.set('limit', limit.toString());
-    if (offset !== undefined) params = params.set('offset', offset.toString());
-    return this.http.get<TransitCard[]>(`${this.basePath}/api/demo/cards`, {
-      params: params.keys().length > 0 ? params : undefined
-    });
-  }
-
-  /**
    * Récupère la liste minimale des cartes (uid, status, label sans solde financier) pour le simulateur ou la vue lecture borne.
    * Accessible aux rôles Terminal et Admin : GET /api/simulator/cards
    */

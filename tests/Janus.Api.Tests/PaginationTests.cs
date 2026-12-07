@@ -243,56 +243,46 @@ public class PaginationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PAG06_Audit_Server_Pagination_And_Dual_Contract_Compatibility()
+    public async Task PAG06_Audit_Server_Pagination_Single_Contract()
     {
         var prefix = "04ADT" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var cardUid = await PrepareCardWithAuditsAsync(prefix, 12);
 
-        // 1. Appel moderne (page=1, pageSize=5)
-        using var reqModern = new HttpRequestMessage(HttpMethod.Get, $"/api/cards/{cardUid}/audit?page=1&pageSize=5");
-        reqModern.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
-        var respModern = await _client.SendAsync(reqModern);
-        Assert.Equal(HttpStatusCode.OK, respModern.StatusCode);
+        // 1. Pagination par page (page=1, pageSize=5)
+        using var reqFirst = new HttpRequestMessage(HttpMethod.Get, $"/api/cards/{cardUid}/audit?page=1&pageSize=5");
+        reqFirst.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
+        var respFirst = await _client.SendAsync(reqFirst);
+        Assert.Equal(HttpStatusCode.OK, respFirst.StatusCode);
 
-        var docModern = await respModern.Content.ReadFromJsonAsync<JsonElement>();
-        // Propriétés modernes
-        Assert.Equal(1, docModern.GetProperty("page").GetInt32());
-        Assert.Equal(5, docModern.GetProperty("pageSize").GetInt32());
-        Assert.Equal(12, docModern.GetProperty("totalCount").GetInt32());
-        Assert.Equal(3, docModern.GetProperty("totalPages").GetInt32());
-        Assert.Equal(5, docModern.GetProperty("items").GetArrayLength());
+        var docFirst = await respFirst.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(cardUid, docFirst.GetProperty("cardUid").GetString());
+        Assert.Equal(1, docFirst.GetProperty("page").GetInt32());
+        Assert.Equal(5, docFirst.GetProperty("pageSize").GetInt32());
+        Assert.Equal(12, docFirst.GetProperty("totalCount").GetInt32());
+        Assert.Equal(3, docFirst.GetProperty("totalPages").GetInt32());
+        Assert.Equal(5, docFirst.GetProperty("items").GetArrayLength());
 
-        // Propriétés historiques rétrocompatibles
-        Assert.Equal(cardUid, docModern.GetProperty("cardUid").GetString());
-        Assert.Equal(5, docModern.GetProperty("limit").GetInt32());
-        Assert.Equal(0, docModern.GetProperty("offset").GetInt32());
-        Assert.Equal(5, docModern.GetProperty("auditLogs").GetArrayLength());
+        // 2. Le contrat historique (auditLogs, limit, offset) n'existe plus
+        Assert.False(docFirst.TryGetProperty("auditLogs", out _));
+        Assert.False(docFirst.TryGetProperty("limit", out _));
+        Assert.False(docFirst.TryGetProperty("offset", out _));
 
-        // 2. Appel historique avec limit et offset uniquement (?limit=5&offset=5)
+        // 3. limit/offset sont ignorés : seuls page et pageSize comptent (défauts 1 et 25)
         using var reqLegacy = new HttpRequestMessage(HttpMethod.Get, $"/api/cards/{cardUid}/audit?limit=5&offset=5");
         reqLegacy.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
         var respLegacy = await _client.SendAsync(reqLegacy);
         Assert.Equal(HttpStatusCode.OK, respLegacy.StatusCode);
 
         var docLegacy = await respLegacy.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(cardUid, docLegacy.GetProperty("cardUid").GetString());
-        Assert.Equal(5, docLegacy.GetProperty("limit").GetInt32());
-        Assert.Equal(5, docLegacy.GetProperty("offset").GetInt32());
-        Assert.Equal(2, docLegacy.GetProperty("page").GetInt32());
-        Assert.Equal(5, docLegacy.GetProperty("pageSize").GetInt32());
-        Assert.Equal(5, docLegacy.GetProperty("auditLogs").GetArrayLength());
+        Assert.Equal(1, docLegacy.GetProperty("page").GetInt32());
+        Assert.Equal(25, docLegacy.GetProperty("pageSize").GetInt32());
+        Assert.Equal(12, docLegacy.GetProperty("items").GetArrayLength());
 
-        // 3. Priorité : si paramètres modernes et historiques sont fournis, les modernes prévalent
-        using var reqMixed = new HttpRequestMessage(HttpMethod.Get, $"/api/cards/{cardUid}/audit?page=2&pageSize=4&limit=50&offset=0");
-        reqMixed.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
-        var respMixed = await _client.SendAsync(reqMixed);
-        Assert.Equal(HttpStatusCode.OK, respMixed.StatusCode);
-
-        var docMixed = await respMixed.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(2, docMixed.GetProperty("page").GetInt32());
-        Assert.Equal(4, docMixed.GetProperty("pageSize").GetInt32());
-        Assert.Equal(4, docMixed.GetProperty("limit").GetInt32());
-        Assert.Equal(4, docMixed.GetProperty("offset").GetInt32());
+        // 4. Dernière page partielle
+        using var reqLast = new HttpRequestMessage(HttpMethod.Get, $"/api/cards/{cardUid}/audit?page=3&pageSize=5");
+        reqLast.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
+        var docLast = await (await _client.SendAsync(reqLast)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, docLast.GetProperty("items").GetArrayLength());
     }
 
     [Fact]
@@ -364,17 +354,13 @@ public class PaginationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PAG09_Legacy_ApiDemoCards_Returns_Raw_JSON_Array()
+    public async Task PAG09_Legacy_ApiDemoCards_Is_Removed()
     {
-        // Vérifie que GET /api/demo/cards retourne toujours un JsonValueKind.Array
-        // afin de garantir la non-régression des tests historiques C# et Python
+        // L'inventaire passe uniquement par GET /api/cards (paginé) : l'ancien doublon /api/demo/cards n'existe plus.
         using var req = new HttpRequestMessage(HttpMethod.Get, "/api/demo/cards");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
         var resp = await _client.SendAsync(req);
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-
-        var doc = await resp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(JsonValueKind.Array, doc.ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
     }
 
     [Fact]

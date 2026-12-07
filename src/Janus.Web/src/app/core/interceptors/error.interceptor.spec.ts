@@ -41,8 +41,8 @@ describe('errorInterceptor', () => {
   });
 
   it('affiche un toast explicite pour 403 Accès refusé', () => {
-    httpClient.get('/api/demo/cards').subscribe({ error: () => {} });
-    const req = httpMock.expectOne('/api/demo/cards');
+    httpClient.get('/api/cards').subscribe({ error: () => {} });
+    const req = httpMock.expectOne('/api/cards');
     req.flush({ error: 'Forbidden' }, { status: 403, statusText: 'Forbidden' });
 
     expect(notification.toasts().length).toBe(1);

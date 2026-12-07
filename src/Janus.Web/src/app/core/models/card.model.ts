@@ -83,14 +83,6 @@ export interface PagedResult<T> {
   totalPages: number;
 }
 
-export interface CardAuditResponse {
+export interface CardAuditResponse extends PagedResult<CardAuditLog> {
   cardUid: string;
-  totalCount: number;
-  limit: number;
-  offset: number;
-  auditLogs: CardAuditLog[];
-  items?: CardAuditLog[];
-  page?: number;
-  pageSize?: number;
-  totalPages?: number;
 }

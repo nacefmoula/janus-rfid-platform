@@ -17,7 +17,7 @@ describe('SimulatorComponent', () => {
   let validationSession: ValidationSessionService;
 
   beforeEach(async () => {
-    apiSpy = jasmine.createSpyObj('JanusApiService', ['getSimulatorCards', 'getDemoCards', 'validate']);
+    apiSpy = jasmine.createSpyObj('JanusApiService', ['getSimulatorCards', 'getCards', 'validate']);
     apiSpy.getSimulatorCards.and.returnValue(of([
       { uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Carte démo active' },
       { uid: '04DEAD00000001', status: 'Revoked', label: 'Carte démo révoquée' }
@@ -41,10 +41,10 @@ describe('SimulatorComponent', () => {
     fixture.detectChanges();
   });
 
-  it('devrait créer le composant simulateur et charger les cartes via getSimulatorCards sans appeler getDemoCards ni exposer le solde initial', () => {
+  it('devrait créer le composant simulateur et charger les cartes via getSimulatorCards sans appeler getCards ni exposer le solde initial', () => {
     expect(component).toBeTruthy();
     expect(apiSpy.getSimulatorCards).toHaveBeenCalled();
-    expect(apiSpy.getDemoCards).not.toHaveBeenCalled();
+    expect(apiSpy.getCards).not.toHaveBeenCalled();
     expect(component.demoCards().length).toBe(2);
     expect(component.selectedUid).toBe('04A1B2C3D4E5F6');
     expect(component.balanceBefore()).toBeNull();

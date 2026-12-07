@@ -34,7 +34,7 @@ L'interface adopte une direction artistique **B2B Light Theme** inspirée des lo
    * Métriques OpenTelemetry (`/metrics`) distinguées visuellement des données transactionnelles persistées.
    * Compteurs d'observabilité, état de santé (`/health`), flux des scans de la session et raccourci Grafana (`:3000`).
 2. **Gestion des cartes (Cards)** :
-   * Inventaire des cartes de test (`GET /api/demo/cards`), recherche et filtres de statut.
+   * Inventaire paginé des cartes (`GET /api/cards`), recherche et filtres de statut.
    * Tiroir de détail avec historique des transactions `FareTransactions` (`GET /api/cards/{uid}`).
    * Modal de recharge et de changement de statut (`PUT /api/cards/{uid}`) en millimes avec motif d'audit obligatoire.
 3. **Simulateur de pupitre RFID (Simulator)** :

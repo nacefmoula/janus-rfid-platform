@@ -21,9 +21,10 @@ describe('AuditComponent', () => {
   const mockAuditResponse: CardAuditResponse = {
     cardUid: '04A1B2C3D4E5F6',
     totalCount: 1,
-    limit: 50,
-    offset: 0,
-    auditLogs: [
+    page: 1,
+    pageSize: 25,
+    totalPages: 1,
+    items: [
       {
         id: 1,
         action: 'ADMIN_CARD_UPDATED',
@@ -39,8 +40,8 @@ describe('AuditComponent', () => {
   };
 
   beforeEach(async () => {
-    apiSpy = jasmine.createSpyObj('JanusApiService', ['getDemoCards', 'getCardAudit']);
-    apiSpy.getDemoCards.and.returnValue(of(mockCards));
+    apiSpy = jasmine.createSpyObj('JanusApiService', ['getCards', 'getCardAudit']);
+    apiSpy.getCards.and.returnValue(of({ items: mockCards, page: 1, pageSize: 100, totalCount: mockCards.length, totalPages: 1 }));
     apiSpy.getCardAudit.and.returnValue(of(mockAuditResponse));
 
     await TestBed.configureTestingModule({
@@ -62,7 +63,7 @@ describe('AuditComponent', () => {
 
   it('devrait bloquer les requêtes et afficher l\'écran de verrouillage RBAC en mode ANONYMOUS', () => {
     expect(component).toBeTruthy();
-    expect(apiSpy.getDemoCards).not.toHaveBeenCalled();
+    expect(apiSpy.getCards).not.toHaveBeenCalled();
     expect(apiSpy.getCardAudit).not.toHaveBeenCalled();
     expect(component.auditData()).toBeNull();
 
@@ -78,7 +79,7 @@ describe('AuditComponent', () => {
     component.session.setTerminalToken('token-borne-123');
     fixture.detectChanges();
 
-    expect(apiSpy.getDemoCards).not.toHaveBeenCalled();
+    expect(apiSpy.getCards).not.toHaveBeenCalled();
     expect(apiSpy.getCardAudit).not.toHaveBeenCalled();
     expect(component.auditData()).toBeNull();
 
@@ -94,7 +95,7 @@ describe('AuditComponent', () => {
     component.session.setAdminToken('valid-admin-token');
     fixture.detectChanges();
 
-    expect(apiSpy.getDemoCards).toHaveBeenCalledTimes(1);
+    expect(apiSpy.getCards).toHaveBeenCalledOnceWith(1, 100);
     expect(apiSpy.getCardAudit).toHaveBeenCalledWith('04A1B2C3D4E5F6', 1, 25);
     expect(component.auditData()).toEqual(mockAuditResponse);
 
@@ -153,8 +154,6 @@ describe('AuditComponent', () => {
     const multiPageAuditResponse: CardAuditResponse = {
       cardUid: '04A1B2C3D4E5F6',
       totalCount: 30,
-      limit: 10,
-      offset: 0,
       page: 1,
       pageSize: 10,
       totalPages: 3,
@@ -168,8 +167,7 @@ describe('AuditComponent', () => {
         reason: `Recharge ${i + 1}`,
         actor: 'ADMIN',
         createdAt: '2026-10-16T10:00:00Z'
-      })),
-      auditLogs: []
+      }))
     };
 
     beforeEach(() => {

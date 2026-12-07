@@ -47,9 +47,8 @@ describe('CardsComponent', () => {
   };
 
   beforeEach(async () => {
-    apiSpy = jasmine.createSpyObj('JanusApiService', ['getCards', 'getDemoCards', 'getSimulatorCards', 'getCard', 'upsertCard', 'creditCard']);
+    apiSpy = jasmine.createSpyObj('JanusApiService', ['getCards', 'getSimulatorCards', 'getCard', 'upsertCard', 'creditCard']);
     apiSpy.getCards.and.callFake(fakeGetCards);
-    apiSpy.getDemoCards.and.returnValue(of(mockCards));
     apiSpy.getSimulatorCards.and.returnValue(of(mockSimulatorCards));
     apiSpy.getCard.and.returnValue(of({
       uid: '04A1B2C3D4E5F6',
