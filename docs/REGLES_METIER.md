@@ -161,6 +161,25 @@ Le cahier des charges retient un **porte-monnaie hybride** : les titres et un po
 
 Une recharge en ligne devient une **action numérotée** : elle est inscrite sur la carte au passage suivant dans un véhicule synchronisé, jamais deux fois.
 
+### 8.1 Règle de décision hors ligne (lot 6.0a, implémentée, pas encore branchée)
+
+La règle à 9 étapes de l'ADR-009 §2.3 est implémentée dans `Janus.Domain/Offline/OfflineValidationPolicy`. C'est une fonction pure : elle reçoit l'image de la carte authentifiée, le contexte du passage, les listes et la grille tarifaire, et calcule la décision et les écritures carte, sans les faire. Aucun endpoint ne l'utilise encore : `POST /api/validations` garde la règle en ligne du §3.
+
+Précisions validées par le propriétaire le 7 décembre 2026, en plus de l'ADR :
+
+| Sujet | Règle |
+|---|---|
+| Étape 1 | Échec d'authentification : `CARD_NOT_AUTHENTICATED`. SAM absent : `SAM_UNAVAILABLE`, raison distincte (incident d'exploitation, pas de fraude). |
+| Étape 2 | Équipement en opposition : raison distincte `EQUIPMENT_OPPOSED`. |
+| Étape 4 | Un passage inscrit sur la carte à moins de 60 s, **avant ou après** l'heure du véhicule (horloges décalées), bloque. La marge vers le futur (60 s) reste dans la tolérance d'horloge de 2 min. |
+| Étape 5, ordre | Seules les actions de numéros consécutifs au fichier 05 s'appliquent ; arrêt au premier trou. Une action déjà appliquée est ignorée. |
+| Étape 5, plafond | Une action qui ferait dépasser 50 TND sur la carte n'est pas appliquée : elle reste en attente, le passage continue sans elle et porte le marqueur `ActionDeferredByCap`. |
+| Étape 5, refus | Les actions sont écrites même si le passage est refusé ensuite (étapes 8 ou 9). La borne doit alors journaliser et remonter un événement **« action appliquée »** (`OfflineEventKind.ActionApplied`) ; sinon la plateforme ignorerait la recharge et le compte miroir dériverait. |
+| Étape 6 | Titres v1 : abonnements à période (début inclus, fin exclue) et zones ; pas de carnets de voyages. |
+| Étape 7 | Correspondance sur une **autre ligne**, moins de 60 min après le **dernier passage payant** (porte-monnaie) ; une correspondance ne relance pas la fenêtre. |
+| Étape 8 | Profils et types de ligne sont des codes opaques de la grille, qui doit être complète. Un code absent (profil inconnu) donne un refus `FARE_NOT_FOUND`, sauf si un titre couvre le passage ; c'est une erreur de configuration, journalisée comme anomalie (marqueur `FareNotFound`). |
+| Marqueurs | `ListsStale` au-delà de 24 h (le passage reste décidé normalement), `ZoneDefaulted` si la zone est celle de la ligne par défaut, `ActionDeferredByCap`, `FareNotFound`. |
+
 ## 9. Hors périmètre actuel
 
 - Produits et titres (carnet de 10 trajets), tarifs par ligne, zone ou heure.
