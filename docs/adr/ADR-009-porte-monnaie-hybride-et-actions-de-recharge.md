@@ -1,6 +1,6 @@
 # ADR-009 — Porte-monnaie hybride et actions de recharge
 
-- **Statut :** Proposé, 7 décembre 2026. Les décisions 4a, 4b, 4c et 4e reprennent le cahier des charges et le dossier technique. **La décision 4d est une proposition qui doit être validée par le propriétaire** (§3.4). Aucun code écrit.
+- **Statut :** Accepté par le propriétaire le 7 décembre 2026. Les décisions 4a, 4b, 4c et 4e reprennent le cahier des charges et le dossier technique ; la décision 4d (§3.4) a été validée par le propriétaire le même jour. Aucun code écrit.
 - **Remplace :** l'[ADR-006](ADR-006-validation-autonome.md) pour le modèle de données de la borne (§1.2 à §1.4), le contenu des listes (§3) et les choix soumis au propriétaire (§4). Le reste de l'ADR-006 (contrat de lot, idempotence, file d'envoi, simulateur de coupure) reste valable, avec les adaptations du §4 ci-dessous.
 - **Sources :** cahier des charges SIH-JANUS-CDC v1.0 (§6.1 à §6.4, §9.1 « Décision 1 », §9.3, §10.1, annexe des paramètres) et dossier technique SIH-JANUS-DT (§9.3, §10.1, §11, §15, §17.2, annexe B).
 - **Voir aussi :** [ADR-002](ADR-002-ecritures-financieres-transactionnelles.md), [ADR-003](ADR-003-journal-comptable-append-only.md), [ADR-007](ADR-007-isolation-multi-organisation-rls.md).
@@ -99,18 +99,18 @@ Le solde baisse **sur la carte** à chaque passage. Deux bus déconnectés lisen
 - **Passage accepté malgré une opposition récente** (liste du véhicule antérieure à l'opposition) : anomalie `OPPOSED_AT_EVENT_TIME`, qui sert à **mesurer la fenêtre de risque** (DT §11.3). C'est le seul risque financier résiduel du hors ligne : au plus le solde de la carte (≤ 50 TND) et ses titres, pendant au plus 24 h.
 - **Équipement volé ou révoqué :** le cahier des charges ajoute les **équipements** à la liste d'opposition et prévoit un certificat propre à chaque calculateur (TLS mutuel, §10.1). Les passages d'une borne révoquée restent vérifiables par leur sceau carte ; un administrateur peut importer ceux dont le sceau est valide, après contrôle. Le jeton opaque actuel (lot 5A) reste en place jusqu'au TLS mutuel.
 
-### 3.4 — 4d. Carte inconnue : **proposition à valider par le propriétaire**
+### 3.4 — 4d. Carte inconnue : **acceptation après authentification (validée par le propriétaire)**
 Avec le modèle hybride, la borne ne télécharge plus de liste blanche : elle ne « connaît » aucune carte à l'avance. La question devient : **que fait-on d'une carte qui s'authentifie mais que la plateforme ne connaît pas encore** (vendue ou personnalisée depuis la dernière synchronisation) ?
 
-**Proposition :** si l'authentification AES réussit, la carte a été personnalisée avec des clés dérivées de la clé maître JANUS, donc elle est **authentique**. La borne l'accepte selon la règle normale, sauf si elle figure en liste d'opposition. La plateforme la contrôle **a posteriori** : si la carte est absente de sa base au moment du règlement, anomalie `UNKNOWN_CARD_ACCEPTED`, alerte, et mise en opposition **proposée** à l'administrateur.
+**Décision :** si l'authentification AES réussit, la carte a été personnalisée avec des clés dérivées de la clé maître JANUS, donc elle est **authentique**. La borne l'accepte selon la règle normale, sauf si elle figure en liste d'opposition. La plateforme la contrôle **a posteriori** : si la carte est absente de sa base au moment du règlement, anomalie `UNKNOWN_CARD_ACCEPTED`, alerte, et mise en opposition **proposée** à l'administrateur.
 
 | Option | Effet | Risque |
 |---|---|---|
-| **d-auth (proposée)** | Authentification réussie ⇒ acceptée, contrôle a posteriori | Ne protège plus si la clé maître fuit ; la clé reste dans le SAM (DT §10.2), et une carte de test est refusée en production |
+| **d-auth (retenue)** | Authentification réussie ⇒ acceptée, contrôle a posteriori | Ne protège plus si la clé maître fuit ; la clé reste dans le SAM (DT §10.2), et une carte de test est refusée en production |
 | d1. Liste blanche | Refus de toute carte absente de la liste téléchargée | Carte neuve refusée jusqu'à la synchronisation ; liste de ~1 million de cartes à diffuser ; contredit l'esprit du modèle hybride |
 | d3. Budget de cartes inconnues | Acceptation dans la limite de N cartes inconnues par véhicule et par jour | Complexité sans gain réel une fois l'authentification AES en place |
 
-**À valider :** l'option d-auth, et le fait que la mise en opposition reste une **proposition** (validation humaine) plutôt qu'automatique.
+**Validé par le propriétaire le 7 décembre 2026 :** l'option d-auth, avec une mise en opposition **proposée** à l'administrateur (validation humaine) plutôt qu'automatique.
 
 ### 3.5 — 4e. Les bornes ne reçoivent jamais de soldes du serveur
 La borne **lit le solde sur la carte** ; elle ne télécharge jamais de solde. La liste `entitlements` et les options e1, e2 et e3 de l'ADR-006 sont abandonnées.
@@ -207,7 +207,6 @@ Le matériel n'est pas réceptionné ; la v1 tourne sur des adaptateurs simulés
 - **Positives :** plus de double dépense hors ligne ; plus de dette ni de créance à gérer ; les contraintes de solde positif sont conservées ; anti-retour et correspondance fonctionnent d'un véhicule à l'autre sans réseau ; la règle « pas de solde envoyé aux bornes » est respectée à la lettre ; le kit de conformité est démontrable avant le matériel.
 - **Négatives :** la règle de décision et le tarif sont réécrits (zones, profils, correspondance) ; la recharge en ligne n'est plus instantanée sur la carte ; le rapprochement par compteur de carte est une nouvelle mécanique à tester ; la sécurité repose désormais sur les clés AES et le SAM.
 - **Décisions encore ouvertes :**
-  - **4d**, à valider par le propriétaire (§3.4) ;
   - clé de crédit dans le SAM du véhicule (§2.4) ;
   - valeurs opérateur (plafond de 50 TND, ordre titre puis porte-monnaie, mode dégradé), proposées par le DT §17.2 ;
   - documentation complète de la DESFire EV3, diffusée par NXP sous accord de confidentialité : à demander au fournisseur pendant l'attente du matériel.

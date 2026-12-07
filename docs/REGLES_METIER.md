@@ -147,7 +147,7 @@ Révoquée, puis expirée, puis organisation suspendue. Chaque cas a un code d'e
 | Jeton refusé | 401 avec la raison | Contacter l'exploitant (révocation, expiration ou suspension). |
 | Entrée invalide | 400 explicite | Corriger la requête. Aucune erreur 500 pour une entrée trop longue. |
 
-## 8. Ce qui change avec la validation hors ligne (ADR-009, proposé)
+## 8. Ce qui change avec la validation hors ligne (ADR-009, accepté)
 
 Le cahier des charges retient un **porte-monnaie hybride** : les titres et un porte-monnaie plafonné à 50 TND sont sur la carte DESFire EV3, et la plateforme tient un **compte miroir** qui fait référence pour le remboursement et la comptabilité. Le véhicule décide seul, débite la carte, journalise, puis remonte ses passages par lots. Les décisions 4a à 4e de l'ADR-006 sont tranchées par l'[ADR-009](adr/ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md) :
 
@@ -156,7 +156,7 @@ Le cahier des charges retient un **porte-monnaie hybride** : les titres et un po
 | **4a** Dépassement hors ligne | Le cas disparaît : le solde baisse sur la carte, deux bus déconnectés ne peuvent pas dépenser deux fois la même somme. Un écart entre carte et compte miroir donne une écriture d'ajustement tracée et une alerte. Le solde reste jamais négatif. |
 | **4b** Horloge | Écart toléré de 2 minutes ; heure GPS recalée à chaque synchronisation. Anti-retour de 60 s lu sur la carte, donc valable d'une borne à l'autre. |
 | **4c** Délais | Synchronisation toutes les 60 s ; mode dégradé si les listes ont plus de 24 h. |
-| **4d** Carte inconnue | **Proposition à valider :** une carte qui réussit l'authentification AES est authentique ; elle est acceptée et contrôlée a posteriori, sauf opposition. |
+| **4d** Carte inconnue | Une carte qui réussit l'authentification AES est authentique ; elle est acceptée et contrôlée a posteriori, sauf opposition. La mise en opposition qui suit est proposée à l'administrateur. |
 | **4e** Soldes et bornes | La borne lit le solde sur la carte et ne télécharge jamais de solde : « les bornes ne reçoivent jamais de soldes du serveur ». |
 
 Une recharge en ligne devient une **action numérotée** : elle est inscrite sur la carte au passage suivant dans un véhicule synchronisé, jamais deux fois.
