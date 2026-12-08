@@ -78,6 +78,8 @@ public sealed class VirtualDesfireCard
 
     internal ICardSession OpenSession() => new Session(this);
 
+    internal VirtualDesfireCard CopyWithSameKeys() => CopyWithKeys((byte[])_authKey.Clone(), (byte[])_macKey.Clone());
+
     internal VirtualDesfireCard CopyWithKeys(byte[] authKey, byte[] macKey)
     {
         var copy = new VirtualDesfireCard(new VirtualCardPersonalization

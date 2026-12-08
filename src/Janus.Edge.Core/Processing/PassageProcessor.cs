@@ -45,6 +45,10 @@ public sealed record PassageOutcome(
 /// Le signal est toujours allumé en dernier.
 /// </summary>
 /// <remarks>
+/// Le compteur de transactions lu sur la carte est comparé au dernier compteur connu de la borne
+/// (étape 2 bis), puis enregistré, comme celui de chaque preuve d'écriture.
+/// </remarks>
+/// <remarks>
 /// Si le journal est indisponible avant l'écriture, la carte n'est jamais écrite et le signal est rouge :
 /// un voyageur ne peut pas être débité sans trace locale.
 /// </remarks>
@@ -53,6 +57,7 @@ public sealed class PassageProcessor
     private readonly ICardReader _reader;
     private readonly ISecureModule _secureModule;
     private readonly IEventJournal _journal;
+    private readonly ICardCounterHistory _counterHistory;
     private readonly IPassengerSignal _signal;
     private readonly TimeProvider _timeProvider;
     private readonly string _equipmentId;
@@ -62,6 +67,7 @@ public sealed class PassageProcessor
         ICardReader reader,
         ISecureModule secureModule,
         IEventJournal journal,
+        ICardCounterHistory counterHistory,
         IPassengerSignal signal,
         TimeProvider timeProvider,
         string equipmentId)
@@ -69,6 +75,7 @@ public sealed class PassageProcessor
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         _secureModule = secureModule ?? throw new ArgumentNullException(nameof(secureModule));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
+        _counterHistory = counterHistory ?? throw new ArgumentNullException(nameof(counterHistory));
         _signal = signal ?? throw new ArgumentNullException(nameof(signal));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         ArgumentException.ThrowIfNullOrWhiteSpace(equipmentId);
@@ -87,9 +94,16 @@ public sealed class PassageProcessor
 
         var passage = new PassageContext(_timeProvider.GetUtcNow(), _equipmentId,
             boarding.LineId, boarding.LineTypeCode, boarding.ZoneId, boarding.ZoneSource);
+        var lastKnownCounter = _counterHistory.LastKnown(session.Uid);
         var read = ReadCard(session);
-        var decision = OfflineValidationPolicy.Decide(read, passage, data.Lists, data.FareGrid, data.Settings);
-        var entry = ToJournalEntry(session.Uid, passage, decision, data.Lists.Version);
+        var decision = OfflineValidationPolicy.Decide(read, passage, data.Lists, data.FareGrid, data.Settings, lastKnownCounter);
+        if (read.TransactionCounter is { } observedCounter)
+            _counterHistory.Record(session.Uid, observedCounter);
+        var entry = ToJournalEntry(session.Uid, passage, decision, data.Lists.Version) with
+        {
+            CardTransactionCounter = read.TransactionCounter,
+            LastKnownCardCounter = lastKnownCounter,
+        };
 
         return decision.RequiresCardWrite
             ? WriteCardThenSignal(session, passage, decision, entry)
@@ -101,11 +115,14 @@ public sealed class PassageProcessor
         var status = _secureModule.Authenticate(session);
         return status switch
         {
-            CardAuthenticationStatus.Authenticated => CardReadResult.Authenticated(session.Read().Image),
+            CardAuthenticationStatus.Authenticated => FromReadout(session.Read()),
             CardAuthenticationStatus.SecureModuleUnavailable => CardReadResult.SecureModuleUnavailable(),
             _ => CardReadResult.AuthenticationFailed(),
         };
     }
+
+    private static CardReadResult FromReadout(CardReadout readout) =>
+        CardReadResult.Authenticated(readout.Image, readout.TransactionCounter);
 
     private PassageOutcome RecordThenSignal(OfflineValidationResult decision, EdgeJournalEntry entry)
     {
@@ -146,6 +163,8 @@ public sealed class PassageProcessor
             var abortFault = TryJournal(() => _journal.Abort(sequence, EdgeSignalReasons.CardWriteAborted));
             return Signal(decision, new PassengerSignal(false, EdgeSignalReasons.CardWriteAborted), sequence, null, abortFault);
         }
+
+        _counterHistory.Record(session.Uid, proof.TransactionCounter);
 
         // La carte est écrite et l'événement est déjà au journal « en cours » : le voyageur a payé,
         // le signal suit la décision même si la confirmation échoue (la borne passe alors en défaut).

@@ -50,6 +50,7 @@ Ordre de décision, repris du dossier technique (§11.1, tableau 20), arrêté �
 |---|---|---|
 | 1 | Authentification de la carte impossible | Refus, carte non reconnue |
 | 2 | Carte ou équipement en liste d'opposition | Refus, carte en opposition |
+| 2 bis | Compteur de transactions de la carte inférieur au dernier compteur connu de la borne (ajout du lot 6.0c, décision du propriétaire du 8 décembre 2026) | Refus, sans écriture ; anomalie `CARD_COUNTER_REWIND` |
 | 3 | Carte ou profil expiré | Refus, carte expirée |
 | 4 | Passage déjà accepté dans la fenêtre anti-retour (60 s) | Refus, passage déjà validé |
 | 5 | Action de recharge en attente pour cette carte | Application de l'action, puis suite |
@@ -87,10 +88,15 @@ Le solde baisse **sur la carte** à chaque passage. Deux bus déconnectés lisen
 
 ### 3.2 — 4b. Horloge et anti-retour
 - **Source de l'heure :** GPS du calculateur, recalée sur `serverTime` à chaque synchronisation (DT §11.4).
-- **Écart toléré : 2 minutes** (annexe B). Un passage daté de plus de 2 minutes dans le futur par rapport à sa réception, ou envoyé par une borne dont le décalage mesuré à la synchronisation (`clockOffsetMs`) dépasse 2 minutes, reçoit l'anomalie `CLOCK_SKEW` : il est **marqué et son heure corrigée** (DT §11.3), et **son débit est conservé**, puisque la carte a déjà été débitée.
+- **Écart d'horloge toléré : 2 minutes** (annexe B), entre l'horloge d'un véhicule et celle de la plateforme. C'est un seuil de **contrôle a posteriori**, appliqué par la plateforme ; la borne ne l'utilise pas pour décider. Un passage daté de plus de 2 minutes dans le futur par rapport à sa réception, ou envoyé par une borne dont le décalage mesuré à la synchronisation (`clockOffsetMs`) dépasse 2 minutes, reçoit l'anomalie `CLOCK_SKEW` : il est **marqué et son heure corrigée** (DT §11.3), et **son débit est conservé**, puisque la carte a déjà été débitée.
 - Un passage plus vieux que l'autonomie exigée (7 jours, F-VAL-06) est enregistré avec l'anomalie `STALE_EVENT` (le seuil de 72 h de l'ADR-006 est abandonné).
-- **Anti-retour : 60 secondes** (annexe B ; le code actuel utilise 30 s). Il se lit dans le **dernier passage inscrit sur la carte** (fichier 04), donc il fonctionne **d'une borne à l'autre**, sans réseau. La règle actuelle « même borne seulement » disparaît : la correspondance, qui la justifiait, est désormais traitée explicitement (étape 7, gratuite pendant 60 minutes). L'anomalie serveur `CROSS_TERMINAL_PASSBACK` de l'ADR-006 devient inutile.
-- **Limite connue :** deux véhicules peuvent avoir jusqu'à 2 minutes d'écart entre eux ; la fenêtre de 60 s peut donc être raccourcie ou allongée d'autant d'un véhicule à l'autre. Sans effet financier : le pire cas est un refus « passage déjà validé » ou une seconde validation gratuite en correspondance.
+- **Anti-retour : 60 secondes** (annexe B ; le code actuel utilise 30 s). Il se lit dans le **dernier passage inscrit sur la carte** (fichier 04), donc il fonctionne **d'une borne à l'autre**, sans réseau. La fenêtre vaut dans les deux sens : un passage inscrit jusqu'à 60 s **après** l'heure du véhicule (écrit par un véhicule en avance) bloque aussi. La règle actuelle « même borne seulement » disparaît : la correspondance, qui la justifiait, est désormais traitée explicitement (étape 7, gratuite pendant 60 minutes). L'anomalie serveur `CROSS_TERMINAL_PASSBACK` de l'ADR-006 devient inutile.
+- **Deux chiffres, deux rôles :** 60 s est la **fenêtre anti-retour**, appliquée par la borne ; 2 min est la **tolérance d'horloge**, contrôlée par la plateforme (`CLOCK_SKEW`). Ils ne se contredisent pas, mais leur écart crée une limite connue, vérifiée par le cas K09 du kit de conformité (lot 6.0c) :
+  - écart de moins de 60 s entre deux véhicules : l'anti-retour tient d'un véhicule à l'autre ;
+  - écart de 60 s à 2 min par rapport à la plateforme (donc jusqu'à 4 min entre deux véhicules décalés en sens contraires) : l'anti-retour d'un véhicule à l'autre n'est plus garanti et aucune anomalie n'est levée. Une seconde validation sur un autre véhicule peut être débitée, ou un passage refusé à tort ; la correspondance de 60 min peut être raccourcie ou allongée d'autant ;
+  - au-delà de 2 min, la plateforme marque le passage `CLOCK_SKEW`.
+
+  L'effet financier se limite à un tarif en bord de fenêtre (débit ou gratuité), jamais à une double dépense de la même valeur, puisque le solde est sur la carte. *Correction du 8 décembre 2026 : la version précédente annonçait « sans effet financier », ce qui oubliait la correspondance raccourcie.*
 
 ### 3.3 — 4c. Délais de synchronisation et mode dégradé
 - **Synchronisation : toutes les 60 secondes** si le réseau le permet (annexe B). C'est le délai de propagation d'une opposition quand le réseau fonctionne.
@@ -155,7 +161,7 @@ Table `EdgeAnomalies` (avec `OrganizationId` dès sa création, prête pour la R
 | Type | Détection | Traitement |
 |---|---|---|
 | `CARD_COUNTER_GAP` | Trou dans le compteur de transactions de la carte | Signalement ; enquête si répété ; ajustement différé (§3.1) |
-| `CARD_COUNTER_REWIND` | Compteur inférieur au dernier connu | Suspicion de clone ; **opposition proposée** |
+| `CARD_COUNTER_REWIND` | Compteur inférieur au dernier connu. La borne le voit pour les cartes qu'elle a déjà vues et refuse le passage (étape 2 bis) ; la plateforme le voit pour toutes les bornes : deux écritures confirmées aboutissent au même compteur | Suspicion de clone ; **opposition proposée** |
 | `CARD_MAC_INVALID` | Sceau de transaction refusé par le SAM central | Passage exclu de la comptabilité ; alerte |
 | `MIRROR_MISMATCH` | Solde carte avant passage différent du compte miroir | Écriture `RECONCILIATION_ADJUSTMENT` tracée ; alerte |
 | `CLOCK_SKEW` | Écart d'horloge au-delà de 2 minutes | Passage marqué, heure corrigée, débit conservé |

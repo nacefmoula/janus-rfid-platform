@@ -14,6 +14,11 @@ public static class OfflineValidationReasons
     public const string CardOpposed = "CARD_OPPOSED";
     /// <summary>Étape 2 : équipement en liste d'opposition.</summary>
     public const string EquipmentOpposed = "EQUIPMENT_OPPOSED";
+    /// <summary>
+    /// Étape 2 bis : compteur de transactions de la carte inférieur au dernier compteur connu de la borne.
+    /// Carte remise à un état antérieur (clone) : refus, sans écriture ; la plateforme propose l'opposition.
+    /// </summary>
+    public const string CardCounterRewind = "CARD_COUNTER_REWIND";
     /// <summary>Étape 3 : carte ou profil expiré.</summary>
     public const string CardExpired = "CARD_EXPIRED";
     /// <summary>Étape 4 : passage déjà accepté dans la fenêtre anti-retour.</summary>

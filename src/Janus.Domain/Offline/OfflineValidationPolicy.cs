@@ -5,8 +5,8 @@ namespace Janus.Domain.Offline;
 /// <summary>
 /// Règle de décision hors ligne à 9 étapes (ADR-009 §2.3, DT §11.1 tableau 20), évaluée par la borne
 /// sur l'image de la carte. Arrêt à la première condition remplie :
-/// 1 authentification, 2 opposition, 3 expiration, 4 anti-retour, 5 actions de recharge (puis suite),
-/// 6 titre, 7 correspondance, 8 porte-monnaie, 9 solde insuffisant.
+/// 1 authentification, 2 opposition, 2 bis compteur qui recule, 3 expiration, 4 anti-retour,
+/// 5 actions de recharge (puis suite), 6 titre, 7 correspondance, 8 porte-monnaie, 9 solde insuffisant.
 /// </summary>
 /// <remarks>
 /// Fonction pure : aucune horloge, aucun état. L'heure est celle du contexte de passage.
@@ -20,12 +20,17 @@ public static class OfflineValidationPolicy
     /// <param name="lists">Listes appliquées par la borne.</param>
     /// <param name="fareGrid">Grille tarifaire en vigueur.</param>
     /// <param name="settings">Paramètres de la règle.</param>
+    /// <param name="lastKnownCardCounter">
+    /// Dernier compteur de transactions connu de la borne pour cette carte, ou null si elle ne l'a jamais vue
+    /// (voir <see cref="CardCounterPolicy"/>).
+    /// </param>
     public static OfflineValidationResult Decide(
         CardReadResult read,
         PassageContext passage,
         EdgeLists lists,
         FareGrid fareGrid,
-        OfflineRuleSettings settings)
+        OfflineRuleSettings settings,
+        long? lastKnownCardCounter)
     {
         ArgumentNullException.ThrowIfNull(read);
         ArgumentNullException.ThrowIfNull(passage);
@@ -42,11 +47,20 @@ public static class OfflineValidationPolicy
             return Rejected(OfflineValidationReasons.CardNotAuthenticated, card: null, [], flags);
         var card = read.Card;
 
+        // Le compteur qui recule est marqué quel que soit le motif de refus : l'anomalie doit remonter.
+        var rewound = CardCounterPolicy.Compare(read.TransactionCounter ?? 0, lastKnownCardCounter) == CardCounterCheck.Rewound;
+        if (rewound)
+            flags |= OfflinePassageMarkers.CounterRewind;
+
         // 2. Opposition de la carte ou de l'équipement.
         if (lists.IsCardOpposed(card.CardUid))
             return Rejected(OfflineValidationReasons.CardOpposed, card, [], flags);
         if (lists.IsEquipmentOpposed(passage.EquipmentId))
             return Rejected(OfflineValidationReasons.EquipmentOpposed, card, [], flags);
+
+        // 2 bis. Compteur qui recule : carte remise à un état antérieur, son contenu n'est pas fiable.
+        if (rewound)
+            return Rejected(OfflineValidationReasons.CardCounterRewind, card, [], flags);
 
         // 3. Expiration de la carte ou du profil (fin de validité exclue).
         if (IsExpired(card, passage.OccurredAt))

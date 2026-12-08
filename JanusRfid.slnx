@@ -7,6 +7,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Janus.Api.Tests/Janus.Api.Tests.csproj" />
     <Project Path="tests/Janus.Domain.Tests/Janus.Domain.Tests.csproj" />
+    <Project Path="tests/Janus.Edge.Conformance/Janus.Edge.Conformance.csproj" />
     <Project Path="tests/Janus.Edge.Tests/Janus.Edge.Tests.csproj" />
   </Folder>
 </Solution>

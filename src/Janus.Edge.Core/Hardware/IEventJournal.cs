@@ -85,6 +85,13 @@ public sealed record EdgeJournalEntry
     public string? FareGridVersion { get; init; }
     /// <summary>Montant débité.</summary>
     public int DebitMillimes { get; init; }
+    /// <summary>
+    /// Compteur de transactions lu sur la carte avant toute écriture ; null si la carte n'a pas pu être lue.
+    /// La plateforme rapproche les passages d'une carte dans l'ordre de ce compteur.
+    /// </summary>
+    public long? CardTransactionCounter { get; init; }
+    /// <summary>Dernier compteur connu de la borne pour cette carte au moment du passage ; null si elle ne l'avait jamais vue.</summary>
+    public long? LastKnownCardCounter { get; init; }
     /// <summary>Solde de la carte avant.</summary>
     public int? WalletBeforeMillimes { get; init; }
     /// <summary>Solde de la carte après (prévu tant que l'événement est en cours).</summary>

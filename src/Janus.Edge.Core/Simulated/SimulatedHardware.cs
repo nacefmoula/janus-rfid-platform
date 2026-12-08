@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Janus.Domain.Offline;
+using Janus.Domain.Validations;
 using Janus.Edge.Crypto;
 using Janus.Edge.Hardware;
 
@@ -17,6 +18,17 @@ public static class VirtualCardIssuer
             JanusCardKeys.DeriveCardKey(keys.AuthMasterKey(), data.Uid),
             JanusCardKeys.DeriveCardKey(keys.MacMasterKey(), data.Uid),
             keys.KeyVersion);
+    }
+
+    /// <summary>
+    /// Injection de fraude : copie de l'état de la carte <b>avec ses vraies clés</b>, à restaurer plus tard
+    /// (émulateur de carte et clés compromises). Authentique pour le SAM, son sceau est valide : seul
+    /// le compteur de transactions, inférieur au dernier connu, la trahit.
+    /// </summary>
+    public static VirtualDesfireCard CaptureState(VirtualDesfireCard original)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        return original.CopyWithSameKeys();
     }
 
     /// <summary>
@@ -170,6 +182,29 @@ public sealed class InMemoryEventJournal : IEventJournal
     {
         if (!IsAvailable)
             throw new JournalUnavailableException();
+    }
+}
+
+/// <summary>
+/// Historique des compteurs en mémoire : perdu au redémarrage de la borne (limite connue jusqu'au lot 6C,
+/// documentée par le kit de conformité).
+/// </summary>
+public sealed class InMemoryCardCounterHistory : ICardCounterHistory
+{
+    private readonly Dictionary<string, long> _lastKnown = new(StringComparer.Ordinal);
+
+    /// <inheritdoc />
+    public bool SurvivesRestart => false;
+
+    /// <inheritdoc />
+    public long? LastKnown(string cardUid) =>
+        _lastKnown.TryGetValue(ValidationPolicy.NormalizeCardUid(cardUid), out var counter) ? counter : null;
+
+    /// <inheritdoc />
+    public void Record(string cardUid, long counter)
+    {
+        var uid = ValidationPolicy.NormalizeCardUid(cardUid);
+        _lastKnown[uid] = CardCounterPolicy.Advance(LastKnown(uid), counter);
     }
 }
 

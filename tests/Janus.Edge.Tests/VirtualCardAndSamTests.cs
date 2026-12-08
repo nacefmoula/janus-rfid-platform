@@ -160,6 +160,40 @@ public class VirtualCardAndSamTests
     }
 
     [Fact]
+    public void CapturedState_IsAuthenticForTheSamAndIndependentOfTheOriginal()
+    {
+        var card = IssueCard(wallet: 10_000);
+        var earlierState = VirtualCardIssuer.CaptureState(card);
+        var reader = new SimulatedCardReader();
+        reader.Present(card);
+        var session = reader.DetectCard()!;
+        var sam = new SoftwareSam(SimulationKeySet.Test);
+        Assert.Equal(CardAuthenticationStatus.Authenticated, sam.Authenticate(session));
+        session.StageDebit(1_000);
+        session.Commit(Context);
+
+        reader.Present(earlierState);
+
+        Assert.Equal(CardAuthenticationStatus.Authenticated, sam.Authenticate(reader.DetectCard()!));
+        Assert.Equal(10_000, earlierState.WalletMillimes);
+        Assert.Equal(0, earlierState.TransactionCounter);
+        Assert.Equal(1, card.TransactionCounter);
+    }
+
+    [Fact]
+    public void InMemoryCounterHistory_NormalizesTheUidNeverGoesBackAndDoesNotSurviveARestart()
+    {
+        var history = new InMemoryCardCounterHistory();
+
+        Assert.Null(history.LastKnown(Uid));
+        history.Record(" 04a1b2c3d4e5f6 ", 3);
+        history.Record(Uid, 1);
+
+        Assert.Equal(3, history.LastKnown(Uid));
+        Assert.False(history.SurvivesRestart);
+    }
+
+    [Fact]
     public void Sam_OfAnotherIssuerRejectsTheCard()
     {
         var reader = new SimulatedCardReader();
