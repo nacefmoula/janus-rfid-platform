@@ -33,6 +33,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<EdgeAnomaly> EdgeAnomalies => Set<EdgeAnomaly>();
     /// <summary>Lots remontés et leurs résultats (append-only).</summary>
     public DbSet<EdgeBatch> EdgeBatches => Set<EdgeBatch>();
+    /// <summary>Règlements des écritures carte sur le compte miroir (lot 6A.2, append-only).</summary>
+    public DbSet<EdgeSettlement> EdgeSettlements => Set<EdgeSettlement>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

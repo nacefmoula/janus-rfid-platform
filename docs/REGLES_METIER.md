@@ -204,7 +204,7 @@ Les cas d'erreur volontaires de l'ADR-009 §6 sont écrits une fois, dans `tests
 |---|---|---|
 | K01 | Carte clonée sans les clés | `CARD_NOT_AUTHENTICATED`, rien n'est écrit |
 | K02 | Carte remise à un état antérieur, présentée à la borne qui a vu l'état suivant | `CARD_COUNTER_REWIND`, rien n'est écrit, anomalie journalisée. Le SAM seul ne la voit pas : la copie est authentique |
-| K03 | Même recul, par rapport à l'écriture d'une autre borne | Accepté par la borne, qui ne connaît pas le compteur suivant. **Seule la plateforme** le détecte (lot 6A.2) : deux écritures confirmées aboutissent au même compteur, critère indépendant de l'ordre d'arrivée des lots |
+| K03 | Même recul, par rapport à l'écriture d'une autre borne | Accepté par la borne, qui ne connaît pas le compteur suivant. **Seule la plateforme** le détecte (lot 6A.2, livré) : deux écritures confirmées aboutissent au même compteur, critère indépendant de l'ordre d'arrivée des lots ; la seconde n'est pas comptabilisée |
 | K04 | Carte retirée pendant l'écriture | Journal « en cours » puis « abandonné », carte inchangée ; la présentation suivante débite une seule fois |
 | K05 | Écriture carte normale | « En cours » avant l'écriture (carte encore inchangée), « confirmé » avec une preuve vérifiée par le SAM, signal après la confirmation |
 | K06 | Journal indisponible avant l'écriture | Carte jamais débitée, `JOURNAL_UNAVAILABLE` |
@@ -220,7 +220,7 @@ Les cas d'erreur volontaires de l'ADR-009 §6 sont écrits une fois, dans `tests
 
 ### 8.4 Réception des lots de passages (lot 6A.1)
 
-La borne remonte ses passages par `POST /api/terminals/me/validation-batches` (ADR-009 §4.1 et §4.3). Le lot 6A.1 **reçoit, contrôle et conserve** ; il ne touche pas encore au solde : le règlement sur le compte miroir vient au lot 6A.2.
+La borne remonte ses passages par `POST /api/terminals/me/validation-batches` (ADR-009 §4.1 et §4.3). Le lot 6A.1 **reçoit, contrôle et conserve** ; le lot 6A.2 règle ensuite les passages sur le compte miroir (§8.5).
 
 | Règle | Comportement |
 |---|---|
@@ -239,7 +239,25 @@ La borne remonte ses passages par `POST /api/terminals/me/validation-batches` (A
 
 Chaque événement est traité dans sa propre transaction : un événement invalide n'empêche pas les autres d'être enregistrés.
 
-**Règlement (lot 6A.2, à venir).** Les passages d'une carte se règlent dans l'ordre de son compteur. Un compteur manquant attend 7 jours, puis donne `CARD_COUNTER_GAP` et un ajustement tracé ; deux écritures confirmées au même compteur donnent `CARD_COUNTER_REWIND` et la seconde n'est pas comptabilisée. Un passage refusé sur lequel une action a été appliquée (K12) fait avancer le compteur : il se règle dans la suite, avec son crédit et sans débit.
+### 8.5 Règlement sur le compte miroir (lot 6A.2)
+
+Le compte miroir (`Cards.BalanceMillimes` et le journal) décrit le contenu de la carte tel que la plateforme le connaît (ADR-009 §2.1). Décisions S1 à S10 du 8 décembre 2026 (ADR-009 §4.3).
+
+| Règle | Comportement |
+|---|---|
+| Moment | Après chaque lot, pour les cartes touchées ; puis toutes les heures, par une tâche périodique qui comble les trous arrivés à échéance et rattrape un règlement interrompu. Le règlement ne change pas la réponse à la borne et ne fait jamais échouer le lot. |
+| Ce qui est réglé | Les écritures confirmées, au sceau valide, d'une carte connue. Un refus sans écriture, une écriture abandonnée, un sceau invalide ou une carte inconnue ne sont pas réglés. |
+| Ordre | Celui du compteur de la carte, à partir de 0 (la première écriture porte le compteur 1), quel que soit l'ordre d'arrivée des lots. |
+| Montants | Les soldes avant et après sont garantis par le sceau ; le débit est déclaré par la borne ; le crédit vaut après − avant + débit. Le crédit s'écrit avant le débit, comme sur la carte. |
+| K12 | Un passage refusé sur lequel une action a été appliquée fait avancer le compteur : il se règle dans la suite, avec son crédit (`ACTION_CREDIT`) et sans débit. Sans lui, la plateforme verrait un faux trou. |
+| Écart avec le miroir | Si le solde avant de la carte diffère du miroir, un ajustement `RECONCILIATION_ADJUSTMENT` aligne le miroir sur la carte, avec l'anomalie `MIRROR_MISMATCH` et un motif : `ONLINE_CREDIT_NOT_ON_CARD` (crédit en ligne jamais inscrit sur la carte), `ONLINE_OPERATION_NOT_ON_CARD`, `CARD_MIRROR_DRIFT` (inexpliqué) ou `INCOHERENT_AMOUNTS` (débit et crédit incohérents avec les soldes scellés : seul le montant net est écrit). |
+| Trou de compteur | L'écriture suivante attend 7 jours, comptés depuis la réception du premier passage arrivé au-delà du trou. Ensuite le trou est comblé : `CARD_COUNTER_GAP` et un ajustement qui aligne le miroir sur la carte. |
+| Passage en retard | Un passage dont le trou a déjà été comblé est écrit avec son débit (ou son crédit) et un ajustement inverse : la recette est rattachée au vrai passage, le miroir ne bouge pas. |
+| Compteur en double | Une seconde écriture au même compteur (carte clonée avec ses clés) n'est pas comptabilisée : `CARD_COUNTER_REWIND`, détecté par la plateforme. Le premier passage réglé est retenu. |
+| Concurrence | Une transaction par carte, sous verrou de la carte : deux lots de la même carte reçus en même temps se règlent l'un après l'autre, et un crédit en ligne en cours n'est jamais écrasé. |
+| Invariants | Le miroir n'est jamais négatif ; la somme du journal reste égale au solde. |
+
+**Risque connu jusqu'au lot 6B.** Le crédit en ligne (`POST /api/cards/{uid}/credits`) crédite encore le miroir sans écrire la carte. Si la carte passe ensuite sur une borne, le règlement retire ce crédit du miroir (motif `ONLINE_CREDIT_NOT_ON_CARD`, visible dans `GET /api/edge-anomalies`). La démonstration n'utilise donc jamais la même carte en ligne et sur les bornes. Le lot 6B transforme le crédit en ligne en action de recharge.
 
 ## 9. Hors périmètre actuel
 

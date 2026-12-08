@@ -63,7 +63,7 @@ src/
 │   ├── Organizations/       # Organization, OrganizationCodes, OrganizationDefaults (DEMO-TRANSIT, Id 1)
 │   ├── Terminals/           # Terminal, TerminalToken, TerminalAccessPolicy, TerminalTokenLifetime, audit
 │   ├── Offline/             # Règle hors ligne à 9 étapes (ADR-009) : OfflineValidationPolicy, CardImage, EdgeLists, FareGrid
-│   ├── EdgeSync/            # Réception des lots (6A.1) : EdgePassageRules (contrôles, anomalies), EdgeDecisionFingerprint, entités
+│   ├── EdgeSync/            # Réception des lots (6A.1) : EdgePassageRules, EdgeDecisionFingerprint ; règlement (6A.2) : EdgeSettlementPlanner, entités
 │   └── JanusSchemaLimits.cs # Longueurs maximales partagées entre persistance et validation d'entrée
 ├── Janus.Api/
 │   ├── Program.cs           # Racine de composition (52 lignes)
@@ -72,7 +72,7 @@ src/
 │   ├── Security/            # Auth des jetons, politiques, limitation de débit, provisionneur PostgreSQL
 │   ├── Configuration/       # Lecture bornée de la configuration, validation fail-fast au démarrage
 │   ├── Observability/       # JanusMetrics, export Prometheus authentifié
-│   └── Migrations/          # 9 migrations EF Core
+│   └── Migrations/          # 10 migrations EF Core
 ├── Janus.CardSecurity/      # Cryptographie de carte partagée : AES-CMAC (RFC 4493), diversification AN10922, clés et sceau JANUS
 ├── Janus.Edge.Core/         # Borne (lots 6.0b-6.0c) : ports matériels, PassageProcessor, carte DESFire virtuelle, SAM logiciel
 │   ├── Hardware/            # ICardReader, ISecureModule, IPassengerSignal, IEventJournal
@@ -235,7 +235,20 @@ La borne enregistre le plus grand compteur vu par carte, lu ou issu d'une preuve
 5. sinon une `FinancialOperation` passe par `FinancialTransactionRunner` : recherche d'un événement déjà validé (`DUPLICATE` ou `CONFLICT` selon `ValidationPayloadFingerprint` et `EdgeDecisionFingerprint`), vérification du sceau par `ICentralSecureModule`, `EdgePassageRules.Inspect` (anomalies, heure corrigée), puis insertion de `Validations`, `EdgePassages` et `EdgeAnomalies` dans une seule transaction ;
 6. les résultats sont enregistrés dans `EdgeBatches` ; si deux envois concurrents du même lot se croisent, le perdant renvoie les résultats du gagnant.
 
-Une erreur de transaction non récupérable (`503`) interrompt le lot entier ; les événements déjà enregistrés reviendront en `DUPLICATE` au rejeu. Le solde n'est pas touché : le règlement sur le compte miroir vient au lot 6A.2.
+Une erreur de transaction non récupérable (`503`) interrompt le lot entier ; les événements déjà enregistrés reviendront en `DUPLICATE` au rejeu.
+
+7. lot 6A.2 : `EdgeSettlementService.SettleBatchAsync` règle ensuite chaque carte touchée (voir §8.1 quater). La réponse est celle de l'étape 6, et un règlement en échec ne la change pas.
+
+### 8.1 quater Règlement d'une carte (lot 6A.2)
+
+`EdgeSettlementService.SettleCardAsync`, une `FinancialOperation` par carte :
+
+1. `SELECT … FOR NO KEY UPDATE` sur la carte : sérialise les règlements de la carte entre eux et avec les opérations en ligne (`FOR UPDATE`), sans bloquer l'enregistrement concurrent de ses passages (clé étrangère `EdgePassages → Cards`, verrou `KEY SHARE`) ;
+2. lecture, après le verrou, des écritures à régler (confirmées, sceau valide, sans ligne `EdgeSettlements`), du dernier compteur réglé, des compteurs déjà portés et de l'origine d'un écart (écritures du journal postérieures au repère `LedgerWatermark` du dernier règlement) ;
+3. `EdgeSettlementPlanner.Plan` (fonction pure de `Janus.Domain`) rend les étapes : passage réglé, trou comblé, passage en retard ou compteur en double, avec leurs écritures au journal, leurs anomalies et le miroir avant et après ;
+4. écriture des mouvements (`TransitCard.ApplyMirrorMovement`, `WalletLedgerEntries`, `FareTransactions` pour un débit), des anomalies, puis des lignes `EdgeSettlements` avec le repère du journal ; COMMIT.
+
+Les index uniques de `EdgeSettlements` (passage, compteur, trou) et la clé unique du journal servent de second filet. `EdgeSettlementSweeper` (`BackgroundService`, toutes les `EdgeSettlement__SweepIntervalMinutes` minutes) appelle `SweepAsync`, qui règle au plus 1 000 cartes en attente par passage.
 
 ### 8.2 Recharge
 

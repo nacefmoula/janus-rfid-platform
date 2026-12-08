@@ -17,7 +17,8 @@ namespace Janus.Api.Features.EdgeSync;
 /// <summary>
 /// Réception des lots de passages remontés par les bornes (lot 6A.1, ADR-009 §4.1). La plateforme ne
 /// rejoue pas la décision de la borne : elle enregistre chaque passage, vérifie le sceau de la carte avec
-/// le code de la borne authentifiée, et marque les anomalies. Le compte miroir est réglé au lot 6A.2.
+/// le code de la borne authentifiée, et marque les anomalies. Les cartes touchées sont ensuite réglées sur
+/// le compte miroir (lot 6A.2, <see cref="EdgeSettlementService"/>).
 /// </summary>
 public static class EdgeBatchEndpoints
 {
@@ -55,6 +56,7 @@ public static class EdgeBatchEndpoints
         ICentralSecureModule secureModule,
         EdgeSyncSettings settings,
         EdgeEventRateLimiter limiter,
+        EdgeSettlementService settlement,
         TimeProvider timeProvider,
         ILoggerFactory loggerFactory)
     {
@@ -129,7 +131,12 @@ public static class EdgeBatchEndpoints
         }
 
         RecordMetrics(results, recorded);
-        return await StoreBatchAsync(db, terminalId, organizationId, request.BatchId, contentHash, results, receivedAt, timeProvider);
+        var batchResponse = await StoreBatchAsync(db, terminalId, organizationId, request.BatchId, contentHash, results, receivedAt, timeProvider);
+        // Lot 6A.2 (S1) : règlement des cartes touchées, après l'enregistrement. Il ne change pas la réponse et
+        // ne fait jamais échouer le lot (déjà enregistré) : la tâche périodique reprend un règlement interrompu.
+        if (recorded.Count > 0)
+            await settlement.SettleBatchAsync(terminalId, request.BatchId);
+        return batchResponse;
     }
 
     private sealed record EventContext(string TerminalId, int OrganizationId, Guid BatchId, long? ClockOffsetMs, DateTimeOffset ReceivedAt, long? LastSequence);
@@ -407,4 +414,10 @@ public static class EdgeSyncMetrics
 
     /// <summary>Compte une anomalie (label type : valeur de <see cref="EdgeAnomalyTypes"/>).</summary>
     public static void RecordAnomaly(string type) => AnomaliesTotal.Add(1, new KeyValuePair<string, object?>("type", type));
+
+    private static readonly System.Diagnostics.Metrics.Counter<long> SettlementsTotal = JanusMetrics.Meter.CreateCounter<long>(
+        "janus_edge_settlements_total", unit: "{settlement}", description: "Règlements des écritures carte sur le compte miroir, par résultat");
+
+    /// <summary>Compte un règlement (label outcome : valeur de <see cref="EdgeSettlementOutcomes"/>).</summary>
+    public static void RecordSettlement(string outcome) => SettlementsTotal.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 }

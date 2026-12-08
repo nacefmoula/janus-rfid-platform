@@ -71,6 +71,9 @@ public static class EdgeSyncServiceCollectionExtensions
                 ConfigurationReader.GetClampedInt(cfg, "RateLimiting:EdgeEventsPerSecond", "EDGE_EVENTS_PER_SECOND", 200, 1, 100_000),
                 ConfigurationReader.GetClampedInt(cfg, "RateLimiting:EdgeEventBurst", "EDGE_EVENT_BURST", 5000, EdgeBatchLimits.MaxEvents, 1_000_000));
         });
+        // Lot 6A.2 : règlement sur le compte miroir, après chaque lot et par une tâche périodique.
+        services.AddSingleton<EdgeSettlementService>();
+        services.AddHostedService<EdgeSettlementSweeper>();
         return services;
     }
 }

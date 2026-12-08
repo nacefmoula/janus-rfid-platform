@@ -25,6 +25,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapOrganizationEndpoints();
         endpoints.MapTerminalEndpoints();
         endpoints.MapEdgeBatchEndpoints();
+        endpoints.MapEdgeAnomalyEndpoints();
         return endpoints;
     }
 }

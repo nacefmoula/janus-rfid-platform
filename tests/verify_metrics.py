@@ -133,6 +133,31 @@ def validate_fare_payload(payload: dict) -> float:
     return total_fare
 
 
+# Lot 6A.2 : séries des bornes, absentes tant qu'aucun lot n'a été réglé ; si elles existent, labels bornés.
+EDGE_LABEL_SETS = {
+    "janus_edge_settlements_total": ("outcome", {"POSTED", "REWIND_NOT_POSTED", "GAP_CLOSED", "LATE_AFTER_GAP"}),
+    "janus_edge_anomalies_total": ("type", {
+        "CARD_COUNTER_GAP", "CARD_COUNTER_REWIND", "CARD_MAC_INVALID", "MIRROR_MISMATCH", "CLOCK_SKEW", "STALE_EVENT",
+        "OPPOSED_AT_EVENT_TIME", "UNKNOWN_CARD_ACCEPTED", "LISTS_STALE", "TERMINAL_SEQUENCE_GAP", "ZONE_DEFAULTED", "FARE_NOT_FOUND"}),
+}
+
+
+def validate_edge_payload(metric: str, payload: dict) -> int:
+    """Valide une série des bornes (optionnelle) : aucun label non borné, valeurs du label métier connues."""
+    if payload.get("status") != "success":
+        raise ValueError(f"Statut Prometheus non-success pour {metric}")
+    label, allowed = EDGE_LABEL_SETS[metric]
+    results = payload.get("data", {}).get("result", [])
+    for r in results:
+        labels = r.get("metric", {})
+        forbidden = [name for name in UNBOUNDED_LABELS if name in labels]
+        if forbidden:
+            raise ValueError(f"Label(s) à cardinalité non bornée présent(s) sur {metric} : {forbidden}")
+        if labels.get(label) not in allowed:
+            raise ValueError(f"Valeur inconnue du label {label} sur {metric} : {labels.get(label)}")
+    return len(results)
+
+
 def verify_observability():
     print(f"🔍 Vérification des métriques Janus RFID dans Prometheus ({PROMETHEUS_URL})...")
 
@@ -176,6 +201,15 @@ def verify_observability():
     except Exception as ex:
         print(f"❌ Échec recettes billettiques : {ex}", file=sys.stderr)
         sys.exit(1)
+
+    # 4. Séries des bornes (lot 6A.2) : optionnelles, mais toujours à labels bornés
+    for metric in EDGE_LABEL_SETS:
+        try:
+            count = validate_edge_payload(metric, query_prometheus(metric))
+            print(f"✔ {metric} : {count} série(s), labels bornés.")
+        except Exception as ex:
+            print(f"❌ Échec {metric} : {ex}", file=sys.stderr)
+            sys.exit(1)
 
     print("\n✅ TOUS LES CONTRÔLES D'OBSERVABILITÉ PROMETHEUS SONT VALIDÉS AVEC SUCCÈS.")
 
@@ -314,7 +348,20 @@ def run_self_tests():
         pass
     print("  [PASS] Scénario 7 : Recettes financières testées (nominal & amount=0).")
 
-    print("\n✅ TOUS LES AUTO-TESTS UNITAIRES (7/7) SONT VALIDÉS AVEC SUCCÈS.")
+    # Scénario 8 : séries des bornes (lot 6A.2) : absentes, bornées, puis label non borné ou valeur inconnue
+    assert validate_edge_payload("janus_edge_settlements_total", {"status": "success", "data": {"result": []}}) == 0
+    ok_edge = {"status": "success", "data": {"result": [{"metric": {"__name__": "janus_edge_settlements_total", "outcome": "POSTED"}, "value": [1700000000, "3"]}]}}
+    assert validate_edge_payload("janus_edge_settlements_total", ok_edge) == 1
+    for bad_labels in ({"outcome": "POSTED", "card_uid": "04A1B2C3D4E5F6"}, {"outcome": "SOMETHING_ELSE"}):
+        bad_edge = {"status": "success", "data": {"result": [{"metric": bad_labels, "value": [1700000000, "1"]}]}}
+        try:
+            validate_edge_payload("janus_edge_settlements_total", bad_edge)
+            assert False, f"Série des bornes {bad_labels} aurait dû échouer !"
+        except ValueError:
+            pass
+    print("  [PASS] Scénario 8 : Séries des bornes testées (absentes, bornées, label non borné, valeur inconnue).")
+
+    print("\n✅ TOUS LES AUTO-TESTS UNITAIRES (8/8) SONT VALIDÉS AVEC SUCCÈS.")
 
 
 if __name__ == "__main__":

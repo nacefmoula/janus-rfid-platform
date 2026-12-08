@@ -63,6 +63,9 @@ internal sealed class EdgeAnomalyConfiguration : IEntityTypeConfiguration<EdgeAn
         e.HasKey(x => x.Id);
         e.HasIndex(x => new { x.OrganizationId, x.Id });
         e.HasIndex(x => x.EdgePassageId);
+        // Filtres de GET /api/edge-anomalies (lot 6A.2), du plus récent au plus ancien.
+        e.HasIndex(x => new { x.Type, x.Id });
+        e.HasIndex(x => new { x.CardUid, x.Id });
         e.Property(x => x.Type).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength).IsRequired();
         e.Property(x => x.TerminalId).HasMaxLength(JanusSchemaLimits.TerminalCodeMaxLength).IsRequired();
         e.Property(x => x.CardUid).HasMaxLength(JanusSchemaLimits.CardUidMaxLength);
@@ -84,5 +87,43 @@ internal sealed class EdgeBatchConfiguration : IEntityTypeConfiguration<EdgeBatc
         e.Property(x => x.ContentHash).HasMaxLength(JanusSchemaLimits.Sha256HexLength).IsFixedLength().IsRequired();
         e.Property(x => x.ResultsJson).HasColumnType("jsonb").IsRequired();
         e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class EdgeSettlementConfiguration : IEntityTypeConfiguration<EdgeSettlement>
+{
+    public void Configure(EntityTypeBuilder<EdgeSettlement> e)
+    {
+        e.ToTable("EdgeSettlements", t =>
+        {
+            t.HasCheckConstraint("CK_EdgeSettlements_Outcome",
+                $"\"Outcome\" IN ({string.Join(", ", EdgeSettlementOutcomes.All.Select(o => $"'{o}'"))})");
+            t.HasCheckConstraint("CK_EdgeSettlements_AdjustmentReason",
+                $"\"AdjustmentReason\" IS NULL OR \"AdjustmentReason\" IN ({string.Join(", ", EdgeAdjustmentReasons.All.Select(r => $"'{r}'"))})");
+            // Un trou comblé porte sa plage et aucun passage ; tout autre résultat porte son passage.
+            t.HasCheckConstraint("CK_EdgeSettlements_Shape",
+                "(\"Outcome\" = 'GAP_CLOSED') = (\"EdgePassageId\" IS NULL AND \"GapFromCounter\" IS NOT NULL AND \"GapFromCounter\" <= \"Counter\")");
+            t.HasCheckConstraint("CK_EdgeSettlements_Amounts",
+                "\"Counter\" >= 0 AND \"DebitMillimes\" >= 0 AND \"CreditMillimes\" >= 0 AND \"MirrorBeforeMillimes\" >= 0 AND \"MirrorAfterMillimes\" >= 0");
+        });
+        e.HasKey(x => x.Id);
+        // Un passage n'est réglé qu'une fois.
+        e.HasIndex(x => x.EdgePassageId).IsUnique();
+        // Un compteur n'est porté que par un passage (réglé ou arrivé après le comblement) : filet contre deux règlements concurrents.
+        e.HasIndex(x => new { x.CardId, x.Counter }, "IX_EdgeSettlements_CardId_Counter_Passage").IsUnique()
+            .HasFilter("\"Outcome\" IN ('POSTED', 'LATE_AFTER_GAP')");
+        // Un trou n'est comblé qu'une fois.
+        e.HasIndex(x => new { x.CardId, x.Counter }, "IX_EdgeSettlements_CardId_Counter_Gap").IsUnique()
+            .HasFilter("\"Outcome\" = 'GAP_CLOSED'");
+        e.HasIndex(x => x.OrganizationId);
+        e.Property(x => x.CardUid).HasMaxLength(JanusSchemaLimits.CardUidMaxLength).IsRequired();
+        e.Property(x => x.Outcome).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength).IsRequired();
+        e.Property(x => x.AdjustmentReason).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength);
+        e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne<EdgePassage>().WithMany().HasForeignKey(x => x.EdgePassageId).OnDelete(DeleteBehavior.Restrict);
+        // Un règlement appartient toujours à l'organisation de sa carte.
+        e.HasOne<TransitCard>().WithMany().HasForeignKey(x => new { x.CardId, x.OrganizationId })
+            .HasPrincipalKey(c => new { c.Id, c.OrganizationId }).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_EdgeSettlements_Cards_CardId_OrganizationId");
     }
 }

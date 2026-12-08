@@ -16,7 +16,7 @@ internal sealed class WalletLedgerEntryConfiguration : IEntityTypeConfiguration<
             t.HasCheckConstraint("CK_WalletLedgerEntries_AmountNonZero", "\"AmountMillimes\" <> 0");
             t.HasCheckConstraint("CK_WalletLedgerEntries_BalanceAfterNonNegative", "\"BalanceAfterMillimes\" >= 0");
             t.HasCheckConstraint("CK_WalletLedgerEntries_EntryType",
-                "\"EntryType\" IN ('OPENING_BALANCE', 'FARE_DEBIT', 'ADMIN_CREDIT', 'ADMIN_ADJUSTMENT')");
+                $"\"EntryType\" IN ({string.Join(", ", LedgerEntryTypes.All.Select(type => $"'{type}'"))})");
         });
         e.HasKey(x => x.Id);
         e.HasIndex(x => x.IdempotencyKey).IsUnique();
