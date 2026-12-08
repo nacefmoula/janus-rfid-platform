@@ -18,7 +18,12 @@ public enum OfflinePassageMarkers
     /// Aucun tarif pour la zone, le type de ligne et le profil (<c>FARE_NOT_FOUND</c>) : erreur de configuration
     /// de la grille ou du référentiel, à journaliser comme anomalie et remonter à la plateforme.
     /// </summary>
-    FareNotFound = 8
+    FareNotFound = 8,
+    /// <summary>
+    /// Compteur de transactions de la carte inférieur au dernier compteur connu (<c>CARD_COUNTER_REWIND</c>) :
+    /// suspicion de clone. Posé même quand un autre motif refuse déjà la carte, pour que l'anomalie remonte.
+    /// </summary>
+    CounterRewind = 16
 }
 
 /// <summary>Nature de l'événement que la borne doit journaliser et remonter.</summary>

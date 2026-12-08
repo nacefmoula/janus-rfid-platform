@@ -72,13 +72,13 @@ src/
 │   ├── Configuration/       # Lecture bornée de la configuration, validation fail-fast au démarrage
 │   ├── Observability/       # JanusMetrics, export Prometheus authentifié
 │   └── Migrations/          # 8 migrations EF Core
-├── Janus.Edge.Core/         # Borne (lot 6.0b) : ports matériels, PassageProcessor, carte DESFire virtuelle, SAM logiciel
+├── Janus.Edge.Core/         # Borne (lots 6.0b-6.0c) : ports matériels, PassageProcessor, carte DESFire virtuelle, SAM logiciel
 │   ├── Crypto/              # AES-CMAC (RFC 4493), diversification AN10922, clés et sceau de l'application JANUS
 │   ├── Hardware/            # ICardReader, ISecureModule, IPassengerSignal, IEventJournal
 │   ├── Processing/          # PassageProcessor : décision, journal « en cours », écriture carte, confirmation, signal
 │   └── Simulated/           # VirtualDesfireCard, SoftwareSam, SimulatedCardReader, InMemoryEventJournal (+ pannes injectables)
 └── Janus.Web/               # SPA Angular : dashboard, cartes, audit, simulateur de borne
-tests/                       # Janus.Domain.Tests, Janus.Edge.Tests, Janus.Api.Tests (PostgreSQL réel), test_api.py, verify_metrics.py
+tests/                       # Janus.Domain.Tests, Janus.Edge.Conformance (kit), Janus.Edge.Tests, Janus.Api.Tests (PostgreSQL réel), test_api.py, verify_metrics.py
 simulator/                   # janus_simulator.py, demo_scenario.py (scénario de bout en bout)
 monitoring/                  # Prometheus, Grafana (dashboard provisionné)
 scripts/                     # init-postgres-least-privilege.sh
@@ -203,7 +203,7 @@ Une carte d'une autre organisation est traitée comme inconnue. En cas d'échec 
 
 1. le lecteur détecte la carte (UID connu dès l'anticollision) ;
 2. le SAM authentifie la carte par défi-réponse avec sa clé diversifiée (AN10922) ; SAM absent ou échec : refus ;
-3. la carte est lue (fichiers 01 à 06) et `OfflineValidationPolicy.Decide` calcule la décision et les écritures ;
+3. la carte est lue (fichiers 01 à 06, compteur de transactions compris) et `OfflineValidationPolicy.Decide` calcule la décision et les écritures, en comparant le compteur lu au dernier compteur connu de la borne (`ICardCounterHistory`, étape 2 bis) ;
 4. sans écriture carte : l'événement est journalisé comme définitif, puis le signal est allumé ;
 5. avec écriture carte : l'événement est d'abord journalisé **« en cours »** ; si le journal est indisponible, la carte n'est **pas** écrite et le signal est rouge (`JOURNAL_UNAVAILABLE`, borne en défaut) ;
 6. crédits d'actions, débit, passage et fichier 05 sont validés en une transaction carte ; la carte incrémente son compteur et calcule son sceau ;
@@ -211,6 +211,10 @@ Une carte d'une autre organisation est traitée comme inconnue. En cas d'échec 
 8. sinon l'événement est confirmé avec la preuve de la carte, puis le signal suit la décision. Si la confirmation échoue, le voyageur a payé : signal selon la décision, borne en défaut, trace « en cours » conservée.
 
 Le format du sceau et l'authentification sont des formats de simulation JANUS ; les adaptateurs réels (lot 6E) les remplaceront derrière les mêmes ports.
+
+La borne enregistre le plus grand compteur vu par carte, lu ou issu d'une preuve ; il ne recule jamais. L'historique est en mémoire jusqu'au lot 6C (SQLite) et se perd au redémarrage.
+
+**Kit de conformité (lot 6.0c).** `tests/Janus.Edge.Conformance` contient les cas d'erreur volontaires (K01 à K14, voir [REGLES_METIER §8.3](REGLES_METIER.md)) écrits contre `IConformanceTestBed` : lecteur, SAM, émission et inspection des cartes, injections (carte retirée, clone sans clés, état antérieur restauré, SAM absent), historique des compteurs. Le journal, le signal et l'horloge appartiennent au kit. `Janus.Edge.Tests` l'exécute sur le banc simulé ; le lot 6E ajoutera un banc PC/SC qui rejouera les mêmes cas.
 
 ### 8.2 Recharge
 

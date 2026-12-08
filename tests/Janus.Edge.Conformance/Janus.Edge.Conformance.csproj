@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Kit de conformité de la borne (ADR-009 §6, DT §15.2) : cas d'erreur volontaires indépendants du matériel.
+    Bibliothèque, pas projet de test : chaque banc (simulation dans Janus.Edge.Tests, lecteur et SAM réels au lot 6E)
+    en dérive pour rejouer les mêmes cas.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.assert" Version="2.9.3" />
+    <PackageReference Include="xunit.extensibility.core" Version="2.9.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Janus.Edge.Core\Janus.Edge.Core.csproj" />
+  </ItemGroup>
+</Project>

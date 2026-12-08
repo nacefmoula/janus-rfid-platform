@@ -116,4 +116,31 @@ public class OfflineModelTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new FareGridEntry("Z1", "URBAN", "STANDARD", 0));
     }
+
+    /// <summary>
+    /// Raisons et marqueurs sont journalisés par la borne puis remontés à la plateforme : leurs valeurs
+    /// sont figées, une borne et une plateforme de versions différentes doivent se comprendre.
+    /// </summary>
+    [Fact]
+    public void ReasonCodesAndMarkerValues_AreFrozen()
+    {
+        Assert.Equal("CARD_NOT_AUTHENTICATED", OfflineValidationReasons.CardNotAuthenticated);
+        Assert.Equal("SAM_UNAVAILABLE", OfflineValidationReasons.SamUnavailable);
+        Assert.Equal("CARD_OPPOSED", OfflineValidationReasons.CardOpposed);
+        Assert.Equal("EQUIPMENT_OPPOSED", OfflineValidationReasons.EquipmentOpposed);
+        Assert.Equal("CARD_COUNTER_REWIND", OfflineValidationReasons.CardCounterRewind);
+        Assert.Equal("CARD_EXPIRED", OfflineValidationReasons.CardExpired);
+        Assert.Equal("ALREADY_VALIDATED", OfflineValidationReasons.AlreadyValidated);
+        Assert.Equal("CONTRACT_VALID", OfflineValidationReasons.ContractValid);
+        Assert.Equal("TRANSFER", OfflineValidationReasons.Transfer);
+        Assert.Equal("FARE_NOT_FOUND", OfflineValidationReasons.FareNotFound);
+        Assert.Equal("WALLET_DEBITED", OfflineValidationReasons.WalletDebited);
+        Assert.Equal("INSUFFICIENT_FUNDS", OfflineValidationReasons.InsufficientFunds);
+
+        Assert.Equal(1, (int)OfflinePassageMarkers.ListsStale);
+        Assert.Equal(2, (int)OfflinePassageMarkers.ZoneDefaulted);
+        Assert.Equal(4, (int)OfflinePassageMarkers.ActionDeferredByCap);
+        Assert.Equal(8, (int)OfflinePassageMarkers.FareNotFound);
+        Assert.Equal(16, (int)OfflinePassageMarkers.CounterRewind);
+    }
 }

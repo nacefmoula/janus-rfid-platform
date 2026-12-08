@@ -154,7 +154,7 @@ Le cahier des charges retient un **porte-monnaie hybride** : les titres et un po
 | Décision | Réponse |
 |---|---|
 | **4a** Dépassement hors ligne | Le cas disparaît : le solde baisse sur la carte, deux bus déconnectés ne peuvent pas dépenser deux fois la même somme. Un écart entre carte et compte miroir donne une écriture d'ajustement tracée et une alerte. Le solde reste jamais négatif. |
-| **4b** Horloge | Écart toléré de 2 minutes ; heure GPS recalée à chaque synchronisation. Anti-retour de 60 s lu sur la carte, donc valable d'une borne à l'autre. |
+| **4b** Horloge | Deux paramètres distincts : **anti-retour de 60 s**, appliqué par la borne et lu sur la carte, donc valable d'une borne à l'autre ; **tolérance d'horloge de 2 min**, contrôlée a posteriori par la plateforme (`CLOCK_SKEW`). Heure GPS recalée à chaque synchronisation. Entre 60 s et 2 min d'écart, l'anti-retour d'un véhicule à l'autre n'est plus garanti (limite connue, ADR-009 §3.2, cas K09). |
 | **4c** Délais | Synchronisation toutes les 60 s ; mode dégradé si les listes ont plus de 24 h. |
 | **4d** Carte inconnue | Une carte qui réussit l'authentification AES est authentique ; elle est acceptée et contrôlée a posteriori, sauf opposition. La mise en opposition qui suit est proposée à l'administrateur. |
 | **4e** Soldes et bornes | La borne lit le solde sur la carte et ne télécharge jamais de solde : « les bornes ne reçoivent jamais de soldes du serveur ». |
@@ -171,14 +171,15 @@ Précisions validées par le propriétaire le 7 décembre 2026, en plus de l'ADR
 |---|---|
 | Étape 1 | Échec d'authentification : `CARD_NOT_AUTHENTICATED`. SAM absent : `SAM_UNAVAILABLE`, raison distincte (incident d'exploitation, pas de fraude). |
 | Étape 2 | Équipement en opposition : raison distincte `EQUIPMENT_OPPOSED`. |
-| Étape 4 | Un passage inscrit sur la carte à moins de 60 s, **avant ou après** l'heure du véhicule (horloges décalées), bloque. La marge vers le futur (60 s) reste dans la tolérance d'horloge de 2 min. |
+| Étape 2 bis (lot 6.0c) | Compteur de transactions lu sur la carte inférieur au dernier compteur connu de la borne : refus `CARD_COUNTER_REWIND`, sans écriture (pas même les actions en attente). Le marqueur `CounterRewind` est posé même si une opposition refuse déjà la carte, pour que l'anomalie remonte. Validé le 8 décembre 2026. |
+| Étape 4 | Un passage inscrit sur la carte à moins de 60 s, **avant ou après** l'heure du véhicule (horloges décalées), bloque. La marge vers le futur est la fenêtre anti-retour elle-même (60 s) ; elle ne dépend pas de la tolérance d'horloge de 2 min, qui est un contrôle de la plateforme (§8, décision 4b). |
 | Étape 5, ordre | Seules les actions de numéros consécutifs au fichier 05 s'appliquent ; arrêt au premier trou. Une action déjà appliquée est ignorée. |
 | Étape 5, plafond | Une action qui ferait dépasser 50 TND sur la carte n'est pas appliquée : elle reste en attente, le passage continue sans elle et porte le marqueur `ActionDeferredByCap`. |
 | Étape 5, refus | Les actions sont écrites même si le passage est refusé ensuite (étapes 8 ou 9). La borne doit alors journaliser et remonter un événement **« action appliquée »** (`OfflineEventKind.ActionApplied`) ; sinon la plateforme ignorerait la recharge et le compte miroir dériverait. |
 | Étape 6 | Titres v1 : abonnements à période (début inclus, fin exclue) et zones ; pas de carnets de voyages. |
 | Étape 7 | Correspondance sur une **autre ligne**, moins de 60 min après le **dernier passage payant** (porte-monnaie) ; une correspondance ne relance pas la fenêtre. |
 | Étape 8 | Profils et types de ligne sont des codes opaques de la grille, qui doit être complète. Un code absent (profil inconnu) donne un refus `FARE_NOT_FOUND`, sauf si un titre couvre le passage ; c'est une erreur de configuration, journalisée comme anomalie (marqueur `FareNotFound`). |
-| Marqueurs | `ListsStale` au-delà de 24 h (le passage reste décidé normalement), `ZoneDefaulted` si la zone est celle de la ligne par défaut, `ActionDeferredByCap`, `FareNotFound`. |
+| Marqueurs | `ListsStale` au-delà de 24 h (le passage reste décidé normalement), `ZoneDefaulted` si la zone est celle de la ligne par défaut, `ActionDeferredByCap`, `FareNotFound`, `CounterRewind` (lot 6.0c). Leurs valeurs et les codes de raison sont figés par test. |
 
 ### 8.2 Passage sur la borne (lot 6.0b, simulé)
 
@@ -193,7 +194,29 @@ Règles de traitement validées par le propriétaire le 7 décembre 2026 :
 | Journal en panne après l'écriture | La carte est débitée et l'événement « en cours » existe déjà : signal selon la décision, borne en défaut. La plateforme rapprochera par le compteur de la carte. |
 | Refus avec action appliquée | Événement `ActionApplied` confirmé avec la preuve de la carte (§8.1). |
 | `FARE_NOT_FOUND` | Refus journalisé avec le marqueur d'anomalie `FareNotFound`. |
-| Dernier compteur connu par carte | Journalisé à chaque écriture ; sa comparaison (compteur qui recule) est testée par le kit de conformité (lot 6.0c). |
+| Dernier compteur connu par carte | La borne garde, par carte, le plus grand compteur vu (lu ou issu d'une preuve) et le compare au passage suivant (étape 2 bis). Chaque événement journalise le compteur lu et le dernier compteur connu (lot 6.0c). |
+
+### 8.3 Kit de conformité (lot 6.0c, simulé)
+
+Les cas d'erreur volontaires de l'ADR-009 §6 sont écrits une fois, dans `tests/Janus.Edge.Conformance`, contre un banc d'essai abstrait (lecteur, SAM, cartes, injections de panne ou de fraude). Le banc simulé les exécute aujourd'hui ; le banc matériel du lot 6E rejouera les mêmes cas.
+
+| Cas | Situation | Attendu |
+|---|---|---|
+| K01 | Carte clonée sans les clés | `CARD_NOT_AUTHENTICATED`, rien n'est écrit |
+| K02 | Carte remise à un état antérieur, présentée à la borne qui a vu l'état suivant | `CARD_COUNTER_REWIND`, rien n'est écrit, anomalie journalisée. Le SAM seul ne la voit pas : la copie est authentique |
+| K03 | Même recul, par rapport à l'écriture d'une autre borne | Accepté par la borne, qui ne connaît pas le compteur suivant. **Seule la plateforme** le détecte (lot 6B) : deux écritures confirmées aboutissent au même compteur, critère indépendant de l'ordre d'arrivée des lots |
+| K04 | Carte retirée pendant l'écriture | Journal « en cours » puis « abandonné », carte inchangée ; la présentation suivante débite une seule fois |
+| K05 | Écriture carte normale | « En cours » avant l'écriture (carte encore inchangée), « confirmé » avec une preuve vérifiée par le SAM, signal après la confirmation |
+| K06 | Journal indisponible avant l'écriture | Carte jamais débitée, `JOURNAL_UNAVAILABLE` |
+| K07 | Journal en panne après l'écriture | Vert, borne en défaut, trace « en cours » |
+| K08 | SAM absent | `SAM_UNAVAILABLE`, rien n'est écrit |
+| K09 | Horloges décalées de 50 s puis de 90 s entre deux véhicules | 50 s : `ALREADY_VALIDATED`. 90 s : seconde validation débitée (limite connue, §8 décision 4b) |
+| K10 | Listes de plus de 24 h | Décision prise, marqueur `ListsStale` |
+| K11 | Actions en attente, passage accepté | Crédits et débit dans une seule écriture carte, un seul événement |
+| K12 | Action appliquée puis refus (solde insuffisant ou tarif introuvable) | Carte créditée, événement « action appliquée » « en cours » puis « confirmé », preuve vérifiée, signal rouge |
+| K12 bis | Refus avant l'étape 5 (opposition) | Actions non appliquées, elles restent en attente |
+| K13 | Suite de passages variés | Séquences croissantes, compteur lu sur chaque carte authentifiée, preuves vérifiées et consécutives au compteur lu, aucun signal avant la fin du journal |
+| K14 | Redémarrage de la borne | **Limite connue jusqu'au lot 6C :** l'historique des compteurs est en mémoire et se perd, la carte remise à un état antérieur est alors acceptée (rattrapée par la plateforme comme en K03). Avec l'historique SQLite du lot 6C, le même cas exige le refus |
 
 ## 9. Hors périmètre actuel
 

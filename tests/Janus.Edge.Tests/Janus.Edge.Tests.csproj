@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Tests de la borne : cryptographie, carte et SAM simulés, traitement d'un passage. Sans base ni réseau. -->
+  <!-- Tests de la borne : cryptographie, carte et SAM simulés, traitement d'un passage, kit de conformité sur le banc simulé. Sans base ni réseau. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
@@ -17,5 +17,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Janus.Edge.Core\Janus.Edge.Core.csproj" />
+    <ProjectReference Include="..\Janus.Edge.Conformance\Janus.Edge.Conformance.csproj" />
   </ItemGroup>
 </Project>

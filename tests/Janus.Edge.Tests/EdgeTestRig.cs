@@ -1,16 +1,10 @@
 using Janus.Domain.Offline;
+using Janus.Edge.Conformance;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
 using Janus.Edge.Simulated;
 
 namespace Janus.Edge.Tests;
-
-/// <summary>Horloge fixe et réglable pour les tests.</summary>
-internal sealed class ManualTimeProvider(DateTimeOffset now) : TimeProvider
-{
-    public DateTimeOffset Now { get; set; } = now;
-    public override DateTimeOffset GetUtcNow() => Now;
-}
 
 /// <summary>Une borne simulée complète : lecteur, SAM logiciel, journal en mémoire, signal enregistré.</summary>
 internal sealed class EdgeTestRig
@@ -25,16 +19,17 @@ internal sealed class EdgeTestRig
         new FareGridEntry("Z1", "URBAN", "STUDENT", 700),
     ]);
 
-    public EdgeTestRig(string equipmentId = "BUS-001", ManualTimeProvider? clock = null)
+    public EdgeTestRig(string equipmentId = "BUS-001", ManualClock? clock = null)
     {
-        Clock = clock ?? new ManualTimeProvider(T0);
-        Processor = new PassageProcessor(Reader, Sam, Journal, Signal, Clock, equipmentId);
+        Clock = clock ?? new ManualClock(T0);
+        Processor = new PassageProcessor(Reader, Sam, Journal, CounterHistory, Signal, Clock, equipmentId);
     }
 
-    public ManualTimeProvider Clock { get; }
+    public ManualClock Clock { get; }
     public SimulatedCardReader Reader { get; } = new();
     public SoftwareSam Sam { get; } = new(SimulationKeySet.Test);
     public InMemoryEventJournal Journal { get; } = new();
+    public InMemoryCardCounterHistory CounterHistory { get; } = new();
     public RecordingPassengerSignal Signal { get; } = new();
     public PassageProcessor Processor { get; }
 

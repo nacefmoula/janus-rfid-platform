@@ -53,15 +53,21 @@ public class OfflineValidationPolicyTests
 
     private static CardPassageRecord Record(DateTimeOffset at, string line, PassageUsage usage) => new(at, line, usage);
 
-    private static OfflineValidationResult Decide(CardImage card, PassageContext? passage = null, EdgeLists? lists = null) =>
-        OfflineValidationPolicy.Decide(CardReadResult.Authenticated(card), passage ?? Passage(), lists ?? Lists(), Grid, OfflineRuleSettings.Default);
+    private static OfflineValidationResult Decide(
+        CardImage card,
+        PassageContext? passage = null,
+        EdgeLists? lists = null,
+        long counter = 5,
+        long? lastKnownCounter = null) =>
+        OfflineValidationPolicy.Decide(CardReadResult.Authenticated(card, counter), passage ?? Passage(), lists ?? Lists(), Grid,
+            OfflineRuleSettings.Default, lastKnownCounter);
 
     // ---- Étape 1 : authentification ----
 
     [Fact]
     public void Step1_AuthenticationFailed_RejectsWithoutReadingCard()
     {
-        var result = OfflineValidationPolicy.Decide(CardReadResult.AuthenticationFailed(), Passage(), Lists(), Grid, OfflineRuleSettings.Default);
+        var result = OfflineValidationPolicy.Decide(CardReadResult.AuthenticationFailed(), Passage(), Lists(), Grid, OfflineRuleSettings.Default, lastKnownCardCounter: 3);
 
         Assert.Equal(ValidationDecision.Rejected, result.Decision);
         Assert.Equal(OfflineValidationReasons.CardNotAuthenticated, result.Reason);
@@ -76,10 +82,20 @@ public class OfflineValidationPolicyTests
     [Fact]
     public void Step1_SecureModuleUnavailable_HasItsOwnReason()
     {
-        var result = OfflineValidationPolicy.Decide(CardReadResult.SecureModuleUnavailable(), Passage(), Lists(), Grid, OfflineRuleSettings.Default);
+        var result = OfflineValidationPolicy.Decide(CardReadResult.SecureModuleUnavailable(), Passage(), Lists(), Grid, OfflineRuleSettings.Default, lastKnownCardCounter: 3);
 
         Assert.Equal(OfflineValidationReasons.SamUnavailable, result.Reason);
         Assert.False(result.RequiresCardWrite);
+    }
+
+    [Fact]
+    public void Step1_UnreadCard_IsNeverMarkedAsRewound()
+    {
+        var failed = OfflineValidationPolicy.Decide(CardReadResult.AuthenticationFailed(), Passage(), Lists(), Grid, OfflineRuleSettings.Default, lastKnownCardCounter: 3);
+        var samDown = OfflineValidationPolicy.Decide(CardReadResult.SecureModuleUnavailable(), Passage(), Lists(), Grid, OfflineRuleSettings.Default, lastKnownCardCounter: 3);
+
+        Assert.False(failed.Markers.HasFlag(OfflinePassageMarkers.CounterRewind));
+        Assert.False(samDown.Markers.HasFlag(OfflinePassageMarkers.CounterRewind));
     }
 
     // ---- Étape 2 : opposition ----
@@ -111,6 +127,65 @@ public class OfflineValidationPolicyTests
         var result = Decide(Card(), lists: Lists(opposedEquipments: ["BUS-001"]));
 
         Assert.Equal(OfflineValidationReasons.EquipmentOpposed, result.Reason);
+    }
+
+    // ---- Étape 2 bis : compteur qui recule ----
+
+    [Fact]
+    public void Step2bis_CounterBelowLastKnown_RejectsWithoutWritingEvenWithFundsAndPendingAction()
+    {
+        var card = Card(contracts: [new CardContract(0, T0.AddDays(-1), T0.AddDays(30), ["Z1"])]);
+
+        var result = Decide(card, lists: Lists(actions: [Action(1, 1_000)]), counter: 4, lastKnownCounter: 5);
+
+        Assert.Equal(ValidationDecision.Rejected, result.Decision);
+        Assert.Equal(OfflineValidationReasons.CardCounterRewind, result.Reason);
+        Assert.Equal(OfflinePassageMarkers.CounterRewind, result.Markers);
+        Assert.Empty(result.AppliedActions);
+        Assert.False(result.RequiresCardWrite);
+        Assert.Equal(OfflineEventKind.Validation, result.EventKind);
+        Assert.Equal(10_000, result.WalletBeforeMillimes);
+        Assert.Equal(10_000, result.WalletAfterMillimes);
+    }
+
+    [Theory]
+    [InlineData(5L, 5L)]
+    [InlineData(9L, 5L)]
+    [InlineData(0L, null)]
+    [InlineData(7L, null)]
+    public void Step2bis_CounterEqualAboveOrUnknown_DoesNotBlock(long counter, long? lastKnown)
+    {
+        var result = Decide(Card(), counter: counter, lastKnownCounter: lastKnown);
+
+        Assert.True(result.IsAccepted);
+        Assert.False(result.Markers.HasFlag(OfflinePassageMarkers.CounterRewind));
+    }
+
+    [Fact]
+    public void Step2bis_OppositionKeepsItsReasonButTheRewindAnomalyIsStillMarked()
+    {
+        var result = Decide(Card(), lists: Lists(opposedCards: [Uid]), counter: 1, lastKnownCounter: 2);
+
+        Assert.Equal(OfflineValidationReasons.CardOpposed, result.Reason);
+        Assert.True(result.Markers.HasFlag(OfflinePassageMarkers.CounterRewind));
+    }
+
+    [Fact]
+    public void Step2bis_RewindComesBeforeExpiryAndAntiPassback()
+    {
+        var card = Card(cardExpiresAt: T0.AddDays(-1), passages: [Record(T0.AddSeconds(-10), "L1", PassageUsage.Wallet)]);
+
+        var result = Decide(card, counter: 2, lastKnownCounter: 3);
+
+        Assert.Equal(OfflineValidationReasons.CardCounterRewind, result.Reason);
+    }
+
+    [Fact]
+    public void CardReadResult_RejectsANegativeCounter()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => CardReadResult.Authenticated(Card(), -1));
+        Assert.Equal(12, CardReadResult.Authenticated(Card(), 12).TransactionCounter);
+        Assert.Null(CardReadResult.AuthenticationFailed().TransactionCounter);
     }
 
     // ---- Étape 3 : expiration ----
@@ -511,11 +586,11 @@ public class OfflineValidationPolicyTests
     [Fact]
     public void Decide_RejectsNullArguments()
     {
-        var read = CardReadResult.Authenticated(Card());
-        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(null!, Passage(), Lists(), Grid, OfflineRuleSettings.Default));
-        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(read, null!, Lists(), Grid, OfflineRuleSettings.Default));
-        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(read, Passage(), null!, Grid, OfflineRuleSettings.Default));
-        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(read, Passage(), Lists(), null!, OfflineRuleSettings.Default));
-        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(read, Passage(), Lists(), Grid, null!));
+        var read = CardReadResult.Authenticated(Card(), 0);
+        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(null!, Passage(), Lists(), Grid, OfflineRuleSettings.Default, null));
+        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(read, null!, Lists(), Grid, OfflineRuleSettings.Default, null));
+        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(read, Passage(), null!, Grid, OfflineRuleSettings.Default, null));
+        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(read, Passage(), Lists(), null!, OfflineRuleSettings.Default, null));
+        Assert.Throws<ArgumentNullException>(() => OfflineValidationPolicy.Decide(read, Passage(), Lists(), Grid, null!, null));
     }
 }
