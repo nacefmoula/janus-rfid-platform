@@ -63,7 +63,7 @@ public static class EdgeBatchEndpoints
         if (terminalId is null || JanusClaims.GetOrganizationId(user) is not int organizationId)
             return Results.Json(new { error = "unauthorized", message = "Terminal identity is incomplete." }, statusCode: StatusCodes.Status401Unauthorized);
 
-        var body = await ReadBodyAsync(http);
+        var body = await ReadBodyAsync(http, http.RequestAborted);
         if (body is null)
             return TooLarge();
         EdgeBatchRequest? request;
@@ -87,7 +87,7 @@ public static class EdgeBatchEndpoints
 
         var contentHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request.Events, Json)));
         var stored = await db.EdgeBatches.AsNoTracking()
-            .SingleOrDefaultAsync(b => b.TerminalId == terminalId && b.BatchId == request.BatchId);
+            .SingleOrDefaultAsync(b => b.TerminalId == terminalId && b.BatchId == request.BatchId, http.RequestAborted);
         if (stored is not null)
             return Replay(stored, contentHash, timeProvider);
 
@@ -100,7 +100,7 @@ public static class EdgeBatchEndpoints
 
         var services = new EdgeBatchServices(runner, commitHook, secureModule, settings, loggerFactory.CreateLogger(typeof(EdgeBatchEndpoints)));
         var receivedAt = timeProvider.GetUtcNow();
-        var lastSequence = await db.EdgePassages.AsNoTracking().Where(p => p.TerminalId == terminalId).MaxAsync(p => (long?)p.Sequence);
+        var lastSequence = await db.EdgePassages.AsNoTracking().Where(p => p.TerminalId == terminalId).MaxAsync(p => (long?)p.Sequence, http.RequestAborted);
         var events = request.Events;
         var results = new EdgeEventResult[events.Count];
         var recorded = new List<EdgeEventResult>();
@@ -360,7 +360,7 @@ public static class EdgeBatchEndpoints
     }
 
     // Lecture bornée du corps : null au-delà de 256 Kio (413), sans dépendre du serveur HTTP.
-    private static async Task<byte[]?> ReadBodyAsync(HttpContext http)
+    private static async Task<byte[]?> ReadBodyAsync(HttpContext http, CancellationToken cancellationToken)
     {
         if (http.Request.ContentLength > EdgeBatchLimits.MaxBodyBytes)
             return null;
@@ -369,11 +369,11 @@ public static class EdgeBatchEndpoints
         using var buffer = new MemoryStream();
         var chunk = new byte[16 * 1024];
         int read;
-        while ((read = await http.Request.Body.ReadAsync(chunk)) > 0)
+        while ((read = await http.Request.Body.ReadAsync(chunk, cancellationToken)) > 0)
         {
             if (buffer.Length + read > EdgeBatchLimits.MaxBodyBytes)
                 return null;
-            await buffer.WriteAsync(chunk.AsMemory(0, read));
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
         }
         return buffer.ToArray();
     }
