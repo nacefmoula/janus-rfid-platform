@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Janus.Edge.Simulated;
+namespace Janus.CardSecurity;
 
 /// <summary>
 /// Clés maîtres du SAM logiciel. <b>Simulation et tests uniquement</b> : distinctes des futures clés

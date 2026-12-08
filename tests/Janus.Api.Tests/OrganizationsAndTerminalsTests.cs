@@ -591,11 +591,18 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         var mig = _factory.MigrationConnectionString;
         // Contrôle sur toute la base (pas seulement le scénario).
         // Validations : même organisation que la borne ; même organisation que la carte, sauf rejet UNKNOWN_CARD
-        // (une borne qui présente la carte d'une autre organisation : c'est précisément l'isolation).
+        // (une borne qui présente la carte d'une autre organisation : c'est précisément l'isolation), et sauf passage
+        // remonté hors ligne d'une carte inconnue de l'organisation de la borne (lot 6A.1 : EdgePassages.CardId nul,
+        // anomalie UNKNOWN_CARD_ACCEPTED).
         var checks = new Dictionary<string, string>
         {
             ["Validations/terminal"] = "SELECT count(*) FROM \"Validations\" v JOIN \"Terminals\" t ON t.\"Code\" = v.\"TerminalId\" WHERE v.\"OrganizationId\" <> t.\"OrganizationId\"",
-            ["Validations/card"] = "SELECT count(*) FROM \"Validations\" v JOIN \"Cards\" c ON c.\"Uid\" = v.\"CardUid\" WHERE v.\"Reason\" <> 'UNKNOWN_CARD' AND v.\"OrganizationId\" <> c.\"OrganizationId\"",
+            ["Validations/card"] = "SELECT count(*) FROM \"Validations\" v JOIN \"Cards\" c ON c.\"Uid\" = v.\"CardUid\" WHERE v.\"Reason\" <> 'UNKNOWN_CARD' AND v.\"OrganizationId\" <> c.\"OrganizationId\""
+                + " AND NOT EXISTS (SELECT 1 FROM \"EdgePassages\" p WHERE p.\"ValidationId\" = v.\"Id\" AND p.\"CardId\" IS NULL)",
+            ["EdgePassages/terminal"] = "SELECT count(*) FROM \"EdgePassages\" p JOIN \"Terminals\" t ON t.\"Code\" = p.\"TerminalId\" WHERE p.\"OrganizationId\" <> t.\"OrganizationId\"",
+            ["EdgePassages/validation"] = "SELECT count(*) FROM \"EdgePassages\" p JOIN \"Validations\" v ON v.\"Id\" = p.\"ValidationId\" WHERE p.\"OrganizationId\" <> v.\"OrganizationId\"",
+            ["EdgeAnomalies/terminal"] = "SELECT count(*) FROM \"EdgeAnomalies\" a JOIN \"Terminals\" t ON t.\"Code\" = a.\"TerminalId\" WHERE a.\"OrganizationId\" <> t.\"OrganizationId\"",
+            ["EdgeBatches/terminal"] = "SELECT count(*) FROM \"EdgeBatches\" b JOIN \"Terminals\" t ON t.\"Code\" = b.\"TerminalId\" WHERE b.\"OrganizationId\" <> t.\"OrganizationId\"",
             ["FareTransactions"] = "SELECT count(*) FROM \"FareTransactions\" f JOIN \"Cards\" c ON c.\"Id\" = f.\"CardId\" WHERE f.\"OrganizationId\" <> c.\"OrganizationId\"",
             ["WalletLedgerEntries"] = "SELECT count(*) FROM \"WalletLedgerEntries\" e JOIN \"Cards\" c ON c.\"Id\" = e.\"CardId\" WHERE e.\"OrganizationId\" <> c.\"OrganizationId\"",
             ["CardAuditLogs"] = "SELECT count(*) FROM \"CardAuditLogs\" a JOIN \"Cards\" c ON c.\"Uid\" = a.\"CardUid\" WHERE a.\"OrganizationId\" <> c.\"OrganizationId\"",

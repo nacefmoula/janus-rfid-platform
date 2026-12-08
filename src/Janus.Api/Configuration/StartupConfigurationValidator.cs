@@ -1,3 +1,4 @@
+using Janus.Api.Features.EdgeSync;
 using Janus.Api.Security;
 using Janus.Domain.Terminals;
 
@@ -40,6 +41,9 @@ public static class StartupConfigurationValidator
         // LOT-5A : durée de validité des jetons de borne, bornée et validée au démarrage (jamais de valeur silencieusement corrigée).
         if (!TerminalTokenLifetime.TryParse(configuration["Terminals:TokenLifetimeDays"], out _))
             throw new InvalidOperationException($"Configuration error: 'Terminals:TokenLifetimeDays' must be an integer between 1 and {TerminalTokenLifetime.MaxDays}.");
+
+        // LOT-6A.1 : les clés de sceau de test sont publiques ; elles sont refusées hors Development (ADR-009 §5, D3).
+        CardSecurityModes.Read(configuration, environment);
 
         var isDev = environment.IsDevelopment();
         var migrateOnly = args.Contains("--migrate-only", StringComparer.OrdinalIgnoreCase) ||

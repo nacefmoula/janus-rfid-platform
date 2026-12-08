@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Janus.Api/Janus.Api.csproj" />
+    <Project Path="src/Janus.CardSecurity/Janus.CardSecurity.csproj" />
     <Project Path="src/Janus.Domain/Janus.Domain.csproj" />
     <Project Path="src/Janus.Edge.Core/Janus.Edge.Core.csproj" />
   </Folder>

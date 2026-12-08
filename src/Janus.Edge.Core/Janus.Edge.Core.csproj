@@ -11,5 +11,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Janus.Domain\Janus.Domain.csproj" />
+    <ProjectReference Include="..\Janus.CardSecurity\Janus.CardSecurity.csproj" />
   </ItemGroup>
 </Project>

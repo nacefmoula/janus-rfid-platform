@@ -6,11 +6,13 @@ WORKDIR /src
 # 1. Restauration en couche séparée : invalidée uniquement si un fichier projet change.
 COPY Directory.Build.props ./
 COPY src/Janus.Domain/Janus.Domain.csproj src/Janus.Domain/
+COPY src/Janus.CardSecurity/Janus.CardSecurity.csproj src/Janus.CardSecurity/
 COPY src/Janus.Api/Janus.Api.csproj src/Janus.Api/
 RUN dotnet restore src/Janus.Api/Janus.Api.csproj
 
 # 2. Sources et publication.
 COPY src/Janus.Domain/ src/Janus.Domain/
+COPY src/Janus.CardSecurity/ src/Janus.CardSecurity/
 COPY src/Janus.Api/ src/Janus.Api/
 RUN dotnet publish src/Janus.Api/Janus.Api.csproj -c Release -o /out --no-restore
 

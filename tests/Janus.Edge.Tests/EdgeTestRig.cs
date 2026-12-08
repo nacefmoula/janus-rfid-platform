@@ -1,3 +1,4 @@
+using Janus.CardSecurity;
 using Janus.Domain.Offline;
 using Janus.Edge.Conformance;
 using Janus.Edge.Hardware;

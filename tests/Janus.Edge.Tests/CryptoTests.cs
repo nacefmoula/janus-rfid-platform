@@ -1,4 +1,4 @@
-using Janus.Edge.Crypto;
+using Janus.CardSecurity;
 
 namespace Janus.Edge.Tests;
 

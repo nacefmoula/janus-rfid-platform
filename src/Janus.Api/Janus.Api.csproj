@@ -2,6 +2,7 @@
   <!-- TargetFramework, Nullable, ImplicitUsings, TreatWarningsAsErrors : voir Directory.Build.props à la racine. -->
   <ItemGroup>
     <ProjectReference Include="..\Janus.Domain\Janus.Domain.csproj" />
+    <ProjectReference Include="..\Janus.CardSecurity\Janus.CardSecurity.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />

@@ -1,6 +1,6 @@
 # ADR-009 — Porte-monnaie hybride et actions de recharge
 
-- **Statut :** Accepté par le propriétaire le 7 décembre 2026. Les décisions 4a, 4b, 4c et 4e reprennent le cahier des charges et le dossier technique ; la décision 4d (§3.4) a été validée par le propriétaire le même jour. Aucun code écrit.
+- **Statut :** Accepté par le propriétaire le 7 décembre 2026. Les décisions 4a, 4b, 4c et 4e reprennent le cahier des charges et le dossier technique ; la décision 4d (§3.4) a été validée par le propriétaire le même jour. Mise en œuvre : lot 6.0 (6.0a à 6.0c) livré ; lot 6A.1 (réception des lots, §4.3) livré ; lot 6A.2 (règlement et rapprochement) à suivre.
 - **Remplace :** l'[ADR-006](ADR-006-validation-autonome.md) pour le modèle de données de la borne (§1.2 à §1.4), le contenu des listes (§3) et les choix soumis au propriétaire (§4). Le reste de l'ADR-006 (contrat de lot, idempotence, file d'envoi, simulateur de coupure) reste valable, avec les adaptations du §4 ci-dessous.
 - **Sources :** cahier des charges SIH-JANUS-CDC v1.0 (§6.1 à §6.4, §9.1 « Décision 1 », §9.3, §10.1, annexe des paramètres) et dossier technique SIH-JANUS-DT (§9.3, §10.1, §11, §15, §17.2, annexe B).
 - **Voir aussi :** [ADR-002](ADR-002-ecritures-financieres-transactionnelles.md), [ADR-003](ADR-003-journal-comptable-append-only.md), [ADR-007](ADR-007-isolation-multi-organisation-rls.md).
@@ -154,6 +154,20 @@ Versionnement, delta ou instantané, `ETag` et signature ECDSA P-256 inchangés.
 
 La liste `entitlements` disparaît (§3.5). Les mises à jour logicielles signées sont hors périmètre de ce lot.
 
+### 4.3 Mise en œuvre du lot 6A (décisions D1 à D7, validées par le propriétaire le 8 décembre 2026)
+
+Le lot 6A est livré en deux PR : **6A.1** (réception, stockage, anomalies de réception) puis **6A.2** (règlement sur le compte miroir et rapprochement).
+
+- **D1 — Stockage.** Chaque événement d'un lot écrit une ligne `Validations` : il partage donc l'index `(TerminalId, EventId)` et la clé `fare:{terminal}:{eventId}` avec l'endpoint en ligne, et un même `eventId` ne peut pas être reçu des deux côtés (`CONFLICT` `event_id_used_online`). Les détails propres à la borne vont dans des tables *append-only* : `EdgePassages` (un passage par validation), `EdgeAnomalies`, `EdgeBatches` (résultats d'un lot, pour le rejeu) et, au 6A.2, `EdgeSettlements`. Aucune nouvelle colonne modifiable par `janus_runtime` ; toutes ces tables portent `OrganizationId`.
+- **D2 — Pas de seconde décision.** La plateforme ne rejoue pas la règle à 9 étapes : la décision de la borne, scellée par la carte, est un fait accompli (§2.2). Elle contrôle la forme, la preuve et la cohérence, et signale les écarts en anomalies.
+- **D3 — SAM central.** La cryptographie de carte (CMAC, diversification, Transaction MAC) est partagée dans le projet `Janus.CardSecurity`, utilisé par la borne simulée et par la plateforme derrière `ICentralSecureModule`. Les clés de test publiques ne sont acceptées qu'en `Development` (`CardSecurity__Mode=Simulation`) : l'API refuse de démarrer avec elles ailleurs, et sans SAM l'endpoint répond `503 card_security_unavailable`. Le MAC est recalculé avec le **code de la borne authentifiée** comme identifiant d'équipement : un passage remonté par une autre borne échoue (`CARD_MAC_INVALID`).
+- **D4 — Contrat.** Seuls les événements finaux, confirmés ou abandonnés sont acceptés ; un événement `IN_PROGRESS` est `INVALID` (`event_in_progress`). Chaque résultat porte une liste `anomalies[]`. Un lot rejoué (même `batchId`, même contenu) renvoie les résultats stockés avec `replayed: true` ; un `batchId` réutilisé avec un autre contenu renvoie `409 batch_conflict`. Un `eventId` déjà reçu avec la même décision est `DUPLICATE` ; avec une autre charge ou une autre décision, `CONFLICT` (`payload_mismatch`, `decision_mismatch`). L'empreinte de décision `EdgeDecisionFingerprint` (JSON canonique, SHA-256) est contractuelle et figée par test.
+- **D5 — Règlement (6A.2).** Les passages d'une carte se règlent dans l'ordre de son compteur, à partir de 0. Un compteur manquant attend 7 jours, puis produit `CARD_COUNTER_GAP` et une écriture `RECONCILIATION_ADJUSTMENT` (tâche périodique). Deux écritures confirmées au même compteur produisent `CARD_COUNTER_REWIND`, et la seconde n'est pas comptabilisée. Le solde miroir n'est jamais négatif. **Précision du propriétaire :** un passage refusé mais sur lequel une action a été appliquée (cas K12) fait avancer le compteur ; il se règle donc dans la suite des compteurs, avec son crédit et sans débit, sinon la plateforme verrait un faux trou.
+- **D6 — Anomalies de réception (6A.1).** `CARD_MAC_INVALID`, `CARD_COUNTER_REWIND` (signalé par la borne), `CLOCK_SKEW`, `STALE_EVENT`, `UNKNOWN_CARD_ACCEPTED`, `TERMINAL_SEQUENCE_GAP` et les marqueurs de la borne (`LISTS_STALE`, `ZONE_DEFAULTED`, `FARE_NOT_FOUND`). `CARD_COUNTER_GAP`, la détection de `CARD_COUNTER_REWIND` entre bornes et `MIRROR_MISMATCH` viennent au 6A.2 ; `OPPOSED_AT_EVENT_TIME` au 6B, avec les listes d'opposition.
+- **D7 — Limites.** Au plus 500 événements et 256 Kio par lot (`413`) ; limiteur par borne qui consomme un jeton par événement, 200 par seconde avec une rafale de 5 000 (`429` et `Retry-After`).
+
+Hors périmètre du lot 6A : l'interface Angular (le 6A.2 n'ajoute qu'un `GET /api/edge-anomalies` réservé à l'administrateur) et l'endpoint en ligne, inchangé.
+
 ## 5. Anomalies détectées par la plateforme
 
 Table `EdgeAnomalies` (avec `OrganizationId` dès sa création, prête pour la RLS de l'ADR-007) et compteur Prometheus `janus_edge_anomalies_total{type}` (aucun UID, code de borne ni `eventId` en label).
@@ -171,6 +185,7 @@ Table `EdgeAnomalies` (avec `OrganizationId` dès sa création, prête pour la R
 | `LISTS_STALE` | Passage décidé en mode dégradé | Mesure ; alarme du véhicule |
 | `TERMINAL_SEQUENCE_GAP` | Trou dans la séquence du calculateur | Signalement (passages possiblement perdus) |
 | `ZONE_DEFAULTED` | Zone de montée par défaut de la ligne | Mesure ; contrôle du référentiel GPS |
+| `FARE_NOT_FOUND` | La borne n'a trouvé aucun tarif dans sa grille et a refusé le passage (marqueur de la borne) | Mesure ; contrôle du référentiel tarifaire |
 
 ## 6. Simulation avant le matériel
 
@@ -195,7 +210,7 @@ Le matériel n'est pas réceptionné ; la v1 tourne sur des adaptateurs simulés
 | Ordre | Lot | Contenu |
 |---|---|---|
 | 1 | **Carte et SAM simulés** | Ports matériels, carte DESFire virtuelle, SAM logiciel, nouvelle règle de `Janus.Domain`, kit de conformité en simulation |
-| 2 | **6A** (adapté) | Endpoint de lots, compte miroir, rapprochement après chaque lot, `EdgeAnomalies` |
+| 2 | **6A** (adapté) | Endpoint de lots, compte miroir, rapprochement après chaque lot, `EdgeAnomalies` (6A.1 : réception ; 6A.2 : règlement, §4.3) |
 | 2 | **6B** (adapté) | Paquets signés : oppositions, actions de recharge, grilles tarifaires et référentiel ; crédit en ligne transformé en action |
 | 3 | **6C** | `Janus.Edge` : service .NET sous Linux, journal SQLite écrit avant le signal, file d'envoi, synchronisation, reprise après coupure. Prérequis : TLS sur la passerelle |
 | 4 | **6D** | Bout en bout : coupure de service (`kill -9`) et de réseau (`toxiproxy`), aucun passage perdu, aucun millime d'écart (porte 3) |

@@ -1,0 +1,88 @@
+using Janus.Domain;
+using Janus.Domain.Cards;
+using Janus.Domain.EdgeSync;
+using Janus.Domain.Organizations;
+using Janus.Domain.Validations;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Janus.Api.Infrastructure.Persistence.Configurations;
+
+internal sealed class EdgePassageConfiguration : IEntityTypeConfiguration<EdgePassage>
+{
+    public void Configure(EntityTypeBuilder<EdgePassage> e)
+    {
+        e.ToTable("EdgePassages", t =>
+        {
+            t.HasCheckConstraint("CK_EdgePassages_Kind", "\"Kind\" IN ('VALIDATION', 'ACTION_APPLIED', 'CARD_WRITE_ABORTED')");
+            t.HasCheckConstraint("CK_EdgePassages_Status", "\"Status\" IN ('FINAL', 'CONFIRMED', 'ABORTED')");
+            t.HasCheckConstraint("CK_EdgePassages_MacStatus", "\"MacStatus\" IN ('ABSENT', 'VALID', 'INVALID')");
+            t.HasCheckConstraint("CK_EdgePassages_Result", "\"Result\" IN ('RECORDED', 'ANOMALY')");
+            // Une écriture carte confirmée porte toujours sa preuve ; aucune autre n'en porte.
+            t.HasCheckConstraint("CK_EdgePassages_Proof",
+                "(\"Status\" = 'CONFIRMED') = (\"CardTransactionCounter\" IS NOT NULL AND \"TransactionMac\" IS NOT NULL AND \"KeyVersion\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_EdgePassages_Amounts",
+                "\"DebitMillimes\" >= 0 AND (\"WalletBeforeMillimes\" IS NULL OR \"WalletBeforeMillimes\" >= 0) AND (\"WalletAfterMillimes\" IS NULL OR \"WalletAfterMillimes\" >= 0)");
+        });
+        e.HasKey(x => x.Id);
+        e.HasIndex(x => x.ValidationId).IsUnique();
+        e.HasIndex(x => new { x.TerminalId, x.Sequence });
+        // Règlement dans l'ordre du compteur de la carte et détection de deux écritures au même compteur (lot 6A.2).
+        e.HasIndex(x => new { x.OrganizationId, x.CardUid, x.CardTransactionCounter });
+        e.Property(x => x.TerminalId).HasMaxLength(JanusSchemaLimits.TerminalCodeMaxLength).IsRequired();
+        e.Property(x => x.Kind).HasMaxLength(32).IsRequired();
+        e.Property(x => x.Status).HasMaxLength(16).IsRequired();
+        e.Property(x => x.CardUid).HasMaxLength(JanusSchemaLimits.CardUidMaxLength).IsRequired();
+        e.Property(x => x.DecisionHash).HasMaxLength(JanusSchemaLimits.Sha256HexLength).IsFixedLength().IsRequired();
+        e.Property(x => x.EdgeDecision).HasMaxLength(16).IsRequired();
+        e.Property(x => x.EdgeReason).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength).IsRequired();
+        e.Property(x => x.Usage).HasMaxLength(16).IsRequired();
+        e.Property(x => x.FareGridVersion).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength);
+        e.Property(x => x.TransactionMac).HasMaxLength(16).IsFixedLength();
+        e.Property(x => x.LineId).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength).IsRequired();
+        e.Property(x => x.ZoneId).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength).IsRequired();
+        e.Property(x => x.ZoneSource).HasMaxLength(16).IsRequired();
+        e.Property(x => x.AbortReason).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength);
+        e.Property(x => x.MacStatus).HasMaxLength(16).IsRequired();
+        e.Property(x => x.Result).HasMaxLength(16).IsRequired();
+        e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne<ValidationEvent>().WithMany().HasForeignKey(x => x.ValidationId).OnDelete(DeleteBehavior.Restrict);
+        // Une carte connue appartient toujours à l'organisation de la borne (garanti par la base).
+        e.HasOne<TransitCard>().WithMany().HasForeignKey(x => new { x.CardId, x.OrganizationId })
+            .HasPrincipalKey(c => new { c.Id, c.OrganizationId }).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_EdgePassages_Cards_CardId_OrganizationId");
+    }
+}
+
+internal sealed class EdgeAnomalyConfiguration : IEntityTypeConfiguration<EdgeAnomaly>
+{
+    public void Configure(EntityTypeBuilder<EdgeAnomaly> e)
+    {
+        e.ToTable("EdgeAnomalies", t => t.HasCheckConstraint("CK_EdgeAnomalies_Type",
+            $"\"Type\" IN ({string.Join(", ", EdgeAnomalyTypes.All.Select(type => $"'{type}'"))})"));
+        e.HasKey(x => x.Id);
+        e.HasIndex(x => new { x.OrganizationId, x.Id });
+        e.HasIndex(x => x.EdgePassageId);
+        e.Property(x => x.Type).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength).IsRequired();
+        e.Property(x => x.TerminalId).HasMaxLength(JanusSchemaLimits.TerminalCodeMaxLength).IsRequired();
+        e.Property(x => x.CardUid).HasMaxLength(JanusSchemaLimits.CardUidMaxLength);
+        e.Property(x => x.Detail).HasMaxLength(JanusSchemaLimits.EdgeAnomalyDetailMaxLength);
+        e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne<EdgePassage>().WithMany().HasForeignKey(x => x.EdgePassageId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class EdgeBatchConfiguration : IEntityTypeConfiguration<EdgeBatch>
+{
+    public void Configure(EntityTypeBuilder<EdgeBatch> e)
+    {
+        e.ToTable("EdgeBatches");
+        e.HasKey(x => x.Id);
+        e.HasIndex(x => new { x.TerminalId, x.BatchId }).IsUnique();
+        e.HasIndex(x => x.OrganizationId);
+        e.Property(x => x.TerminalId).HasMaxLength(JanusSchemaLimits.TerminalCodeMaxLength).IsRequired();
+        e.Property(x => x.ContentHash).HasMaxLength(JanusSchemaLimits.Sha256HexLength).IsFixedLength().IsRequired();
+        e.Property(x => x.ResultsJson).HasColumnType("jsonb").IsRequired();
+        e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

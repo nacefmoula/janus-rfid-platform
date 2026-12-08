@@ -28,6 +28,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Janus.Api\Janus.Api.csproj" />
+    <!-- Lot 6A.1 : les tests de réception des lots produisent leurs passages avec le vrai code de la borne. -->
+    <ProjectReference Include="..\..\src\Janus.Edge.Core\Janus.Edge.Core.csproj" />
   </ItemGroup>
 
 </Project>

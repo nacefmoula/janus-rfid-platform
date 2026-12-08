@@ -1,5 +1,5 @@
 using Janus.Domain.Offline;
-using Janus.Edge.Crypto;
+using Janus.CardSecurity;
 using Janus.Edge.Hardware;
 
 namespace Janus.Edge.Simulated;
@@ -176,7 +176,8 @@ public sealed class VirtualDesfireCard
                     throw new CardOperationException("The last applied action number must strictly increase.");
 
                 var counter = card.TransactionCounter + 1;
-                var mac = JanusCardKeys.ComputeTransactionMac(card._macKey, card.Uid, context, counter, before, (int)after, lastAction);
+                var mac = JanusCardKeys.ComputeTransactionMac(card._macKey, card.Uid,
+                    new SealedTransaction(context.OccurredAt, context.EquipmentId, counter, before, (int)after, lastAction));
 
                 card.WalletMillimes = (int)after;
                 card.LastAppliedActionNumber = lastAction;
