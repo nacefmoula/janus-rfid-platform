@@ -8,6 +8,9 @@ namespace Janus.Api.Infrastructure.Persistence;
 /// <summary>
 /// Seed de démonstration (Development uniquement, REV-07). Chaque solde initial est inscrit au journal comptable
 /// afin que l'invariant SUM(WalletLedgerEntries.AmountMillimes) == Cards.BalanceMillimes tienne aussi pour les cartes de démo.
+/// Ces cartes servent uniquement aux parcours en ligne (simulateur, demo_scenario.py, crédit en ligne) : jusqu'au lot 6B,
+/// un passage hors ligne réglé sur une carte créditée en ligne retirerait ce crédit du miroir (motif
+/// ONLINE_CREDIT_NOT_ON_CARD, README §16 risque n° 13). Les passages hors ligne utilisent des cartes émises pour l'occasion.
 /// </summary>
 public static class DemoDataSeeder
 {

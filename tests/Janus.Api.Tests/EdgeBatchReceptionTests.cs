@@ -126,7 +126,7 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
     // ---------------------------------------------------------------- enregistrement
 
     [Fact]
-    public async Task Edge01_GenuinePassages_AreRecordedWithAVerifiedSeal_AndTheMirrorIsNotSettledYet()
+    public async Task Edge01_GenuinePassages_AreRecordedWithAVerifiedSeal_ThenSettled()
     {
         var (code, token, _, uid, entries) = await ThreePassagesAsync();
         Assert.Equal([EdgeJournalStatus.Confirmed, EdgeJournalStatus.Confirmed, EdgeJournalStatus.Final], entries.Select(e => e.Status));
@@ -146,10 +146,10 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
         var validations = await db.Validations.AsNoTracking().Where(v => v.TerminalId == code).OrderBy(v => v.Id).ToListAsync();
         Assert.Equal([ValidationDecision.Accepted, ValidationDecision.Accepted, ValidationDecision.Rejected], validations.Select(v => v.Decision));
         Assert.Equal(OfflineValidationReasons.InsufficientFunds, validations[2].Reason);
-        // Règlement du compte miroir : lot 6A.2. Ici, aucun mouvement de solde ni d'écriture comptable.
-        Assert.Equal(10_000, await db.Cards.Where(c => c.Uid == uid).Select(c => c.BalanceMillimes).SingleAsync());
-        Assert.False(await db.WalletLedgerEntries.AnyAsync(l => l.CardUid == uid && l.EntryType == LedgerEntryTypes.FareDebit));
-        Assert.False(await db.FareTransactions.AnyAsync(f => f.TerminalId == code));
+        // Lot 6A.2 : les deux écritures confirmées sont réglées sur le compte miroir après le lot (EdgeSettlementTests).
+        Assert.Equal(10_000 - 2 * EdgeBench.Fare, await db.Cards.Where(c => c.Uid == uid).Select(c => c.BalanceMillimes).SingleAsync());
+        Assert.Equal(2, await db.WalletLedgerEntries.CountAsync(l => l.CardUid == uid && l.EntryType == LedgerEntryTypes.FareDebit));
+        Assert.Equal(2, await db.FareTransactions.CountAsync(f => f.TerminalId == code));
     }
 
     [Fact]

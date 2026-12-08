@@ -14,4 +14,18 @@ public static class LedgerEntryTypes
     public const string AdminCredit = "ADMIN_CREDIT";
     /// <summary>Correction administrative exceptionnelle du solde (delta signé, motif obligatoire côté audit).</summary>
     public const string AdminAdjustment = "ADMIN_ADJUSTMENT";
+    /// <summary>
+    /// Crédit inscrit sur la carte par une borne (actions de recharge appliquées, ADR-009 §2.4), réglé sur le
+    /// compte miroir au lot 6A.2 : un seul crédit par écriture carte, du montant garanti par le sceau.
+    /// </summary>
+    public const string ActionCredit = "ACTION_CREDIT";
+    /// <summary>
+    /// Ajustement du compte miroir sur le contenu de la carte (ADR-009 §3.1) : écart avec le miroir, trou de
+    /// compteur comblé, ou passage arrivé après le comblement. Delta signé, motif obligatoire.
+    /// </summary>
+    public const string ReconciliationAdjustment = "RECONCILIATION_ADJUSTMENT";
+
+    /// <summary>Toutes les valeurs, dans l'ordre de la contrainte <c>CK_WalletLedgerEntries_EntryType</c>.</summary>
+    public static IReadOnlyList<string> All { get; } =
+        [OpeningBalance, FareDebit, AdminCredit, AdminAdjustment, ActionCredit, ReconciliationAdjustment];
 }

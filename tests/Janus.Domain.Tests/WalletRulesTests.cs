@@ -15,6 +15,25 @@ public class LedgerIdempotencyKeysTests
         Assert.Equal("credit:3f2504e04f8941d39a0c0305e82c3301", LedgerIdempotencyKeys.AdminCredit(Id));
         Assert.Equal("admin-set:3f2504e04f8941d39a0c0305e82c3301", LedgerIdempotencyKeys.AdminSet(Id));
         Assert.Equal("opening:seed:04A1B2C3D4E5F6", LedgerIdempotencyKeys.SeedOpening("04A1B2C3D4E5F6"));
+        // Lot 6A.2 (S5) : une clé par écriture carte, identifiée par le compteur de la carte.
+        Assert.Equal("edge-credit:42:7", LedgerIdempotencyKeys.EdgeCredit(42, 7));
+        Assert.Equal("edge-adjust:42:7", LedgerIdempotencyKeys.EdgeAdjust(42, 7));
+        Assert.Equal("edge-gap:42:3-5", LedgerIdempotencyKeys.EdgeGap(42, 3, 5));
+        Assert.Equal("edge-late:42:4", LedgerIdempotencyKeys.EdgeLate(42, 4));
+    }
+
+    [Fact]
+    public void EdgeKeys_FitTheColumn_ForTheLargestIdentifiers()
+    {
+        Assert.True(LedgerIdempotencyKeys.EdgeGap(int.MaxValue, long.MaxValue - 1, long.MaxValue).Length <= JanusSchemaLimits.LedgerIdempotencyKeyMaxLength);
+    }
+
+    [Fact]
+    public void EntryTypes_AreFrozen_AndFitTheColumn()
+    {
+        // Valeurs de la contrainte CK_WalletLedgerEntries_EntryType : une nouvelle valeur impose une migration.
+        Assert.Equal(["OPENING_BALANCE", "FARE_DEBIT", "ADMIN_CREDIT", "ADMIN_ADJUSTMENT", "ACTION_CREDIT", "RECONCILIATION_ADJUSTMENT"], LedgerEntryTypes.All);
+        Assert.All(LedgerEntryTypes.All, t => Assert.True(t.Length <= JanusSchemaLimits.LedgerEntryTypeMaxLength));
     }
 
     [Fact]
@@ -73,6 +92,20 @@ public class CreditPolicyTests
 
 public class TransitCardTests
 {
+    [Fact]
+    public void ApplyMirrorMovement_FollowsTheCard_EvenRevoked_ButNeverBelowZero()
+    {
+        var card = new TransitCard { Uid = "04A1", Label = "c", Status = CardStatus.Revoked, BalanceMillimes = 1_000 };
+
+        card.ApplyMirrorMovement(500);
+        card.ApplyMirrorMovement(-1_500);
+
+        Assert.Equal(0, card.BalanceMillimes);
+        Assert.Throws<InvalidOperationException>(() => card.ApplyMirrorMovement(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => card.ApplyMirrorMovement(0));
+        Assert.Equal(0, card.BalanceMillimes);
+    }
+
     private static TransitCard Card(int balance, CardStatus status = CardStatus.Active) =>
         new() { Uid = "04A1", Label = "Test", Status = status, BalanceMillimes = balance };
 

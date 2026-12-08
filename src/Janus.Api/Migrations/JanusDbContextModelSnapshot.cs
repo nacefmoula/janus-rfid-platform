@@ -166,7 +166,11 @@ namespace Janus.Api.Migrations
 
                     b.HasIndex("EdgePassageId");
 
+                    b.HasIndex("CardUid", "Id");
+
                     b.HasIndex("OrganizationId", "Id");
+
+                    b.HasIndex("Type", "Id");
 
                     b.ToTable("EdgeAnomalies", null, t =>
                         {
@@ -400,6 +404,93 @@ namespace Janus.Api.Migrations
                             t.HasCheckConstraint("CK_EdgePassages_Result", "\"Result\" IN ('RECORDED', 'ANOMALY')");
 
                             t.HasCheckConstraint("CK_EdgePassages_Status", "\"Status\" IN ('FINAL', 'CONFIRMED', 'ABORTED')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.EdgeSync.EdgeSettlement", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AdjustmentMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AdjustmentReason")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("CardId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CardUid")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("Counter")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("CreditMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DebitMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("EdgePassageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("GapFromCounter")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("LedgerWatermark")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("MirrorAfterMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MirrorBeforeMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset>("SettledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EdgePassageId")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("CardId", "OrganizationId");
+
+                    b.HasIndex(new[] { "CardId", "Counter" }, "IX_EdgeSettlements_CardId_Counter_Gap")
+                        .IsUnique()
+                        .HasFilter("\"Outcome\" = 'GAP_CLOSED'");
+
+                    b.HasIndex(new[] { "CardId", "Counter" }, "IX_EdgeSettlements_CardId_Counter_Passage")
+                        .IsUnique()
+                        .HasFilter("\"Outcome\" IN ('POSTED', 'LATE_AFTER_GAP')");
+
+                    b.ToTable("EdgeSettlements", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EdgeSettlements_AdjustmentReason", "\"AdjustmentReason\" IS NULL OR \"AdjustmentReason\" IN ('ONLINE_CREDIT_NOT_ON_CARD', 'ONLINE_OPERATION_NOT_ON_CARD', 'CARD_MIRROR_DRIFT', 'INCOHERENT_AMOUNTS', 'COUNTER_GAP', 'LATE_AFTER_GAP')");
+
+                            t.HasCheckConstraint("CK_EdgeSettlements_Amounts", "\"Counter\" >= 0 AND \"DebitMillimes\" >= 0 AND \"CreditMillimes\" >= 0 AND \"MirrorBeforeMillimes\" >= 0 AND \"MirrorAfterMillimes\" >= 0");
+
+                            t.HasCheckConstraint("CK_EdgeSettlements_Outcome", "\"Outcome\" IN ('POSTED', 'REWIND_NOT_POSTED', 'GAP_CLOSED', 'LATE_AFTER_GAP')");
+
+                            t.HasCheckConstraint("CK_EdgeSettlements_Shape", "(\"Outcome\" = 'GAP_CLOSED') = (\"EdgePassageId\" IS NULL AND \"GapFromCounter\" IS NOT NULL AND \"GapFromCounter\" <= \"Counter\")");
                         });
                 });
 
@@ -742,7 +833,7 @@ namespace Janus.Api.Migrations
 
                             t.HasCheckConstraint("CK_WalletLedgerEntries_BalanceAfterNonNegative", "\"BalanceAfterMillimes\" >= 0");
 
-                            t.HasCheckConstraint("CK_WalletLedgerEntries_EntryType", "\"EntryType\" IN ('OPENING_BALANCE', 'FARE_DEBIT', 'ADMIN_CREDIT', 'ADMIN_ADJUSTMENT')");
+                            t.HasCheckConstraint("CK_WalletLedgerEntries_EntryType", "\"EntryType\" IN ('OPENING_BALANCE', 'FARE_DEBIT', 'ADMIN_CREDIT', 'ADMIN_ADJUSTMENT', 'ACTION_CREDIT', 'RECONCILIATION_ADJUSTMENT')");
                         });
                 });
 
@@ -807,6 +898,28 @@ namespace Janus.Api.Migrations
                         .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_EdgePassages_Cards_CardId_OrganizationId");
+                });
+
+            modelBuilder.Entity("Janus.Domain.EdgeSync.EdgeSettlement", b =>
+                {
+                    b.HasOne("Janus.Domain.EdgeSync.EdgePassage", null)
+                        .WithMany()
+                        .HasForeignKey("EdgePassageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Cards.TransitCard", null)
+                        .WithMany()
+                        .HasForeignKey("CardId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_EdgeSettlements_Cards_CardId_OrganizationId");
                 });
 
             modelBuilder.Entity("Janus.Domain.Terminals.Terminal", b =>

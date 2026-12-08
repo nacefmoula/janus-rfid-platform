@@ -39,4 +39,22 @@ public sealed class TransitCard
             throw new InvalidOperationException("Resulting balance would exceed the supported maximum.");
         BalanceMillimes += amountMillimes;
     }
+
+    /// <summary>
+    /// Mouvement du compte miroir lors du règlement d'un passage remonté (ADR-009 §2.1) : le miroir suit la carte,
+    /// y compris une carte révoquée depuis (la valeur est déjà inscrite sur la carte). Invariant : jamais négatif.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Montant nul.</exception>
+    /// <exception cref="InvalidOperationException">Solde résultant négatif ou hors capacité.</exception>
+    public void ApplyMirrorMovement(int signedAmountMillimes)
+    {
+        if (signedAmountMillimes == 0)
+            throw new ArgumentOutOfRangeException(nameof(signedAmountMillimes), "A mirror movement is never zero.");
+        var balance = (long)BalanceMillimes + signedAmountMillimes;
+        if (balance < 0)
+            throw new InvalidOperationException("A mirror movement must never make the balance negative.");
+        if (balance > int.MaxValue)
+            throw new InvalidOperationException("Resulting balance would exceed the supported maximum.");
+        BalanceMillimes = (int)balance;
+    }
 }

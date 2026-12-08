@@ -603,6 +603,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
             ["EdgePassages/validation"] = "SELECT count(*) FROM \"EdgePassages\" p JOIN \"Validations\" v ON v.\"Id\" = p.\"ValidationId\" WHERE p.\"OrganizationId\" <> v.\"OrganizationId\"",
             ["EdgeAnomalies/terminal"] = "SELECT count(*) FROM \"EdgeAnomalies\" a JOIN \"Terminals\" t ON t.\"Code\" = a.\"TerminalId\" WHERE a.\"OrganizationId\" <> t.\"OrganizationId\"",
             ["EdgeBatches/terminal"] = "SELECT count(*) FROM \"EdgeBatches\" b JOIN \"Terminals\" t ON t.\"Code\" = b.\"TerminalId\" WHERE b.\"OrganizationId\" <> t.\"OrganizationId\"",
+            ["EdgeSettlements/card"] = "SELECT count(*) FROM \"EdgeSettlements\" s JOIN \"Cards\" c ON c.\"Id\" = s.\"CardId\" WHERE s.\"OrganizationId\" <> c.\"OrganizationId\"",
             ["FareTransactions"] = "SELECT count(*) FROM \"FareTransactions\" f JOIN \"Cards\" c ON c.\"Id\" = f.\"CardId\" WHERE f.\"OrganizationId\" <> c.\"OrganizationId\"",
             ["WalletLedgerEntries"] = "SELECT count(*) FROM \"WalletLedgerEntries\" e JOIN \"Cards\" c ON c.\"Id\" = e.\"CardId\" WHERE e.\"OrganizationId\" <> c.\"OrganizationId\"",
             ["CardAuditLogs"] = "SELECT count(*) FROM \"CardAuditLogs\" a JOIN \"Cards\" c ON c.\"Uid\" = a.\"CardUid\" WHERE a.\"OrganizationId\" <> c.\"OrganizationId\"",

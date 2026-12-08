@@ -1030,5 +1030,29 @@ class ApiTests(unittest.TestCase):
         s_conflict, b_conflict = call(url, "POST", payload, token=TERMINAL_TOKEN)
         self.assertEqual((s_conflict, b_conflict.get("error")), (409, "batch_conflict"))
 
+    def test_33_edge_anomalies_admin_listing(self):
+        """33. Lot 6A.2 : GET /api/edge-anomalies, réservé à l'administrateur (les anomalies portent des soldes).
+        Le règlement lui-même (K12, concurrence, trou puis retard) est testé en .NET (EdgeSettlementTests.cs)."""
+        url = "/api/edge-anomalies"
+        s_anon, _ = call(url, token=None)
+        self.assertEqual(s_anon, 401)
+        s_terminal, _ = call(url, token=TERMINAL_TOKEN)
+        self.assertEqual(s_terminal, 403)
+
+        s_ok, b_ok = call(url + "?limit=5", token=ADMIN_TOKEN)
+        self.assertEqual(s_ok, 200, b_ok)
+        self.assertEqual(b_ok["limit"], 5)
+        self.assertLessEqual(len(b_ok["items"]), 5)
+        ids = [item["id"] for item in b_ok["items"]]
+        self.assertEqual(ids, sorted(ids, reverse=True))
+        if b_ok["nextAfterId"] is not None:
+            s_next, b_next = call(f"{url}?limit=5&afterId={b_ok['nextAfterId']}", token=ADMIN_TOKEN)
+            self.assertEqual(s_next, 200)
+            self.assertTrue(all(item["id"] < b_ok["nextAfterId"] for item in b_next["items"]))
+
+        for query, error in [("type=NOT_A_TYPE", "invalid_type"), ("limit=201", "invalid_limit"), ("afterId=x", "invalid_after_id")]:
+            s_bad, b_bad = call(f"{url}?{query}", token=ADMIN_TOKEN)
+            self.assertEqual((s_bad, b_bad.get("error")), (400, error))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
