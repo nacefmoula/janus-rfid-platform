@@ -210,6 +210,8 @@ janus-rfid-platform/
 │   │   ├── Wallet/                                   # WalletLedgerEntry, FareTransaction, CreditPolicy, LedgerIdempotencyKeys
 │   │   ├── Organizations/                            # Organization, OrganizationCodes, OrganizationDefaults (DEMO-TRANSIT, Id 1 figé) — Lot 5A
 │   │   ├── Terminals/                                # Terminal, TerminalToken (jt_ + SHA-256), TerminalAccessPolicy, TerminalAuditLog — Lot 5A
+│   │   ├── Offline/                                  # Règle de décision hors ligne à 9 étapes de la borne (lots 6.0a-6.0c, ADR-009)
+│   │   ├── EdgeSync/                                 # Passages remontés par les bornes : forme, contrôles a posteriori, empreinte de décision, codes figés (lot 6A.1)
 │   │   └── JanusSchemaLimits.cs                      # Bornes métier partagées avec le schéma
 │   ├── Janus.Api/                                    # Backend ASP.NET Core 10 Minimal APIs (monolithe modulaire)
 │   │   ├── Dockerfile                                # Build multi-stage (contexte = racine du dépôt) -> ASP.NET Runtime non-root (USER $APP_UID)
@@ -218,6 +220,7 @@ janus-rfid-platform/
 │   │   │   ├── Cards/                                # Inventaire, détail, audit, PUT /api/cards/{uid}
 │   │   │   ├── Wallet/                               # POST /api/cards/{uid}/credits, GET /api/cards/{uid}/ledger
 │   │   │   ├── Validations/                          # POST /api/validations
+│   │   │   ├── EdgeSync/                             # POST /api/terminals/me/validation-batches, SAM central, limiteur par événement (lot 6A.1)
 │   │   │   ├── Organizations/, Terminals/            # Organisations, enrôlement et révocation des bornes (Lot 5A)
 │   │   │   ├── Simulator/, Dashboard/, Health/       # Lecture minimale terminaux, synthèse admin, sondes
 │   │   │   └── EndpointRouteBuilderExtensions.cs     # MapJanusEndpoints()
@@ -226,8 +229,9 @@ janus-rfid-platform/
 │   │   │   └── ErrorHandling/                        # Gestionnaire global d'exceptions (JSON + traceId, JANUS-SEC-009)
 │   │   ├── Configuration/                            # StartupConfigurationValidator (fail-fast), ConfigurationReader
 │   │   ├── Observability/                            # JanusMetrics (OpenTelemetry) et exposition /metrics
-│   │   ├── Migrations/                               # 8 migrations EF Core séquentielles + JanusDbContextModelSnapshot.cs
+│   │   ├── Migrations/                               # 9 migrations EF Core séquentielles + JanusDbContextModelSnapshot.cs
 │   │   └── Security/                                 # Auth Bearer, politiques (JanusPolicies), rate limiting, provisionnement PostgreSQL
+│   ├── Janus.CardSecurity/                           # Sécurité carte partagée borne / plateforme (lot 6A.1) : AES-CMAC, diversification AN10922, sceau de transaction, clés de simulation
 │   ├── Janus.Edge.Core/                              # Borne (lots 6.0b-6.0c, ADR-009) : ports matériels, traitement d'un passage, dernier compteur connu, carte DESFire virtuelle et SAM logiciel
 │   └── Janus.Web/                                    # Frontend Single Page Application Angular 22
 │       ├── .dockerignore                             # Exclusions Docker frontend
@@ -241,12 +245,12 @@ janus-rfid-platform/
 │           ├── features/                             # Pages métier : dashboard/, simulator/, cards/, audit/
 │           └── shared/                               # Composants réutilisables (header, sidebar, badge, toast) et pipe millimes.pipe.ts
 └── tests/
-    ├── test_api.py                                   # 41 tests d'intégration API boîte noire en Python (concurrence, RBAC, pagination, en-têtes) ; une carte propre par test qui valide, donc relançable sans attendre la fenêtre anti-passback
+    ├── test_api.py                                   # 42 tests d'intégration API boîte noire en Python (concurrence, RBAC, pagination, en-têtes) ; une carte propre par test qui valide, donc relançable sans attendre la fenêtre anti-passback
     ├── verify_metrics.py                             # Vérificateur de collecte et de cardinalité des métriques dans Prometheus
-    ├── Janus.Domain.Tests/                           # 167 tests unitaires du domaine (sans base de données, ~0,1 s)
+    ├── Janus.Domain.Tests/                           # 219 tests unitaires du domaine (sans base de données, ~0,1 s)
     ├── Janus.Edge.Conformance/                       # Kit de conformité de la borne (lot 6.0c) : cas K01-K14 contre un banc abstrait, rejouables sur le matériel (lot 6E)
     ├── Janus.Edge.Tests/                             # 48 tests de la borne : vecteurs RFC 4493 et AN10922, carte et SAM simulés, passages, kit de conformité sur le banc simulé
-    └── Janus.Api.Tests/                              # Projet de tests xUnit .NET 10 (127 tests d'intégration sur PostgreSQL réel)
+    └── Janus.Api.Tests/                              # Projet de tests xUnit .NET 10 (150 tests d'intégration sur PostgreSQL réel)
         ├── AntiPassbackTests.cs                      # Tests de la fenêtre Anti-Passback avec horloge simulée déterministe
         ├── FinancialConcurrencyTests.cs              # Tests de concurrence financière, réconciliation post-COMMIT (Test09), course 23505 (Test10) et lock_timeout (Test11)
         ├── JanusApiFactory.cs                        # WebApplicationFactory<Program> connectée à PostgreSQL avec séparation janus_app / janus_runtime
@@ -295,11 +299,12 @@ En développement local via Docker Compose :
 
 ### 6.1 Tableau de référence des routes
 
-Les routes sont déclarées par fonctionnalité dans [`src/Janus.Api/Features/`](src/Janus.Api/Features/) (`Validations`, `Cards`, `Wallet`, `Simulator`, `Dashboard`, `Health`) et enregistrées par [`EndpointRouteBuilderExtensions.MapJanusEndpoints`](src/Janus.Api/Features/EndpointRouteBuilderExtensions.cs). Les routes d'organisations et de bornes (Lot 5A) sont dans `Features/Organizations` et `Features/Terminals`. Les écritures financières passent toutes par [`FinancialTransactionRunner`](src/Janus.Api/Infrastructure/Persistence/FinancialTransactionRunner.cs) ; les décisions métier sont dans [`src/Janus.Domain/`](src/Janus.Domain/).
+Les routes sont déclarées par fonctionnalité dans [`src/Janus.Api/Features/`](src/Janus.Api/Features/) (`Validations`, `Cards`, `Wallet`, `Simulator`, `Dashboard`, `Health`) et enregistrées par [`EndpointRouteBuilderExtensions.MapJanusEndpoints`](src/Janus.Api/Features/EndpointRouteBuilderExtensions.cs). Les routes d'organisations et de bornes (Lot 5A) sont dans `Features/Organizations` et `Features/Terminals` ; la réception des lots de passages remontés par les bornes (lot 6A.1) dans `Features/EdgeSync`. Les écritures financières passent toutes par [`FinancialTransactionRunner`](src/Janus.Api/Infrastructure/Persistence/FinancialTransactionRunner.cs) ; les décisions métier sont dans [`src/Janus.Domain/`](src/Janus.Domain/).
 
 | Méthode | Route exacte | Politique d'autorisation (Rôle) | Politique Rate-Limit | Paramètres / Corps d'entrée | Codes HTTP & Réponses principales | Effets sur les données |
 | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
 | `POST` | `/api/validations` | `TerminalOnly` (`Terminal` + `validations:create`) | `ValidationsPolicy` (30 req/s/borne, burst 60) | JSON [`ValidationRequest`](src/Janus.Api/Features/Validations/ValidationContracts.cs) : `{"eventId": "uuid", "cardUid": "string(<=64)", "occurredAt": "ISO-8601?", "eventType": "TRANSPORT_VALIDATION"}` | • `200 OK` : `decision` (`ACCEPTED`\|`REJECTED`), `reason`, `balanceMillimes`, `amountDebited`, `duplicate` (`true`\|`false`), `receivedAt`<br>• `400 Bad Request` (`invalid_request`)<br>• `401` (`unauthorized` ; jeton de borne connu mais refusé : `revoked_token`, `expired_token`, `organization_suspended`) / `403`<br>• `409 Conflict` (`idempotency_conflict`)<br>• `429 Too Many Requests`<br>• `503 Service Unavailable` (`database_busy` / `database_unavailable`) | Carte recherchée **dans l'organisation de la borne uniquement**. Sous verrou `FOR UPDATE` : débite `Cards.BalanceMillimes`, insère `FareTransactions` et une écriture `FARE_DEBIT` dans `WalletLedgerEntries` (si `ACCEPTED`), et insère `Validations` (sauf si `duplicate=true` ou `409`). |
+| `POST` | `/api/terminals/me/validation-batches` | `TerminalOnly` (`Terminal` + `validations:create`) | Limiteur **par événement** et par borne (`RateLimiting:EdgeEventsPerSecond` 200/s, rafale `RateLimiting:EdgeEventBurst` 5 000) | JSON [`EdgeBatchRequest`](src/Janus.Api/Features/EdgeSync/EdgeBatchContracts.cs) (lot 6A.1, [ADR-009 §4.1](docs/adr/ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md)) : `{"batchId": "uuid", "edgeSoftwareVersion"?, "listVersion"?, "clockOffsetMs"?, "events": [1..500]}` ; chaque événement porte l'identité du passage (`eventId`, `cardUid` hexadécimal de 4 à 10 octets, `occurredAt`, `eventType` = `TRANSPORT_VALIDATION`), `decisionSource` = `CARD`, `sequence`, `kind` (`VALIDATION`\|`ACTION_APPLIED`\|`CARD_WRITE_ABORTED`), `status` (`FINAL`\|`CONFIRMED`\|`ABORTED`), la décision de la borne et la preuve de la carte (`cardTransactionCounter`, `cardTransactionMac`, `keyVersion`, soldes avant et après, `appliedActionNumber`). Au plus 256 Kio. | • `200 OK` : `{"batchId", "replayed", "serverTime", "results": [{"eventId", "sequence", "result", "anomalies", "reason"?}]}` ; `result` : `RECORDED`, `ANOMALY` (enregistré et marqué), `DUPLICATE`, `CONFLICT` (`decision_mismatch`, `payload_mismatch`, `event_id_used_online`), `INVALID` (non enregistré ; `event_in_progress`, `unknown_code`, `invalid_card_uid`, `inconsistent_event`, `invalid_proof`…)<br>• `400` (`invalid_json`, `invalid_batch`, `empty_batch`) / `401` / `403`<br>• `409` (`batch_conflict` : même `batchId`, autre contenu)<br>• `413` (`batch_too_large`)<br>• `429` + `Retry-After` (rejouer le **même** lot)<br>• `503` (`card_security_unavailable` sans clés de sceau ; `database_busy`/`database_unavailable` : les événements déjà enregistrés le restent, rejouer le même lot) | Un passage n'est jamais refusé : par événement, sous `FinancialTransactionRunner`, insère `Validations` (même idempotence `(TerminalId, EventId)` que l'endpoint en ligne), `EdgePassages` (preuve, empreinte de décision, résultat du sceau vérifié **avec le code de la borne authentifiée**) et `EdgeAnomalies` ; puis `EdgeBatches` (résultats rendus, rejeu à l'identique). **Aucun mouvement de solde** : le compte miroir est réglé au lot 6A.2. |
 | `PUT` | `/api/cards/{uid}` | `AdminOnly` (`Admin` + `cards:admin`) | `AdminPolicy` (15 req/s/admin) | Path `uid` ($\le 64$ car.). JSON [`CardUpsertRequest`](src/Janus.Api/Features/Cards/CardContracts.cs) : `{"balanceMillimes": "int>=0? (création : défaut 0 ; carte existante : absent = inchangé)", "status": "Active\|Revoked?", "label": "string(<=120)?", "reason": "string(<=256)?", "expectedBalanceMillimes": "int? (obligatoire si le solde d'une carte existante change)", "organizationCode": "string? (Lot 5A : obligatoire à la création hors Development ; en Development, défaut DEMO-TRANSIT)"}` | • `200 OK` : `{"uid", "status", "label", "balanceMillimes"}`<br>• `400 Bad Request` (`invalid_uid`, `invalid_balance`, `invalid_status`, `invalid_label`, `invalid_reason`)<br>• `401` / `403`<br>• `409 Conflict` (`stale_balance`, avec `currentBalanceMillimes`)<br>• `428 Precondition Required` (`expected_balance_required`, Lot 3D)<br>• `400` (`organization_required`, `invalid_organization_code`) / `404` (`organization_not_found`) / `409` (`organization_mismatch` : une carte ne change jamais d'organisation), Lot 5A<br>• `503 Service Unavailable` (`database_busy`) | Sous verrou `FOR UPDATE` : insère ou met à jour `Cards`, ajoute une entrée `CardAuditLogs` (`ADMIN_CARD_CREATED` ou `ADMIN_CARD_UPDATED`) et, si le solde change, une écriture `OPENING_BALANCE` / `ADMIN_ADJUSTMENT` dans `WalletLedgerEntries`. |
 | `POST` | `/api/cards/{uid}/credits` | `AdminOnly` | `AdminPolicy` | JSON [`CardCreditRequest`](src/Janus.Api/Features/Wallet/WalletContracts.cs) : `{"operationId": "uuid", "amountMillimes": "1..Wallet:MaxCreditMillimes (1 000 000)", "reason": "string(1..256)"}` | • `200 OK` : `{"uid", "operationId", "amountMillimes", "balanceAfterMillimes", "duplicate", "createdAt"}`<br>• `400` (`invalid_uid`, `invalid_operation_id`, `invalid_amount`, `invalid_reason`)<br>• `404` (`card_not_found`)<br>• `409` (`idempotency_conflict`, `card_revoked`)<br>• `422` (`balance_limit_exceeded`)<br>• `503` (`database_busy`, `database_unavailable`) | Sous verrou `FOR UPDATE` : `Balance += amount`, écriture `ADMIN_CREDIT` (clé `credit:{operationId}`) et audit `ADMIN_CARD_CREDITED`. Réconciliation en scope neuf en cas de commit ambigu. |
 | `GET` | `/api/cards/{uid}/ledger` | `AdminOnly` | `AdminPolicy` | Query : `page` (≥ 1), `pageSize` (1..100, défaut 25) | • `200 OK` : `{"cardUid", "balanceMillimes", "ledgerSumMillimes", "isBalanced", "items", "page", "pageSize", "totalCount", "totalPages"}`<br>• `400` / `404` / `401` / `403` | Lecture seule ; `isBalanced` signale tout écart entre le solde et la somme des mouvements. |
@@ -333,6 +338,9 @@ erDiagram
     Organizations ||--o{ Cards : "OrganizationId (Restrict)"
     Organizations ||--o{ Terminals : "OrganizationId (Restrict)"
     Terminals ||--o{ TerminalAuditLogs : "TerminalId (Restrict)"
+    Validations ||--o| EdgePassages : "ValidationId (Restrict, unique)"
+    Cards |o--o{ EdgePassages : "(CardId, OrganizationId) (Restrict, carte inconnue = NULL)"
+    EdgePassages |o--o{ EdgeAnomalies : "EdgePassageId (Restrict)"
     Organizations {
         int Id PK "DEMO-TRANSIT = 1 (fixe)"
         varchar(32) Code UK "CHECK ^[A-Z0-9][A-Z0-9-]{1,31}$"
@@ -418,9 +426,47 @@ erDiagram
         varchar(64) Actor
         timestamptz CreatedAt
     }
+    EdgePassages {
+        bigint Id PK
+        bigint ValidationId FK "UNIQUE"
+        varchar TerminalId "IX (TerminalId, Sequence)"
+        uuid EventId
+        uuid BatchId
+        bigint Sequence
+        varchar(32) Kind "VALIDATION | ACTION_APPLIED | CARD_WRITE_ABORTED"
+        varchar(16) Status "FINAL | CONFIRMED | ABORTED"
+        int CardId FK "Nullable (carte inconnue)"
+        varchar(64) CardUid "IX (OrganizationId, CardUid, CardTransactionCounter)"
+        char(64) DecisionHash "EdgeDecisionFingerprint"
+        varchar(16) EdgeDecision
+        int DebitMillimes ">= 0"
+        bigint CardTransactionCounter "Nullable, CK_EdgePassages_Proof"
+        char(16) TransactionMac "Nullable"
+        varchar(16) MacStatus "ABSENT | VALID | INVALID"
+        timestamptz OccurredAt
+        timestamptz CorrectedOccurredAt "Nullable"
+        varchar(16) Result "RECORDED | ANOMALY"
+    }
+    EdgeAnomalies {
+        bigint Id PK
+        varchar(80) Type "CK_EdgeAnomalies_Type (12 types)"
+        varchar TerminalId
+        bigint EdgePassageId FK "Nullable"
+        varchar(256) Detail "Nullable"
+        timestamptz DetectedAt
+    }
+    EdgeBatches {
+        bigint Id PK
+        varchar TerminalId "UNIQUE (TerminalId, BatchId)"
+        uuid BatchId
+        char(64) ContentHash "SHA-256 des événements"
+        int EventCount
+        jsonb ResultsJson "Résultats rejoués à l'identique"
+        timestamptz ReceivedAt
+    }
 ```
 
-> Depuis le Lot 5A, `Cards`, `Validations`, `FareTransactions`, `WalletLedgerEntries` et `CardAuditLogs` portent aussi une colonne `OrganizationId` (`integer NOT NULL`, clé étrangère `Restrict` vers `Organizations`, indexée), non représentée dans chaque bloc du diagramme pour la lisibilité.
+> Depuis le Lot 5A, `Cards`, `Validations`, `FareTransactions`, `WalletLedgerEntries` et `CardAuditLogs` (ainsi que, depuis le Lot 6A.1, `EdgePassages`, `EdgeAnomalies` et `EdgeBatches`) portent aussi une colonne `OrganizationId` (`integer NOT NULL`, clé étrangère `Restrict` vers `Organizations`, indexée), non représentée dans chaque bloc du diagramme pour la lisibilité.
 
 ### 7.2 Contraintes d'intégrité en base de données
 1. **`CK_Cards_BalanceMillimes_NonNegative` (`CHECK ("BalanceMillimes" >= 0)`) :** interdit au niveau du moteur PostgreSQL tout solde négatif sur `Cards`.
@@ -437,9 +483,10 @@ erDiagram
 12. **Identité des cartes immuable (`trg_protect_card_identity`) :** `Id`, `Uid` et `OrganizationId` d'une carte ne peuvent pas être modifiés (`23000`), y compris pour une carte sans aucun mouvement.
 13. **Contraintes de `Terminals` :** `IX_Terminals_Code` et `IX_Terminals_TokenHash` (`UNIQUE`), `CK_Terminals_Code`, `CK_Terminals_TokenHash` (`^[0-9A-F]{64}$`), `CK_Terminals_ExpiresAfterCreation`, `CK_Terminals_RevocationConsistency` (statut et champs de révocation cohérents). Trigger `trg_protect_terminal_identity` : révocation irréversible et colonnes d'identité (`OrganizationId`, `Code`, `TokenHash`, `ExpiresAt`, `CreatedAt`, `CreatedBy`) immuables ; `trg_prevent_terminal_delete` / `trg_prevent_terminal_truncate` : une borne se révoque, elle ne se supprime pas.
 14. **`TerminalAuditLogs` append-only :** `CK_TerminalAuditLogs_Action`, `CK_TerminalAuditLogs_RevocationReason` et triggers `trg_protect_terminal_audit_logs` / `trg_protect_terminal_audit_logs_truncate` (même modèle que `CardAuditLogs`).
-15. **Portée réelle des triggers :** ils bloquent l'erreur applicative et l'accident, y compris via le rôle de migration ; ils **ne protègent pas** contre un superutilisateur ou le propriétaire de la table, qui peut `ALTER TABLE ... DISABLE TRIGGER`. Contre un administrateur malveillant, seule une copie externe immuable (WORM / SIEM) fait foi (§9.2, §16).
+15. **Tables de réception des lots hors ligne (Lot 6A.1) :** `EdgePassages`, `EdgeAnomalies` et `EdgeBatches` sont *append-only* (`prevent_edge_sync_tampering()`, triggers `trg_protect_edge_passages[_truncate]`, `trg_protect_edge_anomalies[_truncate]`, `trg_protect_edge_batches[_truncate]`). `IX_EdgeBatches_TerminalId_BatchId` (`UNIQUE`) rend un lot rejouable ; `IX_EdgePassages_ValidationId` (`UNIQUE`) lie chaque passage à une seule ligne `Validations` ; `CK_EdgePassages_Proof` impose la preuve carte (compteur, MAC, version de clé) exactement sur les écritures confirmées ; `FK_EdgePassages_Cards_CardId_OrganizationId` interdit un passage rattaché à une carte d'une autre organisation ; `CK_EdgeAnomalies_Type` borne les types d'anomalie.
+16. **Portée réelle des triggers :** ils bloquent l'erreur applicative et l'accident, y compris via le rôle de migration ; ils **ne protègent pas** contre un superutilisateur ou le propriétaire de la table, qui peut `ALTER TABLE ... DISABLE TRIGGER`. Contre un administrateur malveillant, seule une copie externe immuable (WORM / SIEM) fait foi (§9.2, §16).
 
-### 7.3 Historique des 8 migrations EF Core ([`src/Janus.Api/Migrations/`](src/Janus.Api/Migrations/))
+### 7.3 Historique des 9 migrations EF Core ([`src/Janus.Api/Migrations/`](src/Janus.Api/Migrations/))
 
 | # | Migration | Rôle |
 | :---: | :--- | :--- |
@@ -451,6 +498,7 @@ erDiagram
 | **6** | `20261019215017_AddCardAuditLogsProtectionTrigger` | Création de la fonction PL/pgSQL `prevent_card_audit_logs_tampering()` et des deux triggers `BEFORE UPDATE OR DELETE` et `BEFORE TRUNCATE` sur `CardAuditLogs` (sans mot de passe ni création de rôle codés en dur). |
 | **7** | `20261127110313_AddWalletLedger` | Création du journal comptable `WalletLedgerEntries` (contraintes `CHECK`, index unique `IdempotencyKey`), reprise des soldes existants en écritures `OPENING_BALANCE`, triggers *append-only* `prevent_wallet_ledger_tampering()` et droits `SELECT, INSERT` du rôle runtime. |
 | **8** | `20261127150344_AddOrganizationsAndTerminals` | Lot 5A : `Organizations` (insertion de `DEMO-TRANSIT` à Id fixe 1, séquence repositionnée), `Terminals`, `TerminalAuditLogs`. Rattachement des données existantes **sans aucun `UPDATE`** : `ADD COLUMN "OrganizationId" integer NOT NULL DEFAULT 1` (valeur stockée au catalogue par PostgreSQL ≥ 11 : pas de réécriture de table, aucun trigger de ligne déclenché, les triggers *append-only* ne sont jamais désactivés) puis `DROP DEFAULT`. Clés étrangères composites, triggers d'identité, droits par colonne du rôle runtime. |
+| **9** | `20261208114038_AddEdgeBatchReception` | Lot 6A.1 : `EdgePassages` (une ligne par passage remonté, liée à sa ligne `Validations`, clé étrangère composite vers la carte de la même organisation, contraintes `CHECK` sur les codes du contrat et sur la preuve d'une écriture confirmée), `EdgeAnomalies` (`CHECK` sur les types de l'ADR-009 §5) et `EdgeBatches` (index unique `(TerminalId, BatchId)`). Les trois tables sont *append-only* : droits `SELECT, INSERT` du rôle runtime et triggers `prevent_edge_sync_tampering()` contre `UPDATE`, `DELETE` et `TRUNCATE`. |
 
 ### 7.4 Cycle d'exécution des migrations (`db-migrator` vs `api`)
 En déploiement Docker Compose ([`compose.yaml`](compose.yaml)) :
@@ -567,6 +615,10 @@ Sources vérifiées : [`.env.example`](.env.example), [`compose.yaml`](compose.y
 | `ADMIN_PERMIT_LIMIT` | `RateLimiting__AdminPermitLimit` | `api` | Non | `15` | Requêtes/s par administrateur authentifié. |
 | `CARDS_READ_PERMIT_LIMIT` | `RateLimiting__CardsReadPermitLimit` | `api` | Non | `60` | Requêtes/s par identité en lecture. |
 | `ANONYMOUS_PERMIT_LIMIT` | `RateLimiting__AnonymousPermitLimit` | `api` | Non | `30` | Requêtes/s par adresse IP pour les routes anonymes. |
+| `CARD_SECURITY_MODE` | `CardSecurity__Mode` | `api` | Non | `Simulation` (compose) | Lot 6A.1 : clés de sceau des cartes pour vérifier les passages remontés. `Simulation` = clés de test publiques, **refusées hors `Development`** (l'API ne démarre pas) ; vide = aucune clé, `POST /api/terminals/me/validation-batches` répond `503 card_security_unavailable`. |
+| `EDGE_EVENTS_PER_SECOND` / `EDGE_EVENT_BURST` | `RateLimiting__EdgeEventsPerSecond` / `RateLimiting__EdgeEventBurst` | `api` | Non | `200` / `5000` | Limiteur de la réception des lots : un jeton par événement et par borne (rafale au moins 500, la taille maximale d'un lot). |
+| `EDGE_CLOCK_SKEW_TOLERANCE_SECONDS` | `EdgeSync__ClockSkewToleranceSeconds` | `api` | Non | `120` | Tolérance d'horloge des véhicules (anomalie `CLOCK_SKEW`, ADR-009 §3.2). |
+| `EDGE_STALE_EVENT_DAYS` / `EDGE_COUNTER_GAP_DEADLINE_DAYS` | `EdgeSync__StaleEventDays` / `EdgeSync__CounterGapDeadlineDays` | `api` | Non | `7` / `7` | Âge d'un passage marqué `STALE_EVENT` ; attente d'un passage manquant avant ajustement (règlement, lot 6A.2). |
 | `TRUSTED_PROXIES` | `ReverseProxy__TrustedProxies` | `api` | Non | `172.28.0.10` | Liste d'IP séparées par virgule autorisées à fournir `X-Forwarded-For`. |
 | `TRUSTED_NETWORKS` | `ReverseProxy__TrustedNetworks` | `api` | Non | *(vide)* | Liste de CIDR (ex. `172.28.0.0/24`) autorisés à fournir `X-Forwarded-For`. |
 | `FRONTEND_PORT` | — | `web` | Non | `4280` | Port hôte mappé vers le port `8080` du conteneur `janus-web`. |
@@ -680,11 +732,11 @@ Les résultats ci-dessous ont été **effectivement exécutés et observés le 2
 | Suite de validation | Commande exacte d'exécution | Résultat observé *(27 nov. 2026 — Lot 5A)* | Périmètre technique validé |
 | :--- | :--- | :---: | :--- |
 | **Compilation Release** | `dotnet build JanusRfid.slnx -c Release` | **PASS** (`0 Warning(s)`, `0 Error(s)`, `TreatWarningsAsErrors`) | Compilation stricte .NET 10 de l'ensemble de la solution ; tout avertissement casse le build. |
-| **Tests unitaires du domaine (xUnit)** | `dotnet test tests/Janus.Domain.Tests -c Release` | **167 / 167 PASS** (`~0,1 s`, sans base de données) | Décision de validation (ordre normatif), règles de crédit, invariants `Debit`/`Credit`, formats contractuels d'idempotence (empreinte de référence recalculée indépendamment) ; Lot 5A : format et empreinte de référence des jetons de borne, règle d'accès (révocation, expiration à la borne, suspension), formats de codes, durée de validité, rattachement des cartes. Lot 6.0a : règle de décision hors ligne à 9 étapes de l'ADR-009 (authentification, opposition, expiration, anti-retour de 60 s lu sur la carte, actions de recharge consécutives et plafonnées, titre, correspondance de 60 min, porte-monnaie, solde insuffisant), bornes exactes des fenêtres et invariants des entrées (image de carte, listes, grille tarifaire complète). Lot 6.0c : étape 2 bis (compteur de transactions inférieur au dernier compteur connu : refus `CARD_COUNTER_REWIND`, anomalie marquée même sous opposition), comparaison et progression du dernier compteur connu, codes de raison et valeurs des marqueurs figés. |
+| **Tests unitaires du domaine (xUnit)** | `dotnet test tests/Janus.Domain.Tests -c Release` | **219 / 219 PASS** (`~0,1 s`, sans base de données) | Décision de validation (ordre normatif), règles de crédit, invariants `Debit`/`Credit`, formats contractuels d'idempotence (empreinte de référence recalculée indépendamment) ; Lot 5A : format et empreinte de référence des jetons de borne, règle d'accès (révocation, expiration à la borne, suspension), formats de codes, durée de validité, rattachement des cartes. Lot 6.0a : règle de décision hors ligne à 9 étapes de l'ADR-009 (authentification, opposition, expiration, anti-retour de 60 s lu sur la carte, actions de recharge consécutives et plafonnées, titre, correspondance de 60 min, porte-monnaie, solde insuffisant), bornes exactes des fenêtres et invariants des entrées (image de carte, listes, grille tarifaire complète). Lot 6.0c : étape 2 bis (compteur de transactions inférieur au dernier compteur connu : refus `CARD_COUNTER_REWIND`, anomalie marquée même sous opposition), comparaison et progression du dernier compteur connu, codes de raison et valeurs des marqueurs figés. Lot 6A.1 : forme d'un passage remonté (nature, état et décision cohérents, preuve complète d'une écriture confirmée), contrôles a posteriori (sceau, horloge décalée et heure corrigée, passage ancien, carte inconnue, trou de séquence de la borne, marqueurs de la borne), empreinte de décision de référence recalculée indépendamment, codes du contrat figés. |
 | **Tests de la borne (xUnit, lots 6.0b-6.0c)** | `dotnet test tests/Janus.Edge.Tests -c Release` | **48 / 48 PASS** (`~0,1 s`, sans base ni réseau) | Vecteurs officiels AES-CMAC (RFC 4493) et diversification de clés (NXP AN10922) ; carte DESFire virtuelle (authentification préalable, validation groupée tout ou rien, porte-monnaie jamais négatif ni au-dessus de sa limite, fichier 05 croissant, fichier 04 cyclique, sceau vérifié et falsifications refusées) ; SAM (carte clonée et SAM d'un autre émetteur refusés, SAM absent) ; traitement d'un passage (refus journalisé avec le compteur lu, deux bus déconnectés sans double dépense) ; kit de conformité du lot 6.0c sur le banc simulé, 18 tests : clone, compteur qui recule vu par la borne (K02) et seulement par la plateforme (K03), carte retirée, « en cours » avant l'écriture puis « confirmé » avec preuve vérifiée, journal indisponible avant ou après l'écriture, SAM absent, horloges décalées de 50 s et 90 s, listes périmées, actions de recharge sur passage accepté et sur carte refusée (« action appliquée »), invariants, perte de l'historique des compteurs au redémarrage (limite connue jusqu'au lot 6C). |
-| **Tests d'intégration .NET 10 (xUnit, PostgreSQL réel)** | `dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj -c Release` | **127 / 127 PASS** (`0 Failed`, `0 Skipped`, `~20 s`, 4 exécutions consécutives) | Concurrence financière (`SELECT FOR UPDATE`), réconciliation post-COMMIT (`Test09`), course `23505` sur création de carte (`Test10`), `lock_timeout` `55P03` (`Test11`), Anti-Passback avec `SimulatedTimeProvider`, RBAC, pagination, moindre privilège PostgreSQL (`SEC_LOT2B*`), rejet des mots de passe dev en `Production` (`SEC_LOT2B1_11`, `SEC_LOT2C_13`) et code de sortie `1` de `MigrateOnly` sur erreur `28P01` (`SEC_LOT2C_15`). |
+| **Tests d'intégration .NET 10 (xUnit, PostgreSQL réel)** | `dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj -c Release` | **150 / 150 PASS** (`0 Failed`, `0 Skipped`, `~20 s`) | Lot 6A.1 (`EdgeBatchReceptionTests`, 23 tests, passages produits par le vrai code de la borne) : sceau vérifié, falsifié, ou remonté par une autre borne ; rejeu d'un lot, `batch_conflict`, `DUPLICATE`, `CONFLICT` ; événements invalides ou « en cours » ; enveloppe (`401`, `403`, `400`, `413`) ; carte inconnue ou d'une autre organisation ; horloge et trou de séquence ; compteur qui recule vu par la borne ; action appliquée sur carte refusée ; écriture abandonnée ; `429` puis rejeu ; commit ambigu ; même lot en parallèle ; tables *append-only* ; `503` sans clés et refus de démarrer avec les clés de test hors `Development`. Concurrence financière (`SELECT FOR UPDATE`), réconciliation post-COMMIT (`Test09`), course `23505` sur création de carte (`Test10`), `lock_timeout` `55P03` (`Test11`), Anti-Passback avec `SimulatedTimeProvider`, RBAC, pagination, moindre privilège PostgreSQL (`SEC_LOT2B*`), rejet des mots de passe dev en `Production` (`SEC_LOT2B1_11`, `SEC_LOT2C_13`) et code de sortie `1` de `MigrateOnly` sur erreur `28P01` (`SEC_LOT2C_15`). |
 | **Tests unitaires Frontend Angular 22 (Karma)** | `npm --prefix src/Janus.Web test -- --watch=false` | **125 / 125 PASS** (`~1,5 s`, local + CI) | Composants standalone (`Dashboard`, `Simulator`, `Cards`, `Audit`, `Sidebar`), intercepteurs HTTP (`auth`, `error`), `SessionService`, `ApiService` et `MillimesPipe`. |
-| **Tests d'intégration API E2E (Python)** | `python3 tests/test_api.py` | **41 / 41 PASS** (`~21 s`, CI GitHub Actions sur pile Docker isolée) | Tests boîte noire HTTP contre la pile Docker Compose : débits, rejeux idempotents, conflits `409`, courses concurrentes, Anti-Passback, RBAC, anti-BOLA (`test_24`), rate limiting (`429`), `X-Forwarded-For`, en-têtes de sécurité Nginx et masquage des exceptions `500`. |
+| **Tests d'intégration API E2E (Python)** | `python3 tests/test_api.py` | **42 / 42 PASS** (`~21 s`, CI GitHub Actions sur pile Docker isolée) | Tests boîte noire HTTP contre la pile Docker Compose : réception des lots de bornes (enveloppe, rejeu, événement « en cours », `test_32`), débits, rejeux idempotents, conflits `409`, courses concurrentes, Anti-Passback, RBAC, anti-BOLA (`test_24`), rate limiting (`429`), `X-Forwarded-For`, en-têtes de sécurité Nginx et masquage des exceptions `500`. |
 | **Scénario E2E de démonstration** | `python3 simulator/demo_scenario.py` | **PASS** (`7 / 7 étapes`, `exit 0`) | Parcours complet d'une carte : création (3000m) $\rightarrow$ débit borne 1 (1500m) $\rightarrow$ rejeu idempotent $\rightarrow$ rejet Anti-Passback $\rightarrow$ débit borne 2 (0m) $\rightarrow$ rejets solde insuffisant/carte révoquée $\rightarrow$ contrôle RBAC et lecture de l'audit. |
 | **Vérification d'ingestion Prometheus** | `python3 tests/verify_metrics.py` | **PASS** (`exit 0`) | Interrogation de l'API Prometheus (`http://localhost:9090`) : présence des séries `janus_validations_total`, `janus_validation_duration_seconds`, `janus_fare_amount_millimes_total` et absence d'identifiants à forte cardinalité (`cardUid`). |
 
@@ -790,7 +842,7 @@ Avant toute qualification pour une exploitation réelle, les travaux suivants do
 4. **Rôle de migration non-superutilisateur en production (`PLANIFIÉ`) :** utiliser sur PostgreSQL de production un rôle propriétaire dédié `NOSUPERUSER` pour `db-migrator` au lieu du compte superutilisateur initial du conteneur.
 5. **Puits d'audit externe immuable WORM / SIEM et sauvegardes (`PLANIFIÉ`) :** diffuser en temps réel `CardAuditLogs` et `FareTransactions` vers un stockage WORM externe et automatiser les sauvegardes chiffrées (`pg_backrest` / WAL archiving) avec tests périodiques de restauration.
 6. **Tests de chaos réseau et de charge (`PLANIFIÉ`) :** valider la réconciliation post-COMMIT sous coupure réseau physique (`tc netem` / `toxiproxy`) et réaliser des campagnes de tests de charge soutenue (k6 / Locust).
-7. **Intégration matérielle RFID et mode Edge-to-Cloud (`EN COURS`, [ADR-009](docs/adr/ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md) ; lot 6.0a : règle de décision hors ligne dans `Janus.Domain` ; lot 6.0b : carte DESFire virtuelle, SAM logiciel et traitement d'un passage dans `Janus.Edge.Core` ; lot 6.0c : compteur qui recule et kit de conformité `tests/Janus.Edge.Conformance`) :** interfacer de véritables valideurs NFC avec authentification cryptographique matérielle MIFARE DESFire EV3 + SAM et synchronisation hors-ligne.
+7. **Intégration matérielle RFID et mode Edge-to-Cloud (`EN COURS`, [ADR-009](docs/adr/ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md) ; lot 6.0a : règle de décision hors ligne dans `Janus.Domain` ; lot 6.0b : carte DESFire virtuelle, SAM logiciel et traitement d'un passage dans `Janus.Edge.Core` ; lot 6.0c : compteur qui recule et kit de conformité `tests/Janus.Edge.Conformance` ; lot 6A.1 : réception des lots de passages `POST /api/terminals/me/validation-batches`, sceau vérifié par la plateforme, anomalies `EdgeAnomalies` ; lot 6A.2 à venir : règlement du compte miroir dans l'ordre du compteur de la carte) :** interfacer de véritables valideurs NFC avec authentification cryptographique matérielle MIFARE DESFire EV3 + SAM et synchronisation hors-ligne.
 
 ---
 

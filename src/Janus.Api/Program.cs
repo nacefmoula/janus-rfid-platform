@@ -1,5 +1,6 @@
 using Janus.Api.Configuration;
 using Janus.Api.Features;
+using Janus.Api.Features.EdgeSync;
 using Janus.Api.Infrastructure.ErrorHandling;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
@@ -14,6 +15,7 @@ builder.Services
     .AddSingleton(TimeProvider.System)
     .AddJanusPersistence()
     .AddJanusSecurity()
+    .AddJanusEdgeSync()
     .AddJanusObservability();
 
 var app = builder.Build();

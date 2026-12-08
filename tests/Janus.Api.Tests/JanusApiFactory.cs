@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Janus.Api.Tests;
 
@@ -12,6 +13,9 @@ public class JanusApiFactory : WebApplicationFactory<Program>
 
     public bool AntiPassbackEnabledOverride { get; set; } = true;
     public int AntiPassbackWindowSecondsOverride { get; set; } = 30;
+
+    /// <summary>Réglages propres à un test (écrasent les valeurs par défaut ci-dessous ; une valeur null retire le réglage).</summary>
+    public Dictionary<string, string?> ExtraSettings { get; } = new();
 
     public static string TerminalToken => Environment.GetEnvironmentVariable("TERMINAL_DEMO_TOKEN") ?? "dev-terminal-token-change-me";
     public static string Terminal02Token => Environment.GetEnvironmentVariable("TERMINAL_02_TOKEN") ?? "dev-terminal-02-token-change-me";
@@ -53,8 +57,14 @@ public class JanusApiFactory : WebApplicationFactory<Program>
                 ["MetricsAuth:ScrapeToken"] = scrapeToken,
                 ["Fare:AmountMillimes"] = "1500",
                 ["AntiPassback:Enabled"] = AntiPassbackEnabledOverride ? "true" : "false",
-                ["AntiPassback:WindowSeconds"] = AntiPassbackWindowSecondsOverride.ToString()
+                ["AntiPassback:WindowSeconds"] = AntiPassbackWindowSecondsOverride.ToString(),
+                // Clés de sceau de test : acceptées en Development seulement (les tests en Production les retirent d'office).
+                ["CardSecurity:Mode"] = context.HostingEnvironment.IsDevelopment() ? "Simulation" : null
             };
+            foreach (var (key, value) in ExtraSettings)
+            {
+                dict[key] = value;
+            }
             config.AddInMemoryCollection(dict);
         });
 

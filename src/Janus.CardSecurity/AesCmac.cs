@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace Janus.Edge.Crypto;
+namespace Janus.CardSecurity;
 
 /// <summary>
 /// AES-CMAC (RFC 4493) sur une clé AES-128. Sert à l'authentification de la carte, au sceau de

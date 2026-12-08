@@ -75,6 +75,9 @@ services:
       AdminAuth__DemoToken: ${ADMIN_DEMO_TOKEN:-dev-admin-token-change-me}
       MetricsAuth__ScrapeToken: ${METRICS_SCRAPE_TOKEN:-dev-metrics-scrape-token-change-me}
       Fare__AmountMillimes: ${FARE_AMOUNT_MILLIMES:-1500}
+      # LOT-6A.1 : clés de sceau des cartes. « Simulation » = clés de test publiques, refusées hors Development
+      # (l'API ne démarre pas) ; vide = aucune clé, la réception des lots de bornes répond 503.
+      CardSecurity__Mode: ${CARD_SECURITY_MODE-Simulation}
       AntiPassback__Enabled: ${ANTIPASSBACK_ENABLED:-true}
       AntiPassback__WindowSeconds: ${ANTIPASSBACK_WINDOW_SECONDS:-30}
       TerminalAuth__Terminal2Token: ${TERMINAL_02_TOKEN:-dev-terminal-02-token-change-me}

@@ -1,5 +1,6 @@
 using Janus.Api.Features.Cards;
 using Janus.Api.Features.Dashboard;
+using Janus.Api.Features.EdgeSync;
 using Janus.Api.Features.Health;
 using Janus.Api.Features.Organizations;
 using Janus.Api.Features.Simulator;
@@ -23,6 +24,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapValidationEndpoints();
         endpoints.MapOrganizationEndpoints();
         endpoints.MapTerminalEndpoints();
+        endpoints.MapEdgeBatchEndpoints();
         return endpoints;
     }
 }

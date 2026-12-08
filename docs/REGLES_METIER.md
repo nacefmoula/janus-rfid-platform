@@ -204,7 +204,7 @@ Les cas d'erreur volontaires de l'ADR-009 §6 sont écrits une fois, dans `tests
 |---|---|---|
 | K01 | Carte clonée sans les clés | `CARD_NOT_AUTHENTICATED`, rien n'est écrit |
 | K02 | Carte remise à un état antérieur, présentée à la borne qui a vu l'état suivant | `CARD_COUNTER_REWIND`, rien n'est écrit, anomalie journalisée. Le SAM seul ne la voit pas : la copie est authentique |
-| K03 | Même recul, par rapport à l'écriture d'une autre borne | Accepté par la borne, qui ne connaît pas le compteur suivant. **Seule la plateforme** le détecte (lot 6B) : deux écritures confirmées aboutissent au même compteur, critère indépendant de l'ordre d'arrivée des lots |
+| K03 | Même recul, par rapport à l'écriture d'une autre borne | Accepté par la borne, qui ne connaît pas le compteur suivant. **Seule la plateforme** le détecte (lot 6A.2) : deux écritures confirmées aboutissent au même compteur, critère indépendant de l'ordre d'arrivée des lots |
 | K04 | Carte retirée pendant l'écriture | Journal « en cours » puis « abandonné », carte inchangée ; la présentation suivante débite une seule fois |
 | K05 | Écriture carte normale | « En cours » avant l'écriture (carte encore inchangée), « confirmé » avec une preuve vérifiée par le SAM, signal après la confirmation |
 | K06 | Journal indisponible avant l'écriture | Carte jamais débitée, `JOURNAL_UNAVAILABLE` |
@@ -217,6 +217,29 @@ Les cas d'erreur volontaires de l'ADR-009 §6 sont écrits une fois, dans `tests
 | K12 bis | Refus avant l'étape 5 (opposition) | Actions non appliquées, elles restent en attente |
 | K13 | Suite de passages variés | Séquences croissantes, compteur lu sur chaque carte authentifiée, preuves vérifiées et consécutives au compteur lu, aucun signal avant la fin du journal |
 | K14 | Redémarrage de la borne | **Limite connue jusqu'au lot 6C :** l'historique des compteurs est en mémoire et se perd, la carte remise à un état antérieur est alors acceptée (rattrapée par la plateforme comme en K03). Avec l'historique SQLite du lot 6C, le même cas exige le refus |
+
+### 8.4 Réception des lots de passages (lot 6A.1)
+
+La borne remonte ses passages par `POST /api/terminals/me/validation-batches` (ADR-009 §4.1 et §4.3). Le lot 6A.1 **reçoit, contrôle et conserve** ; il ne touche pas encore au solde : le règlement sur le compte miroir vient au lot 6A.2.
+
+| Règle | Comportement |
+|---|---|
+| Identité | La borne est celle du jeton authentifié, jamais celle du corps ; elle ne voit que les cartes de son organisation. |
+| Taille | Au plus 500 événements et 256 Kio par lot, sinon `413` ; lot vide `400 empty_batch`. |
+| Débit | 200 événements par seconde et par borne, rafale de 5 000, sinon `429` avec `Retry-After`. Chaque événement consomme un jeton. |
+| SAM central absent | `503 card_security_unavailable` : rien n'est enregistré, la borne rejoue le lot plus tard. |
+| Rejeu d'un lot | Même `batchId` et même contenu : les résultats d'origine sont renvoyés (`replayed: true`). Même `batchId`, autre contenu : `409 batch_conflict`. |
+| Événement en cours | Un passage « en cours » n'est pas un fait : `INVALID` (`event_in_progress`). Seuls les états final, confirmé ou abandonné sont reçus. |
+| Événement déjà reçu | Même charge et même décision : `DUPLICATE`. Charge différente : `CONFLICT` `payload_mismatch` ; décision différente : `CONFLICT` `decision_mismatch` ; `eventId` déjà utilisé en ligne : `CONFLICT` `event_id_used_online`. |
+| Pas de seconde décision | La plateforme ne rejoue pas la règle à 9 étapes : la décision de la borne est conservée telle quelle (ADR-009 §2.2). |
+| Écriture abandonnée | Carte retirée pendant l'écriture : conservée comme refus `CARD_WRITE_ABORTED`, sans débit. |
+| Preuve de la carte | Une écriture confirmée porte compteur, sceau et version de clé, sinon `INVALID` (`invalid_proof`). Le sceau est recalculé par le SAM central avec le code de la borne authentifiée : s'il ne correspond pas, `CARD_MAC_INVALID`, et le passage ne sera pas comptabilisé. |
+| Horloge | Un écart déclaré de plus de 2 min donne `CLOCK_SKEW` et une heure corrigée ; une heure dans le futur est ramenée à l'heure de réception. Le débit est conservé. |
+| Autres anomalies | `STALE_EVENT` (plus de 7 jours), `UNKNOWN_CARD_ACCEPTED` (carte authentifiée acceptée et écrite mais absente de la base), `TERMINAL_SEQUENCE_GAP` (trou dans la séquence de la borne), et les marqueurs de la borne `CARD_COUNTER_REWIND`, `LISTS_STALE`, `ZONE_DEFAULTED`, `FARE_NOT_FOUND`. Un passage avec anomalie est enregistré (`ANOMALY`), jamais rejeté. |
+
+Chaque événement est traité dans sa propre transaction : un événement invalide n'empêche pas les autres d'être enregistrés.
+
+**Règlement (lot 6A.2, à venir).** Les passages d'une carte se règlent dans l'ordre de son compteur. Un compteur manquant attend 7 jours, puis donne `CARD_COUNTER_GAP` et un ajustement tracé ; deux écritures confirmées au même compteur donnent `CARD_COUNTER_REWIND` et la seconde n'est pas comptabilisée. Un passage refusé sur lequel une action a été appliquée (K12) fait avancer le compteur : il se règle dans la suite, avec son crédit et sans débit.
 
 ## 9. Hors périmètre actuel
 

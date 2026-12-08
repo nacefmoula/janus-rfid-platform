@@ -1,4 +1,5 @@
 using Janus.Domain.Cards;
+using Janus.Domain.EdgeSync;
 using Janus.Domain.Organizations;
 using Janus.Domain.Terminals;
 using Janus.Domain.Validations;
@@ -26,6 +27,12 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<Terminal> Terminals => Set<Terminal>();
     /// <summary>Audit append-only des bornes.</summary>
     public DbSet<TerminalAuditLog> TerminalAuditLogs => Set<TerminalAuditLog>();
+    /// <summary>Passages remontés par les bornes (lot 6A.1), à côté de leur ligne Validations.</summary>
+    public DbSet<EdgePassage> EdgePassages => Set<EdgePassage>();
+    /// <summary>Anomalies détectées sur les passages remontés (append-only).</summary>
+    public DbSet<EdgeAnomaly> EdgeAnomalies => Set<EdgeAnomaly>();
+    /// <summary>Lots remontés et leurs résultats (append-only).</summary>
+    public DbSet<EdgeBatch> EdgeBatches => Set<EdgeBatch>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

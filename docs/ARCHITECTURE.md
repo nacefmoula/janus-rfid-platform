@@ -63,17 +63,18 @@ src/
 │   ├── Organizations/       # Organization, OrganizationCodes, OrganizationDefaults (DEMO-TRANSIT, Id 1)
 │   ├── Terminals/           # Terminal, TerminalToken, TerminalAccessPolicy, TerminalTokenLifetime, audit
 │   ├── Offline/             # Règle hors ligne à 9 étapes (ADR-009) : OfflineValidationPolicy, CardImage, EdgeLists, FareGrid
+│   ├── EdgeSync/            # Réception des lots (6A.1) : EdgePassageRules (contrôles, anomalies), EdgeDecisionFingerprint, entités
 │   └── JanusSchemaLimits.cs # Longueurs maximales partagées entre persistance et validation d'entrée
 ├── Janus.Api/
-│   ├── Program.cs           # Racine de composition (44 lignes)
+│   ├── Program.cs           # Racine de composition (52 lignes)
 │   ├── Features/<Nom>/      # Endpoints + contrats, un dossier par fonctionnalité
 │   ├── Infrastructure/      # Persistence (DbContext, runner, migrations, seed), ErrorHandling
 │   ├── Security/            # Auth des jetons, politiques, limitation de débit, provisionneur PostgreSQL
 │   ├── Configuration/       # Lecture bornée de la configuration, validation fail-fast au démarrage
 │   ├── Observability/       # JanusMetrics, export Prometheus authentifié
-│   └── Migrations/          # 8 migrations EF Core
+│   └── Migrations/          # 9 migrations EF Core
+├── Janus.CardSecurity/      # Cryptographie de carte partagée : AES-CMAC (RFC 4493), diversification AN10922, clés et sceau JANUS
 ├── Janus.Edge.Core/         # Borne (lots 6.0b-6.0c) : ports matériels, PassageProcessor, carte DESFire virtuelle, SAM logiciel
-│   ├── Crypto/              # AES-CMAC (RFC 4493), diversification AN10922, clés et sceau de l'application JANUS
 │   ├── Hardware/            # ICardReader, ISecureModule, IPassengerSignal, IEventJournal
 │   ├── Processing/          # PassageProcessor : décision, journal « en cours », écriture carte, confirmation, signal
 │   └── Simulated/           # VirtualDesfireCard, SoftwareSam, SimulatedCardReader, InMemoryEventJournal (+ pannes injectables)
@@ -84,7 +85,7 @@ monitoring/                  # Prometheus, Grafana (dashboard provisionné)
 scripts/                     # init-postgres-least-privilege.sh
 ```
 
-**Règle de dépendance :** `Janus.Domain` ne référence rien ; `Janus.Api` et `Janus.Edge.Core` référencent `Janus.Domain`, jamais l'un l'autre ; `Janus.Web` ne parle à l'API que par HTTP. Raison : le domaine doit pouvoir être exécuté ailleurs (tests sans base, et demain la borne autonome). Voir [ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md).
+**Règle de dépendance :** `Janus.Domain` et `Janus.CardSecurity` ne référencent rien ; `Janus.Api` et `Janus.Edge.Core` référencent ces deux projets, jamais l'un l'autre (le sceau de carte est ainsi calculé par la borne et vérifié par la plateforme avec le même code) ; `Janus.Web` ne parle à l'API que par HTTP. Raison : le domaine doit pouvoir être exécuté ailleurs (tests sans base, et demain la borne autonome). Voir [ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md).
 
 ## 4. Pipeline HTTP
 
@@ -130,6 +131,10 @@ erDiagram
     Cards ||..o{ Validations : "CardUid logique"
     Terminals ||..o{ Validations : "TerminalId = Code (logique)"
     Terminals ||--o{ TerminalAuditLogs : "TerminalId"
+    Validations ||--o| EdgePassages : "ValidationId"
+    Cards |o--o{ EdgePassages : "(CardId, OrganizationId) FK composite, NULL si carte inconnue"
+    EdgePassages |o--o{ EdgeAnomalies : "EdgePassageId"
+    Terminals ||..o{ EdgeBatches : "TerminalId = Code (logique)"
 ```
 
 | Table | Rôle | Garanties en base |
@@ -142,6 +147,9 @@ erDiagram
 | `CardAuditLogs` | Audit administratif des cartes | Append-only (triggers) |
 | `Terminals` | Bornes enrôlées (empreinte du jeton, jamais le jeton) | `Code` et `TokenHash` uniques, formats vérifiés, cohérence de révocation, identité immuable, jamais supprimée |
 | `TerminalAuditLogs` | Audit des bornes | Append-only (triggers) |
+| `EdgePassages` | Détail d'un passage reçu par lot (décision de la borne, preuve de la carte, soldes déclarés, statut du MAC) | Append-only (triggers), `ValidationId` unique, preuve exactement sur les écritures confirmées, FK composite vers la carte |
+| `EdgeAnomalies` | Anomalies détectées à la réception | Append-only (triggers), type fermé |
+| `EdgeBatches` | Lots reçus et leurs résultats, pour le rejeu | Append-only (triggers), unique `(TerminalId, BatchId)` |
 
 **Décisions de modélisation**
 
@@ -216,6 +224,19 @@ La borne enregistre le plus grand compteur vu par carte, lu ou issu d'une preuve
 
 **Kit de conformité (lot 6.0c).** `tests/Janus.Edge.Conformance` contient les cas d'erreur volontaires (K01 à K14, voir [REGLES_METIER §8.3](REGLES_METIER.md)) écrits contre `IConformanceTestBed` : lecteur, SAM, émission et inspection des cartes, injections (carte retirée, clone sans clés, état antérieur restauré, SAM absent), historique des compteurs. Le journal, le signal et l'horloge appartiennent au kit. `Janus.Edge.Tests` l'exécute sur le banc simulé ; le lot 6E ajoutera un banc PC/SC qui rejouera les mêmes cas.
 
+### 8.1 ter Réception d'un lot de passages (lot 6A.1)
+
+`POST /api/terminals/me/validation-batches` (`EdgeBatchEndpoints`, politique `TerminalOnly`) :
+
+1. corps lu dans une limite de 256 Kio (`413`), JSON et enveloppe contrôlés (`400`, au plus 500 événements) ; SAM central indisponible : `503` ;
+2. empreinte SHA-256 du contenu ; si `(TerminalId, BatchId)` existe déjà dans `EdgeBatches`, les résultats stockés sont renvoyés, ou `409` si le contenu diffère ;
+3. limiteur par borne, un jeton par événement (`429`) ;
+4. chaque événement, dans l'ordre de sa séquence, est converti (`EdgeBatchEventMapper`) puis contrôlé (`EdgePassageRules.Validate`), et un événement invalide reçoit `INVALID` sans écriture ;
+5. sinon une `FinancialOperation` passe par `FinancialTransactionRunner` : recherche d'un événement déjà validé (`DUPLICATE` ou `CONFLICT` selon `ValidationPayloadFingerprint` et `EdgeDecisionFingerprint`), vérification du sceau par `ICentralSecureModule`, `EdgePassageRules.Inspect` (anomalies, heure corrigée), puis insertion de `Validations`, `EdgePassages` et `EdgeAnomalies` dans une seule transaction ;
+6. les résultats sont enregistrés dans `EdgeBatches` ; si deux envois concurrents du même lot se croisent, le perdant renvoie les résultats du gagnant.
+
+Une erreur de transaction non récupérable (`503`) interrompt le lot entier ; les événements déjà enregistrés reviendront en `DUPLICATE` au rejeu. Le solde n'est pas touché : le règlement sur le compte miroir vient au lot 6A.2.
+
 ### 8.2 Recharge
 
 `POST /api/cards/{uid}/credits` : crédit delta idempotent par `operationId`, écrit carte + ledger + audit dans une transaction ([ADR-003](adr/ADR-003-journal-comptable-append-only.md)).
@@ -236,6 +257,8 @@ Métriques OpenTelemetry exposées sur `/metrics` (jeton dédié) et collectées
 | `janus_security_auth_failures_total` | `endpoint` normalisé, `reason` | Attaques et jetons invalides |
 | `janus_security_authz_denials_total` | `endpoint`, `policy` | Accès refusés |
 | `janus_db_transaction_events_total` | `operation`, `outcome` | Conflits, retries, commits ambigus récupérés |
+| `janus_edge_batch_events_total` | `result` | Événements reçus par lot, par résultat |
+| `janus_edge_anomalies_total` | `type` | Anomalies de réception, par type |
 
 **Cardinalité bornée :** jamais d'UID de carte, d'`eventId`, d'`operationId` ni de code de borne en label (le nombre de bornes n'est plus borné depuis le lot 5A). `SecurityPathHelper` ramène tout chemin à une liste fermée, et `tests/verify_metrics.py` vérifie l'absence de ces labels. Le suivi par borne se fait en SQL.
 

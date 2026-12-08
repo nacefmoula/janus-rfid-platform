@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using Janus.Domain.Offline;
 using Janus.Domain.Validations;
-using Janus.Edge.Crypto;
+using Janus.CardSecurity;
 using Janus.Edge.Hardware;
 
 namespace Janus.Edge.Simulated;
@@ -98,21 +98,12 @@ public sealed class SoftwareSam(SimulationKeySet keys) : ISecureModule
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(proof);
-        if (proof.KeyVersion != _keys.KeyVersion || proof.TransactionMac.Length != 2 * JanusCardKeys.TransactionMacLength)
+        if (proof.KeyVersion != _keys.KeyVersion)
             return false;
-        byte[] received;
-        try
-        {
-            received = Convert.FromHexString(proof.TransactionMac);
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-        var macKey = JanusCardKeys.DeriveCardKey(_keys.MacMasterKey(), cardUid);
-        var expected = JanusCardKeys.ComputeTransactionMac(macKey, cardUid, context, proof.TransactionCounter,
-            proof.WalletBeforeMillimes, proof.WalletAfterMillimes, proof.LastAppliedActionNumber);
-        return CryptographicOperations.FixedTimeEquals(expected, received);
+        return JanusCardKeys.VerifyTransactionMac(_keys.MacMasterKey(), cardUid,
+            new SealedTransaction(context.OccurredAt, context.EquipmentId, proof.TransactionCounter,
+                proof.WalletBeforeMillimes, proof.WalletAfterMillimes, proof.LastAppliedActionNumber),
+            proof.TransactionMac);
     }
 }
 

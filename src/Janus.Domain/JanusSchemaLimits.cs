@@ -30,4 +30,8 @@ public static class JanusSchemaLimits
     public const int Sha256HexLength = 64;
     /// <summary>Longueur maximale d'une action d'audit.</summary>
     public const int AuditActionMaxLength = 32;
+    /// <summary>Longueur maximale d'un code remonté par une borne (raison, ligne, zone, version de grille, type d'anomalie).</summary>
+    public const int EdgeCodeMaxLength = 80;
+    /// <summary>Longueur maximale du détail d'une anomalie de borne.</summary>
+    public const int EdgeAnomalyDetailMaxLength = 256;
 }

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Sécurité carte partagée par la borne et la plateforme (lot 6A.1, ADR-009 §2.1 et §5) :
+    AES-CMAC (RFC 4493), diversification des clés (AN10922), sceau de transaction JANUS et jeu de
+    clés de simulation. La borne s'en sert pour authentifier et sceller ; la plateforme, pour
+    vérifier le sceau des passages remontés. Aucune dépendance d'infrastructure.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Janus.CardSecurity</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>

@@ -1,4 +1,4 @@
-namespace Janus.Edge.Crypto;
+namespace Janus.CardSecurity;
 
 /// <summary>
 /// Diversification de clé AES-128 selon la note d'application publique NXP AN10922 :

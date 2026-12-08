@@ -986,5 +986,49 @@ class ApiTests(unittest.TestCase):
         except urllib.error.URLError as e:
             self.skipTest(f"Nginx web demonstrator not reachable on {web_base}: {e}")
 
+    def test_32_edge_batch_envelope(self):
+        """32. Lot 6A.1 : réception des lots de bornes (enveloppe, rejeu, événement « en cours »).
+        Les passages scellés par la carte sont testés en .NET (tests/Janus.Api.Tests/EdgeBatchReceptionTests.cs) :
+        ce script ne sait pas calculer le sceau AES-CMAC d'une carte."""
+        url = "/api/terminals/me/validation-batches"
+        now = datetime.now(timezone.utc).isoformat()
+
+        def refusal(status="FINAL"):
+            # Refus sans écriture carte : pas de sceau. Séquence 1 : jamais de trou de séquence, même rejoué d'une exécution à l'autre.
+            return {
+                "eventId": str(uuid.uuid4()), "cardUid": "04" + uuid.uuid4().hex[:12].upper(), "occurredAt": now,
+                "eventType": "TRANSPORT_VALIDATION", "decisionSource": "CARD", "sequence": 1,
+                "kind": "VALIDATION", "status": status, "decision": "REJECTED", "reason": "CARD_NOT_AUTHENTICATED",
+                "usage": "NONE", "debitMillimes": 0, "listVersion": 7, "lineId": "L1", "zoneId": "Z1", "zoneSource": "GPS",
+            }
+
+        def batch(events, batch_id=None):
+            return {"batchId": batch_id or str(uuid.uuid4()), "edgeSoftwareVersion": "test_api", "events": events}
+
+        s_anon, _ = call(url, "POST", batch([refusal()]), token=None)
+        self.assertEqual(s_anon, 401)
+        s_admin, _ = call(url, "POST", batch([refusal()]), token=ADMIN_TOKEN)
+        self.assertEqual(s_admin, 403)
+        s_empty, b_empty = call(url, "POST", batch([]), token=TERMINAL_TOKEN)
+        self.assertEqual((s_empty, b_empty.get("error")), (400, "empty_batch"))
+        s_big, b_big = call(url, "POST", batch([refusal() for _ in range(501)]), token=TERMINAL_TOKEN)
+        self.assertEqual((s_big, b_big.get("error")), (413, "batch_too_large"))
+
+        payload = batch([refusal(), refusal("IN_PROGRESS")])
+        s_ok, b_ok = call(url, "POST", payload, token=TERMINAL_TOKEN)
+        self.assertEqual(s_ok, 200, b_ok)
+        self.assertFalse(b_ok["replayed"])
+        self.assertEqual([r["result"] for r in b_ok["results"]], ["RECORDED", "INVALID"])
+        self.assertEqual(b_ok["results"][1]["reason"], "event_in_progress")
+
+        s_replay, b_replay = call(url, "POST", payload, token=TERMINAL_TOKEN)
+        self.assertEqual(s_replay, 200)
+        self.assertTrue(b_replay["replayed"])
+        self.assertEqual(b_replay["results"], b_ok["results"])
+
+        payload["events"][1]["status"] = "FINAL"
+        s_conflict, b_conflict = call(url, "POST", payload, token=TERMINAL_TOKEN)
+        self.assertEqual((s_conflict, b_conflict.get("error")), (409, "batch_conflict"))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
