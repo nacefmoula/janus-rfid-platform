@@ -1,7 +1,6 @@
 using Janus.Api.Configuration;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Domain.EdgeSync;
-using Janus.Domain.Wallet;
 using Microsoft.EntityFrameworkCore;
 
 namespace Janus.Api.Features.EdgeSync;
@@ -13,9 +12,11 @@ namespace Janus.Api.Features.EdgeSync;
 public sealed record EdgeCardSettlement(bool Settled, IReadOnlyList<string> Outcomes, long? WaitingForCounter);
 
 /// <summary>
-/// Règlement des écritures carte sur le compte miroir (lot 6A.2, ADR-009 §3.1, décisions S1 à S9). Une
-/// transaction par carte, sous <c>SELECT … FOR NO KEY UPDATE</c> de la carte : deux lots de la même carte reçus en
-/// même temps par deux bornes se règlent l'un après l'autre, et le second relit la suite après le verrou.
+/// Règlement des écritures carte (lot 6A.2, ADR-009 §3.1, décisions S1 à S9 ; sans argent depuis le lot 7.0b,
+/// ADR-010 §10.1) : suite des compteurs de chaque carte, trous comblés après le délai, doublons écartés. Aucune
+/// écriture au journal comptable, aucun débit, aucun ajustement : le solde des cartes n'est jamais modifié.
+/// Une transaction par carte, sous <c>SELECT … FOR NO KEY UPDATE</c> de la carte : deux lots de la même carte reçus
+/// en même temps par deux bornes se règlent l'un après l'autre, et le second relit la suite après le verrou.
 /// Le calcul est fait par <see cref="EdgeSettlementPlanner"/> ; ce service charge et écrit.
 /// </summary>
 public sealed class EdgeSettlementService(
@@ -24,9 +25,6 @@ public sealed class EdgeSettlementService(
     TimeProvider timeProvider,
     ILogger<EdgeSettlementService> logger)
 {
-    /// <summary>Acteur des ajustements et crédits écrits par le règlement (les débits portent le code de la borne).</summary>
-    public const string Actor = "EDGE_SETTLEMENT";
-
     /// <summary>Nombre maximal de cartes réglées par passage de la tâche périodique.</summary>
     public const int MaxCardsPerSweep = 1000;
 
@@ -111,8 +109,8 @@ public sealed class EdgeSettlementService(
 
     private async Task<FinancialStep> ExecuteAsync(JanusDbContext db, int cardId)
     {
-        // FOR NO KEY UPDATE : sérialise les règlements de la carte entre eux et avec les opérations en ligne (FOR UPDATE),
-        // sans bloquer l'enregistrement concurrent de ses passages (clé étrangère EdgePassages -> Cards, verrou KEY SHARE).
+        // FOR NO KEY UPDATE : sérialise les règlements de la carte entre eux, sans bloquer l'enregistrement concurrent de
+        // ses passages (clé étrangère EdgePassages -> Cards, verrou KEY SHARE). La carte n'est jamais modifiée.
         var card = await db.Cards.FromSqlInterpolated($"SELECT * FROM \"Cards\" WHERE \"Id\" = {cardId} FOR NO KEY UPDATE").SingleOrDefaultAsync();
         if (card is null)
             return FinancialStep.Abort(new SettlementResult(new EdgeCardSettlement(true, [], null)));
@@ -126,10 +124,6 @@ public sealed class EdgeSettlementService(
                 TerminalId = p.TerminalId,
                 EventId = p.EventId,
                 Counter = p.CardTransactionCounter!.Value,
-                WalletBeforeMillimes = p.WalletBeforeMillimes!.Value,
-                WalletAfterMillimes = p.WalletAfterMillimes!.Value,
-                DebitMillimes = p.DebitMillimes,
-                HasAppliedActions = p.AppliedActionNumbers.Length > 0,
                 ReceivedAt = p.ReceivedAt,
             })
             .ToListAsync();
@@ -145,20 +139,16 @@ public sealed class EdgeSettlementService(
             .Where(s => (s.Outcome == EdgeSettlementOutcomes.Posted || s.Outcome == EdgeSettlementOutcomes.LateAfterGap) && counters.Contains(s.Counter))
             .Select(s => s.Counter)
             .ToListAsync();
-        var drift = await DriftOriginAsync(db, cardId, settlements);
 
         var now = timeProvider.GetUtcNow();
-        var plan = EdgeSettlementPlanner.Plan(cardId, new SettlementChainState(head, card.BalanceMillimes, occupied.ToHashSet(), drift),
-            candidates, now, settings.CounterGapDeadline);
+        var plan = EdgeSettlementPlanner.Plan(new SettlementChainState(head, occupied.ToHashSet()), candidates, now, settings.CounterGapDeadline);
         if (plan.Steps.Count == 0)
             return FinancialStep.Abort(new SettlementResult(new EdgeCardSettlement(true, [], plan.WaitingForCounter)));
 
-        var rows = new List<EdgeSettlement>();
         foreach (var step in plan.Steps)
         {
-            foreach (var movement in step.Movements)
-                Write(db, card, step.Passage, movement, now);
-            rows.Add(new EdgeSettlement
+            // Aucun montant : le solde de la carte, inchangé, est recopié avant et après (lot 7.0b).
+            db.EdgeSettlements.Add(new EdgeSettlement
             {
                 OrganizationId = card.OrganizationId,
                 CardId = card.Id,
@@ -167,12 +157,8 @@ public sealed class EdgeSettlementService(
                 Counter = step.Counter,
                 GapFromCounter = step.GapFromCounter,
                 EdgePassageId = step.Outcome == EdgeSettlementOutcomes.GapClosed ? null : step.Passage.EdgePassageId,
-                DebitMillimes = step.DebitMillimes,
-                CreditMillimes = step.CreditMillimes,
-                AdjustmentMillimes = step.AdjustmentMillimes,
-                AdjustmentReason = step.AdjustmentReason,
-                MirrorBeforeMillimes = step.MirrorBeforeMillimes,
-                MirrorAfterMillimes = step.MirrorAfterMillimes,
+                MirrorBeforeMillimes = card.BalanceMillimes,
+                MirrorAfterMillimes = card.BalanceMillimes,
                 SettledAt = now,
             });
             if (step.AnomalyType is { } type)
@@ -190,15 +176,6 @@ public sealed class EdgeSettlementService(
                 });
             }
         }
-        if (card.BalanceMillimes != plan.MirrorMillimes)
-            throw new InvalidOperationException("The settlement plan and the written movements disagree on the mirror balance.");
-
-        await db.SaveChangesAsync();
-        // Repère du journal : toute écriture de la carte au-delà vient d'ailleurs (mouvement en ligne, S5 §5).
-        var watermark = await db.WalletLedgerEntries.Where(l => l.CardId == cardId).MaxAsync(l => (long?)l.Id) ?? 0;
-        foreach (var row in rows)
-            row.LedgerWatermark = watermark;
-        db.EdgeSettlements.AddRange(rows);
 
         var outcomes = plan.Steps.Select(s => s.Outcome).ToList();
         var anomalies = plan.Steps.Where(s => s.AnomalyType is not null).Select(s => s.AnomalyType!).ToList();
@@ -210,53 +187,6 @@ public sealed class EdgeSettlementService(
                 EdgeSyncMetrics.RecordAnomaly(type);
             return new SettlementResult(new EdgeCardSettlement(true, outcomes, plan.WaitingForCounter));
         });
-    }
-
-    private static void Write(JanusDbContext db, Janus.Domain.Cards.TransitCard card, SettlementCandidate passage, SettlementMovement movement, DateTimeOffset now)
-    {
-        card.ApplyMirrorMovement(movement.AmountMillimes);
-        var isFare = movement.EntryType == LedgerEntryTypes.FareDebit;
-        db.WalletLedgerEntries.Add(new WalletLedgerEntry
-        {
-            OrganizationId = card.OrganizationId,
-            CardId = card.Id,
-            CardUid = card.Uid,
-            EntryType = movement.EntryType,
-            AmountMillimes = movement.AmountMillimes,
-            BalanceAfterMillimes = card.BalanceMillimes,
-            IdempotencyKey = movement.IdempotencyKey,
-            Actor = isFare ? passage.TerminalId : Actor,
-            Reason = movement.Reason,
-            CreatedAt = now,
-        });
-        if (isFare)
-        {
-            db.FareTransactions.Add(new FareTransaction
-            {
-                OrganizationId = card.OrganizationId,
-                CardId = card.Id,
-                CardUid = card.Uid,
-                TerminalId = passage.TerminalId,
-                EventId = passage.EventId,
-                AmountMillimes = -movement.AmountMillimes,
-                BalanceAfterMillimes = card.BalanceMillimes,
-                CreatedAt = now,
-            });
-        }
-    }
-
-    // Mouvements du miroir depuis le dernier règlement : un crédit en ligne n'est pas sur la carte (risque connu jusqu'au 6B).
-    private static async Task<MirrorDriftOrigin> DriftOriginAsync(JanusDbContext db, int cardId, IQueryable<EdgeSettlement> settlements)
-    {
-        var watermark = await settlements.MaxAsync(s => (long?)s.LedgerWatermark) ?? 0;
-        var types = await db.WalletLedgerEntries.AsNoTracking()
-            .Where(l => l.CardId == cardId && l.Id > watermark && l.EntryType != LedgerEntryTypes.OpeningBalance)
-            .Select(l => l.EntryType)
-            .Distinct()
-            .ToListAsync();
-        return types.Contains(LedgerEntryTypes.AdminCredit) ? MirrorDriftOrigin.OnlineCredit
-            : types.Count > 0 ? MirrorDriftOrigin.OnlineOperation
-            : MirrorDriftOrigin.None;
     }
 
     // S2 : seules les écritures confirmées, au sceau valide, d'une carte connue entrent dans la suite, une seule fois.
@@ -273,7 +203,7 @@ public sealed class EdgeSettlementService(
 }
 
 /// <summary>
-/// Tâche périodique du règlement (S7) : comble les trous arrivés à échéance et rattrape les règlements
+/// Tâche périodique du règlement (S7) : comble les trous de compteurs arrivés à échéance et rattrape les règlements
 /// interrompus. Intervalle <c>EdgeSettlement:SweepIntervalMinutes</c> (60 par défaut, 0 la désactive).
 /// Sûre avec plusieurs instances de l'API : verrou de la carte et index uniques.
 /// </summary>

@@ -1,4 +1,4 @@
-using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 
 namespace Janus.Edge.Conformance;
@@ -10,27 +10,23 @@ public interface IConformanceCard
     string Uid { get; }
 }
 
-/// <summary>Personnalisation d'une carte du kit.</summary>
+/// <summary>Personnalisation d'une carte du kit (écrite par le guichet à l'émission).</summary>
 public sealed record ConformanceCardSpec
 {
     /// <summary>UID.</summary>
     public required string Uid { get; init; }
-    /// <summary>Profil tarifaire.</summary>
-    public string ProfileCode { get; init; } = "STANDARD";
-    /// <summary>Fin de validité de la carte (exclue).</summary>
-    public required DateTimeOffset CardExpiresAt { get; init; }
-    /// <summary>Solde initial du porte-monnaie.</summary>
-    public int WalletMillimes { get; init; }
-    /// <summary>Titres.</summary>
-    public IReadOnlyList<CardContract> Contracts { get; init; } = [];
+    /// <summary>Dernière journée de service de la carte.</summary>
+    public required DateOnly CardLastServiceDay { get; init; }
+    /// <summary>Profil du porteur.</summary>
+    public required CardProfile Profile { get; init; }
+    /// <summary>Abonnements.</summary>
+    public IReadOnlyList<SubscriptionContract> Contracts { get; init; } = [];
 }
 
 /// <summary>État d'une carte relu par le banc, pour les vérifications du kit.</summary>
-/// <param name="WalletMillimes">Solde du porte-monnaie.</param>
 /// <param name="TransactionCounter">Compteur de transactions.</param>
-/// <param name="LastAppliedActionNumber">Fichier 05.</param>
 /// <param name="PassageRecords">Nombre de passages inscrits (fichier 04).</param>
-public sealed record ConformanceCardState(int WalletMillimes, long TransactionCounter, long LastAppliedActionNumber, int PassageRecords);
+public sealed record ConformanceCardState(long TransactionCounter, int PassageRecords);
 
 /// <summary>
 /// Banc d'essai du kit : le lecteur, le SAM, les cartes et les injections de panne ou de fraude.
@@ -39,7 +35,8 @@ public sealed record ConformanceCardState(int WalletMillimes, long TransactionCo
 /// <remarks>
 /// Sur le banc matériel (lot 6E), certaines injections demandent un équipement dédié : émulateur de carte
 /// pour <see cref="ForgeCloneWithoutKeys"/> et <see cref="CaptureState"/>, retrait mécanique pour
-/// <see cref="TearDuringNextWrite"/>.
+/// <see cref="TearDuringNextWrite"/>, écriture des fichiers 01 et 02 avec la seule clé d'écriture (sans la clé
+/// des sceaux de données) pour <see cref="TamperContract"/>, <see cref="TamperProfile"/> et <see cref="TransplantContract"/>.
 /// </remarks>
 public interface IConformanceTestBed
 {
@@ -72,6 +69,15 @@ public interface IConformanceTestBed
     /// authentique pour le SAM.
     /// </summary>
     IConformanceCard CaptureState(IConformanceCard card);
+
+    /// <summary>Réécrit un abonnement de la carte sans la clé des sceaux de données : son sceau ne correspond plus.</summary>
+    void TamperContract(IConformanceCard card, SubscriptionContract forged);
+
+    /// <summary>Réécrit le profil de la carte sans la clé des sceaux de données : le sceau d'environnement ne correspond plus.</summary>
+    void TamperProfile(IConformanceCard card, CardProfile forged);
+
+    /// <summary>Copie un abonnement authentique, sceau compris, d'une autre carte vers le même emplacement.</summary>
+    void TransplantContract(IConformanceCard donor, IConformanceCard receiver, int index);
 
     /// <summary>Rend le SAM disponible ou indisponible.</summary>
     void SetSecureModuleAvailable(bool available);

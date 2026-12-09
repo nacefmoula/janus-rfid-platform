@@ -3,7 +3,7 @@ using Janus.CardSecurity;
 namespace Janus.Api.Features.EdgeSync;
 
 /// <summary>
-/// SAM central de la plateforme (ADR-009 §5) : vérifie le sceau des passages remontés.
+/// SAM central de la plateforme (ADR-009 §5) : vérifie le sceau de transaction v2 des passages remontés (ADR-010 §7.1).
 /// Le code de la borne scellé est toujours celui du principal authentifié, jamais celui du JSON.
 /// </summary>
 public interface ICentralSecureModule
@@ -11,8 +11,8 @@ public interface ICentralSecureModule
     /// <summary>Des clés de sceau sont configurées.</summary>
     bool IsAvailable { get; }
 
-    /// <summary>Vérifie un sceau ; faux si la version de clé est inconnue ou le sceau incorrect.</summary>
-    bool VerifyTransactionMac(string cardUid, SealedTransaction transaction, byte keyVersion, string transactionMac);
+    /// <summary>Vérifie un sceau de transaction v2 ; faux si la version de clé est inconnue ou le sceau incorrect.</summary>
+    bool VerifyTransactionSeal(string cardUid, SealedPassage passage, byte keyVersion, string transactionSeal);
 }
 
 /// <summary>Modes de <c>CardSecurity:Mode</c>.</summary>
@@ -48,8 +48,8 @@ public sealed class SoftwareCentralSecureModule(SimulationKeySet keys) : ICentra
     public bool IsAvailable => true;
 
     /// <inheritdoc />
-    public bool VerifyTransactionMac(string cardUid, SealedTransaction transaction, byte keyVersion, string transactionMac) =>
-        keyVersion == _keys.KeyVersion && JanusCardKeys.VerifyTransactionMac(_keys.MacMasterKey(), cardUid, transaction, transactionMac);
+    public bool VerifyTransactionSeal(string cardUid, SealedPassage passage, byte keyVersion, string transactionSeal) =>
+        keyVersion == _keys.KeyVersion && JanusCardSeals.VerifyTransactionSealV2(_keys.MacMasterKey(), cardUid, passage, transactionSeal);
 }
 
 /// <summary>Aucune clé configurée : aucun sceau n'est vérifiable.</summary>
@@ -59,5 +59,5 @@ public sealed class UnavailableCentralSecureModule : ICentralSecureModule
     public bool IsAvailable => false;
 
     /// <inheritdoc />
-    public bool VerifyTransactionMac(string cardUid, SealedTransaction transaction, byte keyVersion, string transactionMac) => false;
+    public bool VerifyTransactionSeal(string cardUid, SealedPassage passage, byte keyVersion, string transactionSeal) => false;
 }

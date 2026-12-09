@@ -62,8 +62,9 @@ src/
 │   ├── Validations/         # ValidationPolicy, ValidationPayloadFingerprint, ValidationEvent, ValidationReasons
 │   ├── Organizations/       # Organization, OrganizationCodes, OrganizationDefaults (DEMO-TRANSIT, Id 1)
 │   ├── Terminals/           # Terminal, TerminalToken, TerminalAccessPolicy, TerminalTokenLifetime, audit
-│   ├── Offline/             # Règle hors ligne à 9 étapes (ADR-009) : OfflineValidationPolicy, CardImage, EdgeLists, FareGrid
-│   ├── EdgeSync/            # Réception des lots (6A.1) : EdgePassageRules, EdgeDecisionFingerprint ; règlement (6A.2) : EdgeSettlementPlanner, entités
+│   ├── Subscriptions/       # Abonnements (ADR-010, lot 7.0a, branché au 7.0b) : ServiceDayClock, HolidayCalendar, contrats, profils, SubscriptionValidationPolicy (6 étapes)
+│   ├── Offline/             # CardLayout (capacités de la carte), CardCounterPolicy (compteur qui recule) ; règle porte-monnaie retirée au lot 7.0b
+│   ├── EdgeSync/            # Réception des lots (6A.1, contrat v2 au 7.0b) : EdgePassageRules, EdgeDecisionFingerprint v2 ; règlement sans argent : EdgeSettlementPlanner, entités
 │   └── JanusSchemaLimits.cs # Longueurs maximales partagées entre persistance et validation d'entrée
 ├── Janus.Api/
 │   ├── Program.cs           # Racine de composition (52 lignes)
@@ -211,10 +212,10 @@ Une carte d'une autre organisation est traitée comme inconnue. En cas d'échec 
 
 1. le lecteur détecte la carte (UID connu dès l'anticollision) ;
 2. le SAM authentifie la carte par défi-réponse avec sa clé diversifiée (AN10922) ; SAM absent ou échec : refus ;
-3. la carte est lue (fichiers 01 à 06, compteur de transactions compris) et `OfflineValidationPolicy.Decide` calcule la décision et les écritures, en comparant le compteur lu au dernier compteur connu de la borne (`ICardCounterHistory`, étape 2 bis) ;
+3. la carte est lue (environnement, contrats, derniers passages, compteur de transactions) ; le SAM vérifie les sceaux d'environnement et de contrat (`VerifyCardData`, sinon `CARD_DATA_INVALID`, lot 7.0b), puis `SubscriptionValidationPolicy.Decide` (règle en 6 étapes de l'ADR-010) calcule la décision, en comparant le compteur lu au dernier compteur connu de la borne (`ICardCounterHistory`) ;
 4. sans écriture carte : l'événement est journalisé comme définitif, puis le signal est allumé ;
 5. avec écriture carte : l'événement est d'abord journalisé **« en cours »** ; si le journal est indisponible, la carte n'est **pas** écrite et le signal est rouge (`JOURNAL_UNAVAILABLE`, borne en défaut) ;
-6. crédits d'actions, débit, passage et fichier 05 sont validés en une transaction carte ; la carte incrémente son compteur et calcule son sceau ;
+6. l'enregistrement de passage (heure, ligne, section, emplacement du contrat) est validé en une transaction carte ; la carte incrémente son compteur et calcule son sceau de transaction v2 (lot 7.0b ; avant : crédits d'actions, débit et fichier 05) ;
 7. carte retirée : rien n'est écrit, l'événement passe à « abandonné » (`CARD_WRITE_ABORTED`) et le signal est rouge ;
 8. sinon l'événement est confirmé avec la preuve de la carte, puis le signal suit la décision. Si la confirmation échoue, le voyageur a payé : signal selon la décision, borne en défaut, trace « en cours » conservée.
 
@@ -222,33 +223,33 @@ Le format du sceau et l'authentification sont des formats de simulation JANUS ; 
 
 La borne enregistre le plus grand compteur vu par carte, lu ou issu d'une preuve ; il ne recule jamais. L'historique est en mémoire jusqu'au lot 6C (SQLite) et se perd au redémarrage.
 
-**Kit de conformité (lot 6.0c).** `tests/Janus.Edge.Conformance` contient les cas d'erreur volontaires (K01 à K14, voir [REGLES_METIER §8.3](REGLES_METIER.md)) écrits contre `IConformanceTestBed` : lecteur, SAM, émission et inspection des cartes, injections (carte retirée, clone sans clés, état antérieur restauré, SAM absent), historique des compteurs. Le journal, le signal et l'horloge appartiennent au kit. `Janus.Edge.Tests` l'exécute sur le banc simulé ; le lot 6E ajoutera un banc PC/SC qui rejouera les mêmes cas.
+**Kit de conformité (lots 6.0c et 7.0b).** `tests/Janus.Edge.Conformance` contient les cas d'erreur volontaires (K01 à K10 et K13 à K20, voir [REGLES_METIER §8.3](REGLES_METIER.md)) écrits contre `IConformanceTestBed` : lecteur, SAM, émission et inspection des cartes, injections (carte retirée, clone sans clés, état antérieur restauré, SAM absent, contrat ou profil falsifié, contrat transplanté), historique des compteurs. Le journal, le signal et l'horloge appartiennent au kit. `Janus.Edge.Tests` l'exécute sur le banc simulé ; le lot 6E ajoutera un banc PC/SC qui rejouera les mêmes cas.
 
 ### 8.1 ter Réception d'un lot de passages (lot 6A.1)
 
 `POST /api/terminals/me/validation-batches` (`EdgeBatchEndpoints`, politique `TerminalOnly`) :
 
 1. corps lu dans une limite de 256 Kio (`413`), JSON et enveloppe contrôlés (`400`, au plus 500 événements) ; SAM central indisponible : `503` ;
-2. empreinte SHA-256 du contenu ; si `(TerminalId, BatchId)` existe déjà dans `EdgeBatches`, les résultats stockés sont renvoyés, ou `409` si le contenu diffère ;
+2. empreinte SHA-256 du contenu ; si `(TerminalId, BatchId)` existe déjà dans `EdgeBatches`, les résultats stockés sont renvoyés, ou `409` si le contenu diffère (un lot v1 stocké avant le lot 7.0b est comparé à son empreinte v1, calculée par le contrat v1 figé `LegacyEdgeBatchEventV1`) ;
 3. limiteur par borne, un jeton par événement (`429`) ;
-4. chaque événement, dans l'ordre de sa séquence, est converti (`EdgeBatchEventMapper`) puis contrôlé (`EdgePassageRules.Validate`), et un événement invalide reçoit `INVALID` sans écriture ;
-5. sinon une `FinancialOperation` passe par `FinancialTransactionRunner` : recherche d'un événement déjà validé (`DUPLICATE` ou `CONFLICT` selon `ValidationPayloadFingerprint` et `EdgeDecisionFingerprint`), vérification du sceau par `ICentralSecureModule`, `EdgePassageRules.Inspect` (anomalies, heure corrigée), puis insertion de `Validations`, `EdgePassages` et `EdgeAnomalies` dans une seule transaction ;
+4. chaque événement, dans l'ordre de sa séquence, est converti (`EdgeBatchEventMapper` ; un champ v1 donne `legacy_format`) puis contrôlé (`EdgePassageRules.Validate`, contrat v2), et un événement invalide reçoit `INVALID` sans écriture ;
+5. sinon une `FinancialOperation` passe par `FinancialTransactionRunner` : recherche d'un événement déjà validé (`DUPLICATE` ou `CONFLICT` selon `ValidationPayloadFingerprint` et `EdgeDecisionFingerprint`), vérification du sceau v2 par `ICentralSecureModule` avec le code de la borne authentifiée, `EdgePassageRules.Inspect` (anomalies, heure corrigée, journée de service recalculée par `ServiceDayClock`), puis insertion de `Validations`, `EdgePassages` et `EdgeAnomalies` dans une seule transaction ;
 6. les résultats sont enregistrés dans `EdgeBatches` ; si deux envois concurrents du même lot se croisent, le perdant renvoie les résultats du gagnant.
 
 Une erreur de transaction non récupérable (`503`) interrompt le lot entier ; les événements déjà enregistrés reviendront en `DUPLICATE` au rejeu.
 
-7. lot 6A.2 : `EdgeSettlementService.SettleBatchAsync` règle ensuite chaque carte touchée (voir §8.1 quater). La réponse est celle de l'étape 6, et un règlement en échec ne la change pas.
+7. lots 6A.2 et 7.0b : `EdgeSettlementService.SettleBatchAsync` règle ensuite chaque carte touchée, sans argent (voir §8.1 quater). La réponse est celle de l'étape 6, et un règlement en échec ne la change pas.
 
-### 8.1 quater Règlement d'une carte (lot 6A.2)
+### 8.1 quater Règlement d'une carte (lot 6A.2, sans argent depuis le lot 7.0b)
 
 `EdgeSettlementService.SettleCardAsync`, une `FinancialOperation` par carte :
 
 1. `SELECT … FOR NO KEY UPDATE` sur la carte : sérialise les règlements de la carte entre eux et avec les opérations en ligne (`FOR UPDATE`), sans bloquer l'enregistrement concurrent de ses passages (clé étrangère `EdgePassages → Cards`, verrou `KEY SHARE`) ;
-2. lecture, après le verrou, des écritures à régler (confirmées, sceau valide, sans ligne `EdgeSettlements`), du dernier compteur réglé, des compteurs déjà portés et de l'origine d'un écart (écritures du journal postérieures au repère `LedgerWatermark` du dernier règlement) ;
-3. `EdgeSettlementPlanner.Plan` (fonction pure de `Janus.Domain`) rend les étapes : passage réglé, trou comblé, passage en retard ou compteur en double, avec leurs écritures au journal, leurs anomalies et le miroir avant et après ;
-4. écriture des mouvements (`TransitCard.ApplyMirrorMovement`, `WalletLedgerEntries`, `FareTransactions` pour un débit), des anomalies, puis des lignes `EdgeSettlements` avec le repère du journal ; COMMIT.
+2. lecture, après le verrou, des écritures à régler (confirmées, sceau valide, sans ligne `EdgeSettlements`), du dernier compteur réglé et des compteurs déjà portés ;
+3. `EdgeSettlementPlanner.Plan` (fonction pure de `Janus.Domain`) rend les étapes : passage réglé, trou comblé, passage en retard ou compteur en double, avec leurs anomalies ;
+4. écriture des anomalies et des lignes `EdgeSettlements`, sans montant (solde de la carte recopié avant et après, `LedgerWatermark` à 0) ; COMMIT. Depuis le lot 7.0b, aucune écriture au journal, dans `FareTransactions` ni sur le solde.
 
-Les index uniques de `EdgeSettlements` (passage, compteur, trou) et la clé unique du journal servent de second filet. `EdgeSettlementSweeper` (`BackgroundService`, toutes les `EdgeSettlement__SweepIntervalMinutes` minutes) appelle `SweepAsync`, qui règle au plus 1 000 cartes en attente par passage.
+Les index uniques de `EdgeSettlements` (passage, compteur, trou) servent de second filet. `EdgeSettlementSweeper` (`BackgroundService`, toutes les `EdgeSettlement__SweepIntervalMinutes` minutes) appelle `SweepAsync`, qui règle au plus 1 000 cartes en attente par passage.
 
 ### 8.2 Recharge
 

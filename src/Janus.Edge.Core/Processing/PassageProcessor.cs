@@ -1,4 +1,5 @@
 using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
 using Janus.Edge.Hardware;
 
@@ -15,16 +16,14 @@ public static class EdgeSignalReasons
 
 /// <summary>Contexte de montée fourni par le véhicule (hors heure, prise sur l'horloge de la borne).</summary>
 /// <param name="LineId">Ligne.</param>
-/// <param name="LineTypeCode">Type de ligne.</param>
-/// <param name="ZoneId">Zone de montée.</param>
-/// <param name="ZoneSource">Origine de la zone.</param>
-public sealed record BoardingRequest(string LineId, string LineTypeCode, string ZoneId, ZoneSource ZoneSource);
+/// <param name="SectionId">Section de montée.</param>
+/// <param name="SectionSource">Origine de la section.</param>
+public sealed record BoardingRequest(string LineId, string SectionId, SectionSource SectionSource);
 
-/// <summary>Données de décision en vigueur sur la borne (paquet descendant, lot 6B).</summary>
-/// <param name="Lists">Listes signées appliquées.</param>
-/// <param name="FareGrid">Grille tarifaire.</param>
-/// <param name="Settings">Paramètres de la règle.</param>
-public sealed record EdgeDecisionData(EdgeLists Lists, FareGrid FareGrid, OfflineRuleSettings Settings);
+/// <summary>Données de décision en vigueur sur la borne (paquet descendant signé, lot 7.4).</summary>
+/// <param name="Lists">Listes appliquées : oppositions et jours fériés.</param>
+/// <param name="Settings">Paramètres de la règle, dont la journée de service.</param>
+public sealed record EdgeDecisionData(SubscriptionLists Lists, SubscriptionRuleSettings Settings);
 
 /// <summary>Issue d'un passage traité par la borne.</summary>
 /// <param name="Decision">Décision de la règle hors ligne.</param>
@@ -33,24 +32,22 @@ public sealed record EdgeDecisionData(EdgeLists Lists, FareGrid FareGrid, Offlin
 /// <param name="Proof">Preuve de la carte si elle a été écrite.</param>
 /// <param name="EquipmentFault">Le journal a été indisponible : la borne doit passer en défaut.</param>
 public sealed record PassageOutcome(
-    OfflineValidationResult Decision,
+    SubscriptionValidationResult Decision,
     PassengerSignal Signal,
     long? JournalSequence,
     CardTransactionProof? Proof,
     bool EquipmentFault);
 
 /// <summary>
-/// Traitement d'un passage (ADR-009 §2.2) : authentification, lecture, décision, puis, s'il faut écrire
-/// sur la carte, inscription « en cours » au journal, validation de la carte et confirmation.
-/// Le signal est toujours allumé en dernier.
+/// Traitement d'un passage (ADR-009 §2.2, règle en 6 étapes de l'ADR-010 §5) : authentification, lecture,
+/// vérification des sceaux de données par le SAM, décision, puis, si le passage est accepté, inscription
+/// « en cours » au journal, écriture du passage sur la carte et confirmation. Le signal est toujours allumé en dernier.
 /// </summary>
 /// <remarks>
 /// Le compteur de transactions lu sur la carte est comparé au dernier compteur connu de la borne
-/// (étape 2 bis), puis enregistré, comme celui de chaque preuve d'écriture.
-/// </remarks>
-/// <remarks>
+/// (étape 3), puis enregistré, comme celui de chaque preuve d'écriture.
 /// Si le journal est indisponible avant l'écriture, la carte n'est jamais écrite et le signal est rouge :
-/// un voyageur ne peut pas être débité sans trace locale.
+/// un passage ne peut pas être inscrit sur la carte sans trace locale.
 /// </remarks>
 public sealed class PassageProcessor
 {
@@ -92,11 +89,11 @@ public sealed class PassageProcessor
         if (session is null)
             return null;
 
-        var passage = new PassageContext(_timeProvider.GetUtcNow(), _equipmentId,
-            boarding.LineId, boarding.LineTypeCode, boarding.ZoneId, boarding.ZoneSource);
+        var passage = new SubscriptionPassageContext(_timeProvider.GetUtcNow(), _equipmentId,
+            boarding.LineId, boarding.SectionId, boarding.SectionSource);
         var lastKnownCounter = _counterHistory.LastKnown(session.Uid);
         var read = ReadCard(session);
-        var decision = OfflineValidationPolicy.Decide(read, passage, data.Lists, data.FareGrid, data.Settings, lastKnownCounter);
+        var decision = SubscriptionValidationPolicy.Decide(read, passage, data.Lists, data.Settings, lastKnownCounter);
         if (read.TransactionCounter is { } observedCounter)
             _counterHistory.Record(session.Uid, observedCounter);
         var entry = ToJournalEntry(session.Uid, passage, decision, data.Lists.Version) with
@@ -110,21 +107,32 @@ public sealed class PassageProcessor
             : RecordThenSignal(decision, entry);
     }
 
-    private CardReadResult ReadCard(ICardSession session)
+    // Étape 1 : authentification de la carte, puis vérification des sceaux d'environnement et de contrat.
+    private SubscriptionCardRead ReadCard(ICardSession session)
     {
         var status = _secureModule.Authenticate(session);
-        return status switch
+        if (status == CardAuthenticationStatus.SecureModuleUnavailable)
+            return SubscriptionCardRead.SecureModuleUnavailable();
+        if (status != CardAuthenticationStatus.Authenticated)
+            return SubscriptionCardRead.AuthenticationFailed();
+
+        var readout = session.Read();
+        if (!_secureModule.VerifyCardData(session.Uid, readout))
+            return SubscriptionCardRead.DataInvalid(session.Uid, readout.TransactionCounter);
+        SubscriptionCardImage image;
+        try
         {
-            CardAuthenticationStatus.Authenticated => FromReadout(session.Read()),
-            CardAuthenticationStatus.SecureModuleUnavailable => CardReadResult.SecureModuleUnavailable(),
-            _ => CardReadResult.AuthenticationFailed(),
-        };
+            image = readout.ToImage(session.Uid);
+        }
+        catch (ArgumentException)
+        {
+            // Fichiers authentiques mais incohérents (emplacements en double, trop de passages) : données invalides.
+            return SubscriptionCardRead.DataInvalid(session.Uid, readout.TransactionCounter);
+        }
+        return SubscriptionCardRead.Authenticated(image, readout.TransactionCounter);
     }
 
-    private static CardReadResult FromReadout(CardReadout readout) =>
-        CardReadResult.Authenticated(readout.Image, readout.TransactionCounter);
-
-    private PassageOutcome RecordThenSignal(OfflineValidationResult decision, EdgeJournalEntry entry)
+    private PassageOutcome RecordThenSignal(SubscriptionValidationResult decision, EdgeJournalEntry entry)
     {
         long? sequence = null;
         var fault = false;
@@ -139,7 +147,7 @@ public sealed class PassageProcessor
         return Signal(decision, new PassengerSignal(decision.IsAccepted, decision.Reason), sequence, proof: null, fault);
     }
 
-    private PassageOutcome WriteCardThenSignal(ICardSession session, PassageContext passage, OfflineValidationResult decision, EdgeJournalEntry entry)
+    private PassageOutcome WriteCardThenSignal(ICardSession session, SubscriptionPassageContext passage, SubscriptionValidationResult decision, EdgeJournalEntry entry)
     {
         long sequence;
         try
@@ -155,8 +163,9 @@ public sealed class PassageProcessor
         CardTransactionProof proof;
         try
         {
-            StageWrites(session, decision);
-            proof = session.Commit(new TransactionContext(passage.OccurredAt, passage.EquipmentId));
+            session.StagePassage(decision.NewPassageRecord!);
+            proof = session.Commit(new TransactionContext(passage.OccurredAt, passage.EquipmentId,
+                decision.ContractIndex!.Value, decision.Sale!, passage.LineId, passage.SectionId));
         }
         catch (CardOperationException)
         {
@@ -166,22 +175,10 @@ public sealed class PassageProcessor
 
         _counterHistory.Record(session.Uid, proof.TransactionCounter);
 
-        // La carte est écrite et l'événement est déjà au journal « en cours » : le voyageur a payé,
+        // La carte est écrite et l'événement est déjà au journal « en cours » : le passage est inscrit sur la carte,
         // le signal suit la décision même si la confirmation échoue (la borne passe alors en défaut).
         var confirmFault = TryJournal(() => _journal.Confirm(sequence, proof));
         return Signal(decision, new PassengerSignal(decision.IsAccepted, decision.Reason), sequence, proof, confirmFault);
-    }
-
-    private static void StageWrites(ICardSession session, OfflineValidationResult decision)
-    {
-        foreach (var action in decision.AppliedActions)
-            session.StageCredit(action.AmountMillimes);
-        if (decision.DebitMillimes > 0)
-            session.StageDebit(decision.DebitMillimes);
-        if (decision.NewPassageRecord is not null)
-            session.StagePassage(decision.NewPassageRecord);
-        if (decision.AppliedActions.Count > 0)
-            session.StageLastAppliedAction(decision.AppliedActions[^1].Number);
     }
 
     private static bool TryJournal(Action write)
@@ -197,35 +194,30 @@ public sealed class PassageProcessor
         }
     }
 
-    private PassageOutcome Signal(OfflineValidationResult decision, PassengerSignal signal, long? sequence, CardTransactionProof? proof, bool equipmentFault)
+    private PassageOutcome Signal(SubscriptionValidationResult decision, PassengerSignal signal, long? sequence, CardTransactionProof? proof, bool equipmentFault)
     {
         _signal.Show(signal);
         return new PassageOutcome(decision, signal, sequence, proof, equipmentFault);
     }
 
-    private EdgeJournalEntry ToJournalEntry(string cardUid, PassageContext passage, OfflineValidationResult decision, long listVersion) => new()
+    private EdgeJournalEntry ToJournalEntry(string cardUid, SubscriptionPassageContext passage, SubscriptionValidationResult decision, long listVersion) => new()
     {
         EventId = Guid.CreateVersion7(passage.OccurredAt),
-        EventType = decision.EventKind == OfflineEventKind.ActionApplied ? EdgeJournalEventType.ActionApplied : EdgeJournalEventType.Validation,
+        EventType = EdgeJournalEventType.Validation,
         Status = EdgeJournalStatus.Final,
         OccurredAt = passage.OccurredAt,
         EquipmentId = _equipmentId,
         CardUid = ValidationPolicy.NormalizeCardUid(cardUid),
         Decision = decision.Decision,
         Reason = decision.Reason,
-        Usage = decision.Usage,
+        Usage = decision.IsAccepted ? PassageUsage.Contract : PassageUsage.None,
         ContractIndex = decision.ContractIndex,
-        FareMillimes = decision.FareMillimes,
-        FareGridVersion = decision.FareGridVersion,
-        DebitMillimes = decision.DebitMillimes,
-        WalletBeforeMillimes = decision.WalletBeforeMillimes,
-        WalletAfterMillimes = decision.WalletAfterMillimes,
-        AppliedActionNumbers = [.. decision.AppliedActions.Select(a => a.Number)],
-        AppliedActionNumber = decision.AppliedActionNumber,
+        ContractSale = decision.Sale,
+        ServiceDay = decision.ServiceDay,
         Markers = decision.Markers,
         ListVersion = listVersion,
         LineId = passage.LineId,
-        ZoneId = passage.ZoneId,
-        ZoneSource = passage.ZoneSource,
+        SectionId = passage.SectionId,
+        SectionSource = passage.SectionSource,
     };
 }

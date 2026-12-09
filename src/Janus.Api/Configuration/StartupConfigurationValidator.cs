@@ -77,6 +77,10 @@ public static class StartupConfigurationValidator
             var startupFareConfig = configuration["Fare:AmountMillimes"];
             if (!int.TryParse(startupFareConfig, out var startupFare) || startupFare <= 0)
                 throw new InvalidOperationException("Configuration error: 'Fare:AmountMillimes' must be configured with a strictly positive integer amount in millimes.");
+
+            // LOT-7.0b : journée de service des passages remontés (ADR-010 §2.3). Sans les données du fuseau, l'API
+            // refuse de démarrer plutôt que de calculer de fausses journées.
+            ServiceDayConfiguration.Read(configuration);
         }
 
         return new StartupMode(migrateOnly, skipMigration);

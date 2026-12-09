@@ -15,10 +15,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Janus.Api.Features.EdgeSync;
 
 /// <summary>
-/// Réception des lots de passages remontés par les bornes (lot 6A.1, ADR-009 §4.1). La plateforme ne
-/// rejoue pas la décision de la borne : elle enregistre chaque passage, vérifie le sceau de la carte avec
-/// le code de la borne authentifiée, et marque les anomalies. Les cartes touchées sont ensuite réglées sur
-/// le compte miroir (lot 6A.2, <see cref="EdgeSettlementService"/>).
+/// Réception des lots de passages remontés par les bornes (lot 6A.1, ADR-009 §4.1 ; contrat v2 au lot 7.0b,
+/// ADR-010 §7.1). La plateforme ne rejoue pas la décision de la borne : elle enregistre chaque passage, vérifie
+/// le sceau de transaction v2 de la carte avec le code de la borne authentifiée, recalcule la journée de service
+/// et marque les anomalies. La suite des compteurs des cartes touchées est ensuite réglée, sans argent
+/// (<see cref="EdgeSettlementService"/>).
 /// </summary>
 public static class EdgeBatchEndpoints
 {
@@ -91,7 +92,7 @@ public static class EdgeBatchEndpoints
         var stored = await db.EdgeBatches.AsNoTracking()
             .SingleOrDefaultAsync(b => b.TerminalId == terminalId && b.BatchId == request.BatchId, http.RequestAborted);
         if (stored is not null)
-            return Replay(stored, contentHash, timeProvider);
+            return Replay(stored, contentHash, body, timeProvider);
 
         if (!limiter.TryAcquire(terminalId, request.Events.Count, out var retryAfter))
         {
@@ -131,7 +132,7 @@ public static class EdgeBatchEndpoints
         }
 
         RecordMetrics(results, recorded);
-        var batchResponse = await StoreBatchAsync(db, terminalId, organizationId, request.BatchId, contentHash, results, receivedAt, timeProvider);
+        var batchResponse = await StoreBatchAsync(db, new StoredBatchKey(terminalId, organizationId, request.BatchId, contentHash, body), results, receivedAt, timeProvider);
         // Lot 6A.2 (S1) : règlement des cartes touchées, après l'enregistrement. Il ne change pas la réponse et
         // ne fait jamais échouer le lot (déjà enregistré) : la tâche périodique reprend un règlement interrompu.
         if (recorded.Count > 0)
@@ -221,9 +222,10 @@ public static class EdgeBatchEndpoints
     {
         if (report.Proof is not { } proof)
             return EdgeMacStatus.Absent;
-        var sealedTransaction = new SealedTransaction(report.OccurredAt, terminalId, proof.TransactionCounter,
-            report.WalletBeforeMillimes!.Value, report.WalletAfterMillimes!.Value, report.AppliedActionNumber!.Value);
-        return secureModule.VerifyTransactionMac(report.CardUid, sealedTransaction, proof.KeyVersion, proof.TransactionMac)
+        // Une écriture confirmée est un passage accepté : abonnement et vente sont présents (contrôle de forme).
+        var sealedPassage = new SealedPassage(report.OccurredAt, terminalId, proof.TransactionCounter, report.ContractIndex!.Value,
+            report.ContractSaleEquipmentId!, report.ContractSaleNumber!.Value, report.LineId, report.SectionId);
+        return secureModule.VerifyTransactionSeal(report.CardUid, sealedPassage, proof.KeyVersion, proof.TransactionMac)
             ? EdgeMacStatus.Valid
             : EdgeMacStatus.Invalid;
     }
@@ -266,6 +268,7 @@ public static class EdgeBatchEndpoints
     private static EdgePassage ToPassage(
         EdgePassageReport report, EventContext context, long validationId, int? cardId, string decisionHash, EdgeMacStatus macStatus, EdgeInspection inspection) => new()
     {
+        FormatVersion = EdgePassageFormats.V2,
         OrganizationId = context.OrganizationId,
         ValidationId = validationId,
         TerminalId = context.TerminalId,
@@ -281,23 +284,20 @@ public static class EdgeBatchEndpoints
         EdgeReason = report.Reason,
         Usage = EdgeContractCodes.Format(report.Usage),
         ContractIndex = report.ContractIndex,
-        FareMillimes = report.FareMillimes,
-        FareGridVersion = report.FareGridVersion,
-        DebitMillimes = report.DebitMillimes,
+        ContractSaleEquipmentId = report.ContractSaleEquipmentId,
+        ContractSaleNumber = report.ContractSaleNumber,
         CardCounterRead = report.CardCounterRead,
         LastKnownCardCounter = report.LastKnownCardCounter,
         CardTransactionCounter = report.Proof?.TransactionCounter,
         TransactionMac = report.Proof?.TransactionMac,
         KeyVersion = report.Proof?.KeyVersion,
-        WalletBeforeMillimes = report.WalletBeforeMillimes,
-        WalletAfterMillimes = report.WalletAfterMillimes,
-        AppliedActionNumbers = [.. report.AppliedActionNumbers],
-        AppliedActionNumber = report.AppliedActionNumber,
         Markers = (int)report.Markers,
         ListVersion = report.ListVersion,
         LineId = report.LineId,
-        ZoneId = report.ZoneId,
-        ZoneSource = EdgeContractCodes.Format(report.ZoneSource),
+        SectionId = report.SectionId,
+        SectionSource = EdgeContractCodes.Format(report.SectionSource),
+        ServiceDay = inspection.ServiceDay,
+        ReportedServiceDay = report.ServiceDay,
         AbortReason = report.AbortReason,
         MacStatus = EdgeMacStatusCodes.Format(macStatus),
         OccurredAt = report.OccurredAt.ToUniversalTime(),
@@ -314,18 +314,21 @@ public static class EdgeBatchEndpoints
         EdgeAnomalyTypes.ClockSkew => Invariant($"occurredAt={report.OccurredAt.ToUniversalTime():O}, corrected={inspection.CorrectedOccurredAt?.ToUniversalTime():O}, clockOffsetMs={context.ClockOffsetMs}"),
         EdgeAnomalyTypes.StaleEvent => Invariant($"occurredAt={report.OccurredAt.ToUniversalTime():O}, receivedAt={context.ReceivedAt.ToUniversalTime():O}"),
         EdgeAnomalyTypes.TerminalSequenceGap => Invariant($"previousSequence={context.LastSequence}, sequence={report.Sequence}"),
-        EdgeAnomalyTypes.ZoneDefaulted => Invariant($"lineId={report.LineId}, zoneId={report.ZoneId}"),
-        EdgeAnomalyTypes.FareNotFound => Invariant($"fareGridVersion={report.FareGridVersion}, lineId={report.LineId}, zoneId={report.ZoneId}"),
         EdgeAnomalyTypes.ListsStale => Invariant($"listVersion={report.ListVersion}"),
+        EdgeAnomalyTypes.CardDataInvalid => Invariant($"reason={report.Reason}, counterRead={report.CardCounterRead}"),
+        EdgeAnomalyTypes.ServiceDayMismatch => Invariant($"reported={EdgeContractCodes.Format(report.ServiceDay)}, platform={EdgeContractCodes.Format(inspection.ServiceDay)}, occurredAt={report.OccurredAt.ToUniversalTime():O}"),
+        EdgeAnomalyTypes.SectionDefaulted => Invariant($"lineId={report.LineId}, sectionId={report.SectionId}"),
         _ => null,
     };
 
     private static string Invariant(FormattableString value) => value.ToString(CultureInfo.InvariantCulture);
 
+    private sealed record StoredBatchKey(string TerminalId, int OrganizationId, Guid BatchId, string ContentHash, byte[] Body);
+
     private static async Task<IResult> StoreBatchAsync(
-        JanusDbContext db, string terminalId, int organizationId, Guid batchId, string contentHash,
-        EdgeEventResult[] results, DateTimeOffset receivedAt, TimeProvider timeProvider)
+        JanusDbContext db, StoredBatchKey key, EdgeEventResult[] results, DateTimeOffset receivedAt, TimeProvider timeProvider)
     {
+        var (terminalId, organizationId, batchId, contentHash, body) = key;
         db.EdgeBatches.Add(new EdgeBatch
         {
             OrganizationId = organizationId,
@@ -345,17 +348,41 @@ public static class EdgeBatchEndpoints
             // Le même lot reçu deux fois en parallèle : la première réponse enregistrée fait foi.
             db.ChangeTracker.Clear();
             var winner = await db.EdgeBatches.AsNoTracking().SingleAsync(b => b.TerminalId == terminalId && b.BatchId == batchId);
-            return Replay(winner, contentHash, timeProvider);
+            return Replay(winner, contentHash, body, timeProvider);
         }
         return Results.Ok(new EdgeBatchResponse(batchId, Replayed: false, timeProvider.GetUtcNow(), results));
     }
 
-    private static IResult Replay(EdgeBatch stored, string contentHash, TimeProvider timeProvider)
+    private static IResult Replay(EdgeBatch stored, string contentHash, byte[] body, TimeProvider timeProvider)
     {
-        if (!string.Equals(stored.ContentHash, contentHash, StringComparison.Ordinal))
+        // Un lot v1 enregistré avant le lot 7.0b garde son empreinte v1 : son rejeu rend les résultats d'origine.
+        if (!string.Equals(stored.ContentHash, contentHash, StringComparison.Ordinal)
+            && !string.Equals(stored.ContentHash, LegacyContentHash(body), StringComparison.Ordinal))
             return Results.Conflict(new { error = "batch_conflict", message = "batchId already used with a different content." });
         var results = JsonSerializer.Deserialize<EdgeEventResult[]>(stored.ResultsJson, Json) ?? [];
         return Results.Ok(new EdgeBatchResponse(stored.BatchId, Replayed: true, timeProvider.GetUtcNow(), results));
+    }
+
+    /// <summary>Empreinte de contenu d'un lot selon le contrat v1 figé (<see cref="LegacyEdgeBatchEventV1"/>), ou null.</summary>
+    internal static string? LegacyContentHash(byte[] body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
+            // Même lecture que le désérialiseur du lot (noms de propriétés insensibles à la casse).
+            var events = document.RootElement.EnumerateObject()
+                .FirstOrDefault(p => string.Equals(p.Name, "events", StringComparison.OrdinalIgnoreCase)).Value;
+            if (events.ValueKind != JsonValueKind.Array)
+                return null;
+            var legacy = events.Deserialize<List<LegacyEdgeBatchEventV1>>(Json);
+            return legacy is null ? null : Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(legacy, Json)));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static void RecordMetrics(EdgeEventResult[] results, List<EdgeEventResult> recorded)
@@ -416,7 +443,7 @@ public static class EdgeSyncMetrics
     public static void RecordAnomaly(string type) => AnomaliesTotal.Add(1, new KeyValuePair<string, object?>("type", type));
 
     private static readonly System.Diagnostics.Metrics.Counter<long> SettlementsTotal = JanusMetrics.Meter.CreateCounter<long>(
-        "janus_edge_settlements_total", unit: "{settlement}", description: "Règlements des écritures carte sur le compte miroir, par résultat");
+        "janus_edge_settlements_total", unit: "{settlement}", description: "Règlements des écritures carte (suite des compteurs), par résultat");
 
     /// <summary>Compte un règlement (label outcome : valeur de <see cref="EdgeSettlementOutcomes"/>).</summary>
     public static void RecordSettlement(string outcome) => SettlementsTotal.Add(1, new KeyValuePair<string, object?>("outcome", outcome));

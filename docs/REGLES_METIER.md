@@ -161,9 +161,11 @@ Le cahier des charges retient un **porte-monnaie hybride** : les titres et un po
 
 Une recharge en ligne devient une **action numérotée** : elle est inscrite sur la carte au passage suivant dans un véhicule synchronisé, jamais deux fois.
 
-### 8.1 Règle de décision hors ligne (lot 6.0a, implémentée, pas encore branchée)
+### 8.1 Règle de décision hors ligne (lot 6.0a, remplacée au lot 7.0b)
 
-La règle à 9 étapes de l'ADR-009 §2.3 est implémentée dans `Janus.Domain/Offline/OfflineValidationPolicy`. C'est une fonction pure : elle reçoit l'image de la carte authentifiée, le contexte du passage, les listes et la grille tarifaire, et calcule la décision et les écritures carte, sans les faire. Aucun endpoint ne l'utilise encore : `POST /api/validations` garde la règle en ligne du §3.
+> **Remplacée au lot 7.0b** par la règle en 6 étapes des abonnements (ADR-010 §5, voir §8.6) : `OfflineValidationPolicy`, la grille tarifaire et le porte-monnaie de la carte sont retirés du code. Le tableau ci-dessous décrit les passages v1 encore présents dans l'historique.
+
+La règle à 9 étapes de l'ADR-009 §2.3 était implémentée dans `Janus.Domain/Offline/OfflineValidationPolicy`. C'était une fonction pure : elle recevait l'image de la carte authentifiée, le contexte du passage, les listes et la grille tarifaire, et calculait la décision et les écritures carte, sans les faire. `POST /api/validations` garde la règle en ligne du §3.
 
 Précisions validées par le propriétaire le 7 décembre 2026, en plus de l'ADR :
 
@@ -192,8 +194,9 @@ Règles de traitement validées par le propriétaire le 7 décembre 2026 :
 | Journal indisponible avant l'écriture | La carte n'est **jamais** écrite : signal rouge `JOURNAL_UNAVAILABLE`, borne en défaut. Un voyageur ne peut pas être débité sans trace. |
 | Carte retirée pendant l'écriture | Rien n'est écrit (validation groupée tout ou rien) ; événement `CARD_WRITE_ABORTED` sans valeur financière ; signal rouge, présenter à nouveau la carte. |
 | Journal en panne après l'écriture | La carte est débitée et l'événement « en cours » existe déjà : signal selon la décision, borne en défaut. La plateforme rapprochera par le compteur de la carte. |
-| Refus avec action appliquée | Événement `ActionApplied` confirmé avec la preuve de la carte (§8.1). |
-| `FARE_NOT_FOUND` | Refus journalisé avec le marqueur d'anomalie `FareNotFound`. |
+| Refus avec action appliquée | Lot 6.0b à 7.0a : événement `ActionApplied` confirmé avec la preuve de la carte (§8.1). Retiré au lot 7.0b (plus d'actions de recharge). |
+| `FARE_NOT_FOUND` | Lot 6.0b à 7.0a : refus journalisé avec le marqueur `FareNotFound`. Retiré au lot 7.0b (plus de grille tarifaire). |
+| Données de carte (lot 7.0b) | Le SAM vérifie le sceau d'environnement et le sceau de chaque contrat avant la décision ; un sceau faux donne `CARD_DATA_INVALID` à l'étape 1, rien n'est écrit, marqueur remonté à la plateforme. |
 | Dernier compteur connu par carte | La borne garde, par carte, le plus grand compteur vu (lu ou issu d'une preuve) et le compare au passage suivant (étape 2 bis). Chaque événement journalise le compteur lu et le dernier compteur connu (lot 6.0c). |
 
 ### 8.3 Kit de conformité (lot 6.0c, simulé)
@@ -212,15 +215,19 @@ Les cas d'erreur volontaires de l'ADR-009 §6 sont écrits une fois, dans `tests
 | K08 | SAM absent | `SAM_UNAVAILABLE`, rien n'est écrit |
 | K09 | Horloges décalées de 50 s puis de 90 s entre deux véhicules | 50 s : `ALREADY_VALIDATED`. 90 s : seconde validation débitée (limite connue, §8 décision 4b) |
 | K10 | Listes de plus de 24 h | Décision prise, marqueur `ListsStale` |
-| K11 | Actions en attente, passage accepté | Crédits et débit dans une seule écriture carte, un seul événement |
-| K12 | Action appliquée puis refus (solde insuffisant ou tarif introuvable) | Carte créditée, événement « action appliquée » « en cours » puis « confirmé », preuve vérifiée, signal rouge |
-| K12 bis | Refus avant l'étape 5 (opposition) | Actions non appliquées, elles restent en attente |
+| K11, K12, K12 bis | Actions de recharge | **Retirés au lot 7.0b** : il n'y a plus d'actions de recharge (ADR-010) |
 | K13 | Suite de passages variés | Séquences croissantes, compteur lu sur chaque carte authentifiée, preuves vérifiées et consécutives au compteur lu, aucun signal avant la fin du journal |
 | K14 | Redémarrage de la borne | **Limite connue jusqu'au lot 6C :** l'historique des compteurs est en mémoire et se perd, la carte remise à un état antérieur est alors acceptée (rattrapée par la plateforme comme en K03). Avec l'historique SQLite du lot 6C, le même cas exige le refus |
+| K15 (lot 7.0b) | Contrat prolongé sur la carte sans la clé des sceaux de données | `CARD_DATA_INVALID`, rien n'est écrit |
+| K16 (lot 7.0b) | Profil expiré, prolongé sur la carte sans la clé | `CARD_DATA_INVALID` ; la carte d'origine, au profil expiré, n'est pas bloquée (`PROFILE_EXPIRED`) |
+| K17 (lot 7.0b) | Contrat copié depuis une autre carte, avec son sceau | `CARD_DATA_INVALID` : le sceau de contrat est lié à l'UID |
+| K18 (lot 7.0b) | Carte émise avec son profil et ses contrats | Compteur à 0 après émission, le premier passage écrit le compteur 1 (pas de faux trou, T11) |
+| K19 (lot 7.0b) | Abonnement dont la dernière journée est la veille ; passages à 2 h 30 puis à 3 h, heure de Tunis | 2 h 30 compte pour la veille : accepté ; à 3 h, c'est le lendemain : `SUBSCRIPTION_NOT_IN_PERIOD` |
+| K20 (lot 7.0b) | Abonnement « dimanches et fériés » limité à deux sections d'une ligne | Refusé un lundi ordinaire (`DAY_NOT_COVERED`) et sur une autre ligne (`OUTSIDE_PERIMETER`) ; accepté le dimanche et un lundi férié |
 
 ### 8.4 Réception des lots de passages (lot 6A.1)
 
-La borne remonte ses passages par `POST /api/terminals/me/validation-batches` (ADR-009 §4.1 et §4.3). Le lot 6A.1 **reçoit, contrôle et conserve** ; le lot 6A.2 règle ensuite les passages sur le compte miroir (§8.5).
+La borne remonte ses passages par `POST /api/terminals/me/validation-batches` (ADR-009 §4.1 et §4.3). Le lot 6A.1 **reçoit, contrôle et conserve** ; le lot 6A.2 règle ensuite les passages dans la suite des compteurs de la carte (§8.5). Depuis le lot 7.0b, les événements suivent le **contrat v2** (ADR-010 §7.1) : abonnement utilisé, section, journée de service, aucun montant.
 
 | Règle | Comportement |
 |---|---|
@@ -231,33 +238,38 @@ La borne remonte ses passages par `POST /api/terminals/me/validation-batches` (A
 | Rejeu d'un lot | Même `batchId` et même contenu : les résultats d'origine sont renvoyés (`replayed: true`). Même `batchId`, autre contenu : `409 batch_conflict`. |
 | Événement en cours | Un passage « en cours » n'est pas un fait : `INVALID` (`event_in_progress`). Seuls les états final, confirmé ou abandonné sont reçus. |
 | Événement déjà reçu | Même charge et même décision : `DUPLICATE`. Charge différente : `CONFLICT` `payload_mismatch` ; décision différente : `CONFLICT` `decision_mismatch` ; `eventId` déjà utilisé en ligne : `CONFLICT` `event_id_used_online`. |
-| Pas de seconde décision | La plateforme ne rejoue pas la règle à 9 étapes : la décision de la borne est conservée telle quelle (ADR-009 §2.2). |
-| Écriture abandonnée | Carte retirée pendant l'écriture : conservée comme refus `CARD_WRITE_ABORTED`, sans débit. |
+| Pas de seconde décision | La plateforme ne rejoue pas la règle de la borne : la décision de la borne est conservée telle quelle (ADR-009 §2.2). |
+| Contrat v2 (lot 7.0b) | Un passage accepté porte l'emplacement du contrat (0 à 3) et sa référence de vente (`contractSaleEquipmentId`, `contractSaleNumber`) ; un refus n'en porte aucune. Section (`sectionId`, `sectionSource` `GPS`, `DRIVER` ou `LINE_DEFAULT`) et journée de service (`serviceDay`, `yyyy-MM-dd`) sont obligatoires. Sinon `INVALID`. |
+| Événement v1 (lot 7.0b) | Un événement qui porte encore un champ du porte-monnaie, de la zone ou des actions est `INVALID` (`legacy_format`), sans rien écrire. Un lot v1 enregistré avant la bascule se rejoue toujours à l'identique. |
+| Journée de service (lot 7.0b) | La plateforme la recalcule depuis l'heure du passage (fuseau `ServiceDay__TimeZone`, fin `ServiceDay__EndTime`, Africa/Tunis et 3 h par défaut). En cas d'écart avec la borne : anomalie `SERVICE_DAY_MISMATCH`, la plateforme garde sa valeur, le passage n'est pas refusé. |
+| Écriture abandonnée | Carte retirée pendant l'écriture : conservée comme refus `CARD_WRITE_ABORTED`, sans écriture carte. |
 | Preuve de la carte | Une écriture confirmée porte compteur, sceau et version de clé, sinon `INVALID` (`invalid_proof`). Le sceau est recalculé par le SAM central avec le code de la borne authentifiée : s'il ne correspond pas, `CARD_MAC_INVALID`, et le passage ne sera pas comptabilisé. |
 | Horloge | Un écart déclaré de plus de 2 min donne `CLOCK_SKEW` et une heure corrigée ; une heure dans le futur est ramenée à l'heure de réception. Le débit est conservé. |
-| Autres anomalies | `STALE_EVENT` (plus de 7 jours), `UNKNOWN_CARD_ACCEPTED` (carte authentifiée acceptée et écrite mais absente de la base), `TERMINAL_SEQUENCE_GAP` (trou dans la séquence de la borne), et les marqueurs de la borne `CARD_COUNTER_REWIND`, `LISTS_STALE`, `ZONE_DEFAULTED`, `FARE_NOT_FOUND`. Un passage avec anomalie est enregistré (`ANOMALY`), jamais rejeté. |
+| Autres anomalies | `STALE_EVENT` (plus de 7 jours), `UNKNOWN_CARD_ACCEPTED` (carte authentifiée acceptée et écrite mais absente de la base), `TERMINAL_SEQUENCE_GAP` (trou dans la séquence de la borne), et les marqueurs de la borne `CARD_COUNTER_REWIND`, `LISTS_STALE`, `CARD_DATA_INVALID` et `SECTION_DEFAULTED` (lot 7.0b ; `ZONE_DEFAULTED` et `FARE_NOT_FOUND` ne sont plus levés, mais restent dans l'historique). Un passage avec anomalie est enregistré (`ANOMALY`), jamais rejeté. |
 
 Chaque événement est traité dans sa propre transaction : un événement invalide n'empêche pas les autres d'être enregistrés.
 
-### 8.5 Règlement sur le compte miroir (lot 6A.2)
+### 8.5 Règlement des passages : suite des compteurs (lot 6A.2, sans argent depuis le lot 7.0b)
 
-Le compte miroir (`Cards.BalanceMillimes` et le journal) décrit le contenu de la carte tel que la plateforme le connaît (ADR-009 §2.1). Décisions S1 à S10 du 8 décembre 2026 (ADR-009 §4.3).
+Le règlement suit la suite des compteurs de chaque carte (décisions S1 à S10 du 8 décembre 2026, ADR-009 §4.3). Depuis le lot 7.0b (ADR-010 §8 et §10.1, décision T9), **il ne déplace plus d'argent** : aucune écriture au journal, aucune ligne `FareTransactions`, aucun ajustement.
 
 | Règle | Comportement |
 |---|---|
 | Moment | Après chaque lot, pour les cartes touchées ; puis toutes les heures, par une tâche périodique qui comble les trous arrivés à échéance et rattrape un règlement interrompu. Le règlement ne change pas la réponse à la borne et ne fait jamais échouer le lot. |
 | Ce qui est réglé | Les écritures confirmées, au sceau valide, d'une carte connue. Un refus sans écriture, une écriture abandonnée, un sceau invalide ou une carte inconnue ne sont pas réglés. |
-| Ordre | Celui du compteur de la carte, à partir de 0 (la première écriture porte le compteur 1), quel que soit l'ordre d'arrivée des lots. |
-| Montants | Les soldes avant et après sont garantis par le sceau ; le débit est déclaré par la borne ; le crédit vaut après − avant + débit. Le crédit s'écrit avant le débit, comme sur la carte. |
-| K12 | Un passage refusé sur lequel une action a été appliquée fait avancer le compteur : il se règle dans la suite, avec son crédit (`ACTION_CREDIT`) et sans débit. Sans lui, la plateforme verrait un faux trou. |
-| Écart avec le miroir | Si le solde avant de la carte diffère du miroir, un ajustement `RECONCILIATION_ADJUSTMENT` aligne le miroir sur la carte, avec l'anomalie `MIRROR_MISMATCH` et un motif : `ONLINE_CREDIT_NOT_ON_CARD` (crédit en ligne jamais inscrit sur la carte), `ONLINE_OPERATION_NOT_ON_CARD`, `CARD_MIRROR_DRIFT` (inexpliqué) ou `INCOHERENT_AMOUNTS` (débit et crédit incohérents avec les soldes scellés : seul le montant net est écrit). |
-| Trou de compteur | L'écriture suivante attend 7 jours, comptés depuis la réception du premier passage arrivé au-delà du trou. Ensuite le trou est comblé : `CARD_COUNTER_GAP` et un ajustement qui aligne le miroir sur la carte. |
-| Passage en retard | Un passage dont le trou a déjà été comblé est écrit avec son débit (ou son crédit) et un ajustement inverse : la recette est rattachée au vrai passage, le miroir ne bouge pas. |
-| Compteur en double | Une seconde écriture au même compteur (carte clonée avec ses clés) n'est pas comptabilisée : `CARD_COUNTER_REWIND`, détecté par la plateforme. Le premier passage réglé est retenu. |
-| Concurrence | Une transaction par carte, sous verrou de la carte : deux lots de la même carte reçus en même temps se règlent l'un après l'autre, et un crédit en ligne en cours n'est jamais écrasé. |
-| Invariants | Le miroir n'est jamais négatif ; la somme du journal reste égale au solde. |
+| Ordre | Celui du compteur de la carte, à partir de 0 (une carte émise est au compteur 0, sa première écriture porte le compteur 1), quel que soit l'ordre d'arrivée des lots. |
+| Résultat | Une ligne `EdgeSettlements` par pas, sans montant : le solde de la carte est recopié avant et après, inchangé. Elle sert au comptage de la fréquentation et au contrôle de la carte. |
+| Trou de compteur | L'écriture suivante attend 7 jours, comptés depuis la réception du premier passage arrivé au-delà du trou. Ensuite le trou est comblé : `CARD_COUNTER_GAP`, sans ajustement. |
+| Passage en retard | Un passage dont le trou a déjà été comblé est rattaché à sa place (`LATE_AFTER_GAP`), sans nouvelle anomalie. |
+| Compteur en double | Une seconde écriture au même compteur (carte clonée avec ses clés) n'est pas réglée : `CARD_COUNTER_REWIND`, détecté par la plateforme. Le premier passage réglé est retenu. |
+| Concurrence | Une transaction par carte, sous verrou de la carte : deux lots de la même carte reçus en même temps se règlent l'un après l'autre ; un crédit en ligne concurrent n'est jamais touché. |
+| Historique | Les règlements du lot 6A.2 (débits, crédits, ajustements et leurs motifs, `MIRROR_MISMATCH`) restent en base, intacts ; la somme du journal reste égale au solde. |
 
-**Risque connu jusqu'au lot 6B.** Le crédit en ligne (`POST /api/cards/{uid}/credits`) crédite encore le miroir sans écrire la carte. Si la carte passe ensuite sur une borne, le règlement retire ce crédit du miroir (motif `ONLINE_CREDIT_NOT_ON_CARD`, visible dans `GET /api/edge-anomalies`). La démonstration n'utilise donc jamais la même carte en ligne et sur les bornes. Le lot 6B transforme le crédit en ligne en action de recharge.
+**Risque fermé au lot 7.0b.** Au lot 6A.2, le règlement alignait le compte miroir sur la carte et pouvait retirer un crédit en ligne payé (motif `ONLINE_CREDIT_NOT_ON_CARD`). Le règlement ne touchant plus au solde, ce cas disparaît.
+
+### 8.6 Abonnements sur la borne (lot 7.0b)
+
+La borne décide avec la règle en 6 étapes de l'ADR-010 §5 (`Janus.Domain/Subscriptions/SubscriptionValidationPolicy`, lot 7.0a), branchée au lot 7.0b : 1. authentification de la carte et sceaux de données (`CARD_NOT_AUTHENTICATED`, `SAM_UNAVAILABLE`, `CARD_DATA_INVALID`) ; 2. opposition de la carte ou de l'équipement ; 3. compteur qui recule (`CARD_COUNTER_REWIND`) ; 4. carte expirée ; 5. anti-retour de 60 s lu sur la carte ; 6. abonnement valable pour la journée de service, la ligne et la section (sinon le motif le plus précis : `NO_SUBSCRIPTION`, `PROFILE_EXPIRED`, `SUBSCRIPTION_NOT_IN_PERIOD`, `OUTSIDE_PERIMETER`, `DAY_NOT_COVERED`). Un passage accepté inscrit sur la carte un enregistrement de passage (heure, ligne, section, emplacement du contrat ; les 3 derniers sont gardés) et avance le compteur ; le sceau de transaction v2 couvre l'UID, le compteur, l'heure, l'équipement, le contrat utilisé, la ligne et la section. Aucun montant n'est lu ni écrit.
 
 ## 9. Hors périmètre actuel
 

@@ -1,28 +1,44 @@
 using System.Security.Cryptography;
 using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
 using Janus.CardSecurity;
 using Janus.Edge.Hardware;
 
 namespace Janus.Edge.Simulated;
 
-/// <summary>Personnalisation des cartes virtuelles avec les clés d'un SAM logiciel.</summary>
+/// <summary>Personnalisation des cartes virtuelles avec les clés d'un SAM logiciel, et injections de fraude.</summary>
 public static class VirtualCardIssuer
 {
-    /// <summary>Émet une carte dont les clés sont diversifiées depuis les clés maîtres (AN10922).</summary>
+    /// <summary>
+    /// Émet une carte dont les clés sont diversifiées depuis les clés maîtres (AN10922). Le guichet scelle
+    /// l'environnement et chaque abonnement avec la clé maître des sceaux de données. L'émission n'est pas une
+    /// transaction carte : le compteur reste à 0 (ADR-010 §10.1), le premier passage porte le compteur 1.
+    /// </summary>
     public static VirtualDesfireCard Issue(SimulationKeySet keys, VirtualCardPersonalization data)
     {
         ArgumentNullException.ThrowIfNull(keys);
         ArgumentNullException.ThrowIfNull(data);
-        return new VirtualDesfireCard(data,
+        ArgumentNullException.ThrowIfNull(data.Profile);
+        ArgumentNullException.ThrowIfNull(data.Contracts);
+        // Contrôles de l'image (emplacements distincts, capacité) avant toute écriture.
+        _ = new SubscriptionCardImage(data.Uid, data.CardLastServiceDay, data.Profile, data.Contracts, []);
+        var dataKey = keys.DataSealMasterKey();
+        var environment = new CardEnvironmentFile(data.CardLastServiceDay, data.Profile,
+            CardDataSeals.SealEnvironment(dataKey, data.Uid, data.CardLastServiceDay, data.Profile));
+        var card = new VirtualDesfireCard(data.Uid,
             JanusCardKeys.DeriveCardKey(keys.AuthMasterKey(), data.Uid),
             JanusCardKeys.DeriveCardKey(keys.MacMasterKey(), data.Uid),
-            keys.KeyVersion);
+            keys.KeyVersion,
+            environment);
+        foreach (var contract in data.Contracts)
+            card.WriteContractFile(new CardContractFile(contract, CardDataSeals.SealContract(dataKey, data.Uid, contract)));
+        return card;
     }
 
     /// <summary>
     /// Injection de fraude : copie de l'état de la carte <b>avec ses vraies clés</b>, à restaurer plus tard
-    /// (émulateur de carte et clés compromises). Authentique pour le SAM, son sceau est valide : seul
+    /// (émulateur de carte et clés compromises). Authentique pour le SAM, ses sceaux sont valides : seul
     /// le compteur de transactions, inférieur au dernier connu, la trahit.
     /// </summary>
     public static VirtualDesfireCard CaptureState(VirtualDesfireCard original)
@@ -43,6 +59,36 @@ public static class VirtualCardIssuer
             JanusCardKeys.DeriveCardKey(forger.AuthMasterKey(), original.Uid),
             JanusCardKeys.DeriveCardKey(forger.MacMasterKey(), original.Uid));
     }
+
+    /// <summary>
+    /// Injection de fraude : réécrit un abonnement (dates, périmètre…) avec les droits d'écriture du fichier,
+    /// mais sans la clé des sceaux de données, détenue par le guichet : l'ancien sceau ne correspond plus.
+    /// </summary>
+    public static void TamperContract(VirtualDesfireCard card, SubscriptionContract forged)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        ArgumentNullException.ThrowIfNull(forged);
+        card.WriteContractFile(card.ContractFile(forged.Index) with { Contract = forged });
+    }
+
+    /// <summary>Injection de fraude : réécrit le profil (fin de droits repoussée…) sans la clé des sceaux de données.</summary>
+    public static void TamperProfile(VirtualDesfireCard card, CardProfile forged)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        ArgumentNullException.ThrowIfNull(forged);
+        card.OverwriteEnvironment(card.Environment with { Profile = forged });
+    }
+
+    /// <summary>
+    /// Injection de fraude : copie un abonnement authentique, sceau compris, d'une autre carte vers le même
+    /// emplacement. Le sceau couvre l'UID de la carte d'origine : il ne se vérifie pas sur la carte receveuse.
+    /// </summary>
+    public static void TransplantContract(VirtualDesfireCard donor, VirtualDesfireCard receiver, int index)
+    {
+        ArgumentNullException.ThrowIfNull(donor);
+        ArgumentNullException.ThrowIfNull(receiver);
+        receiver.WriteContractFile(donor.ContractFile(index));
+    }
 }
 
 /// <summary>Lecteur simulé : on y pose et on en retire une carte virtuelle.</summary>
@@ -60,7 +106,7 @@ public sealed class SimulatedCardReader : ICardReader
     public ICardSession? DetectCard() => _card?.OpenSession();
 }
 
-/// <summary>SAM logiciel : clés maîtres de simulation, authentification et vérification des sceaux.</summary>
+/// <summary>SAM logiciel : clés maîtres de simulation, authentification et vérification des sceaux de données et de transaction.</summary>
 /// <param name="keys">Clés maîtres.</param>
 public sealed class SoftwareSam(SimulationKeySet keys) : ISecureModule
 {
@@ -94,16 +140,20 @@ public sealed class SoftwareSam(SimulationKeySet keys) : ISecureModule
     }
 
     /// <inheritdoc />
-    public bool VerifyTransactionMac(string cardUid, TransactionContext context, CardTransactionProof proof)
+    public bool VerifyCardData(string cardUid, CardReadout readout)
+    {
+        ArgumentNullException.ThrowIfNull(readout);
+        return IsAvailable && CardDataSeals.Verify(_keys.DataSealMasterKey(), cardUid, readout);
+    }
+
+    /// <inheritdoc />
+    public bool VerifyTransactionSeal(string cardUid, TransactionContext context, CardTransactionProof proof)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(proof);
         if (proof.KeyVersion != _keys.KeyVersion)
             return false;
-        return JanusCardKeys.VerifyTransactionMac(_keys.MacMasterKey(), cardUid,
-            new SealedTransaction(context.OccurredAt, context.EquipmentId, proof.TransactionCounter,
-                proof.WalletBeforeMillimes, proof.WalletAfterMillimes, proof.LastAppliedActionNumber),
-            proof.TransactionMac);
+        return JanusCardSeals.VerifyTransactionSealV2(_keys.MacMasterKey(), cardUid, context.ToSealed(proof.TransactionCounter), proof.TransactionMac);
     }
 }
 
@@ -137,14 +187,7 @@ public sealed class InMemoryEventJournal : IEventJournal
     public void Confirm(long sequence, CardTransactionProof proof)
     {
         ArgumentNullException.ThrowIfNull(proof);
-        Update(sequence, e => e with
-        {
-            Status = EdgeJournalStatus.Confirmed,
-            Proof = proof,
-            WalletBeforeMillimes = proof.WalletBeforeMillimes,
-            WalletAfterMillimes = proof.WalletAfterMillimes,
-            AppliedActionNumber = proof.LastAppliedActionNumber,
-        });
+        Update(sequence, e => e with { Status = EdgeJournalStatus.Confirmed, Proof = proof });
     }
 
     /// <inheritdoc />

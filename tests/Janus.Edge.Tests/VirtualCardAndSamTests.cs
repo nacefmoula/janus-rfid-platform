@@ -1,15 +1,18 @@
 using Janus.CardSecurity;
 using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 using Janus.Edge.Simulated;
 using static Janus.Edge.Tests.EdgeTestRig;
 
 namespace Janus.Edge.Tests;
 
-/// <summary>Carte DESFire virtuelle et SAM logiciel (ADR-009 §6).</summary>
+/// <summary>Carte DESFire virtuelle sans porte-monnaie et SAM logiciel (ADR-009 §6, ADR-010 §5).</summary>
 public class VirtualCardAndSamTests
 {
-    private static readonly TransactionContext Context = new(T0, "BUS-001");
+    private static readonly TransactionContext Context = new(T0, "BUS-001", 0, Sale, "L1", "S1");
+
+    private static SubscriptionPassageRecord Record(int minutes = 0, string line = "L1") => new(T0.AddMinutes(minutes), line, "S1", 0);
 
     private static ICardSession AuthenticatedSession(VirtualDesfireCard card, SoftwareSam? sam = null)
     {
@@ -34,105 +37,84 @@ public class VirtualCardAndSamTests
         var session = reader.DetectCard()!;
 
         Assert.Throws<CardOperationException>(() => session.Read());
-        Assert.Throws<CardOperationException>(() => session.StageDebit(100));
+        Assert.Throws<CardOperationException>(() => session.StagePassage(Record()));
+        Assert.Throws<CardOperationException>(() => session.Commit(Context));
     }
 
     [Fact]
-    public void Card_ReadReturnsItsImageAndCounter()
+    public void Issuance_SealsTheDataAndLeavesTheCounterAtZero_TheFirstPassageWritesCounterOne()
     {
-        var readout = AuthenticatedSession(IssueCard(wallet: 4_200, profile: "STUDENT")).Read();
+        var profile = new CardProfile("STUDENT", new DateOnly(2027, 6, 30));
+        var card = IssueCard(contracts: [Contract(index: 3), Contract(index: 1)], profile: profile);
+        var sam = new SoftwareSam(SimulationKeySet.Test);
 
-        Assert.Equal(Uid, readout.Image.CardUid);
-        Assert.Equal("STUDENT", readout.Image.ProfileCode);
-        Assert.Equal(4_200, readout.Image.WalletMillimes);
+        var readout = AuthenticatedSession(card, sam).Read();
+
         Assert.Equal(0, readout.TransactionCounter);
         Assert.Equal(SimulationKeySet.Test.KeyVersion, readout.KeyVersion);
+        Assert.Equal(profile, readout.Environment.Profile);
+        Assert.Equal(new DateOnly(2030, 12, 31), readout.Environment.CardLastServiceDay);
+        Assert.Equal([1, 3], readout.Contracts.Select(c => c.Contract.Index));
+        Assert.All(readout.Contracts, c => Assert.Matches("^[0-9A-F]{16}$", c.Seal));
+        Assert.Empty(readout.RecentPassages);
+        Assert.True(sam.VerifyCardData(Uid, readout));
+
+        var rig = new EdgeTestRig();
+        var outcome = rig.Tap(card);
+
+        Assert.True(outcome.Decision.IsAccepted);
+        Assert.Equal(0, Assert.Single(rig.Journal.Entries).CardTransactionCounter);
+        Assert.Equal(1, outcome.Proof!.TransactionCounter);
+        Assert.Equal(1, card.TransactionCounter);
     }
 
     [Fact]
-    public void Card_CommitIsAtomicIncrementsCounterAndSealsTheTransaction()
+    public void Card_CommitIsAtomicIncrementsCounterAndSealsTheTransactionV2()
     {
-        var card = IssueCard(wallet: 1_000);
+        var card = IssueCard();
         var session = AuthenticatedSession(card);
-        session.StageCredit(2_000);
-        session.StageDebit(Fare);
-        session.StagePassage(new CardPassageRecord(T0, "L1", PassageUsage.Wallet));
-        session.StageLastAppliedAction(1);
+        session.StagePassage(Record());
 
         var proof = session.Commit(Context);
 
-        Assert.Equal(1_500, card.WalletMillimes);
-        Assert.Equal(1, card.LastAppliedActionNumber);
         Assert.Equal(1, card.TransactionCounter);
         Assert.Single(card.RecentPassages);
-        Assert.Equal(new CardTransactionProof(1, proof.TransactionMac, 1, 1_000, 1_500, 1), proof);
+        Assert.Equal(new CardTransactionProof(1, proof.TransactionMac, 1), proof);
         Assert.Matches("^[0-9A-F]{16}$", proof.TransactionMac);
-        Assert.True(new SoftwareSam(SimulationKeySet.Test).VerifyTransactionMac(Uid, Context, proof));
+        Assert.True(new SoftwareSam(SimulationKeySet.Test).VerifyTransactionSeal(Uid, Context, proof));
+        Assert.True(JanusCardSeals.VerifyTransactionSealV2(SimulationKeySet.Test.MacMasterKey(), Uid, Context.ToSealed(1), proof.TransactionMac));
     }
 
     [Fact]
     public void Sam_RejectsATamperedProofOrContext()
     {
         var session = AuthenticatedSession(IssueCard());
-        session.StageDebit(Fare);
+        session.StagePassage(Record());
         var proof = session.Commit(Context);
         var sam = new SoftwareSam(SimulationKeySet.Test);
 
-        Assert.False(sam.VerifyTransactionMac(Uid, Context, proof with { WalletAfterMillimes = proof.WalletAfterMillimes + 1 }));
-        Assert.False(sam.VerifyTransactionMac(Uid, Context, proof with { TransactionCounter = 7 }));
-        Assert.False(sam.VerifyTransactionMac(Uid, Context with { EquipmentId = "BUS-999" }, proof));
-        Assert.False(sam.VerifyTransactionMac(Uid, Context, proof with { KeyVersion = 2 }));
-        Assert.False(sam.VerifyTransactionMac(Uid, Context, proof with { TransactionMac = "ZZZZZZZZZZZZZZZZ" }));
-        Assert.False(new SoftwareSam(SimulationKeySet.CreateRandom()).VerifyTransactionMac(Uid, Context, proof));
+        Assert.False(sam.VerifyTransactionSeal(Uid, Context, proof with { TransactionCounter = 7 }));
+        Assert.False(sam.VerifyTransactionSeal(Uid, Context with { EquipmentId = "BUS-999" }, proof));
+        Assert.False(sam.VerifyTransactionSeal(Uid, Context with { ContractIndex = 1 }, proof));
+        Assert.False(sam.VerifyTransactionSeal(Uid, Context with { SectionId = "S2" }, proof));
+        Assert.False(sam.VerifyTransactionSeal(Uid, Context, proof with { KeyVersion = 2 }));
+        Assert.False(sam.VerifyTransactionSeal(Uid, Context, proof with { TransactionMac = "ZZZZZZZZZZZZZZZZ" }));
+        Assert.False(new SoftwareSam(SimulationKeySet.CreateRandom()).VerifyTransactionSeal(Uid, Context, proof));
     }
 
     [Fact]
     public void Card_TornCommitWritesNothing()
     {
-        var card = IssueCard(wallet: 5_000);
+        var card = IssueCard();
         var session = AuthenticatedSession(card);
         card.TearOnNextCommit = true;
-        session.StageDebit(Fare);
-        session.StagePassage(new CardPassageRecord(T0, "L1", PassageUsage.Wallet));
+        session.StagePassage(Record());
 
         Assert.Throws<CardRemovedException>(() => session.Commit(Context));
 
-        Assert.Equal(5_000, card.WalletMillimes);
         Assert.Equal(0, card.TransactionCounter);
         Assert.Empty(card.RecentPassages);
         Assert.False(card.TearOnNextCommit);
-    }
-
-    [Fact]
-    public void Card_ValueFileIsNeverNegativeNorAboveItsLimit()
-    {
-        var card = IssueCard(wallet: 1_000);
-        var session = AuthenticatedSession(card);
-
-        session.StageDebit(1_001);
-        Assert.Throws<CardOperationException>(() => session.Commit(Context));
-
-        session.StageCredit(OfflineRuleSettings.DefaultWalletCapMillimes);
-        Assert.Throws<CardOperationException>(() => session.Commit(Context));
-
-        Assert.Equal(1_000, card.WalletMillimes);
-        Assert.Equal(0, card.TransactionCounter);
-    }
-
-    [Fact]
-    public void Card_LastAppliedActionNumberOnlyIncreases()
-    {
-        var card = IssueCard();
-        var session = AuthenticatedSession(card);
-        session.StageCredit(100);
-        session.StageLastAppliedAction(3);
-        session.Commit(Context);
-
-        session.StageCredit(100);
-        session.StageLastAppliedAction(3);
-
-        Assert.Throws<CardOperationException>(() => session.Commit(Context));
-        Assert.Equal(3, card.LastAppliedActionNumber);
     }
 
     [Fact]
@@ -142,11 +124,47 @@ public class VirtualCardAndSamTests
         var session = AuthenticatedSession(card);
         for (var i = 0; i < 5; i++)
         {
-            session.StagePassage(new CardPassageRecord(T0.AddMinutes(i), $"L{i}", PassageUsage.Contract));
+            session.StagePassage(Record(i, $"L{i}"));
             session.Commit(Context);
         }
 
         Assert.Equal(["L2", "L3", "L4"], card.RecentPassages.Select(p => p.LineId));
+        Assert.Equal(CardLayout.PassageRecordCapacity, card.RecentPassages.Count);
+    }
+
+    [Fact]
+    public void Sam_DataSeals_DetectAModifiedContractOrProfileOrATransplantedContract()
+    {
+        var sam = new SoftwareSam(SimulationKeySet.Test);
+        var extended = IssueCard();
+        VirtualCardIssuer.TamperContract(extended, Contract(last: new DateOnly(2027, 12, 31)));
+        var promoted = IssueCard();
+        VirtualCardIssuer.TamperProfile(promoted, new CardProfile("FREE", new DateOnly(2027, 12, 31)));
+        var receiver = IssueCard(contracts: []);
+        VirtualCardIssuer.TransplantContract(IssueCard(uid: "04B1B2C3D4E5F7"), receiver, 0);
+
+        Assert.False(sam.VerifyCardData(Uid, AuthenticatedSession(extended, sam).Read()));
+        Assert.False(sam.VerifyCardData(Uid, AuthenticatedSession(promoted, sam).Read()));
+        Assert.False(sam.VerifyCardData(Uid, AuthenticatedSession(receiver, sam).Read()));
+        // Les sceaux de données de la carte d'origine restent valides.
+        Assert.True(sam.VerifyCardData(Uid, AuthenticatedSession(IssueCard(), sam).Read()));
+    }
+
+    [Fact]
+    public void Sam_DataSealsOfAnotherIssuerAreRejected()
+    {
+        var foreign = SimulationKeySet.CreateRandom();
+        var card = VirtualCardIssuer.Issue(foreign, new VirtualCardPersonalization
+        {
+            Uid = Uid,
+            CardLastServiceDay = new DateOnly(2030, 12, 31),
+            Profile = new CardProfile("CIVIL", null),
+            Contracts = [Contract()],
+        });
+
+        var foreignSam = new SoftwareSam(foreign);
+        Assert.True(foreignSam.VerifyCardData(Uid, AuthenticatedSession(card, foreignSam).Read()));
+        Assert.False(new SoftwareSam(SimulationKeySet.Test).VerifyCardData(Uid, AuthenticatedSession(card, foreignSam).Read()));
     }
 
     [Fact]
@@ -163,21 +181,18 @@ public class VirtualCardAndSamTests
     [Fact]
     public void CapturedState_IsAuthenticForTheSamAndIndependentOfTheOriginal()
     {
-        var card = IssueCard(wallet: 10_000);
+        var card = IssueCard();
         var earlierState = VirtualCardIssuer.CaptureState(card);
-        var reader = new SimulatedCardReader();
-        reader.Present(card);
-        var session = reader.DetectCard()!;
         var sam = new SoftwareSam(SimulationKeySet.Test);
-        Assert.Equal(CardAuthenticationStatus.Authenticated, sam.Authenticate(session));
-        session.StageDebit(1_000);
+        var session = AuthenticatedSession(card, sam);
+        session.StagePassage(Record());
         session.Commit(Context);
 
-        reader.Present(earlierState);
+        var restored = AuthenticatedSession(earlierState, sam).Read();
 
-        Assert.Equal(CardAuthenticationStatus.Authenticated, sam.Authenticate(reader.DetectCard()!));
-        Assert.Equal(10_000, earlierState.WalletMillimes);
-        Assert.Equal(0, earlierState.TransactionCounter);
+        Assert.True(sam.VerifyCardData(Uid, restored));
+        Assert.Equal(0, restored.TransactionCounter);
+        Assert.Empty(earlierState.RecentPassages);
         Assert.Equal(1, card.TransactionCounter);
     }
 
@@ -214,10 +229,11 @@ public class VirtualCardAndSamTests
     }
 
     [Fact]
-    public void Issuer_RejectsNonHexadecimalUid()
+    public void Issuer_RejectsNonHexadecimalUidAndDuplicateOrTooManyContracts()
     {
-        Assert.Throws<ArgumentException>(() => VirtualCardIssuer.Issue(SimulationKeySet.Test,
-            new VirtualCardPersonalization { Uid = "NOT-HEX", CardExpiresAt = T0 }));
+        Assert.Throws<ArgumentException>(() => IssueCard(uid: "NOT-HEX"));
+        Assert.Throws<ArgumentException>(() => IssueCard(contracts: [Contract(index: 1), Contract(index: 1)]));
+        Assert.Throws<ArgumentException>(() => IssueCard(contracts: [Contract(0), Contract(1), Contract(2), Contract(3), Contract(3)]));
     }
 
     [Fact]
@@ -225,6 +241,7 @@ public class VirtualCardAndSamTests
     {
         Assert.Equal(SimulationKeySet.Test.AuthMasterKey(), SimulationKeySet.Test.AuthMasterKey());
         Assert.NotEqual(SimulationKeySet.Test.AuthMasterKey(), SimulationKeySet.Test.MacMasterKey());
+        Assert.NotEqual(SimulationKeySet.Test.MacMasterKey(), SimulationKeySet.Test.DataSealMasterKey());
         Assert.NotEqual(SimulationKeySet.Test.AuthMasterKey(), SimulationKeySet.CreateRandom().AuthMasterKey());
     }
 }

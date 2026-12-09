@@ -174,7 +174,7 @@ namespace Janus.Api.Migrations
 
                     b.ToTable("EdgeAnomalies", null, t =>
                         {
-                            t.HasCheckConstraint("CK_EdgeAnomalies_Type", "\"Type\" IN ('CARD_COUNTER_GAP', 'CARD_COUNTER_REWIND', 'CARD_MAC_INVALID', 'MIRROR_MISMATCH', 'CLOCK_SKEW', 'STALE_EVENT', 'OPPOSED_AT_EVENT_TIME', 'UNKNOWN_CARD_ACCEPTED', 'LISTS_STALE', 'TERMINAL_SEQUENCE_GAP', 'ZONE_DEFAULTED', 'FARE_NOT_FOUND')");
+                            t.HasCheckConstraint("CK_EdgeAnomalies_Type", "\"Type\" IN ('CARD_COUNTER_GAP', 'CARD_COUNTER_REWIND', 'CARD_MAC_INVALID', 'MIRROR_MISMATCH', 'CLOCK_SKEW', 'STALE_EVENT', 'OPPOSED_AT_EVENT_TIME', 'UNKNOWN_CARD_ACCEPTED', 'LISTS_STALE', 'TERMINAL_SEQUENCE_GAP', 'ZONE_DEFAULTED', 'FARE_NOT_FOUND', 'CARD_DATA_INVALID', 'SERVICE_DAY_MISMATCH', 'SECTION_DEFAULTED')");
                         });
                 });
 
@@ -265,6 +265,13 @@ namespace Janus.Api.Migrations
                     b.Property<int?>("ContractIndex")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ContractSaleEquipmentId")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<long?>("ContractSaleNumber")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset?>("CorrectedOccurredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -296,6 +303,9 @@ namespace Janus.Api.Migrations
 
                     b.Property<int?>("FareMillimes")
                         .HasColumnType("integer");
+
+                    b.Property<short>("FormatVersion")
+                        .HasColumnType("smallint");
 
                     b.Property<short?>("KeyVersion")
                         .HasColumnType("smallint");
@@ -333,13 +343,27 @@ namespace Janus.Api.Migrations
                     b.Property<DateTimeOffset>("ReceivedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateOnly?>("ReportedServiceDay")
+                        .HasColumnType("date");
+
                     b.Property<string>("Result")
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<string>("SectionId")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("SectionSource")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<long>("Sequence")
                         .HasColumnType("bigint");
+
+                    b.Property<DateOnly?>("ServiceDay")
+                        .HasColumnType("date");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -371,12 +395,10 @@ namespace Janus.Api.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("ZoneId")
-                        .IsRequired()
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
                     b.Property<string>("ZoneSource")
-                        .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
@@ -395,6 +417,8 @@ namespace Janus.Api.Migrations
                         {
                             t.HasCheckConstraint("CK_EdgePassages_Amounts", "\"DebitMillimes\" >= 0 AND (\"WalletBeforeMillimes\" IS NULL OR \"WalletBeforeMillimes\" >= 0) AND (\"WalletAfterMillimes\" IS NULL OR \"WalletAfterMillimes\" >= 0)");
 
+                            t.HasCheckConstraint("CK_EdgePassages_FormatVersion", "\"FormatVersion\" IN (1, 2)");
+
                             t.HasCheckConstraint("CK_EdgePassages_Kind", "\"Kind\" IN ('VALIDATION', 'ACTION_APPLIED', 'CARD_WRITE_ABORTED')");
 
                             t.HasCheckConstraint("CK_EdgePassages_MacStatus", "\"MacStatus\" IN ('ABSENT', 'VALID', 'INVALID')");
@@ -404,6 +428,10 @@ namespace Janus.Api.Migrations
                             t.HasCheckConstraint("CK_EdgePassages_Result", "\"Result\" IN ('RECORDED', 'ANOMALY')");
 
                             t.HasCheckConstraint("CK_EdgePassages_Status", "\"Status\" IN ('FINAL', 'CONFIRMED', 'ABORTED')");
+
+                            t.HasCheckConstraint("CK_EdgePassages_V1", "\"FormatVersion\" <> 1 OR (\"ZoneId\" IS NOT NULL AND \"ZoneSource\" IS NOT NULL AND \"SectionId\" IS NULL AND \"SectionSource\" IS NULL AND \"ServiceDay\" IS NULL AND \"ReportedServiceDay\" IS NULL AND \"ContractSaleEquipmentId\" IS NULL AND \"ContractSaleNumber\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_EdgePassages_V2", "\"FormatVersion\" <> 2 OR (\"ZoneId\" IS NULL AND \"ZoneSource\" IS NULL AND \"SectionId\" IS NOT NULL AND \"SectionSource\" IN ('GPS', 'DRIVER', 'LINE_DEFAULT') AND \"ServiceDay\" IS NOT NULL AND \"ReportedServiceDay\" IS NOT NULL AND \"FareMillimes\" IS NULL AND \"FareGridVersion\" IS NULL AND \"DebitMillimes\" = 0 AND \"WalletBeforeMillimes\" IS NULL AND \"WalletAfterMillimes\" IS NULL AND \"AppliedActionNumber\" IS NULL AND cardinality(\"AppliedActionNumbers\") = 0 AND \"Kind\" IN ('VALIDATION', 'CARD_WRITE_ABORTED') AND CASE WHEN \"EdgeDecision\" = 'ACCEPTED' THEN \"Usage\" = 'CONTRACT' AND \"ContractIndex\" IS NOT NULL AND \"ContractSaleEquipmentId\" IS NOT NULL AND \"ContractSaleNumber\" >= 1 ELSE \"Usage\" = 'NONE' AND \"ContractIndex\" IS NULL AND \"ContractSaleEquipmentId\" IS NULL AND \"ContractSaleNumber\" IS NULL END)");
                         });
                 });
 

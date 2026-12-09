@@ -1,13 +1,26 @@
 namespace Janus.Domain.EdgeSync;
 
+/// <summary>Versions du contrat de lot d'une ligne <see cref="EdgePassage"/>.</summary>
+public static class EdgePassageFormats
+{
+    /// <summary>Contrat v1 (lots 6A.1 et 6A.2) : porte-monnaie, zone. Historique en lecture seule.</summary>
+    public const short V1 = 1;
+    /// <summary>Contrat v2 (lot 7.0b, ADR-010) : abonnements, section, journée de service, aucun montant.</summary>
+    public const short V2 = 2;
+}
+
 /// <summary>
-/// Passage remonté par une borne (lot 6A.1, ADR-009 §4.1) : données propres à la carte, à côté de la
-/// ligne <c>Validations</c> qui porte l'idempotence (TerminalId, EventId). Append-only.
+/// Passage remonté par une borne (lot 6A.1, ADR-009 §4.1 ; contrat v2 au lot 7.0b) : données propres à la carte,
+/// à côté de la ligne <c>Validations</c> qui porte l'idempotence (TerminalId, EventId). Append-only. Les colonnes
+/// du contrat v1 (tarif, soldes, actions, zone) ne sont remplies que par l'historique v1 ; celles du contrat v2
+/// (section, journées de service, vente de l'abonnement) que par les passages v2 (contrainte par version).
 /// </summary>
 public sealed class EdgePassage
 {
     /// <summary>Identifiant technique.</summary>
     public long Id { get; set; }
+    /// <summary>Version du contrat de lot (<see cref="EdgePassageFormats"/>).</summary>
+    public short FormatVersion { get; set; }
     /// <summary>Organisation de la borne.</summary>
     public int OrganizationId { get; set; }
     /// <summary>Ligne <c>Validations</c> correspondante (une seule).</summary>
@@ -36,13 +49,17 @@ public sealed class EdgePassage
     public required string EdgeReason { get; set; }
     /// <summary>Usage (code du contrat).</summary>
     public required string Usage { get; set; }
-    /// <summary>Titre utilisé.</summary>
+    /// <summary>Titre (v1) ou emplacement de l'abonnement (v2) utilisé.</summary>
     public int? ContractIndex { get; set; }
-    /// <summary>Tarif calculé.</summary>
+    /// <summary>v2 : guichet de la vente de l'abonnement utilisé.</summary>
+    public string? ContractSaleEquipmentId { get; set; }
+    /// <summary>v2 : numéro de vente de l'abonnement utilisé.</summary>
+    public long? ContractSaleNumber { get; set; }
+    /// <summary>v1 : tarif calculé.</summary>
     public int? FareMillimes { get; set; }
-    /// <summary>Version de la grille.</summary>
+    /// <summary>v1 : version de la grille.</summary>
     public string? FareGridVersion { get; set; }
-    /// <summary>Montant débité de la carte.</summary>
+    /// <summary>v1 : montant débité de la carte (toujours 0 en v2).</summary>
     public int DebitMillimes { get; set; }
     /// <summary>Compteur lu avant écriture.</summary>
     public long? CardCounterRead { get; set; }
@@ -54,24 +71,35 @@ public sealed class EdgePassage
     public string? TransactionMac { get; set; }
     /// <summary>Version de la clé de sceau.</summary>
     public short? KeyVersion { get; set; }
-    /// <summary>Solde de la carte avant.</summary>
+    /// <summary>v1 : solde de la carte avant.</summary>
     public int? WalletBeforeMillimes { get; set; }
-    /// <summary>Solde de la carte après.</summary>
+    /// <summary>v1 : solde de la carte après.</summary>
     public int? WalletAfterMillimes { get; set; }
-    /// <summary>Actions appliquées par ce passage.</summary>
+    /// <summary>v1 : actions appliquées par ce passage (toujours vide en v2).</summary>
     public long[] AppliedActionNumbers { get; set; } = [];
-    /// <summary>Fichier 05 après le passage.</summary>
+    /// <summary>v1 : fichier 05 après le passage.</summary>
     public long? AppliedActionNumber { get; set; }
-    /// <summary>Marqueurs de la borne (valeur de <see cref="Offline.OfflinePassageMarkers"/>).</summary>
+    /// <summary>
+    /// Marqueurs de la borne : bits du contrat de la ligne (v1 : marqueurs du porte-monnaie ; v2 :
+    /// <see cref="Subscriptions.SubscriptionPassageMarkers"/>).
+    /// </summary>
     public int Markers { get; set; }
     /// <summary>Version des listes au moment du passage.</summary>
     public long ListVersion { get; set; }
     /// <summary>Ligne de montée.</summary>
     public required string LineId { get; set; }
-    /// <summary>Zone de montée.</summary>
-    public required string ZoneId { get; set; }
-    /// <summary>Origine de la zone (code du contrat).</summary>
-    public required string ZoneSource { get; set; }
+    /// <summary>v1 : zone de montée.</summary>
+    public string? ZoneId { get; set; }
+    /// <summary>v1 : origine de la zone (code du contrat).</summary>
+    public string? ZoneSource { get; set; }
+    /// <summary>v2 : section de montée.</summary>
+    public string? SectionId { get; set; }
+    /// <summary>v2 : origine de la section (code du contrat).</summary>
+    public string? SectionSource { get; set; }
+    /// <summary>v2 : journée de service calculée par la plateforme depuis l'heure déclarée (valeur retenue).</summary>
+    public DateOnly? ServiceDay { get; set; }
+    /// <summary>v2 : journée de service déclarée par la borne (différente : <see cref="EdgeAnomalyTypes.ServiceDayMismatch"/>).</summary>
+    public DateOnly? ReportedServiceDay { get; set; }
     /// <summary>Raison de l'abandon de l'écriture carte.</summary>
     public string? AbortReason { get; set; }
     /// <summary>Résultat du contrôle du sceau (ABSENT, VALID, INVALID).</summary>

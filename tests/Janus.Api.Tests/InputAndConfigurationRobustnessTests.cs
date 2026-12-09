@@ -13,7 +13,8 @@ namespace Janus.Api.Tests;
 /// LOT-3A — Correctifs de robustesse :
 /// - FIN-05 : tarif obligatoire au démarrage (fail-fast) ;
 /// - INP-01 : bornes d'entrée alignées sur le schéma (400 au lieu de 500) ;
-/// - TIME-01 : horodatage d'audit issu du TimeProvider injecté (testable, déterministe).
+/// - TIME-01 : horodatage d'audit issu du TimeProvider injecté (testable, déterministe) ;
+/// - SDAY-01 (lot 7.0b) : fuseau et heure de fin de la journée de service vérifiés au démarrage.
 /// </summary>
 public class InputAndConfigurationRobustnessTests : IAsyncLifetime
 {
@@ -50,7 +51,7 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
     /// <summary>
     /// Configuration de production valide en tout point SAUF le tarif, afin d'isoler la règle FIN-05.
     /// </summary>
-    private static WebApplicationFactory<Program> ProductionFactoryWithFare(string? fare)
+    private static WebApplicationFactory<Program> ProductionFactoryWithFare(string? fare, IReadOnlyDictionary<string, string?>? extra = null)
     {
         var values = new Dictionary<string, string?>
         {
@@ -63,6 +64,8 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
             ["MetricsAuth:ScrapeToken"] = "prod-scr-" + Guid.NewGuid().ToString("N"),
             ["Fare:AmountMillimes"] = fare
         };
+        foreach (var (key, value) in extra ?? new Dictionary<string, string?>())
+            values[key] = value;
 
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -95,6 +98,56 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
         using var client = factory.CreateClient();
 
         Assert.NotNull(client);
+    }
+
+    [Theory]
+    [InlineData("Mars/Olympus_Mons", null, "ServiceDay:TimeZone")]
+    [InlineData("Not a zone", null, "ServiceDay:TimeZone")]
+    [InlineData(null, "07:00", "ServiceDay:EndTime")]
+    [InlineData(null, "3h", "ServiceDay:EndTime")]
+    [InlineData(null, "24:00", "ServiceDay:EndTime")]
+    [InlineData(null, "03:00:00", "ServiceDay:EndTime")]
+    public void SDAY01_Startup_RejectsAnUnknownTimeZoneOrAnInvalidEndTime(string? zone, string? endTime, string expectedKey)
+    {
+        using var factory = ProductionFactoryWithFare("1500", new Dictionary<string, string?>
+        {
+            ["ServiceDay:TimeZone"] = zone,
+            ["ServiceDay:EndTime"] = endTime,
+        });
+
+        var ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains(expectedKey, ex.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", "")]
+    [InlineData("Africa/Tunis", "03:00")]
+    [InlineData("Europe/Paris", "00:00")]
+    [InlineData("UTC", "06:00")]
+    public void SDAY01_Startup_AcceptsTheDefaultsOrAValidZoneAndEndTime(string? zone, string? endTime)
+    {
+        using var factory = ProductionFactoryWithFare("1500", new Dictionary<string, string?>
+        {
+            ["ServiceDay:TimeZone"] = zone,
+            ["ServiceDay:EndTime"] = endTime,
+        });
+
+        using var client = factory.CreateClient();
+
+        Assert.NotNull(client);
+    }
+
+    [Fact]
+    public void SDAY01_TheDefaultServiceDay_IsTunisEndingAt3()
+    {
+        var clock = Janus.Api.Configuration.ServiceDayConfiguration.Read(new ConfigurationBuilder().Build());
+
+        Assert.Equal(("Africa/Tunis", TimeSpan.FromHours(3)), (clock.TimeZone.Id, clock.EndTime));
+        // 2 h 30 à Tunis (1 h 30 UTC) le 8 : encore la journée du 7 ; 3 h 00 à Tunis : journée du 8.
+        Assert.Equal(new DateOnly(2026, 12, 7), clock.ServiceDayOf(new DateTimeOffset(2026, 12, 8, 1, 30, 0, TimeSpan.Zero)));
+        Assert.Equal(new DateOnly(2026, 12, 8), clock.ServiceDayOf(new DateTimeOffset(2026, 12, 8, 2, 0, 0, TimeSpan.Zero)));
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using Janus.CardSecurity;
+using Janus.Domain.Subscriptions;
 using Janus.Edge.Conformance;
 using Janus.Edge.Hardware;
 using Janus.Edge.Simulated;
@@ -33,9 +34,8 @@ internal sealed class SimulatedTestBed : IConformanceTestBed
         return new SimulatedCard(VirtualCardIssuer.Issue(SimulationKeySet.Test, new VirtualCardPersonalization
         {
             Uid = spec.Uid,
-            ProfileCode = spec.ProfileCode,
-            CardExpiresAt = spec.CardExpiresAt,
-            WalletMillimes = spec.WalletMillimes,
+            CardLastServiceDay = spec.CardLastServiceDay,
+            Profile = spec.Profile,
             Contracts = spec.Contracts,
         }));
     }
@@ -47,8 +47,7 @@ internal sealed class SimulatedTestBed : IConformanceTestBed
     public ConformanceCardState Inspect(IConformanceCard card)
     {
         var virtualCard = Virtual(card);
-        return new ConformanceCardState(virtualCard.WalletMillimes, virtualCard.TransactionCounter,
-            virtualCard.LastAppliedActionNumber, virtualCard.RecentPassages.Count);
+        return new ConformanceCardState(virtualCard.TransactionCounter, virtualCard.RecentPassages.Count);
     }
 
     public void TearDuringNextWrite(IConformanceCard card) => Virtual(card).TearOnNextCommit = true;
@@ -56,6 +55,13 @@ internal sealed class SimulatedTestBed : IConformanceTestBed
     public IConformanceCard ForgeCloneWithoutKeys(IConformanceCard card) => new SimulatedCard(VirtualCardIssuer.ForgeClone(Virtual(card)));
 
     public IConformanceCard CaptureState(IConformanceCard card) => new SimulatedCard(VirtualCardIssuer.CaptureState(Virtual(card)));
+
+    public void TamperContract(IConformanceCard card, SubscriptionContract forged) => VirtualCardIssuer.TamperContract(Virtual(card), forged);
+
+    public void TamperProfile(IConformanceCard card, CardProfile forged) => VirtualCardIssuer.TamperProfile(Virtual(card), forged);
+
+    public void TransplantContract(IConformanceCard donor, IConformanceCard receiver, int index) =>
+        VirtualCardIssuer.TransplantContract(Virtual(donor), Virtual(receiver), index);
 
     public void SetSecureModuleAvailable(bool available) => _sam.IsAvailable = available;
 

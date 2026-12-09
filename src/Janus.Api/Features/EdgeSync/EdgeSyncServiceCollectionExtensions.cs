@@ -62,7 +62,8 @@ public static class EdgeSyncServiceCollectionExtensions
             return new EdgeSyncSettings(
                 TimeSpan.FromSeconds(ConfigurationReader.GetClampedInt(cfg, "EdgeSync:ClockSkewToleranceSeconds", "EDGE_CLOCK_SKEW_TOLERANCE_SECONDS", 120, 1, 3600)),
                 TimeSpan.FromDays(ConfigurationReader.GetClampedInt(cfg, "EdgeSync:StaleEventDays", "EDGE_STALE_EVENT_DAYS", 7, 1, 90)),
-                TimeSpan.FromDays(ConfigurationReader.GetClampedInt(cfg, "EdgeSync:CounterGapDeadlineDays", "EDGE_COUNTER_GAP_DEADLINE_DAYS", 7, 1, 90)));
+                TimeSpan.FromDays(ConfigurationReader.GetClampedInt(cfg, "EdgeSync:CounterGapDeadlineDays", "EDGE_COUNTER_GAP_DEADLINE_DAYS", 7, 1, 90)),
+                ServiceDayConfiguration.Read(cfg));
         });
         services.AddSingleton(sp =>
         {
@@ -71,7 +72,7 @@ public static class EdgeSyncServiceCollectionExtensions
                 ConfigurationReader.GetClampedInt(cfg, "RateLimiting:EdgeEventsPerSecond", "EDGE_EVENTS_PER_SECOND", 200, 1, 100_000),
                 ConfigurationReader.GetClampedInt(cfg, "RateLimiting:EdgeEventBurst", "EDGE_EVENT_BURST", 5000, EdgeBatchLimits.MaxEvents, 1_000_000));
         });
-        // Lot 6A.2 : règlement sur le compte miroir, après chaque lot et par une tâche périodique.
+        // Lot 6A.2 : règlement des compteurs, après chaque lot et par une tâche périodique (sans argent depuis le lot 7.0b).
         services.AddSingleton<EdgeSettlementService>();
         services.AddHostedService<EdgeSettlementSweeper>();
         return services;

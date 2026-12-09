@@ -1,4 +1,5 @@
 using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
 
 namespace Janus.Edge.Hardware;
@@ -32,9 +33,7 @@ public enum EdgeJournalEventType
 {
     /// <summary>Passage, accepté ou refusé.</summary>
     Validation = 0,
-    /// <summary>Passage refusé, mais des actions de recharge ont été écrites sur la carte (correction 1 du propriétaire).</summary>
-    ActionApplied = 1,
-    /// <summary>Écriture carte abandonnée (carte retirée) : aucune valeur financière.</summary>
+    /// <summary>Écriture carte abandonnée (carte retirée) : la carte n'a pas changé.</summary>
     CardWriteAborted = 2
 }
 
@@ -52,7 +51,8 @@ public enum EdgeJournalStatus
 }
 
 /// <summary>
-/// Événement du journal, futur élément d'un lot remonté à la plateforme (ADR-009 §4.1).
+/// Événement du journal, futur élément d'un lot remonté à la plateforme (ADR-009 §4.1, contrat v2 de l'ADR-010 §7.1) :
+/// aucun montant, aucun solde.
 /// La séquence est attribuée par le journal.
 /// </summary>
 public sealed record EdgeJournalEntry
@@ -75,16 +75,14 @@ public sealed record EdgeJournalEntry
     public required ValidationDecision Decision { get; init; }
     /// <summary>Raison de la décision.</summary>
     public required string Reason { get; init; }
-    /// <summary>Usage.</summary>
+    /// <summary>Usage : abonnement si accepté, aucun sinon.</summary>
     public required PassageUsage Usage { get; init; }
-    /// <summary>Titre utilisé.</summary>
+    /// <summary>Emplacement de l'abonnement utilisé (accepté seulement).</summary>
     public int? ContractIndex { get; init; }
-    /// <summary>Tarif calculé.</summary>
-    public int? FareMillimes { get; init; }
-    /// <summary>Version de la grille appliquée.</summary>
-    public string? FareGridVersion { get; init; }
-    /// <summary>Montant débité.</summary>
-    public int DebitMillimes { get; init; }
+    /// <summary>Vente de l'abonnement utilisé (accepté seulement).</summary>
+    public SaleReference? ContractSale { get; init; }
+    /// <summary>Journée de service du passage, calculée par la borne.</summary>
+    public required DateOnly ServiceDay { get; init; }
     /// <summary>
     /// Compteur de transactions lu sur la carte avant toute écriture ; null si la carte n'a pas pu être lue.
     /// La plateforme rapproche les passages d'une carte dans l'ordre de ce compteur.
@@ -92,24 +90,16 @@ public sealed record EdgeJournalEntry
     public long? CardTransactionCounter { get; init; }
     /// <summary>Dernier compteur connu de la borne pour cette carte au moment du passage ; null si elle ne l'avait jamais vue.</summary>
     public long? LastKnownCardCounter { get; init; }
-    /// <summary>Solde de la carte avant.</summary>
-    public int? WalletBeforeMillimes { get; init; }
-    /// <summary>Solde de la carte après (prévu tant que l'événement est en cours).</summary>
-    public int? WalletAfterMillimes { get; init; }
-    /// <summary>Numéros des actions appliquées.</summary>
-    public IReadOnlyList<long> AppliedActionNumbers { get; init; } = [];
-    /// <summary>Fichier 05 après le passage.</summary>
-    public long? AppliedActionNumber { get; init; }
-    /// <summary>Marqueurs, dont les anomalies (<see cref="OfflinePassageMarkers.FareNotFound"/>).</summary>
-    public OfflinePassageMarkers Markers { get; init; }
+    /// <summary>Marqueurs remontés (listes périmées, section par défaut, compteur qui recule, données invalides).</summary>
+    public SubscriptionPassageMarkers Markers { get; init; }
     /// <summary>Version des listes appliquées.</summary>
     public long ListVersion { get; init; }
     /// <summary>Ligne de montée.</summary>
     public required string LineId { get; init; }
-    /// <summary>Zone de montée.</summary>
-    public required string ZoneId { get; init; }
-    /// <summary>Origine de la zone.</summary>
-    public ZoneSource ZoneSource { get; init; }
+    /// <summary>Section de montée.</summary>
+    public required string SectionId { get; init; }
+    /// <summary>Origine de la section.</summary>
+    public SectionSource SectionSource { get; init; }
     /// <summary>Preuve de la carte, une fois l'écriture confirmée.</summary>
     public CardTransactionProof? Proof { get; init; }
     /// <summary>Raison de l'abandon de l'écriture carte.</summary>

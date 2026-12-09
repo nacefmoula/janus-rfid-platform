@@ -1,14 +1,21 @@
 using Janus.Domain.EdgeSync;
 using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
 
 namespace Janus.Domain.Tests;
 
-/// <summary>Lot 6A.1 : forme, contrôle a posteriori et empreinte de décision d'un passage remonté (ADR-009 §4.1 et §5).</summary>
+/// <summary>
+/// Lots 6A.1 et 7.0b : forme, contrôle a posteriori et empreinte de décision d'un passage remonté, contrat v2
+/// (ADR-009 §4.1 et §5, ADR-010 §7.1).
+/// </summary>
 public class EdgePassageRulesTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 8, 8, 0, 0, TimeSpan.Zero);
     private static readonly Guid EventId = Guid.Parse("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
+
+    /// <summary>Mardi 8 décembre 2026, 9 h à Tunis : journée de service du 8.</summary>
+    private static readonly DateOnly ServiceDay = new(2026, 12, 8);
 
     private static EdgePassageReport Accepted() => new()
     {
@@ -19,44 +26,31 @@ public class EdgePassageRulesTests
         Kind = EdgeEventKind.Validation,
         Status = EdgeEventStatus.Confirmed,
         Decision = ValidationDecision.Accepted,
-        Reason = OfflineValidationReasons.WalletDebited,
-        Usage = PassageUsage.Wallet,
-        FareMillimes = 1500,
-        FareGridVersion = "G1",
-        DebitMillimes = 1500,
+        Reason = SubscriptionValidationReasons.SubscriptionValid,
+        Usage = PassageUsage.Contract,
+        ContractIndex = 0,
+        ContractSaleEquipmentId = "GUICHET-01",
+        ContractSaleNumber = 41,
+        ServiceDay = ServiceDay,
         CardCounterRead = 4,
         LastKnownCardCounter = 3,
-        WalletBeforeMillimes = 10_000,
-        WalletAfterMillimes = 8_500,
-        AppliedActionNumber = 0,
         ListVersion = 7,
         LineId = "L1",
-        ZoneId = "Z1",
-        ZoneSource = ZoneSource.Gps,
+        SectionId = "S1",
+        SectionSource = SectionSource.Gps,
         Proof = new EdgeCardProof(5, "0123456789ABCDEF", 1),
     };
 
-    private static EdgePassageReport RefusedWithoutWrite() => Accepted() with
+    private static EdgePassageReport Refused() => Accepted() with
     {
         Status = EdgeEventStatus.Final,
         Decision = ValidationDecision.Rejected,
-        Reason = OfflineValidationReasons.InsufficientFunds,
+        Reason = SubscriptionValidationReasons.NoSubscription,
         Usage = PassageUsage.None,
-        DebitMillimes = 0,
-        WalletAfterMillimes = 10_000,
+        ContractIndex = null,
+        ContractSaleEquipmentId = null,
+        ContractSaleNumber = null,
         Proof = null,
-    };
-
-    private static EdgePassageReport RefusedWithAction() => Accepted() with
-    {
-        Kind = EdgeEventKind.ActionApplied,
-        Decision = ValidationDecision.Rejected,
-        Reason = OfflineValidationReasons.InsufficientFunds,
-        Usage = PassageUsage.None,
-        DebitMillimes = 0,
-        WalletAfterMillimes = 11_000,
-        AppliedActionNumbers = [3],
-        AppliedActionNumber = 3,
     };
 
     private static EdgeInspectionContext Context(
@@ -70,11 +64,10 @@ public class EdgePassageRulesTests
     // --- Forme ---
 
     [Fact]
-    public void Validate_AcceptsTheThreeShapesAnEdgeJournalProduces()
+    public void Validate_AcceptsTheShapesAnEdgeJournalProduces()
     {
         Assert.Null(EdgePassageRules.Validate(Accepted()));
-        Assert.Null(EdgePassageRules.Validate(RefusedWithoutWrite()));
-        Assert.Null(EdgePassageRules.Validate(RefusedWithAction()));
+        Assert.Null(EdgePassageRules.Validate(Refused()));
         Assert.Null(EdgePassageRules.Validate(Accepted() with
         {
             Kind = EdgeEventKind.CardWriteAborted,
@@ -92,18 +85,22 @@ public class EdgePassageRulesTests
         { "uid odd length", EdgeInvalidReasons.CardUid },
         { "sequence zero", EdgeInvalidReasons.Sequence },
         { "empty reason", EdgeInvalidReasons.Text },
-        { "line too long", EdgeInvalidReasons.Text },
-        { "negative debit", EdgeInvalidReasons.Number },
-        { "negative wallet", EdgeInvalidReasons.Number },
-        { "action number zero", EdgeInvalidReasons.Number },
+        { "section too long", EdgeInvalidReasons.Text },
+        { "empty section", EdgeInvalidReasons.Text },
+        { "blank sale equipment", EdgeInvalidReasons.Text },
+        { "negative counter read", EdgeInvalidReasons.Number },
+        { "contract slot outside the card", EdgeInvalidReasons.Number },
+        { "negative contract slot", EdgeInvalidReasons.Number },
+        { "sale number zero", EdgeInvalidReasons.Number },
         { "accepted without write", EdgeInvalidReasons.Inconsistent },
         { "refusal with write", EdgeInvalidReasons.Inconsistent },
-        { "refusal listing actions", EdgeInvalidReasons.Inconsistent },
-        { "action applied without action", EdgeInvalidReasons.Inconsistent },
-        { "action applied and accepted", EdgeInvalidReasons.Inconsistent },
+        { "accepted without contract", EdgeInvalidReasons.Inconsistent },
+        { "accepted without sale number", EdgeInvalidReasons.Inconsistent },
+        { "accepted with usage none", EdgeInvalidReasons.Inconsistent },
+        { "refusal naming a contract", EdgeInvalidReasons.Inconsistent },
+        { "refusal with usage contract", EdgeInvalidReasons.Inconsistent },
         { "aborted kind confirmed", EdgeInvalidReasons.Inconsistent },
         { "write without proof", EdgeInvalidReasons.Proof },
-        { "write without wallet after", EdgeInvalidReasons.Proof },
         { "proof counter zero", EdgeInvalidReasons.Proof },
         { "mac not hex", EdgeInvalidReasons.Proof },
         { "mac too short", EdgeInvalidReasons.Proof },
@@ -122,22 +119,26 @@ public class EdgePassageRulesTests
             "uid odd length" => Accepted() with { CardUid = "04A1B2C3D" },
             "sequence zero" => Accepted() with { Sequence = 0 },
             "empty reason" => Accepted() with { Reason = " " },
-            "line too long" => Accepted() with { LineId = new string('L', 81) },
-            "negative debit" => Accepted() with { DebitMillimes = -1 },
-            "negative wallet" => Accepted() with { WalletBeforeMillimes = -1 },
-            "action number zero" => RefusedWithAction() with { AppliedActionNumbers = [0] },
+            "section too long" => Accepted() with { SectionId = new string('S', 81) },
+            "empty section" => Accepted() with { SectionId = "" },
+            "blank sale equipment" => Accepted() with { ContractSaleEquipmentId = " " },
+            "negative counter read" => Accepted() with { CardCounterRead = -1 },
+            "contract slot outside the card" => Accepted() with { ContractIndex = CardLayout.MaxContracts },
+            "negative contract slot" => Accepted() with { ContractIndex = -1 },
+            "sale number zero" => Accepted() with { ContractSaleNumber = 0 },
             "accepted without write" => Accepted() with { Status = EdgeEventStatus.Final, Proof = null },
-            "refusal with write" => RefusedWithoutWrite() with { Status = EdgeEventStatus.Confirmed },
-            "refusal listing actions" => RefusedWithoutWrite() with { AppliedActionNumbers = [3] },
-            "action applied without action" => RefusedWithAction() with { AppliedActionNumbers = [] },
-            "action applied and accepted" => RefusedWithAction() with { Decision = ValidationDecision.Accepted },
+            "refusal with write" => Refused() with { Status = EdgeEventStatus.Confirmed },
+            "accepted without contract" => Accepted() with { ContractIndex = null },
+            "accepted without sale number" => Accepted() with { ContractSaleNumber = null },
+            "accepted with usage none" => Accepted() with { Usage = PassageUsage.None },
+            "refusal naming a contract" => Refused() with { ContractIndex = 0 },
+            "refusal with usage contract" => Refused() with { Usage = PassageUsage.Contract },
             "aborted kind confirmed" => Accepted() with { Kind = EdgeEventKind.CardWriteAborted },
             "write without proof" => Accepted() with { Proof = null },
-            "write without wallet after" => Accepted() with { WalletAfterMillimes = null },
             "proof counter zero" => Accepted() with { Proof = new EdgeCardProof(0, "0123456789ABCDEF", 1) },
             "mac not hex" => Accepted() with { Proof = new EdgeCardProof(5, "0123456789ABCDEZ", 1) },
             "mac too short" => Accepted() with { Proof = new EdgeCardProof(5, "0123456789ABCDE", 1) },
-            "proof without write" => RefusedWithoutWrite() with { Proof = new EdgeCardProof(5, "0123456789ABCDEF", 1) },
+            "proof without write" => Refused() with { Proof = new EdgeCardProof(5, "0123456789ABCDEF", 1) },
             _ => throw new ArgumentOutOfRangeException(nameof(variant)),
         };
 
@@ -162,6 +163,7 @@ public class EdgePassageRulesTests
 
         Assert.Empty(inspection.Anomalies);
         Assert.Null(inspection.CorrectedOccurredAt);
+        Assert.Equal(ServiceDay, inspection.ServiceDay);
     }
 
     [Fact]
@@ -171,23 +173,42 @@ public class EdgePassageRulesTests
     [Fact]
     public void Inspect_MarkersBecomeAnomalies_InTheFrozenOrder()
     {
-        var report = RefusedWithoutWrite() with
+        var report = Refused() with
         {
-            Markers = OfflinePassageMarkers.FareNotFound | OfflinePassageMarkers.ZoneDefaulted
-                | OfflinePassageMarkers.ListsStale | OfflinePassageMarkers.CounterRewind | OfflinePassageMarkers.ActionDeferredByCap,
+            Markers = SubscriptionPassageMarkers.SectionDefaulted | SubscriptionPassageMarkers.CardDataInvalid
+                | SubscriptionPassageMarkers.ListsStale | SubscriptionPassageMarkers.CounterRewind,
         };
 
         Assert.Equal(
-            [EdgeAnomalyTypes.CardCounterRewind, EdgeAnomalyTypes.ListsStale, EdgeAnomalyTypes.ZoneDefaulted, EdgeAnomalyTypes.FareNotFound],
+            [EdgeAnomalyTypes.CardCounterRewind, EdgeAnomalyTypes.ListsStale, EdgeAnomalyTypes.CardDataInvalid, EdgeAnomalyTypes.SectionDefaulted],
             Anomalies(report, Context(mac: EdgeMacStatus.Absent)));
+    }
+
+    [Theory]
+    [InlineData("2026-12-08T08:00:00Z", "2026-12-08", false)]
+    [InlineData("2026-12-08T08:00:00Z", "2026-12-07", true)]
+    // 2 h 30 UTC = 3 h 30 à Tunis : déjà le 8 à Tunis, encore le 7 en UTC (journée calculée sans le fuseau).
+    [InlineData("2026-12-08T02:30:00Z", "2026-12-08", false)]
+    [InlineData("2026-12-08T02:30:00Z", "2026-12-07", true)]
+    // 1 h 30 UTC = 2 h 30 à Tunis : encore la journée du 7.
+    [InlineData("2026-12-08T01:30:00Z", "2026-12-07", false)]
+    public void Inspect_ServiceDay_IsRecomputedInTunis_AndAMismatchKeepsThePlatformValue(string occurredAt, string reported, bool mismatch)
+    {
+        var at = DateTimeOffset.Parse(occurredAt, System.Globalization.CultureInfo.InvariantCulture);
+        var report = Accepted() with { OccurredAt = at, ServiceDay = DateOnly.Parse(reported, System.Globalization.CultureInfo.InvariantCulture) };
+
+        var inspection = EdgePassageRules.Inspect(report, Context(receivedAt: at.AddMinutes(5)), EdgeSyncSettings.Default);
+
+        Assert.Equal(mismatch, inspection.Anomalies.Contains(EdgeAnomalyTypes.ServiceDayMismatch));
+        Assert.Equal(EdgeSyncSettings.Default.ServiceDay.ServiceDayOf(at), inspection.ServiceDay);
+        Assert.Equal(at >= new DateTimeOffset(2026, 12, 8, 2, 0, 0, TimeSpan.Zero) ? ServiceDay : ServiceDay.AddDays(-1), inspection.ServiceDay);
     }
 
     [Fact]
     public void Inspect_UnknownCard_IsFlaggedOnlyForAnAcceptedWrite()
     {
         Assert.Equal([EdgeAnomalyTypes.UnknownCardAccepted], Anomalies(Accepted(), Context(cardKnown: false)));
-        Assert.Empty(Anomalies(RefusedWithoutWrite(), Context(mac: EdgeMacStatus.Absent, cardKnown: false)));
-        Assert.Empty(Anomalies(RefusedWithAction(), Context(cardKnown: false)));
+        Assert.Empty(Anomalies(Refused(), Context(mac: EdgeMacStatus.Absent, cardKnown: false)));
         Assert.Empty(Anomalies(Accepted() with { Kind = EdgeEventKind.CardWriteAborted, Status = EdgeEventStatus.Aborted, Proof = null },
             Context(mac: EdgeMacStatus.Absent, cardKnown: false)));
     }
@@ -253,10 +274,14 @@ public class EdgePassageRulesTests
         Assert.Equal(TimeSpan.FromMinutes(2), EdgeSyncSettings.Default.ClockSkewTolerance);
         Assert.Equal(TimeSpan.FromDays(7), EdgeSyncSettings.Default.StaleEventAge);
         Assert.Equal(TimeSpan.FromDays(7), EdgeSyncSettings.Default.CounterGapDeadline);
+        Assert.Equal("Africa/Tunis", EdgeSyncSettings.Default.ServiceDay.TimeZone.Id);
+        Assert.Equal(TimeSpan.FromHours(3), EdgeSyncSettings.Default.ServiceDay.EndTime);
         var one = TimeSpan.FromSeconds(1);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new EdgeSyncSettings(TimeSpan.Zero, one, one));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new EdgeSyncSettings(one, TimeSpan.Zero, one));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new EdgeSyncSettings(one, one, TimeSpan.Zero));
+        var clock = ServiceDayClock.Default();
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EdgeSyncSettings(TimeSpan.Zero, one, one, clock));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EdgeSyncSettings(one, TimeSpan.Zero, one, clock));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EdgeSyncSettings(one, one, TimeSpan.Zero, clock));
+        Assert.Throws<ArgumentNullException>(() => new EdgeSyncSettings(one, one, one, null!));
     }
 
     // --- Empreinte de décision ---
@@ -264,26 +289,28 @@ public class EdgePassageRulesTests
     [Fact]
     public void DecisionFingerprint_IsStableAcrossReleases_GoldenValue()
     {
-        // Valeur de référence figée : si ce test échoue, l'empreinte a changé et les rejeux deviendraient des conflits.
-        // SHA-256 de {"v":1,"kind":"VALIDATION","status":"CONFIRMED","sequence":12,"decision":"ACCEPTED","reason":"WALLET_DEBITED",
-        // "usage":"WALLET","contractIndex":null,"fareMillimes":1500,"fareGridVersion":"G1","debitMillimes":1500,"cardCounterRead":4,
-        // "lastKnownCardCounter":3,"walletBeforeMillimes":10000,"walletAfterMillimes":8500,"appliedActionNumbers":[],"appliedActionNumber":0,
-        // "markers":[],"listVersion":7,"lineId":"L1","zoneId":"Z1","zoneSource":"GPS","cardTransactionCounter":5,
-        // "cardTransactionMac":"0123456789ABCDEF","keyVersion":1,"abortReason":null}
+        // Valeur de référence figée (contrat v2) : si ce test échoue, l'empreinte a changé et les rejeux deviendraient des conflits.
+        // SHA-256 de {"v":2,"kind":"VALIDATION","status":"CONFIRMED","sequence":12,"decision":"ACCEPTED","reason":"SUBSCRIPTION_VALID",
+        // "usage":"CONTRACT","contractIndex":0,"contractSaleEquipmentId":"GUICHET-01","contractSaleNumber":41,"serviceDay":"2026-12-08",
+        // "cardCounterRead":4,"lastKnownCardCounter":3,"markers":[],"listVersion":7,"lineId":"L1","sectionId":"S1","sectionSource":"GPS",
+        // "cardTransactionCounter":5,"cardTransactionMac":"0123456789ABCDEF","keyVersion":1,"abortReason":null}
         Assert.Equal(GoldenDecisionHash, EdgeDecisionFingerprint.Compute(Accepted()));
     }
 
-    private const string GoldenDecisionHash = "85B5DC3048395088A20954C8C44130621F615322EAA06C0E9F102332E8E5AF10";
+    private const string GoldenDecisionHash = "BDE73D48C4F1212A0F75631F8C5EB569D65D987FAE52EC047EED0F84A649B6D7";
 
     [Fact]
     public void DecisionFingerprint_ChangesWithAnyDecisionField_ButNotWithTheMacCase()
     {
         var reference = EdgeDecisionFingerprint.Compute(Accepted());
 
-        Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { DebitMillimes = 1400 }));
-        Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { WalletAfterMillimes = 8_400 }));
+        Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { ContractIndex = 1 }));
+        Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { ContractSaleNumber = 42 }));
+        Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { ServiceDay = ServiceDay.AddDays(-1) }));
+        Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { SectionId = "S2" }));
+        Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { SectionSource = SectionSource.Driver }));
         Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { Proof = new EdgeCardProof(6, "0123456789ABCDEF", 1) }));
-        Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { Markers = OfflinePassageMarkers.ZoneDefaulted }));
+        Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { Markers = SubscriptionPassageMarkers.SectionDefaulted }));
         Assert.NotEqual(reference, EdgeDecisionFingerprint.Compute(Accepted() with { Sequence = 13 }));
         Assert.Equal(reference, EdgeDecisionFingerprint.Compute(Accepted() with { Proof = new EdgeCardProof(5, "0123456789abcdef", 1) }));
         // L'identité du passage relève de ValidationPayloadFingerprint, pas de l'empreinte de décision.
@@ -297,10 +324,12 @@ public class EdgePassageRulesTests
     {
         Assert.Equal(
             ["CARD_COUNTER_GAP", "CARD_COUNTER_REWIND", "CARD_MAC_INVALID", "MIRROR_MISMATCH", "CLOCK_SKEW", "STALE_EVENT",
-             "OPPOSED_AT_EVENT_TIME", "UNKNOWN_CARD_ACCEPTED", "LISTS_STALE", "TERMINAL_SEQUENCE_GAP", "ZONE_DEFAULTED", "FARE_NOT_FOUND"],
+             "OPPOSED_AT_EVENT_TIME", "UNKNOWN_CARD_ACCEPTED", "LISTS_STALE", "TERMINAL_SEQUENCE_GAP", "ZONE_DEFAULTED", "FARE_NOT_FOUND",
+             "CARD_DATA_INVALID", "SERVICE_DAY_MISMATCH", "SECTION_DEFAULTED"],
             EdgeAnomalyTypes.All);
         Assert.Equal(["RECORDED", "DUPLICATE", "CONFLICT", "ANOMALY", "INVALID"],
             [EdgeEventResults.Recorded, EdgeEventResults.Duplicate, EdgeEventResults.Conflict, EdgeEventResults.Anomaly, EdgeEventResults.Invalid]);
+        Assert.Equal(["legacy_format", "invalid_service_day"], [EdgeInvalidReasons.LegacyFormat, EdgeInvalidReasons.ServiceDay]);
         Assert.Equal("TRANSPORT_VALIDATION", EdgeContractCodes.EventType);
         Assert.Equal("CARD", EdgeContractCodes.DecisionSourceCard);
         Assert.Equal("IN_PROGRESS", EdgeContractCodes.StatusInProgress);
@@ -309,13 +338,22 @@ public class EdgePassageRulesTests
 
     [Theory]
     [InlineData("VALIDATION", EdgeEventKind.Validation)]
-    [InlineData("ACTION_APPLIED", EdgeEventKind.ActionApplied)]
     [InlineData("CARD_WRITE_ABORTED", EdgeEventKind.CardWriteAborted)]
     public void ContractCodes_KindsRoundTrip(string code, EdgeEventKind kind)
     {
         Assert.True(EdgeContractCodes.TryParseKind(code, out var parsed));
         Assert.Equal(kind, parsed);
         Assert.Equal(code, EdgeContractCodes.Format(kind));
+    }
+
+    [Theory]
+    [InlineData("ACTION_APPLIED")]
+    [InlineData("TRANSFER")]
+    [InlineData("WALLET")]
+    public void ContractCodes_V1WalletCodes_AreNoLongerAccepted(string code)
+    {
+        Assert.False(EdgeContractCodes.TryParseKind(code, out _));
+        Assert.False(EdgeContractCodes.TryParseUsage(code, out _));
     }
 
     [Fact]
@@ -329,13 +367,13 @@ public class EdgePassageRulesTests
         }
         foreach (var usage in Enum.GetValues<PassageUsage>())
             Assert.True(EdgeContractCodes.TryParseUsage(EdgeContractCodes.Format(usage), out var parsed) && parsed == usage);
-        foreach (var source in Enum.GetValues<ZoneSource>())
-            Assert.True(EdgeContractCodes.TryParseZoneSource(EdgeContractCodes.Format(source), out var parsed) && parsed == source);
+        foreach (var source in Enum.GetValues<SectionSource>())
+            Assert.True(EdgeContractCodes.TryParseSectionSource(EdgeContractCodes.Format(source), out var parsed) && parsed == source);
         foreach (var decision in Enum.GetValues<ValidationDecision>())
             Assert.True(EdgeContractCodes.TryParseDecision(EdgeContractCodes.Format(decision), out var parsed) && parsed == decision);
 
-        Assert.Equal(["NONE", "CONTRACT", "TRANSFER", "WALLET"], Enum.GetValues<PassageUsage>().Select(EdgeContractCodes.Format));
-        Assert.Equal(["GPS", "DRIVER", "LINE_DEFAULT"], Enum.GetValues<ZoneSource>().Select(EdgeContractCodes.Format));
+        Assert.Equal(["NONE", "CONTRACT"], Enum.GetValues<PassageUsage>().Select(EdgeContractCodes.Format));
+        Assert.Equal(["GPS", "DRIVER", "LINE_DEFAULT"], Enum.GetValues<SectionSource>().Select(EdgeContractCodes.Format));
         Assert.False(EdgeContractCodes.TryParseStatus(EdgeContractCodes.StatusInProgress, out _));
         Assert.False(EdgeContractCodes.TryParseStatus("confirmed", out _));
         Assert.False(EdgeContractCodes.TryParseKind(null, out _));
@@ -343,14 +381,30 @@ public class EdgePassageRulesTests
     }
 
     [Fact]
-    public void ContractCodes_MarkersCombine_AndRejectAnUnknownMarker()
+    public void ContractCodes_MarkersCombine_AndRejectAnUnknownOrV1Marker()
     {
-        Assert.True(EdgeContractCodes.TryParseMarkers(["ZONE_DEFAULTED", "LISTS_STALE", "COUNTER_REWIND"], out var markers));
-        Assert.Equal(OfflinePassageMarkers.ZoneDefaulted | OfflinePassageMarkers.ListsStale | OfflinePassageMarkers.CounterRewind, markers);
-        Assert.Equal(["LISTS_STALE", "ZONE_DEFAULTED", "COUNTER_REWIND"], EdgeContractCodes.Format(markers));
-        Assert.Equal(["LISTS_STALE", "ZONE_DEFAULTED", "ACTION_DEFERRED_BY_CAP", "FARE_NOT_FOUND", "COUNTER_REWIND"],
-            EdgeContractCodes.Format((OfflinePassageMarkers)31));
-        Assert.True(EdgeContractCodes.TryParseMarkers(null, out var none) && none == OfflinePassageMarkers.None);
-        Assert.False(EdgeContractCodes.TryParseMarkers(["ZONE_DEFAULTED", "SOMETHING_ELSE"], out _));
+        Assert.True(EdgeContractCodes.TryParseMarkers(["SECTION_DEFAULTED", "LISTS_STALE", "COUNTER_REWIND"], out var markers));
+        Assert.Equal(SubscriptionPassageMarkers.SectionDefaulted | SubscriptionPassageMarkers.ListsStale | SubscriptionPassageMarkers.CounterRewind, markers);
+        Assert.Equal(["LISTS_STALE", "SECTION_DEFAULTED", "COUNTER_REWIND"], EdgeContractCodes.Format(markers));
+        Assert.Equal(["LISTS_STALE", "SECTION_DEFAULTED", "COUNTER_REWIND", "CARD_DATA_INVALID"],
+            EdgeContractCodes.Format((SubscriptionPassageMarkers)15));
+        Assert.True(EdgeContractCodes.TryParseMarkers(null, out var none) && none == SubscriptionPassageMarkers.None);
+        Assert.False(EdgeContractCodes.TryParseMarkers(["SECTION_DEFAULTED", "SOMETHING_ELSE"], out _));
+        Assert.False(EdgeContractCodes.TryParseMarkers(["ZONE_DEFAULTED"], out _));
+        Assert.False(EdgeContractCodes.TryParseMarkers(["FARE_NOT_FOUND"], out _));
+    }
+
+    [Theory]
+    [InlineData("2026-12-08", true)]
+    [InlineData("2026-12-8", false)]
+    [InlineData("08/12/2026", false)]
+    [InlineData("2026-12-08T00:00:00", false)]
+    [InlineData(" 2026-12-08", false)]
+    [InlineData(null, false)]
+    public void ContractCodes_ServiceDay_IsAStrictIsoDate(string? text, bool valid)
+    {
+        Assert.Equal(valid, EdgeContractCodes.TryParseServiceDay(text, out var day));
+        if (valid)
+            Assert.Equal(text, EdgeContractCodes.Format(day));
     }
 }

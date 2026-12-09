@@ -1,9 +1,11 @@
 namespace Janus.Domain.EdgeSync;
 
 /// <summary>
-/// Règlement d'une écriture carte sur le compte miroir (lot 6A.2, ADR-009 §3.1 et §4.3 D5). Une ligne par
-/// résultat : passage réglé, passage non réglé (compteur déjà utilisé), trou de compteurs comblé, ou passage
-/// arrivé après le comblement de son trou. Append-only.
+/// Règlement d'une écriture carte (lot 6A.2, ADR-009 §3.1 et §4.3 D5). Une ligne par résultat : passage réglé,
+/// passage non réglé (compteur déjà utilisé), trou de compteurs comblé, ou passage arrivé après le comblement de
+/// son trou. Append-only. Depuis le lot 7.0b (ADR-010 §10.1), le règlement ne suit que les compteurs : montants et
+/// ajustement à 0, miroir avant et après égaux au solde de la carte, qu'il ne change pas ; les lignes antérieures
+/// gardent les montants du compte miroir.
 /// </summary>
 public sealed class EdgeSettlement
 {
@@ -35,7 +37,10 @@ public sealed class EdgeSettlement
     public int MirrorBeforeMillimes { get; set; }
     /// <summary>Compte miroir après ce règlement.</summary>
     public int MirrorAfterMillimes { get; set; }
-    /// <summary>Plus grand identifiant du journal de la carte après ce règlement : les écritures suivantes viennent d'ailleurs (en ligne).</summary>
+    /// <summary>
+    /// Lignes du lot 6A.2 : plus grand identifiant du journal de la carte après ce règlement. 0 depuis le lot 7.0b
+    /// (le règlement n'écrit plus au journal).
+    /// </summary>
     public long LedgerWatermark { get; set; }
     /// <summary>Règlement.</summary>
     public DateTimeOffset SettledAt { get; set; }
@@ -50,7 +55,7 @@ public static class EdgeSettlementOutcomes
     public const string RewindNotPosted = "REWIND_NOT_POSTED";
     /// <summary>Trou de compteurs comblé après le délai d'attente, anomalie <see cref="EdgeAnomalyTypes.CardCounterGap"/>.</summary>
     public const string GapClosed = "GAP_CLOSED";
-    /// <summary>Passage arrivé après le comblement de son trou : écrit avec son ajustement inverse, miroir inchangé.</summary>
+    /// <summary>Passage arrivé après le comblement de son trou : rattaché à sa place dans la suite.</summary>
     public const string LateAfterGap = "LATE_AFTER_GAP";
 
     /// <summary>Toutes les valeurs.</summary>
@@ -59,7 +64,7 @@ public static class EdgeSettlementOutcomes
 
 /// <summary>
 /// Motifs d'un ajustement du compte miroir (colonne <c>Reason</c> du journal, <c>EdgeSettlements</c> et détail de
-/// l'anomalie). Valeurs contractuelles.
+/// l'anomalie). Valeurs contractuelles de l'historique du lot 6A.2 : plus écrites depuis le lot 7.0b.
 /// </summary>
 public static class EdgeAdjustmentReasons
 {
