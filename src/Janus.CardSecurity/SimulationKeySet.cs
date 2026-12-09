@@ -11,11 +11,13 @@ public sealed class SimulationKeySet
 {
     private readonly byte[] _authMasterKey;
     private readonly byte[] _macMasterKey;
+    private readonly byte[] _dataSealMasterKey;
 
-    private SimulationKeySet(byte[] authMasterKey, byte[] macMasterKey, byte keyVersion)
+    private SimulationKeySet(byte[] authMasterKey, byte[] macMasterKey, byte[] dataSealMasterKey, byte keyVersion)
     {
         _authMasterKey = authMasterKey;
         _macMasterKey = macMasterKey;
+        _dataSealMasterKey = dataSealMasterKey;
         KeyVersion = keyVersion;
     }
 
@@ -26,11 +28,12 @@ public sealed class SimulationKeySet
     public static SimulationKeySet Test { get; } = new(
         Derive("JANUS-SIMULATION-ONLY/AUTH-MASTER/v1"),
         Derive("JANUS-SIMULATION-ONLY/TMAC-MASTER/v1"),
+        Derive("JANUS-SIMULATION-ONLY/DATA-SEAL-MASTER/v1"),
         keyVersion: 0x01);
 
     /// <summary>Jeu aléatoire, par exemple pour simuler le SAM d'un autre émetteur (carte clonée).</summary>
     public static SimulationKeySet CreateRandom(byte keyVersion = 0x01) =>
-        new(RandomNumberGenerator.GetBytes(16), RandomNumberGenerator.GetBytes(16), keyVersion);
+        new(RandomNumberGenerator.GetBytes(16), RandomNumberGenerator.GetBytes(16), RandomNumberGenerator.GetBytes(16), keyVersion);
 
     /// <summary>Version des clés.</summary>
     public byte KeyVersion { get; }
@@ -40,6 +43,12 @@ public sealed class SimulationKeySet
 
     /// <summary>Clé maître de sceau de transaction (copie).</summary>
     public byte[] MacMasterKey() => (byte[])_macMasterKey.Clone();
+
+    /// <summary>
+    /// Clé maître des sceaux de données (environnement et contrats, ADR-010 §6.1) : le guichet s'en sert pour
+    /// sceller ce qu'il écrit, la borne seulement pour vérifier (copie).
+    /// </summary>
+    public byte[] DataSealMasterKey() => (byte[])_dataSealMasterKey.Clone();
 
     private static byte[] Derive(string label) => SHA256.HashData(Encoding.UTF8.GetBytes(label))[..16];
 }
