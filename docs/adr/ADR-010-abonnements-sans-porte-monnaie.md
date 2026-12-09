@@ -1,0 +1,243 @@
+# ADR-010 — Abonnements sans porte-monnaie
+
+- **Statut :** Accepté par le propriétaire le 9 décembre 2026, après confirmation de l'encadrant. Aucun code écrit ; mise en œuvre par les lots 7.0 à 7.4 (§10).
+- **Remplace :** dans l'[ADR-009](ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md), tout ce qui porte de l'argent : le porte-monnaie (fichier 03), le compte miroir en argent, les actions de recharge et le fichier 05, les étapes 5, 7, 8 et 9 de la règle de décision, la grille tarifaire par zone, le risque n° 13 et le lot 6B (détail au §3). Dans l'[ADR-006](ADR-006-validation-autonome.md), ce qui restait sur l'argent dans son §5. Le reste de ces deux ADR reste valable (§4).
+- **Source :** étude « Janus : modèle de titres sans porte-monnaie », dont toutes les décisions ont été tranchées par le propriétaire ; confirmation de l'encadrant qu'il n'y a pas de porte-monnaie électronique.
+- **Voir aussi :** [ADR-005](ADR-005-organisations-et-bornes-enrolees.md), [ADR-007](ADR-007-isolation-multi-organisation-rls.md).
+
+---
+
+## 1. Contexte
+
+L'ADR-009 a aligné la validation autonome sur le cahier des charges : la carte porte des titres **et** un porte-monnaie plafonné à 50 TND, et la plateforme tient un compte miroir en argent. Les lots 6.0 et 6A l'ont mis en œuvre (carte et SAM simulés, réception des lots, règlement dans l'ordre des compteurs).
+
+L'encadrant a confirmé qu'il n'y a **pas de porte-monnaie électronique** : la carte ne porte que des **abonnements**. Les voyageurs occasionnels gardent le ticket papier, qui reste hors du système. Ce n'est pas un réglage de l'ADR-009 mais un changement de modèle : toute la partie « argent sur la carte » disparaît. D'où un nouvel ADR, conformément à la convention (un ADR n'est jamais réécrit pour changer d'avis).
+
+L'ADR-010 s'écarte donc du cahier des charges sur ces exigences : porte-monnaie plafonné (F-TIT-06), vente et recharge en ligne (F-VEN-02, F-VAL-07), tarif par zone, type de ligne et profil (F-TAR-02), correspondance gratuite (F-TAR-05) et plafond journalier (F-TAR-06).
+
+Le premier déploiement visé est un **réseau de bus régional (Kairouan)**.
+
+## 2. Décisions
+
+### 2.1 Ce que la carte porte
+- **Pas de porte-monnaie, pas de titre à unités** (carnets de voyages). Le post-paiement est exclu.
+- **Uniquement des abonnements illimités** : aucune limite de voyages par jour. Seul l'anti-retour de 60 s (§5, étape 5) empêche de passer la carte à quelqu'un d'autre juste derrière soi.
+- Les voyageurs occasionnels restent au **ticket papier**, hors système.
+
+### 2.2 Abonnements
+| Élément | Décision |
+|---|---|
+| Durées | **7, 30, 182 et 365 jours** de service fixes, à période glissante : l'abonnement commence le jour de la vente ou à une date choisie au guichet, jamais avant le jour de la vente |
+| Périmètre | **Tout le réseau**, ou une liste de **lignes avec leurs sections** couvertes |
+| Variante | **Tous les jours**, ou **dimanches et jours fériés** seulement |
+| Prix | Fixé par la société, par produit (durée, périmètre, variante) et par profil, dans un catalogue versionné, sans modification rétroactive |
+| Capacité | Au plus 4 abonnements sur une carte (fichier 02, inchangé) |
+
+### 2.3 Journée de service
+Toutes les dates (début et fin d'abonnement, fin de profil, dimanche ou jour férié) se comptent en **journées de service**, pas en jours calendaires.
+
+- Une journée de service va de **3 h à 3 h le lendemain**, heure de Tunis (`Africa/Tunis`). L'heure de fin est **réglable par société** ; 3 h est la valeur par défaut.
+- La journée de service d'un passage est la date locale de l'instant du passage moins l'heure de fin. Un bus de 0 h 30 dans la nuit du samedi au dimanche compte donc pour le **samedi**, comme dans la plupart des réseaux.
+- Un abonnement de N jours qui commence la journée D couvre les journées D à D+N−1 : il est valable de D à 3 h jusqu'à D+N à 3 h (fin exclue). Il ne s'arrête donc jamais au milieu d'un service de nuit.
+- La carte porte des **journées de service** (dates), pas des instants. La borne convertit l'heure du passage en journée de service avec l'heure de fin et le fuseau reçus dans ses paramètres (§7.2). Aucune date inscrite sur une carte ne dépend d'un changement d'heure.
+
+### 2.4 Variante « dimanches et jours fériés »
+Un abonnement de cette variante n'est valable que les journées de service qui tombent un dimanche ou un jour férié. Le **calendrier des fériés** est tenu par la société (les fêtes religieuses changent de date chaque année) et **descend vers les bornes** dans le paquet signé (§7.2). Un jour férié ajouté après la vente s'applique : la carte ne porte que la variante, la borne lit le calendrier.
+
+### 2.5 Profils
+| Profil | Validité | Renouvellement |
+|---|---|---|
+| **Scolaire, universitaire** | Jusqu'à une **date de fin d'année réglable par société et par profil** (par exemple 30 juin pour le scolaire, 31 juillet pour l'universitaire) | Chaque année, sur justificatif |
+| **Gratuité** (militaires, personnes handicapées) | Jusqu'à la fin du justificatif, **au plus un an** | Sur nouveau justificatif |
+| **Civil** | Sans date de fin | Aucun |
+
+- **Un abonnement ne finit jamais après son profil.** À la vente, sa fin est tronquée à la dernière journée de service du profil. Le prix reste le **plein tarif** du produit ; la **date de fin réelle est affichée au guichet avant le paiement** (choix assumé pour la v1).
+- **Un profil expiré invalide les abonnements sans bloquer la carte** : la carte reste authentique et utilisable dès que le profil est renouvelé au guichet. Seule l'expiration de la **carte** (fichier 01) la bloque.
+- Les profils à gratuité reçoivent des abonnements au **prix 0**. La vente est enregistrée comme les autres (§6), avec la référence du justificatif.
+
+### 2.6 Vente au guichet uniquement
+- Seul le **guichet** vend. Il n'existe ni vente en ligne, ni recharge à distance, ni action en attente.
+- Le contrat est **écrit tout de suite sur la carte** présentée au guichet.
+- **Sans réseau, le guichet vend quand même.** Il garde la vente dans un **journal local signé** et l'envoie à la plateforme au retour du réseau. Une vente n'est jamais perdue ni annulée faute de réseau.
+- Un contrat vu sur une carte sans vente reçue au bout de **7 jours** lève l'anomalie `CONTRACT_WITHOUT_SALE` (§6.3).
+
+### 2.7 Perte et vol
+- L'ancienne carte est mise en **opposition**.
+- Ses abonnements sont **reconstitués au prorata des jours restants** sur la nouvelle carte : même produit, même périmètre, même variante, même profil, **même dernière journée de service**, à partir du jour de la reconstitution. La reconstitution est rattachée à la vente d'origine ; elle n'est pas une nouvelle vente d'abonnement.
+- Des **frais fixes de nouvelle carte**, réglables par société, sont dus. Ils sont **enregistrés comme une vente**.
+
+### 2.8 Un déploiement par société de transport
+- Chaque société de transport a **son propre déploiement**, avec ses données isolées. Il n'y a **pas de répartition de recettes entre opérateurs**.
+- Le code multi-organisation existant (lot 5A : `Organizations`, `OrganizationId` partout, clés étrangères composites) **reste en place** ; en pratique, un déploiement porte une organisation. Il n'est pas étendu.
+- L'isolation par Row-Level Security de l'[ADR-007](ADR-007-isolation-multi-organisation-rls.md) **reste suspendue** : l'isolation entre sociétés est assurée par le déploiement.
+
+## 3. Ce que l'ADR-010 remplace
+
+### 3.1 Dans l'ADR-009
+| Élément de l'ADR-009 | Devenir |
+|---|---|
+| Fichier 03 « Valeur » et plafond de 50 TND (§2.1, F-TIT-06) | **Supprimé** de l'application carte |
+| Compte miroir en argent (`Cards.BalanceMillimes` + `WalletLedgerEntries`, §2.1) | **Supprimé** comme mécanisme ; les données existantes restent en lecture seule (§9). La plateforme tient à la place un **journal des ventes** (§6.2). |
+| Actions de recharge (§2.4) et fichier 05 « Dernière action appliquée » | **Supprimés** : tout contrat est écrit au guichet, carte en main |
+| Étape 5 (actions), 7 (correspondance), 8 (porte-monnaie suffisant), 9 (solde insuffisant) de la règle (§2.3) | **Supprimées** ; nouvelle règle en 6 étapes (§5) |
+| Grille tarifaire par zone, type de ligne et profil (§2.3, F-TAR-02) | **Remplacée** par le catalogue de produits et de prix (§2.2), appliqué au guichet ; la borne ne calcule plus de tarif |
+| Correspondance gratuite de 60 min (§3.2, F-TAR-05) | **Supprimée** : sans objet avec des abonnements illimités |
+| Champs de lot liés à l'argent (§4.1) : `fareMillimes`, `fareGridVersion`, `walletBeforeMillimes`, `walletAfterMillimes`, `appliedActionNumber`, `usage` `TRANSFER` et `WALLET` | **Supprimés** au lot 7.0 (§7.1) |
+| Contenu `actions` et `fareGrids` du paquet descendant (§4.2) | **Supprimé** ; le paquet porte à la place le référentiel des lignes et sections, le calendrier des fériés et les paramètres de la journée de service (§7.2) |
+| Décisions S3, S4 et S5 du lot 6A.2 (§4.3) : montants, types `ACTION_CREDIT` et `RECONCILIATION_ADJUSTMENT`, clés `edge-credit`, `edge-adjust`, `edge-gap`, `edge-late` | **Retirées au lot 7.3** : le règlement ne bouge plus d'argent (§8) |
+| Anomalies `MIRROR_MISMATCH`, `FARE_NOT_FOUND` (§5) | **Supprimées** ; `ZONE_DEFAULTED` devient `SECTION_DEFAULTED` |
+| **Risque n° 13** du README (§16) : crédit en ligne retiré du compte miroir | **Disparaît** avec le crédit en ligne, retiré au lot 7.3 |
+| Lot **6B** (§8) | **Remplacé** par le lot 7.4 (§10) |
+| Question de la clé de crédit K3 dans le SAM du véhicule (§2.4, §10) | **Sans objet** : le véhicule ne crédite plus rien. Elle devient : **seul le guichet détient la clé d'écriture des contrats** (fichier 02) ; le SAM du véhicule n'écrit que le fichier 04 et le sceau |
+
+### 3.2 Dans l'ADR-006
+L'ADR-006 est déjà remplacé en grande partie par l'ADR-009. Dans ce qui en restait, l'ADR-010 remplace, au §5 :
+
+- la **clé de journal `fare:{terminal}:{eventId}`** comme garantie d'unicité d'un débit de règlement : il n'y a plus de débit ;
+- **`FinancialTransactionRunner` pour régler chaque événement** : le règlement d'un passage ne fait plus d'écriture financière. Le runner reste l'outil de toute écriture du journal des ventes (§6.2).
+
+Le contrat de lot (§2), le reste du §5 et le composant borne `Janus.Edge` (§6) restent valables.
+
+## 4. Ce qui reste valable
+
+Le modèle « la carte porte les droits, la borne décide seule » ne change pas. Restent, sans changement de principe :
+
+- **Authentification AES** de la carte par clés diversifiées, et **SAM** (logiciel en simulation, SAM AV3 plus tard) ; acceptation d'une carte authentifiée inconnue avec contrôle a posteriori (ADR-009 §3.4, `UNKNOWN_CARD_ACCEPTED`).
+- **Sceau (Transaction MAC) et compteur de transactions** calculés par la carte, vérifiés par le SAM central. Seules les données couvertes changent (§7.1).
+- **Anti-retour de 60 s** lu sur le dernier passage inscrit sur la carte (fichier 04), donc d'une borne à l'autre sans réseau, dans les deux sens (ADR-009 §3.2), avec la même limite connue face à la tolérance d'horloge de 2 min.
+- **Liste d'opposition** des cartes et des équipements, synchronisation toutes les 60 s, âge maximal des listes de 24 h et mode dégradé (ADR-009 §3.3).
+- **Contrat de lot** `POST /api/terminals/me/validation-batches` : `batchId` idempotent, `(TerminalId, EventId)` unique, `ValidationPayloadFingerprint`, empreinte de décision, limites de 500 événements et 256 Kio, limiteur par événement, rejeu et conflits (ADR-009 §4.1 et §4.3, D1, D3, D4, D6, D7).
+- **Règlement dans l'ordre des compteurs** du lot 6A.2 : tri par compteur de la carte, trou comblé après 7 jours (`CARD_COUNTER_GAP`), même compteur deux fois (`CARD_COUNTER_REWIND`, le premier retenu), passage en retard après un trou comblé, tâche périodique, table *append-only* `EdgeSettlements`, verrou `FOR NO KEY UPDATE`. Ces mécanismes sont conservés ; seuls les montants disparaissent (§8).
+- **Anomalies** sans lien avec l'argent : `CARD_MAC_INVALID`, `CLOCK_SKEW`, `STALE_EVENT`, `OPPOSED_AT_EVENT_TIME`, `LISTS_STALE`, `TERMINAL_SEQUENCE_GAP`, `UNKNOWN_CARD_ACCEPTED`, et la route `GET /api/edge-anomalies`.
+- **Enrôlement et révocation des équipements** (lot 5A), étendus aux guichets (§6.1).
+
+## 5. Nouvelle règle de validation en 6 étapes
+
+La règle reste une fonction pure de `Janus.Domain`, partagée par la borne et la plateforme ([ADR-001](ADR-001-monolithe-modulaire-et-domaine-pur.md)). Son entrée : l'**image de la carte** (environnement, profil, abonnements, derniers passages), le **contexte du passage** (heure, ligne, section de montée), les **listes signées** (oppositions) et les **paramètres** (calendrier des fériés, heure de fin de la journée de service, fuseau, anti-retour). Arrêt à la première condition remplie :
+
+| Étape | Condition | Résultat |
+|---|---|---|
+| 1 | Authentification de la carte impossible, ou SAM absent | Refus, carte non reconnue |
+| 2 | Carte ou équipement en liste d'opposition | Refus, carte en opposition |
+| 3 | Compteur de transactions de la carte inférieur au dernier compteur connu de la borne | Refus sans écriture ; anomalie `CARD_COUNTER_REWIND` |
+| 4 | Carte expirée (fichier 01). **Un profil expiré ne bloque pas la carte.** | Refus, carte expirée |
+| 5 | Passage déjà accepté depuis moins de 60 s, dans un sens ou dans l'autre | Refus, passage déjà validé |
+| 6 | Il existe un abonnement dont le **profil est valide**, dont la **période couvre** la journée de service du passage, dont le **périmètre couvre** la ligne et la section de montée, et dont la **variante couvre** ce jour (tous les jours, ou dimanche ou jour férié) | **Acceptation sans débit**, avec l'emplacement de l'abonnement utilisé. Sinon **refus**, avec le motif le plus précis : profil expiré, aucun abonnement en cours, hors périmètre, jour non couvert |
+
+- **Section de montée :** elle vient du GPS, sinon du pupitre conducteur. Si aucune n'est connue, la borne applique la section de départ de la ligne et marque le passage `SECTION_DEFAULTED` (comme `ZONE_DEFAULTED` aujourd'hui).
+- **Écriture carte :** un passage accepté inscrit un enregistrement dans le fichier 04 (heure, ligne, emplacement de l'abonnement) et fait avancer le compteur, sous sceau. Un refus n'écrit rien sur la carte.
+- La règle ne calcule plus aucun tarif : le prix est appliqué une seule fois, au guichet.
+
+## 6. Guichet, ventes et recettes
+
+### 6.1 Le guichet est un équipement enrôlé
+Le guichet s'enrôle comme une borne (lot 5A : jeton haché, expiration, révocation, opposition d'équipement), avec un type d'équipement distinct. Son SAM détient la clé d'écriture des contrats (fichier 02) et des profils (fichier 01) ; celui d'une borne ne la détient pas.
+
+### 6.2 Journal des ventes
+- Chaque vente (abonnement, abonnement à gratuité au prix 0, reconstitution après perte ou vol, frais de nouvelle carte, renouvellement de profil) produit une **ligne de vente** identifiée par le guichet et un **numéro de vente continu par guichet**. Elle porte la référence du justificatif pour un profil scolaire, universitaire ou à gratuité.
+- Une vente qui écrit sur la carte est aussi une **écriture carte** : elle porte le compteur et le sceau de cette écriture. Elle entre donc dans la **suite des compteurs** de la carte au règlement, comme un passage ; sans cela, chaque vente laisserait un faux trou.
+- Le contrat inscrit sur la carte porte la **référence de sa vente** (guichet et numéro de vente). Chaque passage remonté porte la référence de l'abonnement utilisé.
+- La plateforme tient un **journal des ventes** *append-only*, idempotent par `(guichet, numéro de vente)` : c'est la recette de la société. Il remplace le journal du porte-monnaie (`WalletLedgerEntries`) pour toute nouvelle écriture. Les montants restent en millimes entiers.
+- **Pas de répartition de recettes** entre opérateurs (§2.8).
+
+### 6.3 Guichet hors réseau
+- Le guichet vend sans réseau. Il écrit chaque vente dans un **journal local signé** par sa clé d'équipement, **avant** de rendre la carte, et l'envoie au retour du réseau (même principe que le journal de la borne : écrit avant le signal, file d'envoi, rejeu idempotent).
+- La plateforme contrôle la signature et la continuité des numéros de vente de chaque guichet. Un trou de numérotation lève une anomalie (`SALE_SEQUENCE_GAP`, à figer au lot 7.2).
+- Un contrat vu dans un passage remonté dont la vente n'est pas reçue **7 jours** après ce premier passage lève **`CONTRACT_WITHOUT_SALE`** : guichet perdu ou volé, vente non envoyée, ou carte falsifiée. Opposition proposée à l'administrateur, comme pour `UNKNOWN_CARD_ACCEPTED`.
+
+### 6.4 Perte et vol
+1. Le guichet ou l'administrateur met l'ancienne carte en opposition.
+2. Le guichet émet une nouvelle carte et y écrit les abonnements reconstitués (§2.7), à partir des ventes d'origine connues de la plateforme. Une vente d'origine pas encore reçue (guichet d'origine encore hors réseau) ne peut pas être reconstituée tant qu'elle n'est pas arrivée.
+3. Les frais de nouvelle carte sont enregistrés comme une vente.
+
+Les passages de l'ancienne carte acceptés avant que l'opposition atteigne les bornes sont mesurés par `OPPOSED_AT_EVENT_TIME`. Le risque résiduel se limite à des voyages gratuits pendant au plus 24 h, jamais à de l'argent.
+
+## 7. Contrats borne ↔ plateforme (adaptation de l'ADR-009 §4)
+
+### 7.1 Montée
+Le contrat de lot reste le même (§4). Le contenu d'un événement change au lot 7.0 :
+
+- **Supprimés :** `fareMillimes`, `fareGridVersion`, `walletBeforeMillimes`, `walletAfterMillimes`, `appliedActionNumber`.
+- `usage` ne prend plus que `CONTRACT` (passage accepté) ou `NONE` (refus).
+- `zoneId` et `zoneSource` deviennent `sectionId` et `sectionSource` (`GPS`, `DRIVER`, `LINE_DEFAULT`).
+- **Ajoutés :** la journée de service du passage, et la référence de vente de l'abonnement utilisé.
+- **Sceau :** il couvre l'heure, l'équipement, le compteur et le contenu inscrit sur la carte. Les soldes avant et après et le numéro de la dernière action sortent du sceau. La carte et le SAM étant encore simulés, ce changement ne touche aucune carte réelle.
+- L'empreinte de décision `EdgeDecisionFingerprint` change de contenu ; c'est une nouvelle version, figée par un nouveau test. `ValidationPayloadFingerprint` (`eventId`, `cardUid`, `occurredAt`, `eventType`) reste inchangée.
+
+Les ventes du guichet montent par un contrat de lot du même modèle, propre au guichet ; il est défini au lot 7.2.
+
+### 7.2 Descente
+Le paquet descendant signé (versionné, delta ou instantané, `ETag`, ECDSA P-256) porte :
+
+- `oppositions` : cartes et équipements ;
+- `lines` et `sections` : référentiel du réseau, avec date d'effet ;
+- `holidays` : calendrier des jours fériés de la société ;
+- `config` : heure de fin de la journée de service, fuseau, anti-retour, âge maximal des listes, tolérance d'horloge, version logicielle minimale ;
+- `issuedAt`, `expiresAt`.
+
+Il ne porte **ni solde, ni action, ni prix**. La règle « les bornes ne reçoivent jamais de soldes du serveur » devient sans objet : il n'y a plus de solde.
+
+## 8. Règlement des passages sans argent
+
+Le règlement du lot 6A.2 est conservé pour sa mécanique de compteurs. Au lot 7.3 :
+
+- un passage réglé **n'écrit plus rien dans le journal** : ni débit, ni crédit, ni ajustement. Il produit une ligne `EdgeSettlements` (et une ligne `Validations`, comme aujourd'hui) qui sert au **comptage de la fréquentation** et au contrôle de la carte ;
+- les ventes avec écriture carte entrent dans la même suite des compteurs (§6.2) ;
+- un trou comblé après 7 jours, un compteur en double et un passage en retard gardent leurs issues (`GAP_CLOSED`, `REWIND_NOT_POSTED`, `LATE_AFTER_GAP`) et leurs anomalies, **sans** écriture d'ajustement ;
+- le verrou de carte `FOR NO KEY UPDATE` reste, pour sérialiser les règlements d'une même carte.
+
+## 9. Impact sur le code existant
+
+| Zone | Changement | Lot |
+|---|---|---|
+| `Janus.Domain` | Modèle de titres (produits, profils, périmètre, variante, journée de service, calendrier) ; règle en 6 étapes ; `OfflineValidationPolicy`, `FareGrid` et la partie porte-monnaie de `CardImage` remplacés | 7.0 |
+| Carte et SAM simulés (`Janus.CardSecurity`, `Janus.Edge.Core`) | Application carte sans fichiers 03 et 05 ; contenu du sceau ; kit de conformité revu (les cas porte-monnaie et action, dont K12, sont retirés ou réécrits) | 7.0 |
+| Base de données | Nouvelles tables : référentiel (lignes, sections), catalogue et prix, calendrier, profils et justificatifs des porteurs, ventes ; toutes avec `OrganizationId` et clés étrangères composites | 7.1, 7.2 |
+| Routes du porte-monnaie | `POST /api/cards/{uid}/credits`, `PUT` de solde et `POST /api/validations` (débit en ligne) **retirés** | 7.3 |
+| Données du porte-monnaie | `Cards.BalanceMillimes`, `WalletLedgerEntries`, `FareTransactions` **conservés en lecture seule** pour l'historique : plus aucune nouvelle écriture, aucune suppression | 7.3 |
+| Types et clés de journal liés à l'argent | `ACTION_CREDIT`, `RECONCILIATION_ADJUSTMENT`, clés `edge-*` : plus écrits ; leurs formats restent figés par test tant que des lignes historiques existent | 7.3 |
+| Front Angular | Écrans de solde et de recharge remplacés par la vente au guichet, les profils et la fréquentation | 7.2, 7.3 |
+| Inchangé | Enrôlement des équipements, contrat de lot, idempotence `(TerminalId, EventId)`, `ValidationPayloadFingerprint`, journaux d'audit *append-only*, moindre privilège PostgreSQL | — |
+
+## 10. Découpage en lots
+
+| Lot | Contenu |
+|---|---|
+| **7.0** | **Domaine et simulation.** Modèle de titres, profils, périmètre, variante, journée de service et calendrier ; règle en 6 étapes ; carte virtuelle sans fichiers 03 et 05 ; nouveau contenu du sceau et des événements de lot ; kit de conformité revu |
+| **7.1** | **Référentiel de la plateforme.** Lignes et sections (premier réseau : bus régional de Kairouan), catalogue de produits et prix par profil, calendrier des fériés, fin d'année par profil, heure de fin de la journée de service, frais de nouvelle carte ; porteurs, profils et justificatifs |
+| **7.2** | **Guichet.** Enrôlement du guichet, vente et écriture du contrat sur la carte, journal local signé, envoi différé, journal des ventes, `CONTRACT_WITHOUT_SALE` ; perte et vol (opposition, reconstitution au prorata, frais) |
+| **7.3** | **Retrait du porte-monnaie.** Règlement des passages sans argent (§8), retrait des routes du porte-monnaie, données existantes en lecture seule, mise à jour du front ; le risque n° 13 du README disparaît |
+| **7.4** | **Paquets descendants signés** (remplace le 6B). Oppositions, référentiel des lignes et sections, calendrier des fériés, paramètres |
+
+Les lots **6C** (`Janus.Edge` : service Linux, journal SQLite, file d'envoi, reprise), **6D** (bout en bout avec coupures) et **6E** (matériel réel et même kit de conformité) restent prévus après le 7.4, adaptés au nouveau modèle.
+
+## 11. Alternatives écartées
+
+- **Garder le porte-monnaie de l'ADR-009 :** contredit la confirmation de l'encadrant.
+- **Titres à unités** (carnets de N voyages) : réintroduisent un décompte sur la carte et la question de sa recharge ; les occasionnels restent au ticket papier.
+- **Post-paiement** (facturation des voyages après coup) : demande un compte client, une facturation et un recouvrement, hors périmètre.
+- **Vente en ligne avec inscription au prochain passage** (actions de l'ADR-009) : réintroduit les actions en attente, le fichier 05 et la clé d'écriture dans le véhicule, pour un gain faible sur un réseau régional où la vente se fait au guichet.
+- **Journée calendaire (minuit)** : coupe un abonnement ou une variante « dimanche » au milieu d'un service de nuit ; écartée au profit d'une journée de service finissant à 3 h.
+- **Prix au prorata pour un abonnement tronqué par la fin du profil :** plus juste, mais complique le catalogue pour un cas rare ; plein tarif avec date de fin réelle affichée pour la v1.
+- **Plateforme commune à plusieurs sociétés avec répartition des recettes :** non demandée ; un déploiement par société suffit.
+
+## 12. Conséquences
+
+- **Positives :**
+  - plus aucun argent sur la carte : une carte perdue, volée ou clonée ne fait perdre que des voyages, jamais de la valeur ;
+  - le compte miroir, ses ajustements et le risque n° 13 disparaissent ;
+  - la borne ne calcule plus de tarif, la règle tient en 6 étapes ;
+  - la carte n'est écrite qu'à deux endroits : au guichet (contrats, profil) et à la borne (passages) ;
+  - la mécanique de compteurs du 6A.2 est réutilisée telle quelle.
+- **Négatives :**
+  - une part importante du code des lots 3 à 6A (porte-monnaie, recharge, débit en ligne, montants du règlement) est retirée ;
+  - le guichet hors réseau devient un point de confiance : ses ventes ne sont connues qu'à son retour, d'où le journal signé et `CONTRACT_WITHOUT_SALE` ;
+  - la plateforme ne connaît plus de recette par voyage, seulement des ventes et une fréquentation.
+- **Décisions encore ouvertes :**
+  - format du journal local signé du guichet et du lot de ventes (lot 7.2) ;
+  - délai maximal entre le jour de la vente et le début choisi d'un abonnement (lot 7.2) ;
+  - documentation complète de la DESFire EV3 (accord de confidentialité NXP), toujours à demander au fournisseur.
+- **Documentation à mettre à jour lors de l'implémentation :**
+  - README : contrats, tableau des risques avec le n° 13, feuille de route ;
+  - [REGLES_METIER](../REGLES_METIER.md) : soldes, anti-retour, porte-monnaie, règlement ;
+  - [ARCHITECTURE](../ARCHITECTURE.md) : flux de validation et de vente.
