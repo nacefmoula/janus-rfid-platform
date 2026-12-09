@@ -67,7 +67,62 @@ public static class DemoNetworkSeeder
         }
     }
 
-    /// <summary>Code fictif de la section n (S01, S02…).</summary>
+    /// <summary>Source officielle des jours fériés fixes (inscrite comme motif de chaque ajout).</summary>
+    public const string FixedHolidaysSource = "Jour férié fixe officiel (décret présidentiel n° 2021-223 du 7 décembre 2021)";
+
+    /// <summary>
+    /// Jours fériés fixes officiels de Tunisie (décret présidentiel n° 2021-223 du 7 décembre 2021) : depuis ce décret, la
+    /// fête de la Révolution est le 17 décembre et le 14 janvier n'est plus férié. Les fêtes religieuses, dont la date suit
+    /// le calendrier lunaire, ne sont pas chargées : la société les ajoute chaque année.
+    /// </summary>
+    public static IReadOnlyList<(int Month, int Day, string Name)> FixedHolidays { get; } =
+    [
+        (1, 1, "Jour de l'An"),
+        (3, 20, "Fête de l'Indépendance"),
+        (4, 9, "Fête des Martyrs"),
+        (5, 1, "Fête du Travail"),
+        (7, 25, "Fête de la République"),
+        (8, 13, "Fête de la Femme"),
+        (10, 15, "Fête de l'Évacuation"),
+        (12, 17, "Fête de la Révolution")
+    ];
+
+    /// <summary>
+    /// Charge les jours fériés fixes de l'année en cours et de l'année suivante, à partir de la journée en cours, si
+    /// l'organisation de démonstration n'a encore aucun événement de calendrier. Pas de répétition automatique : les
+    /// années suivantes s'ajoutent par l'API.
+    /// </summary>
+    public static async Task SeedDemoHolidaysIfEmptyAsync(JanusDbContext db, DateOnly serviceDay, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var organizationId = OrganizationDefaults.DemoOrganizationId;
+        if (await db.PublicHolidayEvents.AnyAsync(e => e.OrganizationId == organizationId))
+            return;
+
+        foreach (var day in FixedHolidayDays(serviceDay))
+        {
+            db.PublicHolidayEvents.Add(new PublicHolidayEvent
+            {
+                OrganizationId = organizationId,
+                Day = day.Day,
+                Action = HolidayActions.Added,
+                Name = day.Name,
+                Reason = FixedHolidaysSource,
+                CreatedBy = SeedActor,
+                CreatedAt = now
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Jours fériés fixes de l'année de <paramref name="serviceDay"/> et de la suivante, à partir de cette journée.</summary>
+    public static IReadOnlyList<(DateOnly Day, string Name)> FixedHolidayDays(DateOnly serviceDay) =>
+        [.. new[] { serviceDay.Year, serviceDay.Year + 1 }
+            .SelectMany(year => FixedHolidays.Select(h => (Day: new DateOnly(year, h.Month, h.Day), h.Name)))
+            .Where(h => h.Day >= serviceDay)
+            .OrderBy(h => h.Day)];
+
+
     public static string SectionCode(int position) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"S{position:00}");
 
     /// <summary>Lit et contrôle les lignes du fichier de démonstration.</summary>

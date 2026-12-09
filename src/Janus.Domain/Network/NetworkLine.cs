@@ -39,7 +39,7 @@ public static class LineStatuses
 /// Version d'une ligne : nom, statut et liste ordonnée des sections, en vigueur à partir d'une journée de service.
 /// Une version n'est jamais modifiée ; une correction est une nouvelle version (ADR-010 §10.1, lot 7.1a).
 /// </summary>
-public sealed class NetworkLineVersion
+public sealed class NetworkLineVersion : IDatedVersion
 {
     /// <summary>Identifiant technique.</summary>
     public int Id { get; set; }

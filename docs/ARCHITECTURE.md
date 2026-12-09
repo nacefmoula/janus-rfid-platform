@@ -64,7 +64,8 @@ src/
 │   ├── Terminals/           # Terminal, TerminalToken, TerminalAccessPolicy, TerminalTokenLifetime, audit
 │   ├── Subscriptions/       # Abonnements (ADR-010, lot 7.0a, branché au 7.0b) : ServiceDayClock, HolidayCalendar, contrats, profils, SubscriptionValidationPolicy (6 étapes)
 │   ├── Offline/             # CardLayout (capacités de la carte), CardCounterPolicy (compteur qui recule) ; règle porte-monnaie retirée au lot 7.0b
-│   ├── Network/             # Référentiel du réseau (lot 7.1a) : NetworkCodes, LineVersionRules (version en vigueur, section par défaut), HolidaySchedule (journal des fériés), ReferentialChangeWindow
+│   ├── Network/             # Référentiel du réseau (lot 7.1a) : NetworkCodes, LineVersionRules (version en vigueur, section par défaut), HolidaySchedule (journal des fériés), ReferentialChangeWindow, VersionSchedule
+│   ├── Catalog/             # Catalogue (lot 7.1b) : ProfileRules et ProfileEndRule (fin d'un profil), ProductRules (périmètre), PriceGridRules (prix et frais)
 │   ├── EdgeSync/            # Réception des lots (6A.1, contrat v2 au 7.0b) : EdgePassageRules, EdgeDecisionFingerprint v2 ; règlement sans argent : EdgeSettlementPlanner, entités
 │   └── JanusSchemaLimits.cs # Longueurs maximales partagées entre persistance et validation d'entrée
 ├── Janus.Api/
@@ -74,7 +75,7 @@ src/
 │   ├── Security/            # Auth des jetons, politiques, limitation de débit, provisionneur PostgreSQL
 │   ├── Configuration/       # Lecture bornée de la configuration, validation fail-fast au démarrage
 │   ├── Observability/       # JanusMetrics, export Prometheus authentifié
-│   └── Migrations/          # 12 migrations EF Core
+│   └── Migrations/          # 13 migrations EF Core
 ├── Janus.CardSecurity/      # Cryptographie de carte partagée : AES-CMAC (RFC 4493), diversification AN10922, clés et sceau JANUS
 ├── Janus.Edge.Core/         # Borne (lots 6.0b-6.0c) : ports matériels, PassageProcessor, carte DESFire virtuelle, SAM logiciel
 │   ├── Hardware/            # ICardReader, ISecureModule, IPassengerSignal, IEventJournal
@@ -141,6 +142,14 @@ erDiagram
     NetworkLines ||--o{ NetworkLineVersions : "(LineId, OrganizationId) FK composite"
     NetworkLineVersions ||--o{ NetworkSections : "(LineVersionId, OrganizationId) FK composite"
     Organizations ||--o{ PublicHolidayEvents : "OrganizationId"
+    Organizations ||--o{ Profiles : "OrganizationId"
+    Profiles ||--o{ ProfileVersions : "(ProfileId, OrganizationId) FK composite"
+    Organizations ||--o{ Products : "OrganizationId"
+    Products ||--o{ ProductSections : "(ProductId, OrganizationId) FK composite"
+    Organizations ||--o{ PriceGrids : "OrganizationId"
+    PriceGrids ||--o{ PriceGridEntries : "(PriceGridId, OrganizationId) FK composite"
+    Products ||--o{ PriceGridEntries : "(ProductId, OrganizationId) FK composite"
+    Profiles ||--o{ PriceGridEntries : "(ProfileId, OrganizationId) FK composite"
 ```
 
 | Table | Rôle | Garanties en base |
@@ -160,6 +169,12 @@ erDiagram
 | `NetworkLineVersions` | Version datée d'une ligne : nom, statut, journée d'effet | Append-only (triggers), unique `(LineId, Version)`, statut fermé, FK composite vers la ligne |
 | `NetworkSections` | Sections ordonnées d'une version (la première est la section par défaut) | Append-only (triggers), position et code uniques dans la version, FK composite vers la version |
 | `PublicHolidayEvents` | Journal des jours fériés (ajout, retrait, déplacement) | Append-only (triggers), action fermée, `MovedFrom` seulement sur un ajout |
+| `Profiles` | Identité d'un profil (lot 7.1b) : code et nature immuables | Append-only (triggers), code unique par organisation, nature fermée |
+| `ProfileVersions` | Version datée d'un profil : nom, statut, fin d'année | Append-only (triggers), unique `(ProfileId, Version)`, fin d'année complète et valide chaque année, FK composite |
+| `Products` | Produit vendu : durée, variante, tout le réseau ou non | Append-only (triggers), code unique par organisation, durée et variante fermées |
+| `ProductSections` | Sections couvertes par un produit (ligne et section par leur code) | Append-only (triggers), unique `(ProductId, LineCode, SectionCode)`, FK composite |
+| `PriceGrids` | Grille de prix versionnée et frais de nouvelle carte | Append-only (triggers), unique `(OrganizationId, Version)`, frais de 0 à 1 000 000 millimes |
+| `PriceGridEntries` | Prix d'un couple produit et profil dans une grille | Append-only (triggers), unique `(PriceGridId, ProductId, ProfileId)`, prix de 0 à 1 000 000 millimes, FK composites |
 
 **Décisions de modélisation**
 
@@ -168,6 +183,7 @@ erDiagram
 - **Statuts stockés en entier** avec `CHECK` pour les tables récentes (`Terminals`, `Organizations`).
 - **`Validations.ReceivedAt`** (horloge serveur) est la référence de l'anti-passback ; `OccurredAt` (déclaré par la borne) est informatif.
 - **Référentiel versionné, jamais réécrit (lot 7.1a).** Une modification d'une ligne est une nouvelle version, qui prend effet au plus tôt à la journée de service suivante ; le calendrier des fériés est le résultat d'un journal. Raison : les journées déjà commencées restent jugées avec le référentiel qui était en vigueur, et l'historique sert de base au paquet descendant signé du lot 7.4. Les publications d'une organisation sont sérialisées par un verrou consultatif transactionnel `(20261209, OrganizationId)` ; une version de base (`baseVersion`) refuse les publications faites sur un état dépassé (`409 stale_version`).
+- **Catalogue versionné, prix jamais rétroactifs (lot 7.1b).** Profils et grilles de prix suivent la même règle (version datée, au plus tôt le lendemain, même verrou consultatif) ; un produit ne change jamais. Le périmètre d'un produit cite lignes et sections **par leur code** et est vérifié contre la dernière version publiée de chaque ligne : une section retirée plus tard n'invalide aucun produit ni aucun abonnement vendu. Le plafond de 1 000 TND d'un prix est un contrôle contre la faute de frappe, doublé d'une contrainte `CHECK`.
 
 ## 7. Cycle de vie du schéma et des droits
 
@@ -177,7 +193,7 @@ erDiagram
 
 Détails et raisons : [ADR-004](adr/ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md).
 
-**Les huit migrations** : `InitialCreate`, `AddFareTransactionsAndBalance`, `AddCardAuditLogs`, `AddAntiPassbackIndexOnValidations`, `AddCheckConstraintBalanceNonNegative`, `AddCardAuditLogsProtectionTrigger`, `AddWalletLedger` (reprise des soldes en `OPENING_BALANCE`), `AddOrganizationsAndTerminals` (organisation de reprise, `OrganizationId` partout sans `UPDATE`, FK composites, triggers).
+**Les 13 migrations** : `InitialCreate`, `AddFareTransactionsAndBalance`, `AddCardAuditLogs`, `AddAntiPassbackIndexOnValidations`, `AddCheckConstraintBalanceNonNegative`, `AddCardAuditLogsProtectionTrigger`, `AddWalletLedger` (reprise des soldes en `OPENING_BALANCE`), `AddOrganizationsAndTerminals` (organisation de reprise, `OrganizationId` partout sans `UPDATE`, FK composites, triggers), `AddEdgeBatchReception` (lot 6A.1), `AddEdgeSettlement` (lot 6A.2), `EdgePassagesContractV2` (lot 7.0b, historique v1 conservé), `AddNetworkReferential` (lot 7.1a) et `AddCatalogAndPrices` (lot 7.1b). Détail de chacune : README §7.3.
 
 ## 8. Flux principaux
 
@@ -265,9 +281,9 @@ Les index uniques de `EdgeSettlements` (passage, compteur, trou) servent de seco
 
 `POST /api/cards/{uid}/credits` : crédit delta idempotent par `operationId`, écrit carte + ledger + audit dans une transaction ([ADR-003](adr/ADR-003-journal-comptable-append-only.md)).
 
-### 8.3 Publication du référentiel (lot 7.1a)
+### 8.3 Publication du référentiel et du catalogue (lots 7.1a et 7.1b)
 
-`POST /api/organizations/{code}/lines` (puis `…/lines/{lineCode}/versions`) et `POST /api/organizations/{code}/holidays` (puis `…/{day}/move` et `…/{day}/removal`), administrateur seul : validation par `LineVersionRules` ou `HolidaySchedule` dans `Janus.Domain` (journée en cours donnée par `ServiceDayClock`), puis transaction courte (`ReferentialTransaction`) qui prend le verrou consultatif de l'organisation, relit l'état (dernière version, calendrier courant), refuse ou insère, et valide. Les bornes ne lisent pas encore ce référentiel : il descendra dans le paquet signé du lot 7.4.
+`POST /api/organizations/{code}/lines` (puis `…/lines/{lineCode}/versions`), `POST /api/organizations/{code}/holidays` (puis `…/{day}/move` et `…/{day}/removal`), et depuis le lot 7.1b `…/profiles`, `…/products` et `…/price-grids`, administrateur seul : validation par `LineVersionRules`, `HolidaySchedule`, `ProfileRules`, `ProductRules` ou `PriceGridRules` dans `Janus.Domain` (journée en cours donnée par `ServiceDayClock`), puis transaction courte (`ReferentialTransaction`) qui prend le verrou consultatif de l'organisation, relit l'état (dernière version, calendrier courant), refuse ou insère, et valide. Les bornes ne lisent pas encore ce référentiel : il descendra dans le paquet signé du lot 7.4.
 
 ### 8.4 Enrôlement et révocation d'une borne
 

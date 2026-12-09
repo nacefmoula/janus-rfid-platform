@@ -1,4 +1,5 @@
 using Janus.Api.Features.Cards;
+using Janus.Api.Features.Catalog;
 using Janus.Api.Features.Dashboard;
 using Janus.Api.Features.EdgeSync;
 using Janus.Api.Features.Health;
@@ -29,6 +30,9 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapEdgeAnomalyEndpoints();
         endpoints.MapNetworkEndpoints();
         endpoints.MapHolidayEndpoints();
+        endpoints.MapProfileEndpoints();
+        endpoints.MapProductEndpoints();
+        endpoints.MapPriceGridEndpoints();
         return endpoints;
     }
 }

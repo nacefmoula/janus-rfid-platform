@@ -100,7 +100,7 @@ internal static class ReferentialTransaction
     public static bool TryParseDay(string? text, out DateOnly day) =>
         DateOnly.TryParseExact(text?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
 
-    /// <summary>Réponse HTTP d'un refus du domaine : 409 pour un conflit d'état, 404 pour une absence, 400 sinon.</summary>
+    /// <summary>Réponse HTTP d'un refus du domaine : 409 pour un conflit d'état, 404 pour la ressource de la route absente, 400 sinon (y compris une référence inconnue dans le corps).</summary>
     public static IResult Refused(NetworkRefusal refusal, object? extra = null)
     {
         var body = extra is null
@@ -108,7 +108,7 @@ internal static class ReferentialTransaction
             : new { error = refusal.Code, message = refusal.Message, detail = extra };
         return refusal.Code switch
         {
-            LineVersionRules.StaleVersion or "holiday_exists" or "line_code_taken" => Results.Conflict(body),
+            LineVersionRules.StaleVersion or "holiday_exists" or "line_code_taken" or "profile_code_taken" or "product_code_taken" => Results.Conflict(body),
             "holiday_not_found" or "line_not_found" => Results.NotFound(body),
             _ => Results.BadRequest(body)
         };

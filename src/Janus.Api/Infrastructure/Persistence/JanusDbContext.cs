@@ -1,4 +1,5 @@
 using Janus.Domain.Cards;
+using Janus.Domain.Catalog;
 using Janus.Domain.EdgeSync;
 using Janus.Domain.Network;
 using Janus.Domain.Organizations;
@@ -44,6 +45,18 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<NetworkSection> NetworkSections => Set<NetworkSection>();
     /// <summary>Journal des jours fériés (lot 7.1a, ajout seul).</summary>
     public DbSet<PublicHolidayEvent> PublicHolidayEvents => Set<PublicHolidayEvent>();
+    /// <summary>Profils (lot 7.1b, ajout seul).</summary>
+    public DbSet<Profile> Profiles => Set<Profile>();
+    /// <summary>Versions datées des profils (lot 7.1b, ajout seul).</summary>
+    public DbSet<ProfileVersion> ProfileVersions => Set<ProfileVersion>();
+    /// <summary>Produits vendus (lot 7.1b, ajout seul).</summary>
+    public DbSet<Product> Products => Set<Product>();
+    /// <summary>Sections couvertes par les produits (lot 7.1b, ajout seul).</summary>
+    public DbSet<ProductSection> ProductSections => Set<ProductSection>();
+    /// <summary>Grilles de prix versionnées (lot 7.1b, ajout seul).</summary>
+    public DbSet<PriceGrid> PriceGrids => Set<PriceGrid>();
+    /// <summary>Prix des grilles (lot 7.1b, ajout seul).</summary>
+    public DbSet<PriceGridEntry> PriceGridEntries => Set<PriceGridEntry>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

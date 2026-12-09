@@ -290,6 +290,26 @@ Chaque organisation tient son référentiel par l'API d'administration ; les bor
 
 **Données de démonstration.** En `Development`, `DEMO-TRANSIT` reçoit 5 lignes réelles du réseau de bus de Kairouan exploité par la SORETRAK (3, 264, 316, 320 et 360), avec leurs arrêts réels dans l'ordre (source : pages publiques Moovit). Les sections (une par arrêt, codes `S01`, `S02`…) et les tarifs du fichier [`docs/data/lignes-demo-soretrak.json`](data/lignes-demo-soretrak.json) sont **fictifs**. Le GTFS officiel de la SORETRAK, publié sur catalog.data.gov.tn, est la source à intégrer plus tard.
 
+### 8.8 Catalogue : profils, produits et grilles de prix (lot 7.1b)
+
+Chaque organisation tient son catalogue par l'API d'administration, selon le même principe que le référentiel du réseau : versions datées, au plus tôt le lendemain, jamais de réécriture. La vente au guichet qui l'utilise arrive au lot 7.2.
+
+| Règle | Détail |
+|---|---|
+| Profil | Un code et une nature qui ne changent jamais : `CIVIL`, `SCHOOL` (scolaire), `UNIVERSITY` (universitaire) ou `FREE` (gratuité). Le nom, le statut et la fin d'année changent par versions datées. |
+| Fin d'année | Jour et mois (`MM-dd`) réglés par la société pour chaque profil scolaire ou universitaire, par exemple `06-30`. Le 29 février est refusé : la date doit exister chaque année. |
+| Fin d'un profil scolaire ou universitaire | La **première fin d'année strictement après le jour d'attribution**. Exemples avec une fin d'année au 30 juin : attribution le 29 juin, fin le 30 juin ; attribution le 30 juin, fin le 30 juin **de l'année suivante**. |
+| Fin d'une gratuité | La fin du justificatif, au plus la veille du premier anniversaire de l'attribution (un an). Attribution un 29 février : anniversaire le 1er mars, fin au plus tard le 28 février suivant. |
+| Profil civil | Sans fin. |
+| Produit | Une durée (7, 30, 182 ou 365 journées de service), une variante (tous les jours, ou dimanches et jours fériés) et un périmètre (tout le réseau, ou des sections de lignes). Un produit ne change jamais : pour une autre offre, on crée un autre produit. Un code n'est jamais réutilisé. |
+| Périmètre | Les lignes et sections citées doivent exister dans la **dernière version publiée** de chaque ligne, et cette ligne doit être active. Une ligne citée sans section couvre toutes ses sections. Une section retirée plus tard n'invalide aucun produit ni abonnement vendu. |
+| Grille de prix | Un prix pour chaque couple produit et profil vendu, et les frais de nouvelle carte, publiés ensemble en une version. Un couple absent de la grille en vigueur n'est pas vendu. |
+| Prix | En millimes, de 0 à 1 000 000 (1 000 TND, plafond de contrôle contre la faute de frappe). Un profil à gratuité est toujours à 0. Le profil doit être actif à la date d'effet de la grille. |
+| Pas de rétroactivité | Une grille prend effet au plus tôt le lendemain : un prix ne change jamais sur une journée commencée. La grille en vigueur le jour J est la dernière publiée parmi celles déjà entrées en vigueur. |
+| Publications concurrentes | Comme pour le réseau : `baseVersion` (0 pour la première grille), sinon `stale_version`. |
+
+**Données de démonstration.** En `Development`, `DEMO-TRANSIT` reçoit un catalogue **entièrement fictif** (profils, produits, prix et frais de carte) et les jours fériés fixes officiels de Tunisie de l'année en cours et de la suivante : 1er janvier, 20 mars, 9 avril, 1er mai, 25 juillet, 13 août, 15 octobre et 17 décembre (décret présidentiel n° 2021-223 du 7 décembre 2021 ; le 14 janvier n'est plus férié). Les fêtes religieuses, à date lunaire, sont ajoutées chaque année par l'administrateur.
+
 ## 9. Hors périmètre actuel
 
 - Produits et titres (carnet de 10 trajets), tarifs par ligne, zone ou heure.
