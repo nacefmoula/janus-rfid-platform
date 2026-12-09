@@ -75,59 +75,67 @@ public class CardSealsV2Tests
         Assert.True(JanusCardSeals.VerifyTransactionSealV2(Keys.MacMasterKey(), Uid, Passage, PassageSeal(Passage)));
     }
 
-    public static TheoryData<SealedEnvironment> TamperedEnvironments() =>
-    [
-        Environment with { CardLastServiceDay = new DateOnly(2031, 12, 31) },
-        Environment with { ProfileCode = "CIVIL" },
-        Environment with { ProfileLastServiceDay = new DateOnly(2028, 6, 30) },
-        Environment with { ProfileLastServiceDay = null },
-    ];
+    // Cas désignés par un nom (type sérialisable, xUnit1044) : chaque cas reste visible dans l'explorateur de tests.
+
+    private static readonly Dictionary<string, SealedEnvironment> TamperedEnvironmentCases = new(StringComparer.Ordinal)
+    {
+        ["card-end-extended"] = Environment with { CardLastServiceDay = new DateOnly(2031, 12, 31) },
+        ["profile-changed"] = Environment with { ProfileCode = "CIVIL" },
+        ["profile-end-extended"] = Environment with { ProfileLastServiceDay = new DateOnly(2028, 6, 30) },
+        ["profile-end-removed"] = Environment with { ProfileLastServiceDay = null },
+    };
+
+    private static readonly Dictionary<string, SealedContract> TamperedContractCases = new(StringComparer.Ordinal)
+    {
+        ["slot"] = Contract with { Index = 2 },
+        ["product"] = Contract with { ProductCode = "YEAR-LINES" },
+        ["first-day"] = Contract with { FirstServiceDay = new DateOnly(2027, 1, 9) },
+        ["last-day"] = Contract with { LastServiceDay = new DateOnly(2027, 3, 8) },
+        ["whole-network"] = Contract with { WholeNetwork = true, Lines = [] },
+        ["section-added"] = Contract with { Lines = [new SealedLine("L1", ["S1", "S2", "S3"]), new SealedLine("L4", ["S7"])] },
+        ["line-changed"] = Contract with { Lines = [new SealedLine("L1", ["S1", "S2"]), new SealedLine("L5", ["S7"])] },
+        ["variant"] = Contract with { VariantCode = 1 },
+        ["sale-equipment"] = Contract with { SaleEquipmentId = "GUICHET-02" },
+        ["sale-number"] = Contract with { SaleNumber = 42 },
+    };
+
+    private static readonly Dictionary<string, SealedPassage> TamperedPassageCases = new(StringComparer.Ordinal)
+    {
+        ["occurred-at"] = Passage with { OccurredAt = Passage.OccurredAt.AddMilliseconds(1) },
+        ["equipment"] = Passage with { EquipmentId = "BUS-002" },
+        ["counter"] = Passage with { TransactionCounter = 6 },
+        ["contract-slot"] = Passage with { ContractIndex = 0 },
+        ["sale-equipment"] = Passage with { SaleEquipmentId = "GUICHET-02" },
+        ["sale-number"] = Passage with { SaleNumber = 40 },
+        ["line"] = Passage with { LineId = "L4" },
+        ["section"] = Passage with { SectionId = "S1" },
+    };
+
+    public static TheoryData<string> TamperedEnvironments() => [.. TamperedEnvironmentCases.Keys];
+
+    public static TheoryData<string> TamperedContracts() => [.. TamperedContractCases.Keys];
+
+    public static TheoryData<string> TamperedPassages() => [.. TamperedPassageCases.Keys];
 
     [Theory]
     [MemberData(nameof(TamperedEnvironments))]
-    public void Verify_RejectsAProfileOrCardEndModifiedWithoutTheKey(SealedEnvironment tampered)
+    public void Verify_RejectsAProfileOrCardEndModifiedWithoutTheKey(string tamperedCase)
     {
-        Assert.False(JanusCardSeals.VerifyEnvironmentSeal(Keys.DataSealMasterKey(), Uid, tampered, EnvironmentSeal(Environment)));
+        Assert.False(JanusCardSeals.VerifyEnvironmentSeal(Keys.DataSealMasterKey(), Uid, TamperedEnvironmentCases[tamperedCase], EnvironmentSeal(Environment)));
     }
-
-    public static TheoryData<SealedContract> TamperedContracts() =>
-    [
-        Contract with { Index = 2 },
-        Contract with { ProductCode = "YEAR-LINES" },
-        Contract with { FirstServiceDay = new DateOnly(2027, 1, 9) },
-        Contract with { LastServiceDay = new DateOnly(2027, 3, 8) },
-        Contract with { WholeNetwork = true, Lines = [] },
-        Contract with { Lines = [new SealedLine("L1", ["S1", "S2", "S3"]), new SealedLine("L4", ["S7"])] },
-        Contract with { Lines = [new SealedLine("L1", ["S1", "S2"]), new SealedLine("L5", ["S7"])] },
-        Contract with { VariantCode = 1 },
-        Contract with { SaleEquipmentId = "GUICHET-02" },
-        Contract with { SaleNumber = 42 },
-    ];
 
     [Theory]
     [MemberData(nameof(TamperedContracts))]
-    public void Verify_RejectsAContractModifiedWithoutTheKey(SealedContract tampered)
+    public void Verify_RejectsAContractModifiedWithoutTheKey(string tamperedCase)
     {
-        Assert.False(JanusCardSeals.VerifyContractSeal(Keys.DataSealMasterKey(), Uid, tampered, ContractSeal(Contract)));
+        Assert.False(JanusCardSeals.VerifyContractSeal(Keys.DataSealMasterKey(), Uid, TamperedContractCases[tamperedCase], ContractSeal(Contract)));
     }
-
-    public static TheoryData<SealedPassage> TamperedPassages() =>
-    [
-        Passage with { OccurredAt = Passage.OccurredAt.AddMilliseconds(1) },
-        Passage with { EquipmentId = "BUS-002" },
-        Passage with { TransactionCounter = 6 },
-        Passage with { ContractIndex = 0 },
-        Passage with { SaleEquipmentId = "GUICHET-02" },
-        Passage with { SaleNumber = 40 },
-        Passage with { LineId = "L4" },
-        Passage with { SectionId = "S1" },
-    ];
 
     [Theory]
     [MemberData(nameof(TamperedPassages))]
-    public void Verify_RejectsAPassageReportWithAChangedField(SealedPassage tampered)
+    public void Verify_RejectsAPassageReportWithAChangedField(string tamperedCase)
     {
-        Assert.False(JanusCardSeals.VerifyTransactionSealV2(Keys.MacMasterKey(), Uid, tampered, PassageSeal(Passage)));
+        Assert.False(JanusCardSeals.VerifyTransactionSealV2(Keys.MacMasterKey(), Uid, TamperedPassageCases[tamperedCase], PassageSeal(Passage)));
     }
 
     [Fact]
