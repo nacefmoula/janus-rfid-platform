@@ -14,6 +14,8 @@ RUN dotnet restore src/Janus.Api/Janus.Api.csproj
 COPY src/Janus.Domain/ src/Janus.Domain/
 COPY src/Janus.CardSecurity/ src/Janus.CardSecurity/
 COPY src/Janus.Api/ src/Janus.Api/
+# Lot 7.1a : réseau de démonstration embarqué dans l'assemblage (chargé en Development uniquement).
+COPY docs/data/lignes-demo-soretrak.json docs/data/
 RUN dotnet publish src/Janus.Api/Janus.Api.csproj -c Release -o /out --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime

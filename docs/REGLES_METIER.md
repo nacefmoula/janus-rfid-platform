@@ -271,6 +271,25 @@ Le règlement suit la suite des compteurs de chaque carte (décisions S1 à S10 
 
 La borne décide avec la règle en 6 étapes de l'ADR-010 §5 (`Janus.Domain/Subscriptions/SubscriptionValidationPolicy`, lot 7.0a), branchée au lot 7.0b : 1. authentification de la carte et sceaux de données (`CARD_NOT_AUTHENTICATED`, `SAM_UNAVAILABLE`, `CARD_DATA_INVALID`) ; 2. opposition de la carte ou de l'équipement ; 3. compteur qui recule (`CARD_COUNTER_REWIND`) ; 4. carte expirée ; 5. anti-retour de 60 s lu sur la carte ; 6. abonnement valable pour la journée de service, la ligne et la section (sinon le motif le plus précis : `NO_SUBSCRIPTION`, `PROFILE_EXPIRED`, `SUBSCRIPTION_NOT_IN_PERIOD`, `OUTSIDE_PERIMETER`, `DAY_NOT_COVERED`). Un passage accepté inscrit sur la carte un enregistrement de passage (heure, ligne, section, emplacement du contrat ; les 3 derniers sont gardés) et avance le compteur ; le sceau de transaction v2 couvre l'UID, le compteur, l'heure, l'équipement, le contrat utilisé, la ligne et la section. Aucun montant n'est lu ni écrit.
 
+### 8.7 Référentiel du réseau : lignes, sections et jours fériés (lot 7.1a)
+
+Chaque organisation tient son référentiel par l'API d'administration ; les bornes le recevront dans le paquet signé du lot 7.4.
+
+| Règle | Détail |
+|---|---|
+| Codes | Une ligne et une section ont un code de 1 à 16 caractères (`A-Z`, `0-9`, `-`, commençant par une lettre ou un chiffre), par exemple `264` ou `S01`. Un code de ligne est unique dans l'organisation et n'est jamais donné à une autre ligne ; un code de section est unique dans sa ligne. |
+| Versions | Une ligne change par une nouvelle version complète (nom, statut, liste ordonnée des sections), jamais par une modification. La version porte un motif et l'acteur authentifié. |
+| Prise d'effet | Une version prend effet au plus tôt à la journée de service suivante : la journée en cours et les journées passées ne changent jamais. |
+| Version en vigueur | Le jour J, c'est la dernière publiée parmi les versions déjà entrées en vigueur. Une publication remplace donc une version future planifiée avant elle. |
+| Publications concurrentes | Le client envoie la dernière version qu'il connaît (`baseVersion`) ; si une autre version a été publiée depuis, la sienne est refusée (`stale_version`). |
+| Section par défaut | La première section de la ligne : celle que la borne applique quand elle ne connaît pas la section (`SECTION_DEFAULTED`). |
+| Retrait d'une section | Il n'invalide aucun abonnement déjà vendu : le contrat garde le code ; aucune borne ne le verra plus sur la ligne. |
+| Ligne désactivée | Une version au statut `INACTIVE`, sans section. |
+| Jours fériés | Tenus en journal (ajout, retrait, déplacement) avec un nom et un motif. Les fêtes religieuses tunisiennes suivent le calendrier lunaire et ne sont confirmées que quelques jours avant : un jour férié futur peut être ajouté, déplacé ou retiré **jusqu'à la veille**. Le jour même, il ne change plus. |
+| Organisation suspendue | Son référentiel ne peut plus changer. |
+
+**Données de démonstration.** En `Development`, `DEMO-TRANSIT` reçoit 5 lignes réelles du réseau de bus de Kairouan exploité par la SORETRAK (3, 264, 316, 320 et 360), avec leurs arrêts réels dans l'ordre (source : pages publiques Moovit). Les sections (une par arrêt, codes `S01`, `S02`…) et les tarifs du fichier [`docs/data/lignes-demo-soretrak.json`](data/lignes-demo-soretrak.json) sont **fictifs**. Le GTFS officiel de la SORETRAK, publié sur catalog.data.gov.tn, est la source à intégrer plus tard.
+
 ## 9. Hors périmètre actuel
 
 - Produits et titres (carnet de 10 trajets), tarifs par ligne, zone ou heure.

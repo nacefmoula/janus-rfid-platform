@@ -34,4 +34,10 @@ public static class JanusSchemaLimits
     public const int EdgeCodeMaxLength = 80;
     /// <summary>Longueur maximale du détail d'une anomalie de borne.</summary>
     public const int EdgeAnomalyDetailMaxLength = 256;
+    /// <summary>Longueur maximale du code d'une ligne ou d'une section du réseau (lot 7.1a).</summary>
+    public const int NetworkCodeMaxLength = 16;
+    /// <summary>Longueur maximale du nom d'une ligne, d'une section ou d'un jour férié (lot 7.1a).</summary>
+    public const int NetworkNameMaxLength = 120;
+    /// <summary>Longueur du statut d'une version de ligne.</summary>
+    public const int NetworkStatusMaxLength = 16;
 }

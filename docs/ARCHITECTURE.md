@@ -64,6 +64,7 @@ src/
 │   ├── Terminals/           # Terminal, TerminalToken, TerminalAccessPolicy, TerminalTokenLifetime, audit
 │   ├── Subscriptions/       # Abonnements (ADR-010, lot 7.0a, branché au 7.0b) : ServiceDayClock, HolidayCalendar, contrats, profils, SubscriptionValidationPolicy (6 étapes)
 │   ├── Offline/             # CardLayout (capacités de la carte), CardCounterPolicy (compteur qui recule) ; règle porte-monnaie retirée au lot 7.0b
+│   ├── Network/             # Référentiel du réseau (lot 7.1a) : NetworkCodes, LineVersionRules (version en vigueur, section par défaut), HolidaySchedule (journal des fériés), ReferentialChangeWindow
 │   ├── EdgeSync/            # Réception des lots (6A.1, contrat v2 au 7.0b) : EdgePassageRules, EdgeDecisionFingerprint v2 ; règlement sans argent : EdgeSettlementPlanner, entités
 │   └── JanusSchemaLimits.cs # Longueurs maximales partagées entre persistance et validation d'entrée
 ├── Janus.Api/
@@ -73,7 +74,7 @@ src/
 │   ├── Security/            # Auth des jetons, politiques, limitation de débit, provisionneur PostgreSQL
 │   ├── Configuration/       # Lecture bornée de la configuration, validation fail-fast au démarrage
 │   ├── Observability/       # JanusMetrics, export Prometheus authentifié
-│   └── Migrations/          # 10 migrations EF Core
+│   └── Migrations/          # 12 migrations EF Core
 ├── Janus.CardSecurity/      # Cryptographie de carte partagée : AES-CMAC (RFC 4493), diversification AN10922, clés et sceau JANUS
 ├── Janus.Edge.Core/         # Borne (lots 6.0b-6.0c) : ports matériels, PassageProcessor, carte DESFire virtuelle, SAM logiciel
 │   ├── Hardware/            # ICardReader, ISecureModule, IPassengerSignal, IEventJournal
@@ -136,6 +137,10 @@ erDiagram
     Cards |o--o{ EdgePassages : "(CardId, OrganizationId) FK composite, NULL si carte inconnue"
     EdgePassages |o--o{ EdgeAnomalies : "EdgePassageId"
     Terminals ||..o{ EdgeBatches : "TerminalId = Code (logique)"
+    Organizations ||--o{ NetworkLines : "OrganizationId"
+    NetworkLines ||--o{ NetworkLineVersions : "(LineId, OrganizationId) FK composite"
+    NetworkLineVersions ||--o{ NetworkSections : "(LineVersionId, OrganizationId) FK composite"
+    Organizations ||--o{ PublicHolidayEvents : "OrganizationId"
 ```
 
 | Table | Rôle | Garanties en base |
@@ -151,6 +156,10 @@ erDiagram
 | `EdgePassages` | Détail d'un passage reçu par lot (décision de la borne, preuve de la carte, soldes déclarés, statut du MAC) | Append-only (triggers), `ValidationId` unique, preuve exactement sur les écritures confirmées, FK composite vers la carte |
 | `EdgeAnomalies` | Anomalies détectées à la réception | Append-only (triggers), type fermé |
 | `EdgeBatches` | Lots reçus et leurs résultats, pour le rejeu | Append-only (triggers), unique `(TerminalId, BatchId)` |
+| `NetworkLines` | Identité d'une ligne du réseau (lot 7.1a) | Append-only (triggers), code unique par organisation, format vérifié |
+| `NetworkLineVersions` | Version datée d'une ligne : nom, statut, journée d'effet | Append-only (triggers), unique `(LineId, Version)`, statut fermé, FK composite vers la ligne |
+| `NetworkSections` | Sections ordonnées d'une version (la première est la section par défaut) | Append-only (triggers), position et code uniques dans la version, FK composite vers la version |
+| `PublicHolidayEvents` | Journal des jours fériés (ajout, retrait, déplacement) | Append-only (triggers), action fermée, `MovedFrom` seulement sur un ajout |
 
 **Décisions de modélisation**
 
@@ -158,6 +167,7 @@ erDiagram
 - **Pas de clé étrangère de `Validations` vers `Cards`** : la validation d'une carte inconnue doit pouvoir être enregistrée (`UNKNOWN_CARD`) sans carte.
 - **Statuts stockés en entier** avec `CHECK` pour les tables récentes (`Terminals`, `Organizations`).
 - **`Validations.ReceivedAt`** (horloge serveur) est la référence de l'anti-passback ; `OccurredAt` (déclaré par la borne) est informatif.
+- **Référentiel versionné, jamais réécrit (lot 7.1a).** Une modification d'une ligne est une nouvelle version, qui prend effet au plus tôt à la journée de service suivante ; le calendrier des fériés est le résultat d'un journal. Raison : les journées déjà commencées restent jugées avec le référentiel qui était en vigueur, et l'historique sert de base au paquet descendant signé du lot 7.4. Les publications d'une organisation sont sérialisées par un verrou consultatif transactionnel `(20261209, OrganizationId)` ; une version de base (`baseVersion`) refuse les publications faites sur un état dépassé (`409 stale_version`).
 
 ## 7. Cycle de vie du schéma et des droits
 
@@ -255,7 +265,11 @@ Les index uniques de `EdgeSettlements` (passage, compteur, trou) servent de seco
 
 `POST /api/cards/{uid}/credits` : crédit delta idempotent par `operationId`, écrit carte + ledger + audit dans une transaction ([ADR-003](adr/ADR-003-journal-comptable-append-only.md)).
 
-### 8.3 Enrôlement et révocation d'une borne
+### 8.3 Publication du référentiel (lot 7.1a)
+
+`POST /api/organizations/{code}/lines` (puis `…/lines/{lineCode}/versions`) et `POST /api/organizations/{code}/holidays` (puis `…/{day}/move` et `…/{day}/removal`), administrateur seul : validation par `LineVersionRules` ou `HolidaySchedule` dans `Janus.Domain` (journée en cours donnée par `ServiceDayClock`), puis transaction courte (`ReferentialTransaction`) qui prend le verrou consultatif de l'organisation, relit l'état (dernière version, calendrier courant), refuse ou insère, et valide. Les bornes ne lisent pas encore ce référentiel : il descendra dans le paquet signé du lot 7.4.
+
+### 8.4 Enrôlement et révocation d'une borne
 
 `POST /api/organizations/{code}/terminals` génère le jeton, écrit l'empreinte, l'audit et renvoie le jeton **une seule fois**. `POST /api/terminals/{code}/revocation` verrouille la ligne, révoque et audite, avec un motif obligatoire ([ADR-005](adr/ADR-005-organisations-et-bornes-enrolees.md)).
 

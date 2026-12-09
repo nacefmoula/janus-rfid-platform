@@ -1,6 +1,6 @@
 # ADR-010 — Abonnements sans porte-monnaie
 
-- **Statut :** Accepté par le propriétaire le 9 décembre 2026, après confirmation de l'encadrant. Mise en œuvre par les lots 7.0 à 7.4 (§10) : lot 7.0a livré (modèle, règle et sceaux, §10.1) ; lot 7.0b livré (bascule de la borne et de la plateforme : carte v2, kit, contrat de lot v2, règlement sans argent, §10.1).
+- **Statut :** Accepté par le propriétaire le 9 décembre 2026, après confirmation de l'encadrant. Mise en œuvre par les lots 7.0 à 7.4 (§10) : lot 7.0a livré (modèle, règle et sceaux, §10.1) ; lot 7.0b livré (bascule de la borne et de la plateforme : carte v2, kit, contrat de lot v2, règlement sans argent, §10.1) ; lot 7.1a livré (lignes, sections et jours fériés, §10.2).
 - **Remplace :** dans l'[ADR-009](ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md), tout ce qui porte de l'argent : le porte-monnaie (fichier 03), le compte miroir en argent, les actions de recharge et le fichier 05, les étapes 5, 7, 8 et 9 de la règle de décision, la grille tarifaire par zone, le risque n° 13 et le lot 6B (détail au §3). Dans l'[ADR-006](ADR-006-validation-autonome.md), ce qui restait sur l'argent dans son §5. Le reste de ces deux ADR reste valable (§4).
 - **Source :** étude « Janus : modèle de titres sans porte-monnaie », dont toutes les décisions ont été tranchées par le propriétaire ; confirmation de l'encadrant qu'il n'y a pas de porte-monnaie électronique.
 - **Voir aussi :** [ADR-005](ADR-005-organisations-et-bornes-enrolees.md), [ADR-007](ADR-007-isolation-multi-organisation-rls.md).
@@ -237,6 +237,24 @@ Le lot 7.0 est livré en deux PR : **7.0a** (modèle, règle et sceaux, ajoutés
 - **Règlement (T9).** Aucune écriture au journal ni dans `FareTransactions` ; les lignes `EdgeSettlements` v2 ont leurs montants à 0 et recopient le solde de la carte. Le risque n° 13 du README est fermé.
 - **Kit (T10).** Les cas prévus sont tous couverts, avec une numérotation qui suit le kit de la borne : K15 contrat prolongé sans la clé, K16 profil prolongé sans la clé (et profil expiré qui ne bloque pas la carte), K17 contrat copié depuis une autre carte, K18 compteur à 0 après émission (T11), K19 journée de service finissant à 3 h, K20 périmètre et variante dimanches et fériés. Le passage remonté modifié (`CARD_MAC_INVALID`) relève de la plateforme et non de la borne : il est vérifié par les tests de réception (`Edge07`, `Edge08`) plutôt que par le kit.
 - **T11.** Vérifié par `Settle15` : carte émise avec un profil et deux contrats, compteurs 1 et 2 sur une borne, 3 sur une autre, lot de la seconde reçu d'abord ; trois règlements dans l'ordre, aucun `CARD_COUNTER_GAP` après une tâche périodique 8 jours plus tard, solde et journal inchangés.
+
+### 10.2 Mise en œuvre du lot 7.1 (plan validé par le propriétaire le 9 décembre 2026)
+
+Le lot 7.1 est livré en trois PR : **7.1a** (réseau et calendrier : lignes, sections, jours fériés), **7.1b** (profils et fins d'année, produits, grilles de prix et frais de nouvelle carte), **7.1c** (porteurs et justificatifs). Le lien entre une carte et son porteur arrive au lot 7.2, avec la vente.
+
+*Modification du 9 décembre 2026 :* **l'heure de fin de la journée de service reste une variable d'environnement** (`ServiceDay__*`, §10.1 T1) au lieu d'entrer dans le référentiel au 7.1. Il y a un déploiement par société (§2.8) : la variable est déjà un réglage propre à la société. Changer cette heure n'a de sens que si toutes les bornes basculent au même moment, ce qui demande le paquet signé : elle entrera dans le référentiel au lot **7.4**, avec une date d'effet.
+
+**Principe commun.** Le référentiel est versionné, jamais réécrit : toute modification est une nouvelle version, ou un nouvel événement, qui prend effet à une journée de service future, au plus tôt le lendemain. Les tables sont en ajout seul (triggers), sans aucune colonne dans `v_column_updates`. Chaque écriture porte un motif obligatoire, l'acteur authentifié et son `OrganizationId` (clés étrangères composites). Les routes sont réservées à l'administrateur ; les bornes ne lisent rien avant le paquet du 7.4.
+
+**Livraison du 7.1a (précisions de mise en œuvre).**
+
+- **Codes.** Ligne et section : 1 à 16 caractères `A-Z`, `0-9`, `-` (contrainte `CHECK` identique). Un code de ligne est unique dans l'organisation et n'est jamais réutilisé pour une autre ligne ; un code de section est unique dans sa ligne. Un code de section retiré puis remis désigne la même section.
+- **Version en vigueur.** Le jour J, la dernière publiée parmi les versions dont la journée d'effet est au plus J. Une publication remplace donc toute version publiée avant elle, y compris une version future pas encore en vigueur (correction d'une modification planifiée) ; aucune journée commencée ne change.
+- **Concurrence.** Les publications d'une organisation prennent un verrou consultatif transactionnel `(20261209, OrganizationId)`. Une version porte `baseVersion` : sur un état dépassé, `409 stale_version` ; l'index unique `(LineId, Version)` reste le dernier rempart.
+- **Section par défaut.** La première section de la version (`defaultSectionCode`) ; une ligne désactivée est une version `INACTIVE` sans section.
+- **Jours fériés.** Journal `PublicHolidayEvents` : ajout, retrait, et déplacement (retrait puis ajout qui cite la date d'origine). Les fêtes religieuses tunisiennes suivent le calendrier lunaire et ne sont confirmées que quelques jours avant : un jour férié futur peut être ajouté, déplacé ou retiré **jusqu'à la veille** ; le jour même, il ne change plus (précision du propriétaire, testée par `Hol02` et `Ref08`).
+- **Démonstration.** En `Development` seulement, `DEMO-TRANSIT` reçoit les 5 lignes du fichier `docs/data/lignes-demo-soretrak.json` : lignes, noms, arrêts et ordre des arrêts **réels** (réseau de bus de Kairouan exploité par la SORETRAK, source Moovit) ; sections (une par arrêt) et tarifs **fictifs**. Le GTFS officiel de la SORETRAK (catalog.data.gov.tn) est la source à intégrer plus tard. La première version des lignes chargées prend effet à la journée de chargement. Aucun jour férié n'est chargé : aucune liste sourcée n'est fournie.
+- **Contrôle des sections remontées par les bornes** contre le référentiel : reporté au lot 7.4 (avec le paquet), comme prévu.
 
 ## 11. Alternatives écartées
 
