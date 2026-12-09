@@ -1,0 +1,41 @@
+{
+  "_meta": {
+    "reseau": "SORETRAK - Societe Regionale de Transport de Kairouan",
+    "source_arrets": "Moovit, pages publiques des lignes SORETRAK (consultees le 2026-12-09, sans date de mise a jour affichee)",
+    "avertissement": "Arrets et ordre SOURCES. Sections et tarifs NON SOURCES : section = 1 arret (hypothese de demo), tarif_par_section_millimes = valeur fictive a remplacer par la grille officielle SORETRAK.",
+    "sections_deduites": true,
+    "tarifs_fictifs": true
+  },
+  "lignes": [
+    {
+      "code": "3", "type": "URBAINE",
+      "nom": "Bab Jdid - AFH - Gare routiere",
+      "source": "https://moovitapp.com/index/fr/transport_en_commun-line-3-Kairouan-5508-1221219-761692-0",
+      "arrets": ["Bab Jedid", "Bab Khoukha", "Awled Farhan", "Errahba", "Hopital-Urgences", "Cafe Fatnassi-Afh", "Croisement Dar Lamen", "El Jawedi", "Elgribi", "Gare Kairouan"]
+    },
+    {
+      "code": "264", "type": "INTERURBAINE_REGIONALE",
+      "nom": "Kairouan - El Alaa (via Haffouz)",
+      "source": "https://moovitapp.com/index/fr/transport_en_commun-line-264-Kairouan-5508-1221219-10009264-0",
+      "arrets": ["Gare Kairouan", "El Baten", "El Aouamria", "Echbika", "El Grine", "Dar Amor", "Echrichira", "El Bohli", "Mizi", "Haffouz", "B. Hammouda", "El Awadid", "El Alaa"]
+    },
+    {
+      "code": "316", "type": "INTERURBAINE",
+      "nom": "Kairouan - Monastir",
+      "source": "https://moovitapp.com/index/fr/transport_en_commun-line-316-Kairouan-5508-1221219-761706-0 ; confirme par https://www.tunisiatransport.com/fr/journey-planner/routes/soretrak-316",
+      "arrets": ["Gare Kairouan", "M. Harissa", "D. El M'salla", "K. Kazzazia", "Sidi Hani", "Ghabghoub", "Essabbala", "Cite Erriadh", "Monastir"]
+    },
+    {
+      "code": "320", "type": "INTERURBAINE",
+      "nom": "Kairouan - Nabeul",
+      "source": "https://moovitapp.com/index/fr/transport_en_commun-line-320-Kairouan-5508-1221219-761708-0",
+      "arrets": ["Gare Kairouan", "Metbassta", "El Bchachma", "Bir Jdid", "Kondar", "Tarhouna", "Dar Belouar", "Enfidha", "H. El Bahri", "Ain Errahma", "Bouficha", "Ethakna", "B. Essahel", "Hammamet", "Mrazgua", "Nabeul"]
+    },
+    {
+      "code": "360", "type": "INTERURBAINE",
+      "nom": "Kairouan - Sfax (via Bouhajla)",
+      "source": "https://moovitapp.com/index/fr/transport_en_commun-line-360-Kairouan-5508-1221219-761712-0",
+      "arrets": ["Gare Kairouan", "Raccada", "Barrouta", "Bir Essbil", "Zaafrana", "Ejbil", "Ejdaa", "Bouhajla", "Abdelmlak", "B.Rmadhnia", "Numero 10", "D.Abdesslem", "K.Boudhadi", "El Agueir", "Recifa", "El Ogla", "Bir Brahim", "Mejel Drouj", "Estouh", "El Bidha", "El Aouebid", "Sfax"]
+    }
+  ]
+}

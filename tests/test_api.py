@@ -1097,5 +1097,64 @@ class ApiTests(unittest.TestCase):
             s_bad, b_bad = call(f"{url}?{query}", token=ADMIN_TOKEN)
             self.assertEqual((s_bad, b_bad.get("error")), (400, error))
 
+    def test_35_network_referential_demo_lines_and_versions(self):
+        """35. Lot 7.1a : référentiel du réseau, administrateur seul. DEMO-TRANSIT porte les 5 lignes réelles de la
+        SORETRAK (arrêts réels, sections fictives S01, S02...) ; une nouvelle version prend effet au plus tôt demain."""
+        url = "/api/organizations/DEMO-TRANSIT/lines"
+        self.assertEqual(call(url, token=None)[0], 401)
+        self.assertEqual(call(url, token=TERMINAL_TOKEN)[0], 403)
+        s, b = call(url, token=ADMIN_TOKEN)
+        self.assertEqual(s, 200, b)
+        lines = {line["lineCode"]: line for line in b["lines"]}
+        for code in ["3", "264", "316", "320", "360"]:
+            self.assertIn(code, lines)
+        self.assertEqual(lines["264"]["sections"][0], {"position": 1, "code": "S01", "name": "Gare Kairouan"})
+        self.assertEqual(lines["264"]["defaultSectionCode"], "S01")
+        self.assertIn("sections fictives", lines["264"]["reason"])
+
+        org = "NET-" + uuid.uuid4().hex[:8].upper()
+        self.assertEqual(call("/api/organizations", "POST", {"code": org, "name": "Réseau test_api"}, token=ADMIN_TOKEN)[0], 201)
+        today = tunis_service_day(datetime.now(timezone.utc))
+        line = {"code": "10", "name": "Ligne 10", "sections": [{"code": "S01", "name": "Départ"}, {"code": "S02", "name": "Terminus"}],
+                "reason": "test_api"}
+        s_early, b_early = call(f"/api/organizations/{org}/lines", "POST", {**line, "effectiveFrom": today.isoformat()}, token=ADMIN_TOKEN)
+        self.assertEqual((s_early, b_early.get("error")), (400, "effective_from_too_early"))
+        tomorrow = (today + timedelta(days=1)).isoformat()
+        s_new, b_new = call(f"/api/organizations/{org}/lines", "POST", {**line, "effectiveFrom": tomorrow}, token=ADMIN_TOKEN)
+        self.assertEqual(s_new, 201, b_new)
+        self.assertEqual(b_new["version"], 1)
+        s_dup, b_dup = call(f"/api/organizations/{org}/lines", "POST", {**line, "effectiveFrom": tomorrow}, token=ADMIN_TOKEN)
+        self.assertEqual((s_dup, b_dup.get("error")), (409, "line_code_taken"))
+        s_stale, b_stale = call(f"/api/organizations/{org}/lines/10/versions", "POST",
+                                {**line, "baseVersion": 2, "effectiveFrom": tomorrow}, token=ADMIN_TOKEN)
+        self.assertEqual((s_stale, b_stale.get("error"), b_stale.get("currentVersion")), (409, "stale_version", 1))
+        s_day, b_day = call(f"/api/organizations/{org}/lines?day={tomorrow}", token=ADMIN_TOKEN)
+        self.assertEqual([l["lineCode"] for l in b_day["lines"]], ["10"])
+
+    def test_36_holidays_can_change_until_the_eve(self):
+        """36. Lot 7.1a : jours fériés en journal. Une fête lunaire annoncée peut être déplacée ou retirée jusqu'à la veille ;
+        la journée en cours ne change plus."""
+        org = "HOL-" + uuid.uuid4().hex[:8].upper()
+        self.assertEqual(call("/api/organizations", "POST", {"code": org, "name": "Calendrier test_api"}, token=ADMIN_TOKEN)[0], 201)
+        base = f"/api/organizations/{org}/holidays"
+        self.assertEqual(call(base, token=TERMINAL_TOKEN)[0], 403)
+        today = tunis_service_day(datetime.now(timezone.utc))
+        announced, confirmed = today + timedelta(days=5), today + timedelta(days=6)
+
+        s_add, b_add = call(base, "POST", {"day": announced.isoformat(), "name": "Aïd el-Fitr", "reason": "Annonce"}, token=ADMIN_TOKEN)
+        self.assertEqual(s_add, 201, b_add)
+        s_move, b_move = call(f"{base}/{announced.isoformat()}/move", "POST", {"to": confirmed.isoformat(), "reason": "Date confirmée"}, token=ADMIN_TOKEN)
+        self.assertEqual(s_move, 200, b_move)
+        self.assertEqual(b_move["movedFrom"], announced.isoformat())
+        s_cal, b_cal = call(base, token=ADMIN_TOKEN)
+        self.assertEqual(b_cal["holidays"], [{"day": confirmed.isoformat(), "name": "Aïd el-Fitr"}])
+
+        s_today, b_today = call(base, "POST", {"day": today.isoformat(), "name": "Trop tard", "reason": "x"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_today, b_today.get("error")), (400, "holiday_change_too_late"))
+        s_none, b_none = call(f"{base}/{announced.isoformat()}/removal", "POST", {"reason": "x"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_none, b_none.get("error")), (404, "holiday_not_found"))
+        s_events, b_events = call(f"{base}/events", token=ADMIN_TOKEN)
+        self.assertEqual([e["action"] for e in b_events], ["ADDED", "REMOVED", "ADDED"])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

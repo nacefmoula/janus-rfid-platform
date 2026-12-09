@@ -1,5 +1,6 @@
 using Janus.Domain.Cards;
 using Janus.Domain.EdgeSync;
+using Janus.Domain.Network;
 using Janus.Domain.Organizations;
 using Janus.Domain.Terminals;
 using Janus.Domain.Validations;
@@ -35,6 +36,14 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<EdgeBatch> EdgeBatches => Set<EdgeBatch>();
     /// <summary>Règlements des écritures carte sur le compte miroir (lot 6A.2, append-only).</summary>
     public DbSet<EdgeSettlement> EdgeSettlements => Set<EdgeSettlement>();
+    /// <summary>Lignes du réseau (lot 7.1a, ajout seul).</summary>
+    public DbSet<NetworkLine> NetworkLines => Set<NetworkLine>();
+    /// <summary>Versions datées des lignes (lot 7.1a, ajout seul).</summary>
+    public DbSet<NetworkLineVersion> NetworkLineVersions => Set<NetworkLineVersion>();
+    /// <summary>Sections des versions de ligne (lot 7.1a, ajout seul).</summary>
+    public DbSet<NetworkSection> NetworkSections => Set<NetworkSection>();
+    /// <summary>Journal des jours fériés (lot 7.1a, ajout seul).</summary>
+    public DbSet<PublicHolidayEvent> PublicHolidayEvents => Set<PublicHolidayEvent>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

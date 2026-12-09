@@ -522,6 +522,206 @@ namespace Janus.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Janus.Domain.Network.NetworkLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_NetworkLines_Id_OrganizationId");
+
+                    b.HasIndex("OrganizationId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("NetworkLines", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_NetworkLines_Code", "\"Code\" ~ '^[A-Z0-9][A-Z0-9-]{0,15}$'");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Network.NetworkLineVersion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<int>("LineId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_NetworkLineVersions_Id_OrganizationId");
+
+                    b.HasIndex("LineId", "OrganizationId");
+
+                    b.HasIndex("LineId", "Version")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "EffectiveFrom");
+
+                    b.ToTable("NetworkLineVersions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_NetworkLineVersions_Status", "\"Status\" IN ('ACTIVE', 'INACTIVE')");
+
+                            t.HasCheckConstraint("CK_NetworkLineVersions_Version", "\"Version\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Network.NetworkSection", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("LineVersionId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("LineVersionId", "Code")
+                        .IsUnique();
+
+                    b.HasIndex("LineVersionId", "OrganizationId");
+
+                    b.HasIndex("LineVersionId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("NetworkSections", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_NetworkSections_Code", "\"Code\" ~ '^[A-Z0-9][A-Z0-9-]{0,15}$'");
+
+                            t.HasCheckConstraint("CK_NetworkSections_Position", "\"Position\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Network.PublicHolidayEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("MovedFrom")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Day", "Id");
+
+                    b.ToTable("PublicHolidayEvents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PublicHolidayEvents_Action", "\"Action\" IN ('ADDED', 'REMOVED')");
+
+                            t.HasCheckConstraint("CK_PublicHolidayEvents_MovedFrom", "\"MovedFrom\" IS NULL OR (\"Action\" = 'ADDED' AND \"MovedFrom\" <> \"Day\")");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.Organizations.Organization", b =>
                 {
                     b.Property<int>("Id")
@@ -950,6 +1150,56 @@ namespace Janus.Api.Migrations
                         .HasConstraintName("FK_EdgeSettlements_Cards_CardId_OrganizationId");
                 });
 
+            modelBuilder.Entity("Janus.Domain.Network.NetworkLine", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Network.NetworkLineVersion", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Network.NetworkLine", null)
+                        .WithMany()
+                        .HasForeignKey("LineId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Network.NetworkSection", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Network.NetworkLineVersion", null)
+                        .WithMany("Sections")
+                        .HasForeignKey("LineVersionId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Network.PublicHolidayEvent", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Janus.Domain.Terminals.Terminal", b =>
                 {
                     b.HasOne("Janus.Domain.Organizations.Organization", null)
@@ -1031,6 +1281,11 @@ namespace Janus.Api.Migrations
                         .HasConstraintName("FK_WalletLedgerEntries_Cards_CardId_OrganizationId");
 
                     b.Navigation("Card");
+                });
+
+            modelBuilder.Entity("Janus.Domain.Network.NetworkLineVersion", b =>
+                {
+                    b.Navigation("Sections");
                 });
 #pragma warning restore 612, 618
         }

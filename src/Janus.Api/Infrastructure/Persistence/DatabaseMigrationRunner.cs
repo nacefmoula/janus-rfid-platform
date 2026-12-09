@@ -1,5 +1,6 @@
 using Janus.Api.Configuration;
 using Janus.Api.Security;
+using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -82,6 +83,7 @@ public static class DatabaseMigrationRunner
                     if (app.Environment.IsDevelopment())
                     {
                         await DemoDataSeeder.SeedDemoCardsIfEmptyAsync(migrationDb);
+                        await SeedDemoNetworkAsync(app, migrationDb);
                     }
                 }
                 finally
@@ -122,6 +124,14 @@ public static class DatabaseMigrationRunner
         }
     }
 
+    // Lot 7.1a : réseau de démonstration SORETRAK (lignes et arrêts réels, sections fictives), Development uniquement.
+    private static Task SeedDemoNetworkAsync(WebApplication app, JanusDbContext db)
+    {
+        var now = app.Services.GetRequiredService<TimeProvider>().GetUtcNow();
+        var serviceDay = app.Services.GetRequiredService<ServiceDayClock>().ServiceDayOf(now);
+        return DemoNetworkSeeder.SeedDemoNetworkIfEmptyAsync(db, serviceDay, now);
+    }
+
     private static async Task<bool> MigrateWithRuntimeContextAsync(WebApplication app, StartupMode mode, int maxMigrationRetries)
     {
         await using var scope = app.Services.CreateAsyncScope();
@@ -135,6 +145,7 @@ public static class DatabaseMigrationRunner
                 if (app.Environment.IsDevelopment())
                 {
                     await DemoDataSeeder.SeedDemoCardsIfEmptyAsync(db);
+                    await SeedDemoNetworkAsync(app, db);
                 }
 
                 return true;

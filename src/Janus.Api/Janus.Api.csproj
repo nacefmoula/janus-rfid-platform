@@ -5,6 +5,10 @@
     <ProjectReference Include="..\Janus.CardSecurity\Janus.CardSecurity.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Lot 7.1a : lignes de démonstration SORETRAK (Development uniquement ; arrêts réels, sections et tarifs fictifs). -->
+    <EmbeddedResource Include="..\..\docs\data\lignes-demo-soretrak.json" LogicalName="Janus.Api.DemoData.lignes-demo-soretrak.json" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
