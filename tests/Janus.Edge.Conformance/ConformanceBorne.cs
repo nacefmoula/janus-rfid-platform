@@ -1,4 +1,4 @@
-using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
 using Janus.Edge.Simulated;
@@ -53,12 +53,12 @@ public sealed class ConformanceBorne
     public PassageProcessor Processor { get; }
 
     /// <summary>Présente la carte, traite le passage, puis retire la carte.</summary>
-    public PassageOutcome Tap(IConformanceCard card, EdgeDecisionData data, string line = "L1")
+    public PassageOutcome Tap(IConformanceCard card, EdgeDecisionData data, string line = "L1", string section = "S1")
     {
         _bed.Present(card);
         try
         {
-            return Processor.Process(new BoardingRequest(line, "URBAN", "Z1", ZoneSource.Gps), data)
+            return Processor.Process(new BoardingRequest(line, section, SectionSource.Gps), data)
                 ?? throw new InvalidOperationException("The reader did not detect the card.");
         }
         finally

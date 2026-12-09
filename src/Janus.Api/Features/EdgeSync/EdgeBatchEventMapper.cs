@@ -3,7 +3,7 @@ using Janus.Domain.Validations;
 
 namespace Janus.Api.Features.EdgeSync;
 
-/// <summary>Analyse d'un événement du contrat de montée vers un <see cref="EdgePassageReport"/> du domaine.</summary>
+/// <summary>Analyse d'un événement du contrat de montée v2 vers un <see cref="EdgePassageReport"/> du domaine.</summary>
 public static class EdgeBatchEventMapper
 {
     /// <summary>Retourne le rapport, ou la raison d'un résultat INVALID.</summary>
@@ -24,6 +24,9 @@ public static class EdgeBatchEventMapper
         // Un événement « en cours » est reconnu avant tout autre contrôle : la borne doit le garder.
         if (string.Equals(dto.Status, EdgeContractCodes.StatusInProgress, StringComparison.Ordinal))
             return EdgeInvalidReasons.InProgress;
+        // Contrat v1 (porte-monnaie) : refusé depuis le lot 7.0b, la borne doit être mise à jour.
+        if (dto.HasLegacyFields)
+            return EdgeInvalidReasons.LegacyFormat;
         if (dto.EventId == Guid.Empty)
             return EdgeInvalidReasons.EventId;
         if (string.IsNullOrWhiteSpace(dto.CardUid))
@@ -38,9 +41,11 @@ public static class EdgeBatchEventMapper
             || !EdgeContractCodes.TryParseStatus(dto.Status, out var status)
             || !EdgeContractCodes.TryParseDecision(dto.Decision, out var decision)
             || !EdgeContractCodes.TryParseUsage(dto.Usage, out var usage)
-            || !EdgeContractCodes.TryParseZoneSource(dto.ZoneSource, out var zoneSource)
+            || !EdgeContractCodes.TryParseSectionSource(dto.SectionSource, out var sectionSource)
             || !EdgeContractCodes.TryParseMarkers(dto.Markers, out var markers))
             return EdgeInvalidReasons.UnknownCode;
+        if (!EdgeContractCodes.TryParseServiceDay(dto.ServiceDay, out var serviceDay))
+            return EdgeInvalidReasons.ServiceDay;
 
         EdgeCardProof? proof = null;
         var proofParts = (dto.CardTransactionCounter is null ? 0 : 1) + (dto.CardTransactionMac is null ? 0 : 1) + (dto.KeyVersion is null ? 0 : 1);
@@ -61,20 +66,16 @@ public static class EdgeBatchEventMapper
             Reason = dto.Reason ?? "",
             Usage = usage,
             ContractIndex = dto.ContractIndex,
-            FareMillimes = dto.FareMillimes,
-            FareGridVersion = dto.FareGridVersion,
-            DebitMillimes = dto.DebitMillimes,
+            ContractSaleEquipmentId = dto.ContractSaleEquipmentId,
+            ContractSaleNumber = dto.ContractSaleNumber,
+            ServiceDay = serviceDay,
             CardCounterRead = dto.CardCounterRead,
             LastKnownCardCounter = dto.LastKnownCardCounter,
-            WalletBeforeMillimes = dto.WalletBeforeMillimes,
-            WalletAfterMillimes = dto.WalletAfterMillimes,
-            AppliedActionNumbers = dto.AppliedActionNumbers ?? [],
-            AppliedActionNumber = dto.AppliedActionNumber,
             Markers = markers,
             ListVersion = dto.ListVersion,
             LineId = dto.LineId ?? "",
-            ZoneId = dto.ZoneId ?? "",
-            ZoneSource = zoneSource,
+            SectionId = dto.SectionId ?? "",
+            SectionSource = sectionSource,
             Proof = proof,
             AbortReason = dto.AbortReason,
         };

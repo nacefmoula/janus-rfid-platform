@@ -2,39 +2,47 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
 
 namespace Janus.Domain.EdgeSync;
 
 /// <summary>
-/// Paramètres des contrôles a posteriori de la plateforme (ADR-009 §3.2 et §3.1).
-/// Valeurs par défaut de l'annexe B : tolérance d'horloge 2 min, autonomie 7 jours.
+/// Paramètres des contrôles a posteriori de la plateforme (ADR-009 §3.2 et §3.1, ADR-010 §2.3).
+/// Valeurs par défaut de l'annexe B : tolérance d'horloge 2 min, autonomie 7 jours ; journée de service
+/// <c>Africa/Tunis</c> finissant à 3 h.
 /// </summary>
 public sealed record EdgeSyncSettings
 {
-    /// <summary>Valeurs de l'annexe B.</summary>
-    public static EdgeSyncSettings Default { get; } = new(TimeSpan.FromMinutes(2), TimeSpan.FromDays(7), TimeSpan.FromDays(7));
+    /// <summary>Valeurs de l'annexe B et journée de service par défaut.</summary>
+    public static EdgeSyncSettings Default { get; } =
+        new(TimeSpan.FromMinutes(2), TimeSpan.FromDays(7), TimeSpan.FromDays(7), ServiceDayClock.Default());
 
     /// <summary>Crée un jeu de paramètres ; toutes les durées doivent être strictement positives.</summary>
     /// <param name="clockSkewTolerance">Écart toléré entre l'horloge d'un véhicule et celle de la plateforme.</param>
     /// <param name="staleEventAge">Âge au-delà duquel un passage est marqué <see cref="EdgeAnomalyTypes.StaleEvent"/>.</param>
-    /// <param name="counterGapDeadline">Attente d'un passage manquant avant l'ajustement (règlement, lot 6A.2).</param>
-    public EdgeSyncSettings(TimeSpan clockSkewTolerance, TimeSpan staleEventAge, TimeSpan counterGapDeadline)
+    /// <param name="counterGapDeadline">Attente d'un passage manquant avant de combler le trou (règlement, lot 6A.2).</param>
+    /// <param name="serviceDay">Horloge de la journée de service de la société (<c>ServiceDay:*</c>).</param>
+    public EdgeSyncSettings(TimeSpan clockSkewTolerance, TimeSpan staleEventAge, TimeSpan counterGapDeadline, ServiceDayClock serviceDay)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(clockSkewTolerance, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(staleEventAge, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(counterGapDeadline, TimeSpan.Zero);
+        ArgumentNullException.ThrowIfNull(serviceDay);
         ClockSkewTolerance = clockSkewTolerance;
         StaleEventAge = staleEventAge;
         CounterGapDeadline = counterGapDeadline;
+        ServiceDay = serviceDay;
     }
 
     /// <summary>Tolérance d'horloge (annexe B : 2 min).</summary>
     public TimeSpan ClockSkewTolerance { get; }
     /// <summary>Âge maximal d'un passage avant <see cref="EdgeAnomalyTypes.StaleEvent"/> (F-VAL-06 : 7 jours).</summary>
     public TimeSpan StaleEventAge { get; }
-    /// <summary>Attente d'un passage manquant avant l'ajustement (ADR-009 §3.1 : 7 jours).</summary>
+    /// <summary>Attente d'un passage manquant avant de combler le trou (ADR-009 §3.1 : 7 jours).</summary>
     public TimeSpan CounterGapDeadline { get; }
+    /// <summary>Horloge de la journée de service, pour recalculer celle de chaque passage.</summary>
+    public ServiceDayClock ServiceDay { get; }
 }
 
 /// <summary>Contexte du contrôle d'un passage remonté, établi par la plateforme.</summary>
@@ -50,10 +58,14 @@ public sealed record EdgeInspectionContext(
     bool CardKnown,
     long? PreviousTerminalSequence);
 
-/// <summary>Résultat du contrôle : anomalies dans l'ordre de <see cref="EdgeAnomalyTypes.All"/>, et heure corrigée.</summary>
+/// <summary>Résultat du contrôle : anomalies dans l'ordre de <see cref="EdgeAnomalyTypes.All"/>, heure corrigée et journée de service.</summary>
 /// <param name="Anomalies">Types d'anomalie, sans doublon.</param>
 /// <param name="CorrectedOccurredAt">Heure corrigée en cas de <see cref="EdgeAnomalyTypes.ClockSkew"/>, sinon null.</param>
-public sealed record EdgeInspection(IReadOnlyList<string> Anomalies, DateTimeOffset? CorrectedOccurredAt);
+/// <param name="ServiceDay">
+/// Journée de service calculée par la plateforme depuis l'heure déclarée du passage : c'est elle qui est conservée,
+/// même si la borne en déclare une autre (<see cref="EdgeAnomalyTypes.ServiceDayMismatch"/>).
+/// </param>
+public sealed record EdgeInspection(IReadOnlyList<string> Anomalies, DateTimeOffset? CorrectedOccurredAt, DateOnly ServiceDay);
 
 /// <summary>Raisons d'un résultat <see cref="EdgeEventResults.Invalid"/>. Valeurs contractuelles.</summary>
 public static class EdgeInvalidReasons
@@ -68,24 +80,31 @@ public static class EdgeInvalidReasons
     public const string EventType = "invalid_event_type";
     /// <summary>Source de décision autre que CARD.</summary>
     public const string DecisionSource = "invalid_decision_source";
-    /// <summary>Code inconnu (nature, état, décision, usage, origine de zone, marqueur).</summary>
+    /// <summary>Code inconnu (nature, état, décision, usage, origine de section, marqueur).</summary>
     public const string UnknownCode = "unknown_code";
+    /// <summary>
+    /// Événement du contrat v1 (porte-monnaie : tarif, soldes, actions, zone) : refusé depuis le lot 7.0b.
+    /// La borne doit être mise à jour ; les lots v1 déjà enregistrés restent rejouables.
+    /// </summary>
+    public const string LegacyFormat = "legacy_format";
+    /// <summary>Journée de service absente ou pas au format aaaa-mm-jj.</summary>
+    public const string ServiceDay = "invalid_service_day";
     /// <summary>Événement encore « en cours » : la borne le garde jusqu'à sa résolution.</summary>
     public const string InProgress = "event_in_progress";
     /// <summary>Séquence absente ou nulle.</summary>
     public const string Sequence = "invalid_sequence";
-    /// <summary>Texte absent ou trop long (raison, ligne, zone, version de grille, raison d'abandon).</summary>
+    /// <summary>Texte absent ou trop long (raison, ligne, section, guichet de vente, raison d'abandon).</summary>
     public const string Text = "invalid_text";
-    /// <summary>Montant, compteur ou numéro négatif.</summary>
+    /// <summary>Compteur ou version négatif, emplacement d'abonnement hors de la carte, numéro de vente nul ou négatif.</summary>
     public const string Number = "invalid_number";
-    /// <summary>Nature, état et décision incompatibles.</summary>
+    /// <summary>Nature, état, décision, usage et abonnement utilisé incompatibles.</summary>
     public const string Inconsistent = "inconsistent_event";
     /// <summary>Écriture confirmée sans preuve complète, ou preuve sans écriture.</summary>
     public const string Proof = "invalid_proof";
 }
 
 /// <summary>
-/// Règles de la plateforme sur un passage remonté (ADR-009 §2.2, §3 et §5). La plateforme ne rejoue
+/// Règles de la plateforme sur un passage remonté (ADR-009 §2.2, §3 et §5, ADR-010 §7.1). La plateforme ne rejoue
 /// pas la règle de décision de la borne (elle n'a pas l'image de la carte) : elle vérifie la forme de
 /// l'événement, puis le contrôle a posteriori. Un passage n'est jamais refusé : il est enregistré et marqué.
 /// </summary>
@@ -105,12 +124,11 @@ public static class EdgePassageRules
             return EdgeInvalidReasons.CardUid;
         if (report.Sequence < 1)
             return EdgeInvalidReasons.Sequence;
-        if (!IsCode(report.Reason) || !IsCode(report.LineId) || !IsCode(report.ZoneId)
-            || !IsOptionalCode(report.FareGridVersion) || !IsOptionalCode(report.AbortReason))
+        if (!IsCode(report.Reason) || !IsCode(report.LineId) || !IsCode(report.SectionId)
+            || !IsOptionalCode(report.ContractSaleEquipmentId) || !IsOptionalCode(report.AbortReason))
             return EdgeInvalidReasons.Text;
-        if (report.DebitMillimes < 0 || report.FareMillimes < 0 || report.WalletBeforeMillimes < 0 || report.WalletAfterMillimes < 0
-            || report.ContractIndex < 0 || report.CardCounterRead < 0 || report.LastKnownCardCounter < 0 || report.ListVersion < 0
-            || report.AppliedActionNumber < 0 || report.AppliedActionNumbers.Any(n => n < 1))
+        if (report.ContractIndex is < 0 or >= CardLayout.MaxContracts || report.ContractSaleNumber < 1
+            || report.CardCounterRead < 0 || report.LastKnownCardCounter < 0 || report.ListVersion < 0)
             return EdgeInvalidReasons.Number;
         if (!IsConsistent(report))
             return EdgeInvalidReasons.Inconsistent;
@@ -127,7 +145,7 @@ public static class EdgePassageRules
 
         if (context.MacStatus == EdgeMacStatus.Invalid)
             found.Add(EdgeAnomalyTypes.CardMacInvalid);
-        if (report.Markers.HasFlag(OfflinePassageMarkers.CounterRewind))
+        if (report.Markers.HasFlag(SubscriptionPassageMarkers.CounterRewind))
             found.Add(EdgeAnomalyTypes.CardCounterRewind);
 
         var corrected = CorrectClock(report.OccurredAt, context, settings);
@@ -138,16 +156,22 @@ public static class EdgePassageRules
 
         if (report.Decision == ValidationDecision.Accepted && report.WroteCard && !context.CardKnown)
             found.Add(EdgeAnomalyTypes.UnknownCardAccepted);
-        if (report.Markers.HasFlag(OfflinePassageMarkers.ListsStale))
+        if (report.Markers.HasFlag(SubscriptionPassageMarkers.ListsStale))
             found.Add(EdgeAnomalyTypes.ListsStale);
         if (context.PreviousTerminalSequence is { } previous && report.Sequence > previous + 1)
             found.Add(EdgeAnomalyTypes.TerminalSequenceGap);
-        if (report.Markers.HasFlag(OfflinePassageMarkers.ZoneDefaulted))
-            found.Add(EdgeAnomalyTypes.ZoneDefaulted);
-        if (report.Markers.HasFlag(OfflinePassageMarkers.FareNotFound))
-            found.Add(EdgeAnomalyTypes.FareNotFound);
+        if (report.Markers.HasFlag(SubscriptionPassageMarkers.CardDataInvalid))
+            found.Add(EdgeAnomalyTypes.CardDataInvalid);
 
-        return new EdgeInspection([.. EdgeAnomalyTypes.All.Where(found.Contains)], corrected);
+        // La journée se calcule sur l'heure déclarée, comme la borne : un écart révèle un fuseau ou une heure de
+        // fin mal réglés sur la borne, pas un décalage d'horloge (déjà marqué CLOCK_SKEW).
+        var serviceDay = settings.ServiceDay.ServiceDayOf(report.OccurredAt);
+        if (serviceDay != report.ServiceDay)
+            found.Add(EdgeAnomalyTypes.ServiceDayMismatch);
+        if (report.Markers.HasFlag(SubscriptionPassageMarkers.SectionDefaulted))
+            found.Add(EdgeAnomalyTypes.SectionDefaulted);
+
+        return new EdgeInspection([.. EdgeAnomalyTypes.All.Where(found.Contains)], corrected, serviceDay);
     }
 
     // Tolérance dépassée : décalage déclaré par la borne (corrigé de ce décalage), ou passage daté dans
@@ -162,29 +186,29 @@ public static class EdgePassageRules
         return corrected > context.ReceivedAt ? context.ReceivedAt : corrected;
     }
 
-    private static bool IsConsistent(EdgePassageReport report) => report.Kind switch
+    private static bool IsConsistent(EdgePassageReport report)
     {
-        // Un passage accepté écrit toujours la carte ; un refus sans action ne l'écrit jamais.
-        EdgeEventKind.Validation => report.Decision == ValidationDecision.Accepted
-            ? report.Status == EdgeEventStatus.Confirmed
-            : report.Status == EdgeEventStatus.Final && report.AppliedActionNumbers.Count == 0,
-        // Refus avec actions écrites sur la carte (correction 1 du propriétaire, cas K12).
-        EdgeEventKind.ActionApplied => report.Status == EdgeEventStatus.Confirmed
-            && report.Decision == ValidationDecision.Rejected && report.AppliedActionNumbers.Count > 0,
-        // La décision reste celle que la borne voulait appliquer ; la carte n'a pas changé.
-        EdgeEventKind.CardWriteAborted => report.Status == EdgeEventStatus.Aborted,
-        _ => false,
-    };
+        // Un passage accepté désigne l'abonnement utilisé et sa vente ; un refus n'en désigne aucun.
+        var accepted = report.Decision == ValidationDecision.Accepted;
+        var hasContract = report.ContractIndex is not null && report.ContractSaleEquipmentId is not null && report.ContractSaleNumber is not null;
+        var hasNoContract = report.ContractIndex is null && report.ContractSaleEquipmentId is null && report.ContractSaleNumber is null;
+        if (accepted ? !hasContract || report.Usage != PassageUsage.Contract : !hasNoContract || report.Usage != PassageUsage.None)
+            return false;
+        return report.Kind switch
+        {
+            // Un passage accepté écrit toujours la carte ; un refus ne l'écrit jamais.
+            EdgeEventKind.Validation => report.Status == (accepted ? EdgeEventStatus.Confirmed : EdgeEventStatus.Final),
+            // La décision reste celle que la borne voulait appliquer ; la carte n'a pas changé.
+            EdgeEventKind.CardWriteAborted => report.Status == EdgeEventStatus.Aborted,
+            _ => false,
+        };
+    }
 
     private static bool HasValidProof(EdgePassageReport report)
     {
         if (!report.WroteCard)
             return report.Proof is null;
-        return report.Proof is { TransactionCounter: >= 1, TransactionMac: { Length: 16 } mac }
-            && mac.All(Uri.IsHexDigit)
-            && report.WalletBeforeMillimes is not null
-            && report.WalletAfterMillimes is not null
-            && report.AppliedActionNumber is not null;
+        return report.Proof is { TransactionCounter: >= 1, TransactionMac: { Length: 16 } mac } && mac.All(Uri.IsHexDigit);
     }
 
     private static bool IsCode(string? value) => !string.IsNullOrWhiteSpace(value) && value.Length <= JanusSchemaLimits.EdgeCodeMaxLength;
@@ -195,6 +219,8 @@ public static class EdgePassageRules
 /// <summary>
 /// Empreinte de la décision de la borne, à côté de <see cref="ValidationPayloadFingerprint"/> (qui ne
 /// couvre que l'identité du passage). Un même eventId remonté avec une décision différente est un conflit.
+/// Format v2 (lot 7.0b) : les lignes v1 gardent l'empreinte v1 déjà enregistrée, qui n'est plus recalculée
+/// (un événement v1 est refusé avant).
 /// ATTENTION : le format est contractuel et figé par test ; le modifier ferait passer pour des conflits
 /// les rejeux d'événements déjà enregistrés.
 /// </summary>
@@ -206,7 +232,7 @@ public static class EdgeDecisionFingerprint
         ArgumentNullException.ThrowIfNull(report);
         var canonical = JsonSerializer.Serialize(new
         {
-            v = 1,
+            v = 2,
             kind = EdgeContractCodes.Format(report.Kind),
             status = EdgeContractCodes.Format(report.Status),
             sequence = report.Sequence,
@@ -214,20 +240,16 @@ public static class EdgeDecisionFingerprint
             reason = report.Reason,
             usage = EdgeContractCodes.Format(report.Usage),
             contractIndex = report.ContractIndex,
-            fareMillimes = report.FareMillimes,
-            fareGridVersion = report.FareGridVersion,
-            debitMillimes = report.DebitMillimes,
+            contractSaleEquipmentId = report.ContractSaleEquipmentId,
+            contractSaleNumber = report.ContractSaleNumber,
+            serviceDay = EdgeContractCodes.Format(report.ServiceDay),
             cardCounterRead = report.CardCounterRead,
             lastKnownCardCounter = report.LastKnownCardCounter,
-            walletBeforeMillimes = report.WalletBeforeMillimes,
-            walletAfterMillimes = report.WalletAfterMillimes,
-            appliedActionNumbers = report.AppliedActionNumbers,
-            appliedActionNumber = report.AppliedActionNumber,
             markers = EdgeContractCodes.Format(report.Markers),
             listVersion = report.ListVersion,
             lineId = report.LineId,
-            zoneId = report.ZoneId,
-            zoneSource = EdgeContractCodes.Format(report.ZoneSource),
+            sectionId = report.SectionId,
+            sectionSource = EdgeContractCodes.Format(report.SectionSource),
             cardTransactionCounter = report.Proof?.TransactionCounter,
             cardTransactionMac = report.Proof?.TransactionMac.ToUpperInvariant(),
             keyVersion = report.Proof?.KeyVersion,

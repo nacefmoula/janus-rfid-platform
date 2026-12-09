@@ -78,6 +78,9 @@ services:
       # LOT-6A.1 : clés de sceau des cartes. « Simulation » = clés de test publiques, refusées hors Development
       # (l'API ne démarre pas) ; vide = aucune clé, la réception des lots de bornes répond 503.
       CardSecurity__Mode: ${CARD_SECURITY_MODE-Simulation}
+      # LOT-7.0b : journée de service des abonnements (fuseau IANA, fin HH:mm de 00:00 à 06:00) ; vérifiée au démarrage.
+      ServiceDay__TimeZone: ${SERVICE_DAY_TIME_ZONE:-Africa/Tunis}
+      ServiceDay__EndTime: ${SERVICE_DAY_END_TIME:-03:00}
       AntiPassback__Enabled: ${ANTIPASSBACK_ENABLED:-true}
       AntiPassback__WindowSeconds: ${ANTIPASSBACK_WINDOW_SECONDS:-30}
       TerminalAuth__Terminal2Token: ${TERMINAL_02_TOKEN:-dev-terminal-02-token-change-me}

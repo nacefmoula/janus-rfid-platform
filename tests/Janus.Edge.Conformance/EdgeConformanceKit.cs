@@ -1,4 +1,5 @@
 using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
@@ -6,31 +7,26 @@ using Janus.Edge.Processing;
 namespace Janus.Edge.Conformance;
 
 /// <summary>
-/// Kit de conformité de la borne (ADR-009 §6, DT §15.2) : les cas d'erreur volontaires, exécutés d'abord
-/// en simulation, puis rejoués tels quels contre le lecteur et le SAM réels (lot 6E). Chaque banc en dérive
-/// et fournit son <see cref="IConformanceTestBed"/>.
+/// Kit de conformité de la borne (ADR-009 §6, DT §15.2 ; modèle sans porte-monnaie de l'ADR-010 au lot 7.0b) :
+/// les cas d'erreur volontaires, exécutés d'abord en simulation, puis rejoués tels quels contre le lecteur et le
+/// SAM réels (lot 6E). Chaque banc en dérive et fournit son <see cref="IConformanceTestBed"/>.
 /// </summary>
 /// <remarks>
-/// Les cas suivent l'ordre de l'ADR : carte clonée, compteur qui recule, carte retirée pendant l'écriture,
-/// journalisation « en cours » puis « confirmé », SAM absent, horloge décalée, liste périmée, action de recharge
-/// en attente, puis les invariants et la limite connue du redémarrage.
+/// Les cas suivent l'ordre de l'ADR-009 : carte clonée, compteur qui recule, carte retirée pendant l'écriture,
+/// journalisation « en cours » puis « confirmé », SAM absent, horloge décalée, liste périmée, invariants et limite
+/// connue du redémarrage ; puis ceux de l'ADR-010 : données de la carte modifiées ou copiées, compteur à 0 après
+/// l'émission, journée de service, périmètre et variante. Les cas K11, K12 et K12 bis (actions de recharge) ont
+/// disparu avec le porte-monnaie.
 /// </remarks>
 public abstract class EdgeConformanceKit
 {
-    /// <summary>Heure de départ de chaque cas.</summary>
+    /// <summary>Heure de départ de chaque cas : lundi 7 décembre 2026, 9 h à Tunis.</summary>
     protected static readonly DateTimeOffset T0 = new(2026, 12, 7, 8, 0, 0, TimeSpan.Zero);
     /// <summary>UID des cartes du kit.</summary>
     protected const string Uid = "04A1B2C3D4E5F6";
-    /// <summary>Tarif urbain standard en zone Z1.</summary>
-    protected const int Fare = 1_500;
-    private const string GridVersion = "2026-12-v1";
+    /// <summary>Vente des abonnements du kit.</summary>
+    protected static readonly SaleReference Sale = new("GUICHET-01", 41);
     private const long ListVersion = 7;
-
-    private static readonly FareGrid Grid = new(GridVersion,
-    [
-        new FareGridEntry("Z1", "URBAN", "STANDARD", Fare),
-        new FareGridEntry("Z1", "URBAN", "STUDENT", 700),
-    ]);
 
     private IConformanceTestBed? _bed;
 
@@ -47,13 +43,13 @@ public abstract class EdgeConformanceKit
     public void K01_CloneWithoutTheKeys_IsRefusedAndNeverWritten()
     {
         var borne = StartBorne();
-        var clone = Bed.ForgeCloneWithoutKeys(Issue(wallet: 10_000));
+        var clone = Bed.ForgeCloneWithoutKeys(Issue());
 
         var outcome = borne.Tap(clone, Data());
 
-        Assert.Equal(new PassengerSignal(false, OfflineValidationReasons.CardNotAuthenticated), outcome.Signal);
+        Assert.Equal(new PassengerSignal(false, SubscriptionValidationReasons.CardNotAuthenticated), outcome.Signal);
         Assert.Null(outcome.Proof);
-        Assert.Equal(new ConformanceCardState(10_000, 0, 0, 0), Bed.Inspect(clone));
+        Assert.Equal(new ConformanceCardState(0, 0), Bed.Inspect(clone));
         var entry = Assert.Single(borne.Journal.Entries);
         Assert.Equal(EdgeJournalStatus.Final, entry.Status);
         Assert.Equal(Uid, entry.CardUid);
@@ -65,14 +61,14 @@ public abstract class EdgeConformanceKit
 
     /// <summary>
     /// K02. Carte remise à un état antérieur, présentée à la borne qui a vu l'état suivant. Le SAM seul ne peut
-    /// pas le voir (la copie est authentique) : c'est la comparaison avec le dernier compteur connu de la borne
-    /// qui la refuse, sans rien écrire, et journalise l'anomalie.
+    /// pas le voir (la copie est authentique, ses sceaux aussi) : c'est la comparaison avec le dernier compteur connu
+    /// de la borne qui la refuse, sans rien écrire, et journalise l'anomalie.
     /// </summary>
     [Fact]
     public void K02_CardRestoredToAnEarlierState_IsRefusedByTheBorneThatSawALaterCounter()
     {
         var borne = StartBorne();
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
         var earlierState = Bed.CaptureState(card);
 
         Assert.True(borne.Tap(card, Data()).Decision.IsAccepted);
@@ -81,13 +77,13 @@ public abstract class EdgeConformanceKit
         borne.Clock.Now = T0.AddMinutes(5);
         var outcome = borne.Tap(earlierState, Data());
 
-        Assert.Equal(new PassengerSignal(false, OfflineValidationReasons.CardCounterRewind), outcome.Signal);
+        Assert.Equal(new PassengerSignal(false, SubscriptionValidationReasons.CardCounterRewind), outcome.Signal);
         Assert.Null(outcome.Proof);
-        Assert.Equal(new ConformanceCardState(10_000, 0, 0, 0), Bed.Inspect(earlierState));
+        Assert.Equal(new ConformanceCardState(0, 0), Bed.Inspect(earlierState));
         var entry = borne.Journal.Entries[^1];
         Assert.Equal(EdgeJournalStatus.Final, entry.Status);
-        Assert.Equal(OfflineValidationReasons.CardCounterRewind, entry.Reason);
-        Assert.True(entry.Markers.HasFlag(OfflinePassageMarkers.CounterRewind));
+        Assert.Equal(SubscriptionValidationReasons.CardCounterRewind, entry.Reason);
+        Assert.True(entry.Markers.HasFlag(SubscriptionPassageMarkers.CounterRewind));
         Assert.Equal(0, entry.CardTransactionCounter);
         Assert.Equal(1, entry.LastKnownCardCounter);
         Assert.Equal(1, borne.CounterHistory.LastKnown(Uid));
@@ -95,9 +91,8 @@ public abstract class EdgeConformanceKit
 
     /// <summary>
     /// K03. Le même recul, mais par rapport à une écriture faite par une autre borne : la borne qui voit la copie
-    /// ne connaît pas le compteur suivant, elle accepte. Seule la plateforme (lot 6B), qui réunit les journaux,
-    /// peut le détecter : chaque événement porte le compteur lu, et deux écritures confirmées aboutissent au même
-    /// compteur. Ce critère ne dépend pas de l'ordre d'arrivée des lots.
+    /// ne connaît pas le compteur suivant, elle accepte. Seule la plateforme, qui réunit les journaux, peut le
+    /// détecter : deux écritures confirmées aboutissent au même compteur, quel que soit l'ordre d'arrivée des lots.
     /// </summary>
     [Fact]
     public void K03_RewindAgainstAnotherBornesWrite_IsOnlyVisibleToThePlatform()
@@ -105,14 +100,14 @@ public abstract class EdgeConformanceKit
         var clock = new ManualClock(T0);
         var busA = StartBorne("BUS-001", clock);
         var busB = StartBorne("BUS-002", clock);
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
         var earlierState = Bed.CaptureState(card);
 
         Assert.True(busA.Tap(card, Data()).Decision.IsAccepted);
         clock.Now = T0.AddMinutes(5);
-        var onB = busB.Tap(earlierState, Data(), line: "L1");
+        var onB = busB.Tap(earlierState, Data());
 
-        Assert.Equal(OfflineValidationReasons.WalletDebited, onB.Decision.Reason);
+        Assert.Equal(SubscriptionValidationReasons.SubscriptionValid, onB.Decision.Reason);
         var writeOnA = Assert.Single(busA.Journal.Entries);
         var writeOnB = Assert.Single(busB.Journal.Entries);
         Assert.Null(writeOnB.LastKnownCardCounter);
@@ -124,42 +119,44 @@ public abstract class EdgeConformanceKit
 
     // ---- K04 à K07 : écriture carte et journal (décisions 1 et 2 du propriétaire) ----
 
-    /// <summary>K04. Carte retirée pendant l'écriture : journal « en cours » puis « abandonné », carte inchangée ; la présentation suivante débite une seule fois.</summary>
+    /// <summary>K04. Carte retirée pendant l'écriture : journal « en cours » puis « abandonné », carte inchangée ; la présentation suivante écrit une seule fois.</summary>
     [Fact]
-    public void K04_CardRemovedDuringTheWrite_NothingIsWrittenAndTheNextTapDebitsOnce()
+    public void K04_CardRemovedDuringTheWrite_NothingIsWrittenAndTheNextTapWritesOnce()
     {
         var borne = StartBorne();
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
         Bed.TearDuringNextWrite(card);
 
-        var torn = borne.Tap(card, Data(Action(1, 1_000)));
+        var torn = borne.Tap(card, Data());
 
         Assert.Equal(new PassengerSignal(false, EdgeSignalReasons.CardWriteAborted), torn.Signal);
         Assert.False(torn.EquipmentFault);
-        Assert.Equal(new ConformanceCardState(10_000, 0, 0, 0), Bed.Inspect(card));
+        Assert.Equal(new ConformanceCardState(0, 0), Bed.Inspect(card));
         var aborted = Assert.Single(borne.Journal.Entries);
         Assert.Equal(EdgeJournalStatus.Aborted, aborted.Status);
         Assert.Equal(EdgeJournalEventType.CardWriteAborted, aborted.EventType);
         Assert.Equal(EdgeSignalReasons.CardWriteAborted, aborted.AbortReason);
+        Assert.Equal(ValidationDecision.Accepted, aborted.Decision);
         Assert.Null(aborted.Proof);
         Assert.Equal(0, borne.CounterHistory.LastKnown(Uid));
 
-        var retry = borne.Tap(card, Data(Action(1, 1_000)));
+        var retry = borne.Tap(card, Data());
 
         Assert.True(retry.Decision.IsAccepted);
-        Assert.Equal(new ConformanceCardState(10_000 + 1_000 - Fare, 1, 1, 1), Bed.Inspect(card));
+        Assert.Equal(new ConformanceCardState(1, 1), Bed.Inspect(card));
         Assert.Equal(EdgeJournalStatus.Confirmed, borne.Journal.Entries[^1].Status);
     }
 
     /// <summary>
     /// K05. Ordre de la journalisation : l'événement est inscrit « en cours » alors que la carte n'est pas encore
     /// écrite, puis « confirmé » avec la preuve de la carte, et le signal n'est allumé qu'après la confirmation.
+    /// L'événement porte la journée de service, la section, l'abonnement utilisé et sa vente, sans aucun montant.
     /// </summary>
     [Fact]
     public void K05_InProgressBeforeTheCardWrite_ConfirmedWithAVerifiedProof_ThenTheSignal()
     {
         var borne = StartBorne();
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
         ConformanceCardState? cardAtBegin = null;
         EdgeJournalStatus? statusAtBegin = null;
         borne.Journal.AfterBegin = entry =>
@@ -171,8 +168,8 @@ public abstract class EdgeConformanceKit
         var outcome = borne.Tap(card, Data());
 
         Assert.Equal(EdgeJournalStatus.InProgress, statusAtBegin);
-        Assert.Equal(new ConformanceCardState(10_000, 0, 0, 0), cardAtBegin);
-        Assert.Equal(new ConformanceCardState(10_000 - Fare, 1, 0, 1), Bed.Inspect(card));
+        Assert.Equal(new ConformanceCardState(0, 0), cardAtBegin);
+        Assert.Equal(new ConformanceCardState(1, 1), Bed.Inspect(card));
 
         var entry = Assert.Single(borne.Journal.Entries);
         Assert.Equal(EdgeJournalStatus.Confirmed, entry.Status);
@@ -181,55 +178,55 @@ public abstract class EdgeConformanceKit
         Assert.Equal(Uid, entry.CardUid);
         Assert.Equal(borne.EquipmentId, entry.EquipmentId);
         Assert.Equal(T0, entry.OccurredAt);
-        Assert.Equal(PassageUsage.Wallet, entry.Usage);
-        Assert.Equal(Fare, entry.DebitMillimes);
-        Assert.Equal(GridVersion, entry.FareGridVersion);
+        Assert.Equal(PassageUsage.Contract, entry.Usage);
+        Assert.Equal(0, entry.ContractIndex);
+        Assert.Equal(Sale, entry.ContractSale);
+        Assert.Equal(new DateOnly(2026, 12, 7), entry.ServiceDay);
+        Assert.Equal(("L1", "S1", SectionSource.Gps), (entry.LineId, entry.SectionId, entry.SectionSource));
         Assert.Equal(ListVersion, entry.ListVersion);
-        Assert.Equal(10_000, entry.WalletBeforeMillimes);
-        Assert.Equal(10_000 - Fare, entry.WalletAfterMillimes);
         Assert.Equal(0, entry.CardTransactionCounter);
         Assert.Equal(1, entry.Proof!.TransactionCounter);
-        Assert.True(Bed.SecureModule.VerifyTransactionMac(Uid, new TransactionContext(entry.OccurredAt, entry.EquipmentId), entry.Proof));
+        Assert.True(Bed.SecureModule.VerifyTransactionSeal(Uid, Context(entry), entry.Proof));
         Assert.Equal(1, borne.CounterHistory.LastKnown(Uid));
 
         var signal = Assert.Single(borne.Signals);
-        Assert.Equal(new PassengerSignal(true, OfflineValidationReasons.WalletDebited), signal.Signal);
+        Assert.Equal(new PassengerSignal(true, SubscriptionValidationReasons.SubscriptionValid), signal.Signal);
         Assert.Equal(EdgeJournalStatus.Confirmed, Assert.Single(signal.JournalAtSignal).Status);
     }
 
-    /// <summary>K06. Journal indisponible avant l'écriture : la carte n'est jamais débitée, signal rouge, borne en défaut.</summary>
+    /// <summary>K06. Journal indisponible avant l'écriture : la carte n'est jamais écrite, signal rouge, borne en défaut.</summary>
     [Fact]
-    public void K06_JournalUnavailableBeforeTheWrite_TheCardIsNeverDebited()
+    public void K06_JournalUnavailableBeforeTheWrite_TheCardIsNeverWritten()
     {
         var borne = StartBorne();
         borne.Journal.IsAvailable = false;
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
 
-        var outcome = borne.Tap(card, Data(Action(1, 1_000)));
+        var outcome = borne.Tap(card, Data());
 
         Assert.Equal(new PassengerSignal(false, EdgeSignalReasons.JournalUnavailable), outcome.Signal);
         Assert.True(outcome.EquipmentFault);
         Assert.Null(outcome.JournalSequence);
-        Assert.Equal(new ConformanceCardState(10_000, 0, 0, 0), Bed.Inspect(card));
+        Assert.Equal(new ConformanceCardState(0, 0), Bed.Inspect(card));
         Assert.Empty(borne.Journal.Entries);
     }
 
-    /// <summary>K07. Journal indisponible après l'écriture : le voyageur a payé, signal vert, borne en défaut, trace « en cours ».</summary>
+    /// <summary>K07. Journal indisponible après l'écriture : le passage est sur la carte, signal vert, borne en défaut, trace « en cours ».</summary>
     [Fact]
     public void K07_JournalFailsAfterTheWrite_GreenWithEquipmentFaultAndAnInProgressTrace()
     {
         var borne = StartBorne();
         borne.Journal.AfterBegin = _ => borne.Journal.IsAvailable = false;
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
 
         var outcome = borne.Tap(card, Data());
 
-        Assert.Equal(new PassengerSignal(true, OfflineValidationReasons.WalletDebited), outcome.Signal);
+        Assert.Equal(new PassengerSignal(true, SubscriptionValidationReasons.SubscriptionValid), outcome.Signal);
         Assert.True(outcome.EquipmentFault);
-        Assert.Equal(new ConformanceCardState(10_000 - Fare, 1, 0, 1), Bed.Inspect(card));
+        Assert.Equal(new ConformanceCardState(1, 1), Bed.Inspect(card));
         var entry = Assert.Single(borne.Journal.Entries);
         Assert.Equal(EdgeJournalStatus.InProgress, entry.Status);
-        Assert.Equal(10_000 - Fare, entry.WalletAfterMillimes);
+        Assert.Null(entry.Proof);
         Assert.Equal(1, borne.CounterHistory.LastKnown(Uid));
     }
 
@@ -241,12 +238,12 @@ public abstract class EdgeConformanceKit
     {
         var borne = StartBorne();
         Bed.SetSecureModuleAvailable(false);
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
 
         var outcome = borne.Tap(card, Data());
 
-        Assert.Equal(new PassengerSignal(false, OfflineValidationReasons.SamUnavailable), outcome.Signal);
-        Assert.Equal(new ConformanceCardState(10_000, 0, 0, 0), Bed.Inspect(card));
+        Assert.Equal(new PassengerSignal(false, SubscriptionValidationReasons.SamUnavailable), outcome.Signal);
+        Assert.Equal(new ConformanceCardState(0, 0), Bed.Inspect(card));
         Assert.Equal(EdgeJournalStatus.Final, Assert.Single(borne.Journal.Entries).Status);
     }
 
@@ -265,20 +262,20 @@ public abstract class EdgeConformanceKit
     {
         var aheadBus = StartBorne("BUS-001", new ManualClock(T0.AddSeconds(aheadSeconds)));
         var onTimeBus = StartBorne("BUS-002", new ManualClock(T0.AddSeconds(5)));
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
 
         Assert.True(aheadBus.Tap(card, Data()).Decision.IsAccepted);
         var second = onTimeBus.Tap(card, Data());
 
         if (blocked)
         {
-            Assert.Equal(OfflineValidationReasons.AlreadyValidated, second.Decision.Reason);
-            Assert.Equal(10_000 - Fare, Bed.Inspect(card).WalletMillimes);
+            Assert.Equal(SubscriptionValidationReasons.AlreadyValidated, second.Decision.Reason);
+            Assert.Equal(new ConformanceCardState(1, 1), Bed.Inspect(card));
         }
         else
         {
-            Assert.Equal(OfflineValidationReasons.WalletDebited, second.Decision.Reason);
-            Assert.Equal(10_000 - (2 * Fare), Bed.Inspect(card).WalletMillimes);
+            Assert.Equal(SubscriptionValidationReasons.SubscriptionValid, second.Decision.Reason);
+            Assert.Equal(new ConformanceCardState(2, 2), Bed.Inspect(card));
         }
     }
 
@@ -289,80 +286,12 @@ public abstract class EdgeConformanceKit
     public void K10_StaleLists_TheBorneStillDecidesAndMarksThePassage()
     {
         var borne = StartBorne();
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
 
         var outcome = borne.Tap(card, DataWith(listsIssuedAt: T0.AddHours(-25)));
 
         Assert.True(outcome.Decision.IsAccepted);
-        Assert.True(Assert.Single(borne.Journal.Entries).Markers.HasFlag(OfflinePassageMarkers.ListsStale));
-    }
-
-    // ---- K11 et K12 : actions de recharge en attente (correction 1 du propriétaire) ----
-
-    /// <summary>K11. Actions en attente sur un passage accepté : crédits et débit dans une seule écriture carte, un seul événement.</summary>
-    [Fact]
-    public void K11_PendingActionsOnAnAcceptedPassage_CreditsAndDebitInOneCardTransaction()
-    {
-        var borne = StartBorne();
-        var card = Issue(wallet: 1_000);
-
-        var outcome = borne.Tap(card, Data(Action(1, 2_000), Action(2, 3_000)));
-
-        Assert.True(outcome.Decision.IsAccepted);
-        Assert.Equal(new ConformanceCardState(1_000 + 5_000 - Fare, 1, 2, 1), Bed.Inspect(card));
-        Assert.Equal(new CardTransactionProof(1, outcome.Proof!.TransactionMac, outcome.Proof.KeyVersion, 1_000, 4_500, 2), outcome.Proof);
-        var entry = Assert.Single(borne.Journal.Entries);
-        Assert.Equal(EdgeJournalEventType.Validation, entry.EventType);
-        Assert.Equal(EdgeJournalStatus.Confirmed, entry.Status);
-        Assert.Equal([1L, 2L], entry.AppliedActionNumbers);
-    }
-
-    /// <summary>
-    /// K12. Carte refusée après l'application d'une action (solde encore insuffisant, ou tarif introuvable) :
-    /// l'action est écrite sur la carte et journalisée « action appliquée », « en cours » puis « confirmée »,
-    /// avec une preuve vérifiable ; le signal reste rouge.
-    /// </summary>
-    [Theory]
-    [InlineData("STANDARD", OfflineValidationReasons.InsufficientFunds)]
-    [InlineData("SENIOR", OfflineValidationReasons.FareNotFound)]
-    public void K12_RefusedCardWithAnAppliedAction_IsCreditedAndJournaledAsActionApplied(string profile, string reason)
-    {
-        var borne = StartBorne();
-        var card = Issue(wallet: 0, profile: profile);
-        EdgeJournalStatus? statusAtBegin = null;
-        borne.Journal.AfterBegin = entry => statusAtBegin = entry.Status;
-
-        var outcome = borne.Tap(card, Data(Action(1, 1_000)));
-
-        Assert.Equal(new PassengerSignal(false, reason), outcome.Signal);
-        Assert.Equal(new ConformanceCardState(1_000, 1, 1, 0), Bed.Inspect(card));
-        Assert.Equal(EdgeJournalStatus.InProgress, statusAtBegin);
-        var entry = Assert.Single(borne.Journal.Entries);
-        Assert.Equal(EdgeJournalEventType.ActionApplied, entry.EventType);
-        Assert.Equal(EdgeJournalStatus.Confirmed, entry.Status);
-        Assert.Equal(ValidationDecision.Rejected, entry.Decision);
-        Assert.Equal([1L], entry.AppliedActionNumbers);
-        Assert.Equal(0, entry.DebitMillimes);
-        Assert.Equal(1, entry.Proof!.LastAppliedActionNumber);
-        Assert.True(Bed.SecureModule.VerifyTransactionMac(Uid, new TransactionContext(entry.OccurredAt, entry.EquipmentId), entry.Proof));
-        Assert.Equal(reason == OfflineValidationReasons.FareNotFound, entry.Markers.HasFlag(OfflinePassageMarkers.FareNotFound));
-    }
-
-    /// <summary>K12 bis. Carte refusée avant l'étape 5 (ici en opposition) : les actions ne sont pas appliquées, elles restent en attente.</summary>
-    [Fact]
-    public void K12bis_CardRefusedBeforeTheActionStep_KeepsItsActionsPending()
-    {
-        var borne = StartBorne();
-        var card = Issue(wallet: 0);
-
-        var outcome = borne.Tap(card, DataWith(opposedCards: [Uid], actions: [Action(1, 1_000)]));
-
-        Assert.Equal(OfflineValidationReasons.CardOpposed, outcome.Decision.Reason);
-        Assert.Equal(new ConformanceCardState(0, 0, 0, 0), Bed.Inspect(card));
-        var entry = Assert.Single(borne.Journal.Entries);
-        Assert.Equal(EdgeJournalEventType.Validation, entry.EventType);
-        Assert.Equal(EdgeJournalStatus.Final, entry.Status);
-        Assert.Empty(entry.AppliedActionNumbers);
+        Assert.True(Assert.Single(borne.Journal.Entries).Markers.HasFlag(SubscriptionPassageMarkers.ListsStale));
     }
 
     // ---- K13 : invariants ----
@@ -370,23 +299,24 @@ public abstract class EdgeConformanceKit
     /// <summary>
     /// K13. Sur une suite de passages variés : séquences strictement croissantes et identifiants uniques ;
     /// chaque carte lue porte son compteur ; chaque écriture confirmée a une preuve vérifiée par le SAM dont le
-    /// compteur suit le compteur lu ; chaque signal suit un journal où l'événement n'est plus « en cours ».
+    /// compteur suit le compteur lu ; seul un passage accepté écrit la carte ; chaque signal suit un journal où
+    /// l'événement n'est plus « en cours ».
     /// </summary>
     [Fact]
     public void K13_Invariants_OverAMixOfPassages()
     {
         var borne = StartBorne();
-        var card = Issue(wallet: 2_000);
+        var card = Issue();
         var clone = Bed.ForgeCloneWithoutKeys(card);
 
-        borne.Tap(card, Data());                                    // porte-monnaie
+        borne.Tap(card, Data());                                    // abonnement valable
         borne.Clock.Now = T0.AddSeconds(20);
         borne.Tap(card, Data());                                    // anti-retour
         borne.Tap(clone, Data());                                   // clone
         borne.Clock.Now = T0.AddMinutes(5);
         Bed.TearDuringNextWrite(card);
-        borne.Tap(card, Data(Action(1, 3_000)));                    // carte retirée
-        borne.Tap(card, Data(Action(1, 3_000)));                    // action puis débit
+        borne.Tap(card, Data());                                    // carte retirée
+        borne.Tap(card, Data());                                    // présentée à nouveau
         borne.Clock.Now = T0.AddMinutes(10);
         borne.Tap(card, DataWith(opposedEquipments: [borne.EquipmentId])); // équipement en opposition
 
@@ -394,15 +324,22 @@ public abstract class EdgeConformanceKit
         Assert.Equal(6, entries.Count);
         Assert.Equal(Enumerable.Range(1, 6).Select(i => (long)i), entries.Select(e => e.Sequence));
         Assert.Equal(entries.Count, entries.Select(e => e.EventId).Distinct().Count());
-        Assert.All(entries.Where(e => e.Reason != OfflineValidationReasons.CardNotAuthenticated),
+        Assert.All(entries.Where(e => e.Reason != SubscriptionValidationReasons.CardNotAuthenticated),
             e => Assert.NotNull(e.CardTransactionCounter));
         Assert.All(entries.Where(e => e.Status == EdgeJournalStatus.Confirmed), e =>
         {
+            Assert.Equal(ValidationDecision.Accepted, e.Decision);
             Assert.Equal(e.CardTransactionCounter + 1, e.Proof!.TransactionCounter);
-            Assert.True(Bed.SecureModule.VerifyTransactionMac(e.CardUid, new TransactionContext(e.OccurredAt, e.EquipmentId), e.Proof));
+            Assert.True(Bed.SecureModule.VerifyTransactionSeal(e.CardUid, Context(e), e.Proof));
+        });
+        Assert.All(entries.Where(e => e.Decision == ValidationDecision.Rejected), e =>
+        {
+            Assert.Equal(EdgeJournalStatus.Final, e.Status);
+            Assert.Null(e.ContractIndex);
+            Assert.Null(e.ContractSale);
         });
         Assert.All(borne.Signals, s => Assert.NotEqual(EdgeJournalStatus.InProgress, s.JournalAtSignal[^1].Status));
-        Assert.Equal(new ConformanceCardState(2_000 - Fare + 3_000 - Fare, 2, 1, 2), Bed.Inspect(card));
+        Assert.Equal(new ConformanceCardState(2, 2), Bed.Inspect(card));
     }
 
     // ---- K14 : redémarrage de la borne ----
@@ -416,7 +353,7 @@ public abstract class EdgeConformanceKit
     public void K14_BorneRestart_TheLastKnownCounterSurvivesOnlyAPersistentHistory()
     {
         var borne = StartBorne();
-        var card = Issue(wallet: 10_000);
+        var card = Issue();
         var earlierState = Bed.CaptureState(card);
         Assert.True(borne.Tap(card, Data()).Decision.IsAccepted);
 
@@ -426,16 +363,149 @@ public abstract class EdgeConformanceKit
 
         if (restarted.CounterHistory.SurvivesRestart)
         {
-            Assert.Equal(OfflineValidationReasons.CardCounterRewind, outcome.Decision.Reason);
+            Assert.Equal(SubscriptionValidationReasons.CardCounterRewind, outcome.Decision.Reason);
             Assert.Equal(1, Assert.Single(restarted.Journal.Entries).LastKnownCardCounter);
         }
         else
         {
-            Assert.Equal(OfflineValidationReasons.WalletDebited, outcome.Decision.Reason);
+            Assert.Equal(SubscriptionValidationReasons.SubscriptionValid, outcome.Decision.Reason);
             var entry = Assert.Single(restarted.Journal.Entries);
             Assert.Null(entry.LastKnownCardCounter);
             Assert.Equal(0, entry.CardTransactionCounter);
         }
+    }
+
+    // ---- K15 à K17 : données de la carte modifiées ou copiées (ADR-010 §5, étape 1) ----
+
+    /// <summary>
+    /// K15. Abonnement terminé, prolongé sur la carte sans la clé des sceaux de données : le SAM refuse le sceau de
+    /// contrat, la borne refuse avec <c>CARD_DATA_INVALID</c> sans rien écrire et marque le passage.
+    /// </summary>
+    [Fact]
+    public void K15_ContractExtendedWithoutTheDataKey_IsRefusedAsCardDataInvalid()
+    {
+        var borne = StartBorne();
+        var card = Issue(contracts: [Contract(last: new DateOnly(2026, 12, 6))]);
+        Assert.Equal(SubscriptionValidationReasons.SubscriptionNotInPeriod, borne.Tap(card, Data()).Decision.Reason);
+
+        Bed.TamperContract(card, Contract(last: new DateOnly(2027, 1, 31)));
+        borne.Clock.Now = T0.AddMinutes(5);
+        var outcome = borne.Tap(card, Data());
+
+        AssertCardDataInvalid(borne, card, outcome);
+    }
+
+    /// <summary>K16. Profil expiré, prolongé sur la carte sans la clé des sceaux de données : sceau d'environnement refusé.</summary>
+    [Fact]
+    public void K16_ProfileExtendedWithoutTheDataKey_IsRefusedAsCardDataInvalid()
+    {
+        var borne = StartBorne();
+        var card = Issue(profile: new CardProfile("STUDENT", new DateOnly(2026, 11, 30)));
+        Assert.Equal(SubscriptionValidationReasons.ProfileExpired, borne.Tap(card, Data()).Decision.Reason);
+
+        Bed.TamperProfile(card, new CardProfile("STUDENT", new DateOnly(2027, 6, 30)));
+        borne.Clock.Now = T0.AddMinutes(5);
+        var outcome = borne.Tap(card, Data());
+
+        AssertCardDataInvalid(borne, card, outcome);
+    }
+
+    /// <summary>
+    /// K17. Abonnement authentique copié, sceau compris, depuis une autre carte : le sceau couvre l'UID de la carte
+    /// d'origine, il ne se vérifie pas sur la carte receveuse.
+    /// </summary>
+    [Fact]
+    public void K17_ContractTransplantedFromAnotherCard_IsRefusedAsCardDataInvalid()
+    {
+        var borne = StartBorne();
+        var donor = Bed.Issue(new ConformanceCardSpec
+        {
+            Uid = "04B1B2C3D4E5F7",
+            CardLastServiceDay = new DateOnly(2030, 12, 31),
+            Profile = new CardProfile("CIVIL", null),
+            Contracts = [Contract()],
+        });
+        var card = Issue(contracts: []);
+        Assert.Equal(SubscriptionValidationReasons.NoSubscription, borne.Tap(card, Data()).Decision.Reason);
+
+        Bed.TransplantContract(donor, card, index: 0);
+        borne.Clock.Now = T0.AddMinutes(5);
+        var outcome = borne.Tap(card, Data());
+
+        AssertCardDataInvalid(borne, card, outcome);
+    }
+
+    // ---- K18 : compteur à 0 après l'émission (ADR-010 §10.1, T11) ----
+
+    /// <summary>
+    /// K18. Émission avec un profil et deux abonnements : aucune transaction carte, le compteur reste à 0. Le premier
+    /// passage lit 0 et écrit 1 : la plateforme règle la suite des compteurs à partir de 1, sans trou.
+    /// </summary>
+    [Fact]
+    public void K18_IssuanceLeavesTheCounterAtZero_TheFirstPassageWritesCounterOne()
+    {
+        var borne = StartBorne();
+        var card = Issue(
+            profile: new CardProfile("STUDENT", new DateOnly(2027, 6, 30)),
+            contracts: [Contract(index: 1, perimeter: Lines(("L2", ["S1"]))), Contract(index: 3)]);
+
+        Assert.Equal(new ConformanceCardState(0, 0), Bed.Inspect(card));
+
+        var outcome = borne.Tap(card, Data());
+
+        Assert.True(outcome.Decision.IsAccepted);
+        Assert.Equal(3, outcome.Decision.ContractIndex);
+        var entry = Assert.Single(borne.Journal.Entries);
+        Assert.Equal(0, entry.CardTransactionCounter);
+        Assert.Equal(1, entry.Proof!.TransactionCounter);
+        Assert.Equal(new ConformanceCardState(1, 1), Bed.Inspect(card));
+    }
+
+    // ---- K19 et K20 : journée de service, périmètre et variante (ADR-010 §2) ----
+
+    /// <summary>
+    /// K19. Journée de service finissant à 3 h à Tunis : un passage à 2 h 30 compte pour la veille, dernier jour de
+    /// l'abonnement (accepté) ; à 3 h, c'est le lendemain (refusé).
+    /// </summary>
+    [Fact]
+    public void K19_ServiceDayEndsAtThreeInTunis_ANightPassageCountsForThePreviousDay()
+    {
+        var borne = StartBorne(clock: new ManualClock(new DateTimeOffset(2026, 12, 8, 1, 30, 0, TimeSpan.Zero)));
+        var card = Issue(contracts: [Contract(last: new DateOnly(2026, 12, 7))]);
+
+        var night = borne.Tap(card, Data());
+        borne.Clock.Now = new DateTimeOffset(2026, 12, 8, 2, 0, 0, TimeSpan.Zero);
+        var morning = borne.Tap(card, Data());
+
+        Assert.True(night.Decision.IsAccepted);
+        Assert.Equal(new DateOnly(2026, 12, 7), borne.Journal.Entries[0].ServiceDay);
+        Assert.Equal(SubscriptionValidationReasons.SubscriptionNotInPeriod, morning.Decision.Reason);
+        Assert.Equal(new DateOnly(2026, 12, 8), borne.Journal.Entries[1].ServiceDay);
+    }
+
+    /// <summary>
+    /// K20. Abonnement « dimanches et jours fériés » sur deux sections de la ligne L1 : refusé un lundi ordinaire
+    /// (jour non couvert) et sur une autre ligne (hors périmètre) ; accepté le dimanche et un lundi férié.
+    /// </summary>
+    [Fact]
+    public void K20_PerimeterAndSundayVariant_AreCheckedOnTheCard()
+    {
+        var borne = StartBorne();
+        var card = Issue(contracts: [Contract(perimeter: Lines(("L1", ["S1", "S2"])), variant: SubscriptionVariant.SundaysAndHolidays)]);
+        var holidays = new HolidayCalendar([new DateOnly(2026, 12, 14)]);
+
+        var monday = borne.Tap(card, DataWith(holidays: holidays));
+        var otherLine = borne.Tap(card, DataWith(holidays: holidays), line: "L2");
+        borne.Clock.Now = T0.AddDays(6);
+        var sunday = borne.Tap(card, DataWith(holidays: holidays), section: "S2");
+        borne.Clock.Now = T0.AddDays(7);
+        var holiday = borne.Tap(card, DataWith(holidays: holidays));
+
+        Assert.Equal(SubscriptionValidationReasons.DayNotCovered, monday.Decision.Reason);
+        Assert.Equal(SubscriptionValidationReasons.OutsidePerimeter, otherLine.Decision.Reason);
+        Assert.True(sunday.Decision.IsAccepted);
+        Assert.True(holiday.Decision.IsAccepted);
+        Assert.Equal(new ConformanceCardState(2, 2), Bed.Inspect(card));
     }
 
     // ---- Outils ----
@@ -444,22 +514,57 @@ public abstract class EdgeConformanceKit
     protected ConformanceBorne StartBorne(string equipmentId = "BUS-001", ManualClock? clock = null) =>
         new(Bed, equipmentId, clock ?? new ManualClock(T0));
 
-    /// <summary>Émet une carte du kit, valable un an.</summary>
-    protected IConformanceCard Issue(int wallet, string profile = "STANDARD") =>
-        Bed.Issue(new ConformanceCardSpec { Uid = Uid, ProfileCode = profile, CardExpiresAt = T0.AddYears(1), WalletMillimes = wallet });
+    /// <summary>Émet une carte du kit, valable jusqu'en 2030 ; par défaut un profil civil et un abonnement réseau de décembre.</summary>
+    protected IConformanceCard Issue(CardProfile? profile = null, IReadOnlyList<SubscriptionContract>? contracts = null) =>
+        Bed.Issue(new ConformanceCardSpec
+        {
+            Uid = Uid,
+            CardLastServiceDay = new DateOnly(2030, 12, 31),
+            Profile = profile ?? new CardProfile("CIVIL", null),
+            Contracts = contracts ?? [Contract()],
+        });
 
-    /// <summary>Action de recharge en attente pour la carte du kit.</summary>
-    protected static PendingRechargeAction Action(long number, int amountMillimes) => new(Uid, number, amountMillimes);
+    /// <summary>Abonnement du kit : par défaut, tout le réseau, tous les jours, du 1er au 30 décembre 2026.</summary>
+    protected static SubscriptionContract Contract(
+        int index = 0,
+        DateOnly? last = null,
+        SubscriptionPerimeter? perimeter = null,
+        SubscriptionVariant variant = SubscriptionVariant.AllDays) =>
+        new(index, "MONTH-NETWORK", new DateOnly(2026, 12, 1), last ?? new DateOnly(2026, 12, 30), perimeter ?? SubscriptionPerimeter.Network, variant, Sale);
+
+    /// <summary>Périmètre de lignes et sections.</summary>
+    protected static SubscriptionPerimeter Lines(params (string Line, string[] Sections)[] lines) =>
+        SubscriptionPerimeter.ForLines(lines.Select(l => new LineSections(l.Line, l.Sections)));
 
     /// <summary>Données de décision de la borne.</summary>
-    protected static EdgeDecisionData Data(params PendingRechargeAction[] actions) => DataWith(actions: actions);
+    protected static EdgeDecisionData Data() => DataWith();
 
     /// <summary>Données de décision de la borne, avec listes paramétrées.</summary>
     protected static EdgeDecisionData DataWith(
         DateTimeOffset? listsIssuedAt = null,
         IReadOnlyList<string>? opposedCards = null,
         IReadOnlyList<string>? opposedEquipments = null,
-        IReadOnlyList<PendingRechargeAction>? actions = null) =>
-        new(new EdgeLists(ListVersion, listsIssuedAt ?? T0.AddHours(-1), opposedCards ?? [], opposedEquipments ?? [], actions ?? []),
-            Grid, OfflineRuleSettings.Default);
+        HolidayCalendar? holidays = null) =>
+        new(new SubscriptionLists(ListVersion, listsIssuedAt ?? T0.AddHours(-1), opposedCards ?? [], opposedEquipments ?? [], holidays ?? HolidayCalendar.Empty),
+            SubscriptionRuleSettings.Default());
+
+    /// <summary>Données scellées d'une écriture journalisée, pour vérifier sa preuve avec le SAM.</summary>
+    protected static TransactionContext Context(EdgeJournalEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return new TransactionContext(entry.OccurredAt, entry.EquipmentId, entry.ContractIndex!.Value, entry.ContractSale!, entry.LineId, entry.SectionId);
+    }
+
+    private void AssertCardDataInvalid(ConformanceBorne borne, IConformanceCard card, PassageOutcome outcome)
+    {
+        Assert.Equal(new PassengerSignal(false, SubscriptionValidationReasons.CardDataInvalid), outcome.Signal);
+        Assert.Null(outcome.Proof);
+        Assert.Equal(new ConformanceCardState(0, 0), Bed.Inspect(card));
+        var entry = borne.Journal.Entries[^1];
+        Assert.Equal(EdgeJournalStatus.Final, entry.Status);
+        Assert.True(entry.Markers.HasFlag(SubscriptionPassageMarkers.CardDataInvalid));
+        // La carte est authentique : son compteur est lu et retenu, même si ses données sont refusées.
+        Assert.Equal(0, entry.CardTransactionCounter);
+        Assert.Null(entry.ContractIndex);
+    }
 }

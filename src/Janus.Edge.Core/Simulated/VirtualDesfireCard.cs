@@ -1,101 +1,89 @@
-using Janus.Domain.Offline;
 using Janus.CardSecurity;
+using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 
 namespace Janus.Edge.Simulated;
 
-/// <summary>Données de personnalisation d'une carte virtuelle.</summary>
+/// <summary>Données de personnalisation d'une carte virtuelle (écrites par le guichet à l'émission).</summary>
 public sealed record VirtualCardPersonalization
 {
     /// <summary>UID hexadécimal (4 à 10 octets).</summary>
     public required string Uid { get; init; }
-    /// <summary>Profil tarifaire.</summary>
-    public string ProfileCode { get; init; } = "STANDARD";
-    /// <summary>Fin de validité de la carte.</summary>
-    public required DateTimeOffset CardExpiresAt { get; init; }
-    /// <summary>Fin de validité du profil, ou null.</summary>
-    public DateTimeOffset? ProfileExpiresAt { get; init; }
-    /// <summary>Titres inscrits (fichier 02).</summary>
-    public IReadOnlyList<CardContract> Contracts { get; init; } = [];
-    /// <summary>Solde initial du porte-monnaie.</summary>
-    public int WalletMillimes { get; init; }
-    /// <summary>Limite haute du fichier valeur (plafond F-TIT-06).</summary>
-    public int WalletLimitMillimes { get; init; } = OfflineRuleSettings.DefaultWalletCapMillimes;
+    /// <summary>Dernière journée de service de la carte.</summary>
+    public required DateOnly CardLastServiceDay { get; init; }
+    /// <summary>Profil du porteur.</summary>
+    public required CardProfile Profile { get; init; }
+    /// <summary>Abonnements inscrits (fichier 02), au plus <see cref="CardLayout.MaxContracts"/>.</summary>
+    public IReadOnlyList<SubscriptionContract> Contracts { get; init; } = [];
 }
 
 /// <summary>
-/// Carte DESFire EV3 virtuelle portant l'application JANUS (ADR-009 §2.1 et §6) : environnement (01),
-/// contrats (02), porte-monnaie plafonné et jamais négatif (03), passages cycliques (04), dernière action (05),
-/// compteur et sceau de transaction (06). Validation groupée en tout ou rien.
+/// Carte DESFire EV3 virtuelle portant l'application JANUS sans porte-monnaie (ADR-010 §5) : environnement et
+/// profil scellés (01), abonnements scellés (02), passages cycliques (04), compteur et sceau de transaction v2
+/// (06). Validation groupée en tout ou rien. Les fichiers 03 (porte-monnaie) et 05 (dernière action) n'existent plus.
 /// </summary>
 /// <remarks>
 /// L'accès est typé, pas octet par octet : le format binaire des fichiers sera fixé avec les adaptateurs
 /// réels (lot 6E). L'authentification est un défi-réponse simplifié, pas le protocole EV2 complet.
+/// Les fichiers 01 et 02 sont écrits à l'émission, sans faire avancer le compteur (ADR-010 §10.1) ; seul un
+/// passage accepté écrit la carte ensuite.
 /// </remarks>
 public sealed class VirtualDesfireCard
 {
     private readonly byte[] _authKey;
     private readonly byte[] _macKey;
-    private readonly List<CardPassageRecord> _passages = [];
-    private readonly CardContract[] _contracts;
-    private readonly string _profileCode;
-    private readonly DateTimeOffset _cardExpiresAt;
-    private readonly DateTimeOffset? _profileExpiresAt;
-    private readonly int _walletLimit;
+    private readonly List<SubscriptionPassageRecord> _passages = [];
+    private readonly SortedDictionary<int, CardContractFile> _contracts = [];
 
-    internal VirtualDesfireCard(VirtualCardPersonalization data, byte[] authKey, byte[] macKey, byte keyVersion)
+    internal VirtualDesfireCard(string uid, byte[] authKey, byte[] macKey, byte keyVersion, CardEnvironmentFile environment)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        ArgumentOutOfRangeException.ThrowIfNegative(data.WalletMillimes);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(data.WalletMillimes, data.WalletLimitMillimes);
-        Uid = Convert.ToHexString(JanusCardKeys.UidBytes(data.Uid));
+        Uid = Convert.ToHexString(JanusCardKeys.UidBytes(uid));
         _authKey = authKey;
         _macKey = macKey;
         KeyVersion = keyVersion;
-        _profileCode = data.ProfileCode;
-        _cardExpiresAt = data.CardExpiresAt;
-        _profileExpiresAt = data.ProfileExpiresAt;
-        _contracts = [.. data.Contracts];
-        WalletMillimes = data.WalletMillimes;
-        _walletLimit = data.WalletLimitMillimes;
+        Environment = environment;
     }
 
     /// <summary>UID (hexadécimal, majuscules).</summary>
     public string Uid { get; }
     /// <summary>Version des clés de la carte.</summary>
     public byte KeyVersion { get; }
-    /// <summary>Solde du porte-monnaie (inspection de simulation).</summary>
-    public int WalletMillimes { get; private set; }
-    /// <summary>Fichier 05 (inspection de simulation).</summary>
-    public long LastAppliedActionNumber { get; private set; }
+    /// <summary>Fichier 01 (inspection de simulation).</summary>
+    public CardEnvironmentFile Environment { get; private set; }
+    /// <summary>Fichier 02, par emplacement croissant (inspection de simulation).</summary>
+    public IReadOnlyList<CardContractFile> Contracts => [.. _contracts.Values];
     /// <summary>Compteur de transactions (inspection de simulation).</summary>
     public long TransactionCounter { get; private set; }
     /// <summary>Passages inscrits, du plus ancien au plus récent (inspection de simulation).</summary>
-    public IReadOnlyList<CardPassageRecord> RecentPassages => _passages;
+    public IReadOnlyList<SubscriptionPassageRecord> RecentPassages => _passages;
 
     /// <summary>Injection de panne : la prochaine validation échoue comme si la carte quittait le champ.</summary>
     public bool TearOnNextCommit { get; set; }
 
     internal ICardSession OpenSession() => new Session(this);
 
+    /// <summary>Personnalisation : inscrit un abonnement scellé, sans transaction carte (le compteur ne bouge pas).</summary>
+    internal void WriteContractFile(CardContractFile file)
+    {
+        if (!_contracts.ContainsKey(file.Contract.Index) && _contracts.Count >= CardLayout.MaxContracts)
+            throw new CardOperationException("The contract file is full.");
+        _contracts[file.Contract.Index] = file;
+    }
+
+    /// <summary>Injection de fraude : réécrit le fichier 01 sans la clé de données (le sceau reste l'ancien).</summary>
+    internal void OverwriteEnvironment(CardEnvironmentFile environment) => Environment = environment;
+
+    internal CardContractFile ContractFile(int index) =>
+        _contracts.TryGetValue(index, out var file) ? file : throw new ArgumentOutOfRangeException(nameof(index), index, "No contract in this slot.");
+
     internal VirtualDesfireCard CopyWithSameKeys() => CopyWithKeys((byte[])_authKey.Clone(), (byte[])_macKey.Clone());
 
     internal VirtualDesfireCard CopyWithKeys(byte[] authKey, byte[] macKey)
     {
-        var copy = new VirtualDesfireCard(new VirtualCardPersonalization
-        {
-            Uid = Uid,
-            ProfileCode = _profileCode,
-            CardExpiresAt = _cardExpiresAt,
-            ProfileExpiresAt = _profileExpiresAt,
-            Contracts = _contracts,
-            WalletMillimes = WalletMillimes,
-            WalletLimitMillimes = _walletLimit,
-        }, authKey, macKey, KeyVersion)
-        {
-            LastAppliedActionNumber = LastAppliedActionNumber,
-            TransactionCounter = TransactionCounter,
-        };
+        var copy = new VirtualDesfireCard(Uid, authKey, macKey, KeyVersion, Environment) { TransactionCounter = TransactionCounter };
+        foreach (var file in _contracts.Values)
+            copy._contracts[file.Contract.Index] = file;
         copy._passages.AddRange(_passages);
         return copy;
     }
@@ -103,10 +91,7 @@ public sealed class VirtualDesfireCard
     private sealed class Session(VirtualDesfireCard card) : ICardSession
     {
         private bool _authenticated;
-        private int _credits;
-        private int _debits;
-        private readonly List<CardPassageRecord> _stagedPassages = [];
-        private long? _stagedLastAction;
+        private readonly List<SubscriptionPassageRecord> _stagedPassages = [];
 
         public string Uid => card.Uid;
 
@@ -119,36 +104,14 @@ public sealed class VirtualDesfireCard
         public CardReadout Read()
         {
             RequireAuthentication();
-            var image = new CardImage(card.Uid, card._profileCode, card._cardExpiresAt, card._profileExpiresAt,
-                card._contracts, card.WalletMillimes, card._passages, card.LastAppliedActionNumber);
-            return new CardReadout(image, card.TransactionCounter, card.KeyVersion);
+            return new CardReadout(card.Environment, card.Contracts, [.. card._passages], card.TransactionCounter, card.KeyVersion);
         }
 
-        public void StageCredit(int amountMillimes)
-        {
-            RequireAuthentication();
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amountMillimes);
-            _credits = checked(_credits + amountMillimes);
-        }
-
-        public void StageDebit(int amountMillimes)
-        {
-            RequireAuthentication();
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amountMillimes);
-            _debits = checked(_debits + amountMillimes);
-        }
-
-        public void StagePassage(CardPassageRecord record)
+        public void StagePassage(SubscriptionPassageRecord record)
         {
             RequireAuthentication();
             ArgumentNullException.ThrowIfNull(record);
             _stagedPassages.Add(record);
-        }
-
-        public void StageLastAppliedAction(long actionNumber)
-        {
-            RequireAuthentication();
-            _stagedLastAction = actionNumber;
         }
 
         public CardTransactionProof Commit(TransactionContext context)
@@ -163,30 +126,15 @@ public sealed class VirtualDesfireCard
                     throw new CardRemovedException();
                 }
 
-                // Contrôles du fichier valeur DESFire : crédit sous la limite haute, débit sans passer sous zéro.
-                var before = card.WalletMillimes;
-                var afterCredits = (long)before + _credits;
-                if (afterCredits > card._walletLimit)
-                    throw new CardOperationException("Credit would exceed the value file upper limit.");
-                var after = afterCredits - _debits;
-                if (after < 0)
-                    throw new CardOperationException("Debit would make the value file negative.");
-                var lastAction = _stagedLastAction ?? card.LastAppliedActionNumber;
-                if (lastAction < card.LastAppliedActionNumber || (_stagedLastAction is not null && lastAction == card.LastAppliedActionNumber))
-                    throw new CardOperationException("The last applied action number must strictly increase.");
-
                 var counter = card.TransactionCounter + 1;
-                var mac = JanusCardKeys.ComputeTransactionMac(card._macKey, card.Uid,
-                    new SealedTransaction(context.OccurredAt, context.EquipmentId, counter, before, (int)after, lastAction));
+                var seal = JanusCardSeals.ComputeTransactionSealV2(card._macKey, card.Uid, context.ToSealed(counter));
 
-                card.WalletMillimes = (int)after;
-                card.LastAppliedActionNumber = lastAction;
                 card.TransactionCounter = counter;
                 card._passages.AddRange(_stagedPassages);
                 if (card._passages.Count > CardLayout.PassageRecordCapacity)
                     card._passages.RemoveRange(0, card._passages.Count - CardLayout.PassageRecordCapacity);
 
-                return new CardTransactionProof(counter, Convert.ToHexString(mac), card.KeyVersion, before, (int)after, lastAction);
+                return new CardTransactionProof(counter, Convert.ToHexString(seal), card.KeyVersion);
             }
             finally
             {
@@ -194,13 +142,7 @@ public sealed class VirtualDesfireCard
             }
         }
 
-        public void Abort()
-        {
-            _credits = 0;
-            _debits = 0;
-            _stagedPassages.Clear();
-            _stagedLastAction = null;
-        }
+        public void Abort() => _stagedPassages.Clear();
 
         private void RequireAuthentication()
         {

@@ -1,5 +1,5 @@
 using Janus.CardSecurity;
-using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Edge.Conformance;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
@@ -10,15 +10,10 @@ namespace Janus.Edge.Tests;
 /// <summary>Une borne simulée complète : lecteur, SAM logiciel, journal en mémoire, signal enregistré.</summary>
 internal sealed class EdgeTestRig
 {
+    /// <summary>Lundi 7 décembre 2026, 9 h à Tunis.</summary>
     public static readonly DateTimeOffset T0 = new(2026, 12, 7, 8, 0, 0, TimeSpan.Zero);
     public const string Uid = "04A1B2C3D4E5F6";
-    public const int Fare = 1500;
-
-    public static readonly FareGrid Grid = new("2026-12-v1",
-    [
-        new FareGridEntry("Z1", "URBAN", "STANDARD", Fare),
-        new FareGridEntry("Z1", "URBAN", "STUDENT", 700),
-    ]);
+    public static readonly SaleReference Sale = new("GUICHET-01", 41);
 
     public EdgeTestRig(string equipmentId = "BUS-001", ManualClock? clock = null)
     {
@@ -34,20 +29,23 @@ internal sealed class EdgeTestRig
     public RecordingPassengerSignal Signal { get; } = new();
     public PassageProcessor Processor { get; }
 
-    public static VirtualDesfireCard IssueCard(int wallet = 10_000, string profile = "STANDARD", IReadOnlyList<CardContract>? contracts = null) =>
+    /// <summary>Abonnement réseau de décembre 2026, tous les jours.</summary>
+    public static SubscriptionContract Contract(int index = 0, DateOnly? last = null) =>
+        new(index, "MONTH-NETWORK", new DateOnly(2026, 12, 1), last ?? new DateOnly(2026, 12, 30), SubscriptionPerimeter.Network, SubscriptionVariant.AllDays, Sale);
+
+    public static VirtualDesfireCard IssueCard(IReadOnlyList<SubscriptionContract>? contracts = null, CardProfile? profile = null, string uid = Uid) =>
         VirtualCardIssuer.Issue(SimulationKeySet.Test, new VirtualCardPersonalization
         {
-            Uid = Uid,
-            ProfileCode = profile,
-            CardExpiresAt = T0.AddYears(1),
-            WalletMillimes = wallet,
-            Contracts = contracts ?? [],
+            Uid = uid,
+            CardLastServiceDay = new DateOnly(2030, 12, 31),
+            Profile = profile ?? new CardProfile("CIVIL", null),
+            Contracts = contracts ?? [Contract()],
         });
 
-    public static EdgeDecisionData Data(params PendingRechargeAction[] actions) =>
-        new(new EdgeLists(7, T0.AddHours(-1), [], [], actions), Grid, OfflineRuleSettings.Default);
+    public static EdgeDecisionData Data() =>
+        new(new SubscriptionLists(7, T0.AddHours(-1), [], [], HolidayCalendar.Empty), SubscriptionRuleSettings.Default());
 
-    public static BoardingRequest Boarding(string line = "L1") => new(line, "URBAN", "Z1", ZoneSource.Gps);
+    public static BoardingRequest Boarding(string line = "L1", string section = "S1") => new(line, section, SectionSource.Gps);
 
     public PassageOutcome Tap(VirtualDesfireCard card, EdgeDecisionData? data = null, string line = "L1")
     {

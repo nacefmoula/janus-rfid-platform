@@ -23,6 +23,22 @@ internal sealed class EdgePassageConfiguration : IEntityTypeConfiguration<EdgePa
                 "(\"Status\" = 'CONFIRMED') = (\"CardTransactionCounter\" IS NOT NULL AND \"TransactionMac\" IS NOT NULL AND \"KeyVersion\" IS NOT NULL)");
             t.HasCheckConstraint("CK_EdgePassages_Amounts",
                 "\"DebitMillimes\" >= 0 AND (\"WalletBeforeMillimes\" IS NULL OR \"WalletBeforeMillimes\" >= 0) AND (\"WalletAfterMillimes\" IS NULL OR \"WalletAfterMillimes\" >= 0)");
+            // Lot 7.0b : une ligne suit exactement le contrat de sa version. v1 (historique, porte-monnaie) : zone,
+            // aucune colonne v2. v2 (abonnements) : section et journées de service, aucun montant ni action ; un
+            // passage accepté désigne son abonnement et sa vente, un refus aucun.
+            t.HasCheckConstraint("CK_EdgePassages_FormatVersion", "\"FormatVersion\" IN (1, 2)");
+            t.HasCheckConstraint("CK_EdgePassages_V1", "\"FormatVersion\" <> 1 OR ("
+                + "\"ZoneId\" IS NOT NULL AND \"ZoneSource\" IS NOT NULL AND \"SectionId\" IS NULL AND \"SectionSource\" IS NULL "
+                + "AND \"ServiceDay\" IS NULL AND \"ReportedServiceDay\" IS NULL AND \"ContractSaleEquipmentId\" IS NULL AND \"ContractSaleNumber\" IS NULL)");
+            t.HasCheckConstraint("CK_EdgePassages_V2", "\"FormatVersion\" <> 2 OR ("
+                + "\"ZoneId\" IS NULL AND \"ZoneSource\" IS NULL AND \"SectionId\" IS NOT NULL AND \"SectionSource\" IN ('GPS', 'DRIVER', 'LINE_DEFAULT') "
+                + "AND \"ServiceDay\" IS NOT NULL AND \"ReportedServiceDay\" IS NOT NULL "
+                + "AND \"FareMillimes\" IS NULL AND \"FareGridVersion\" IS NULL AND \"DebitMillimes\" = 0 "
+                + "AND \"WalletBeforeMillimes\" IS NULL AND \"WalletAfterMillimes\" IS NULL AND \"AppliedActionNumber\" IS NULL "
+                + "AND cardinality(\"AppliedActionNumbers\") = 0 AND \"Kind\" IN ('VALIDATION', 'CARD_WRITE_ABORTED') "
+                + "AND CASE WHEN \"EdgeDecision\" = 'ACCEPTED' "
+                + "THEN \"Usage\" = 'CONTRACT' AND \"ContractIndex\" IS NOT NULL AND \"ContractSaleEquipmentId\" IS NOT NULL AND \"ContractSaleNumber\" >= 1 "
+                + "ELSE \"Usage\" = 'NONE' AND \"ContractIndex\" IS NULL AND \"ContractSaleEquipmentId\" IS NULL AND \"ContractSaleNumber\" IS NULL END)");
         });
         e.HasKey(x => x.Id);
         e.HasIndex(x => x.ValidationId).IsUnique();
@@ -40,8 +56,11 @@ internal sealed class EdgePassageConfiguration : IEntityTypeConfiguration<EdgePa
         e.Property(x => x.FareGridVersion).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength);
         e.Property(x => x.TransactionMac).HasMaxLength(16).IsFixedLength();
         e.Property(x => x.LineId).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength).IsRequired();
-        e.Property(x => x.ZoneId).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength).IsRequired();
-        e.Property(x => x.ZoneSource).HasMaxLength(16).IsRequired();
+        e.Property(x => x.ZoneId).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength);
+        e.Property(x => x.ZoneSource).HasMaxLength(16);
+        e.Property(x => x.SectionId).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength);
+        e.Property(x => x.SectionSource).HasMaxLength(16);
+        e.Property(x => x.ContractSaleEquipmentId).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength);
         e.Property(x => x.AbortReason).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength);
         e.Property(x => x.MacStatus).HasMaxLength(16).IsRequired();
         e.Property(x => x.Result).HasMaxLength(16).IsRequired();

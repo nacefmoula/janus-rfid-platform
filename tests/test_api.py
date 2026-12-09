@@ -7,13 +7,23 @@ import unittest
 import urllib.request
 import urllib.error
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, time as dtime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 BASE = os.environ.get("JANUS_BASE_URL", os.environ.get("RFID_BASE_URL", "http://localhost:5080"))
 TERMINAL_TOKEN = os.environ.get("TERMINAL_DEMO_TOKEN", "dev-terminal-token-change-me")
 TERMINAL_02_TOKEN = os.environ.get("TERMINAL_02_TOKEN", "dev-terminal-02-token-change-me")
 ADMIN_TOKEN = os.environ.get("ADMIN_DEMO_TOKEN", "dev-admin-token-change-me")
 SCRAPE_TOKEN = os.environ.get("METRICS_SCRAPE_TOKEN", "dev-metrics-scrape-token-change-me")
+
+TUNIS = ZoneInfo("Africa/Tunis")
+
+
+def tunis_service_day(instant):
+    """Journée de service (ADR-010 §2.3) : heure de Tunis, la journée finit à 3 h."""
+    local = instant.astimezone(TUNIS)
+    return local.date() - timedelta(days=1) if local.time() < dtime(3, 0) else local.date()
+
 
 def call(path, method="GET", payload=None, token=TERMINAL_TOKEN, custom_headers=None, retry_on_429=True):
     h = {}
@@ -987,19 +997,20 @@ class ApiTests(unittest.TestCase):
             self.skipTest(f"Nginx web demonstrator not reachable on {web_base}: {e}")
 
     def test_32_edge_batch_envelope(self):
-        """32. Lot 6A.1 : réception des lots de bornes (enveloppe, rejeu, événement « en cours »).
-        Les passages scellés par la carte sont testés en .NET (tests/Janus.Api.Tests/EdgeBatchReceptionTests.cs) :
-        ce script ne sait pas calculer le sceau AES-CMAC d'une carte."""
+        """32. Lots 6A.1 et 7.0b : réception des lots de bornes, contrat v2 (enveloppe, rejeu, événement « en cours »,
+        événement v1 refusé). Les passages scellés par la carte sont testés en .NET
+        (tests/Janus.Api.Tests/EdgeBatchReceptionTests.cs) : ce script ne sait pas calculer le sceau AES-CMAC d'une carte."""
         url = "/api/terminals/me/validation-batches"
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(timezone.utc)
 
-        def refusal(status="FINAL"):
+        def refusal(status="FINAL", occurred_at=now):
             # Refus sans écriture carte : pas de sceau. Séquence 1 : jamais de trou de séquence, même rejoué d'une exécution à l'autre.
             return {
-                "eventId": str(uuid.uuid4()), "cardUid": "04" + uuid.uuid4().hex[:12].upper(), "occurredAt": now,
+                "eventId": str(uuid.uuid4()), "cardUid": "04" + uuid.uuid4().hex[:12].upper(), "occurredAt": occurred_at.isoformat(),
                 "eventType": "TRANSPORT_VALIDATION", "decisionSource": "CARD", "sequence": 1,
                 "kind": "VALIDATION", "status": status, "decision": "REJECTED", "reason": "CARD_NOT_AUTHENTICATED",
-                "usage": "NONE", "debitMillimes": 0, "listVersion": 7, "lineId": "L1", "zoneId": "Z1", "zoneSource": "GPS",
+                "usage": "NONE", "serviceDay": tunis_service_day(occurred_at).isoformat(), "listVersion": 7,
+                "lineId": "L1", "sectionId": "S1", "sectionSource": "GPS",
             }
 
         def batch(events, batch_id=None):
@@ -1029,6 +1040,38 @@ class ApiTests(unittest.TestCase):
         payload["events"][1]["status"] = "FINAL"
         s_conflict, b_conflict = call(url, "POST", payload, token=TERMINAL_TOKEN)
         self.assertEqual((s_conflict, b_conflict.get("error")), (409, "batch_conflict"))
+
+        # Contrat v1 (porte-monnaie, zone) : refusé événement par événement, sans rien écrire.
+        legacy = refusal()
+        del legacy["sectionId"], legacy["sectionSource"], legacy["serviceDay"]
+        legacy.update({"debitMillimes": 0, "zoneId": "Z1", "zoneSource": "GPS"})
+        s_legacy, b_legacy = call(url, "POST", batch([legacy]), token=TERMINAL_TOKEN)
+        self.assertEqual(s_legacy, 200, b_legacy)
+        self.assertEqual((b_legacy["results"][0]["result"], b_legacy["results"][0]["reason"]), ("INVALID", "legacy_format"))
+
+    def test_34_service_day_is_computed_in_tunis_inside_the_container(self):
+        """34. Lot 7.0b : la journée de service est calculée dans le fuseau Africa/Tunis, fin à 3 h, par l'API du
+        conteneur (l'image doit embarquer les données de fuseaux : sans elles, l'API refuse de démarrer).
+        Hier à 2 h 30 UTC = 3 h 30 à Tunis : journée d'hier à Tunis, mais avant-hier pour un calcul en UTC."""
+        url = "/api/terminals/me/validation-batches"
+        occurred = datetime.combine((datetime.now(timezone.utc) - timedelta(days=1)).date(), dtime(2, 30), tzinfo=timezone.utc)
+        expected = occurred.date()
+        self.assertEqual(tunis_service_day(occurred), expected)
+
+        def refusal(service_day):
+            return {
+                "eventId": str(uuid.uuid4()), "cardUid": "04" + uuid.uuid4().hex[:12].upper(), "occurredAt": occurred.isoformat(),
+                "eventType": "TRANSPORT_VALIDATION", "decisionSource": "CARD", "sequence": 1,
+                "kind": "VALIDATION", "status": "FINAL", "decision": "REJECTED", "reason": "CARD_NOT_AUTHENTICATED",
+                "usage": "NONE", "serviceDay": service_day.isoformat(), "listVersion": 7,
+                "lineId": "L1", "sectionId": "S1", "sectionSource": "GPS",
+            }
+
+        s_ok, b_ok = call(url, "POST", {"batchId": str(uuid.uuid4()), "edgeSoftwareVersion": "test_api",
+                                        "events": [refusal(expected), refusal(expected - timedelta(days=1))]}, token=TERMINAL_TOKEN)
+        self.assertEqual(s_ok, 200, b_ok)
+        self.assertEqual(b_ok["results"][0]["anomalies"], [])
+        self.assertEqual(b_ok["results"][1]["anomalies"], ["SERVICE_DAY_MISMATCH"])
 
     def test_33_edge_anomalies_admin_listing(self):
         """33. Lot 6A.2 : GET /api/edge-anomalies, réservé à l'administrateur (les anomalies portent des soldes).

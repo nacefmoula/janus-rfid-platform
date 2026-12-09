@@ -1,9 +1,11 @@
 namespace Janus.Domain.EdgeSync;
 
 /// <summary>
-/// Types d'anomalie détectés par la plateforme sur les passages remontés (ADR-009 §5).
+/// Types d'anomalie détectés par la plateforme sur les passages remontés (ADR-009 §5, ADR-010 §7.1).
 /// Valeurs contractuelles (table <c>EdgeAnomalies</c>, label borné de la métrique
-/// <c>janus_edge_anomalies_total</c>) : figées par test.
+/// <c>janus_edge_anomalies_total</c>) : figées par test. <see cref="MirrorMismatch"/>, <see cref="ZoneDefaulted"/>
+/// et <see cref="FareNotFound"/> ne sont plus levées depuis le lot 7.0b (plus de porte-monnaie ni de zone) :
+/// elles restent valides pour l'historique v1, qui reste lisible et filtrable.
 /// </summary>
 public static class EdgeAnomalyTypes
 {
@@ -13,7 +15,7 @@ public static class EdgeAnomalyTypes
     public const string CardCounterRewind = "CARD_COUNTER_REWIND";
     /// <summary>Sceau de transaction refusé par le SAM central : le passage n'entre pas en comptabilité.</summary>
     public const string CardMacInvalid = "CARD_MAC_INVALID";
-    /// <summary>Solde de la carte différent du compte miroir (règlement, lot 6A.2).</summary>
+    /// <summary>Historique v1 : solde de la carte différent du compte miroir (règlement du lot 6A.2).</summary>
     public const string MirrorMismatch = "MIRROR_MISMATCH";
     /// <summary>Horloge du véhicule au-delà de la tolérance : passage marqué, heure corrigée, débit conservé.</summary>
     public const string ClockSkew = "CLOCK_SKEW";
@@ -27,16 +29,26 @@ public static class EdgeAnomalyTypes
     public const string ListsStale = "LISTS_STALE";
     /// <summary>Trou dans la séquence du calculateur : passages possiblement perdus.</summary>
     public const string TerminalSequenceGap = "TERMINAL_SEQUENCE_GAP";
-    /// <summary>Zone de montée par défaut de la ligne.</summary>
+    /// <summary>Historique v1 : zone de montée par défaut de la ligne.</summary>
     public const string ZoneDefaulted = "ZONE_DEFAULTED";
-    /// <summary>Aucun tarif dans la grille pour le passage : anomalie de configuration (décision du propriétaire du 7 décembre 2026).</summary>
+    /// <summary>Historique v1 : aucun tarif dans la grille pour le passage (décision du propriétaire du 7 décembre 2026).</summary>
     public const string FareNotFound = "FARE_NOT_FOUND";
+    /// <summary>Sceau d'environnement ou de contrat refusé par la borne : donnée modifiée ou copiée d'une autre carte (étape 1).</summary>
+    public const string CardDataInvalid = "CARD_DATA_INVALID";
+    /// <summary>
+    /// Journée de service déclarée par la borne différente de celle que la plateforme calcule depuis l'heure du
+    /// passage (fuseau ou heure de fin mal réglés sur la borne) : la valeur de la plateforme est conservée.
+    /// </summary>
+    public const string ServiceDayMismatch = "SERVICE_DAY_MISMATCH";
+    /// <summary>Section de montée par défaut de la ligne (ni GPS ni pupitre).</summary>
+    public const string SectionDefaulted = "SECTION_DEFAULTED";
 
     /// <summary>Toutes les valeurs, pour la cardinalité bornée des métriques.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         CardCounterGap, CardCounterRewind, CardMacInvalid, MirrorMismatch, ClockSkew, StaleEvent,
         OpposedAtEventTime, UnknownCardAccepted, ListsStale, TerminalSequenceGap, ZoneDefaulted, FareNotFound,
+        CardDataInvalid, ServiceDayMismatch, SectionDefaulted,
     ];
 }
 

@@ -1,4 +1,5 @@
 using Janus.Domain.Offline;
+using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
 
 namespace Janus.Domain.EdgeSync;
@@ -8,8 +9,6 @@ public enum EdgeEventKind
 {
     /// <summary>Passage, accepté ou refusé.</summary>
     Validation = 0,
-    /// <summary>Passage refusé, mais des actions de recharge ont été écrites sur la carte (cas K12).</summary>
-    ActionApplied = 1,
     /// <summary>Écriture carte abandonnée (carte retirée) : la carte n'a pas changé.</summary>
     CardWriteAborted = 2
 }
@@ -46,8 +45,9 @@ public enum EdgeMacStatus
 public sealed record EdgeCardProof(long TransactionCounter, string TransactionMac, byte KeyVersion);
 
 /// <summary>
-/// Passage remonté par une borne (ADR-009 §4.1), une fois le JSON analysé. L'identité de la borne
-/// n'en fait pas partie : elle vient toujours du principal authentifié.
+/// Passage remonté par une borne, contrat de lot v2 (ADR-010 §7.1, lot 7.0b), une fois le JSON analysé :
+/// aucun montant, aucun solde, aucune action. L'identité de la borne n'en fait pas partie : elle vient
+/// toujours du principal authentifié.
 /// </summary>
 public sealed record EdgePassageReport
 {
@@ -67,38 +67,30 @@ public sealed record EdgePassageReport
     public required ValidationDecision Decision { get; init; }
     /// <summary>Raison de la décision de la borne.</summary>
     public required string Reason { get; init; }
-    /// <summary>Usage.</summary>
+    /// <summary>Usage : CONTRACT si accepté, NONE sinon.</summary>
     public required PassageUsage Usage { get; init; }
-    /// <summary>Titre utilisé.</summary>
+    /// <summary>Emplacement de l'abonnement utilisé (accepté seulement).</summary>
     public int? ContractIndex { get; init; }
-    /// <summary>Tarif calculé.</summary>
-    public int? FareMillimes { get; init; }
-    /// <summary>Version de la grille appliquée.</summary>
-    public string? FareGridVersion { get; init; }
-    /// <summary>Montant débité de la carte.</summary>
-    public int DebitMillimes { get; init; }
+    /// <summary>Guichet de la vente de l'abonnement utilisé (accepté seulement).</summary>
+    public string? ContractSaleEquipmentId { get; init; }
+    /// <summary>Numéro de vente de l'abonnement utilisé (accepté seulement).</summary>
+    public long? ContractSaleNumber { get; init; }
+    /// <summary>Journée de service calculée par la borne.</summary>
+    public required DateOnly ServiceDay { get; init; }
     /// <summary>Compteur lu sur la carte avant toute écriture ; null si la carte n'a pas pu être lue.</summary>
     public long? CardCounterRead { get; init; }
     /// <summary>Dernier compteur connu de la borne pour cette carte au moment du passage.</summary>
     public long? LastKnownCardCounter { get; init; }
-    /// <summary>Solde de la carte avant.</summary>
-    public int? WalletBeforeMillimes { get; init; }
-    /// <summary>Solde de la carte après, crédits d'actions compris.</summary>
-    public int? WalletAfterMillimes { get; init; }
-    /// <summary>Numéros des actions appliquées par ce passage.</summary>
-    public IReadOnlyList<long> AppliedActionNumbers { get; init; } = [];
-    /// <summary>Fichier 05 après le passage.</summary>
-    public long? AppliedActionNumber { get; init; }
     /// <summary>Marqueurs posés par la borne.</summary>
-    public OfflinePassageMarkers Markers { get; init; }
+    public SubscriptionPassageMarkers Markers { get; init; }
     /// <summary>Version des listes appliquées au moment du passage.</summary>
     public long ListVersion { get; init; }
     /// <summary>Ligne de montée.</summary>
     public required string LineId { get; init; }
-    /// <summary>Zone de montée.</summary>
-    public required string ZoneId { get; init; }
-    /// <summary>Origine de la zone.</summary>
-    public ZoneSource ZoneSource { get; init; }
+    /// <summary>Section de montée.</summary>
+    public required string SectionId { get; init; }
+    /// <summary>Origine de la section.</summary>
+    public SectionSource SectionSource { get; init; }
     /// <summary>Preuve de la carte, pour une écriture confirmée.</summary>
     public EdgeCardProof? Proof { get; init; }
     /// <summary>Raison de l'abandon de l'écriture carte.</summary>
