@@ -1156,5 +1156,67 @@ class ApiTests(unittest.TestCase):
         s_events, b_events = call(f"{base}/events", token=ADMIN_TOKEN)
         self.assertEqual([e["action"] for e in b_events], ["ADDED", "REMOVED", "ADDED"])
 
+    def test_37_demo_catalog_and_fixed_holidays(self):
+        """37. Lot 7.1b : DEMO-TRANSIT porte un catalogue fictif (profils, produits, grille de prix) et les huit jours
+        fériés fixes officiels (décret présidentiel n° 2021-223) ; le 14 janvier n'est plus férié. Prix : administrateur seul."""
+        base = "/api/organizations/DEMO-TRANSIT"
+        self.assertEqual(call(f"{base}/price-grids", token=None)[0], 401)
+        self.assertEqual(call(f"{base}/price-grids", token=TERMINAL_TOKEN)[0], 403)
+        s_prof, b_prof = call(f"{base}/profiles", token=ADMIN_TOKEN)
+        self.assertEqual(s_prof, 200, b_prof)
+        natures = {p["profileCode"]: (p["nature"], p["endOfYear"]) for p in b_prof["profiles"]}
+        self.assertEqual(natures["SCOLAIRE"], ("SCHOOL", "06-30"))
+        self.assertEqual(natures["UNIVERSITAIRE"], ("UNIVERSITY", "07-31"))
+        self.assertEqual(natures["CIVIL"], ("CIVIL", None))
+        s_prod, b_prod = call(f"{base}/products/L3-DIM-30", token=ADMIN_TOKEN)
+        self.assertEqual((s_prod, b_prod["variant"], b_prod["lines"][0]["lineCode"]), (200, "SUNDAYS_AND_HOLIDAYS", "3"))
+        s_grid, b_grid = call(f"{base}/price-grids", token=ADMIN_TOKEN)
+        self.assertEqual(s_grid, 200, b_grid)
+        free = [p for p in b_grid["prices"] if natures[p["profileCode"]][0] == "FREE"]
+        self.assertTrue(free)
+        self.assertTrue(all(p["priceMillimes"] == 0 for p in free))
+
+        s_hol, b_hol = call(f"{base}/holidays", token=ADMIN_TOKEN)
+        self.assertEqual(s_hol, 200, b_hol)
+        next_year = tunis_service_day(datetime.now(timezone.utc)).year + 1
+        fixed = [h["day"][5:] for h in b_hol["holidays"] if h["day"].startswith(str(next_year))]
+        self.assertEqual(fixed, ["01-01", "03-20", "04-09", "05-01", "07-25", "08-13", "10-15", "12-17"])
+
+    def test_38_price_grid_versions_and_refusals(self):
+        """38. Lot 7.1b : une grille de prix prend effet au plus tôt demain ; un profil à gratuité est à 0 ; plafond de
+        1 000 TND ; deux publications sur la même version de base : la seconde est refusée (409 stale_version)."""
+        org = "CAT-" + uuid.uuid4().hex[:8].upper()
+        self.assertEqual(call("/api/organizations", "POST", {"code": org, "name": "Catalogue test_api"}, token=ADMIN_TOKEN)[0], 201)
+        base = f"/api/organizations/{org}"
+        today = tunis_service_day(datetime.now(timezone.utc))
+        tomorrow = (today + timedelta(days=1)).isoformat()
+        for code, nature in [("CIVIL", "CIVIL"), ("GRATUIT", "FREE")]:
+            s, b = call(f"{base}/profiles", "POST", {"code": code, "nature": nature, "name": code, "effectiveFrom": tomorrow, "reason": "test_api"}, token=ADMIN_TOKEN)
+            self.assertEqual(s, 201, b)
+        s_p, b_p = call(f"{base}/products", "POST", {"code": "RESEAU-30", "name": "Réseau 30 jours", "durationDays": 30, "wholeNetwork": True, "reason": "test_api"}, token=ADMIN_TOKEN)
+        self.assertEqual(s_p, 201, b_p)
+        s_dup, b_dup = call(f"{base}/products", "POST", {"code": "RESEAU-30", "name": "x", "durationDays": 7, "wholeNetwork": True, "reason": "x"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_dup, b_dup.get("error")), (409, "product_code_taken"))
+
+        def grid(base_version, day, prices, fee=5000):
+            return call(f"{base}/price-grids", "POST", {"baseVersion": base_version, "effectiveFrom": day, "newCardFeeMillimes": fee,
+                                                      "prices": prices, "reason": "test_api"}, token=ADMIN_TOKEN)
+        civil = {"productCode": "RESEAU-30", "profileCode": "CIVIL", "priceMillimes": 60000}
+        cases = [
+            (grid(0, today.isoformat(), [civil]), "effective_from_too_early"),
+            (grid(0, tomorrow, [{**civil, "profileCode": "GRATUIT", "priceMillimes": 1}]), "free_profile_price"),
+            (grid(0, tomorrow, [{**civil, "priceMillimes": 1000001}]), "invalid_price"),
+            (grid(0, tomorrow, [civil], fee=1000001), "invalid_card_fee"),
+        ]
+        for (status, body), error in cases:
+            self.assertEqual((status, body.get("error")), (400, error))
+        s_v1, b_v1 = grid(0, tomorrow, [civil, {**civil, "profileCode": "GRATUIT", "priceMillimes": 0}])
+        self.assertEqual((s_v1, b_v1.get("version")), (201, 1), b_v1)
+        s_stale, b_stale = grid(0, tomorrow, [civil])
+        self.assertEqual((s_stale, b_stale.get("error"), b_stale.get("currentVersion")), (409, "stale_version", 1))
+        s_now, b_now = call(f"{base}/price-grids?day={tomorrow}", token=ADMIN_TOKEN)
+        self.assertEqual((s_now, b_now["version"], b_now["newCardFeeMillimes"]), (200, 1, 5000))
+        self.assertEqual(call(f"{base}/price-grids?day={today.isoformat()}", token=ADMIN_TOKEN)[0], 404)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

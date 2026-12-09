@@ -124,6 +124,314 @@ namespace Janus.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Janus.Domain.Catalog.PriceGrid", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<int>("NewCardFeeMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_PriceGrids_Id_OrganizationId");
+
+                    b.HasIndex("OrganizationId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("PriceGrids", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PriceGrids_NewCardFee", "\"NewCardFeeMillimes\" BETWEEN 0 AND 1000000");
+
+                            t.HasCheckConstraint("CK_PriceGrids_Version", "\"Version\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.PriceGridEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PriceGridId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PriceMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProfileId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("PriceGridId", "OrganizationId");
+
+                    b.HasIndex("ProductId", "OrganizationId");
+
+                    b.HasIndex("ProfileId", "OrganizationId");
+
+                    b.HasIndex("PriceGridId", "ProductId", "ProfileId")
+                        .IsUnique();
+
+                    b.ToTable("PriceGridEntries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PriceGridEntries_Price", "\"PriceMillimes\" BETWEEN 0 AND 1000000");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.Product", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("DurationDays")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Variant")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("WholeNetwork")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_Products_Id_OrganizationId");
+
+                    b.HasIndex("OrganizationId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("Products", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Products_Code", "\"Code\" ~ '^[A-Z0-9][A-Z0-9-]{0,15}$'");
+
+                            t.HasCheckConstraint("CK_Products_Duration", "\"DurationDays\" IN (7, 30, 182, 365)");
+
+                            t.HasCheckConstraint("CK_Products_Variant", "\"Variant\" IN ('ALL_DAYS', 'SUNDAYS_AND_HOLIDAYS')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.ProductSection", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("LineCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SectionCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("ProductId", "OrganizationId");
+
+                    b.HasIndex("ProductId", "LineCode", "SectionCode")
+                        .IsUnique();
+
+                    b.ToTable("ProductSections", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductSections_LineCode", "\"LineCode\" ~ '^[A-Z0-9][A-Z0-9-]{0,15}$'");
+
+                            t.HasCheckConstraint("CK_ProductSections_SectionCode", "\"SectionCode\" ~ '^[A-Z0-9][A-Z0-9-]{0,15}$'");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.Profile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Nature")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_Profiles_Id_OrganizationId");
+
+                    b.HasIndex("OrganizationId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("Profiles", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Profiles_Code", "\"Code\" ~ '^[A-Z0-9][A-Z0-9-]{0,15}$'");
+
+                            t.HasCheckConstraint("CK_Profiles_Nature", "\"Nature\" IN ('CIVIL', 'SCHOOL', 'UNIVERSITY', 'FREE')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.ProfileVersion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("EndOfYearDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("EndOfYearMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProfileId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("ProfileId", "OrganizationId");
+
+                    b.HasIndex("ProfileId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("ProfileVersions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ProfileVersions_EndOfYear", "(\"EndOfYearMonth\" IS NULL AND \"EndOfYearDay\" IS NULL) OR (\"EndOfYearMonth\" BETWEEN 1 AND 12 AND \"EndOfYearDay\" BETWEEN 1 AND 31 AND NOT (\"EndOfYearMonth\" = 2 AND \"EndOfYearDay\" > 28) AND NOT (\"EndOfYearMonth\" IN (4, 6, 9, 11) AND \"EndOfYearDay\" = 31))");
+
+                            t.HasCheckConstraint("CK_ProfileVersions_Status", "\"Status\" IN ('ACTIVE', 'INACTIVE')");
+
+                            t.HasCheckConstraint("CK_ProfileVersions_Version", "\"Version\" >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.EdgeSync.EdgeAnomaly", b =>
                 {
                     b.Property<long>("Id")
@@ -1083,6 +1391,95 @@ namespace Janus.Api.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Janus.Domain.Catalog.PriceGrid", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.PriceGridEntry", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Catalog.PriceGrid", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("PriceGridId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Catalog.Profile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.Product", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.ProductSection", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Catalog.Product", null)
+                        .WithMany("Sections")
+                        .HasForeignKey("ProductId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.Profile", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.ProfileVersion", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Catalog.Profile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Janus.Domain.EdgeSync.EdgeAnomaly", b =>
                 {
                     b.HasOne("Janus.Domain.EdgeSync.EdgePassage", null)
@@ -1281,6 +1678,16 @@ namespace Janus.Api.Migrations
                         .HasConstraintName("FK_WalletLedgerEntries_Cards_CardId_OrganizationId");
 
                     b.Navigation("Card");
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.PriceGrid", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("Janus.Domain.Catalog.Product", b =>
+                {
+                    b.Navigation("Sections");
                 });
 
             modelBuilder.Entity("Janus.Domain.Network.NetworkLineVersion", b =>

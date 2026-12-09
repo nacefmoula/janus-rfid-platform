@@ -124,12 +124,20 @@ public static class DatabaseMigrationRunner
         }
     }
 
-    // Lot 7.1a : réseau de démonstration SORETRAK (lignes et arrêts réels, sections fictives), Development uniquement.
-    private static Task SeedDemoNetworkAsync(WebApplication app, JanusDbContext db)
+    // Lot 7.1a : réseau de démonstration SORETRAK (lignes et arrêts réels, sections fictives) et jours fériés fixes officiels ;
+    // lot 7.1b : catalogue fictif. Development uniquement.
+    private static async Task SeedDemoNetworkAsync(WebApplication app, JanusDbContext db)
     {
         var now = app.Services.GetRequiredService<TimeProvider>().GetUtcNow();
         var serviceDay = app.Services.GetRequiredService<ServiceDayClock>().ServiceDayOf(now);
-        return DemoNetworkSeeder.SeedDemoNetworkIfEmptyAsync(db, serviceDay, now);
+        // Une seule transaction : un chargement interrompu ne laisse pas un jeu de démonstration incomplet, que le test
+        // « déjà chargé » empêcherait ensuite de compléter.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await DemoNetworkSeeder.SeedDemoNetworkIfEmptyAsync(db, serviceDay, now);
+        await DemoNetworkSeeder.SeedDemoHolidaysIfEmptyAsync(db, serviceDay, now);
+        // Lot 7.1b : catalogue fictif (profils, produits, grille), après le réseau dont il cite les lignes.
+        await DemoCatalogSeeder.SeedDemoCatalogIfEmptyAsync(db, serviceDay, now);
+        await transaction.CommitAsync();
     }
 
     private static async Task<bool> MigrateWithRuntimeContextAsync(WebApplication app, StartupMode mode, int maxMigrationRetries)

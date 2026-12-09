@@ -86,20 +86,9 @@ public static class LineVersionRules
         return (new ValidLineVersion(day, normalizedStatus, normalizedName, valid), null);
     }
 
-    /// <summary>
-    /// Version en vigueur une journée de service donnée : parmi les versions déjà entrées en vigueur ce jour-là, la dernière
-    /// publiée. Une publication décrit donc la ligne à partir de sa journée d'effet et remplace toute version publiée avant
-    /// elle, y compris une version future pas encore entrée en vigueur (correction d'une modification planifiée). Les
-    /// journées passées ne changent jamais : une publication prend effet au plus tôt le lendemain. Null si la ligne
-    /// n'est pas encore en vigueur.
-    /// </summary>
-    public static NetworkLineVersion? InEffect(IEnumerable<NetworkLineVersion> versions, DateOnly serviceDay)
-    {
-        ArgumentNullException.ThrowIfNull(versions);
-        return versions
-            .Where(v => v.EffectiveFrom <= serviceDay)
-            .MaxBy(v => v.Version);
-    }
+    /// <summary>Version de ligne en vigueur une journée de service (voir <see cref="VersionSchedule"/>) ; null si la ligne n'est pas encore en vigueur.</summary>
+    public static NetworkLineVersion? InEffect(IEnumerable<NetworkLineVersion> versions, DateOnly serviceDay) =>
+        VersionSchedule.InEffect(versions, serviceDay);
 
     /// <summary>Section par défaut d'une version : la première de la ligne ; null pour une ligne inactive.</summary>
     public static NetworkSection? DefaultSection(NetworkLineVersion version)
