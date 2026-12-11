@@ -332,11 +332,12 @@ public static class CardsEndpoints
 
                 return FinancialStep.Commit(() =>
                 {
-                    // Journalisation sans secrets
+                    // Journalisation sans secrets ni UID de carte (donnée pseudonyme depuis le lien carte-porteur, README §16,
+                    // risque 14) : la carte se retrouve par CardAuditLogs et WalletLedgerEntries, écrits dans la même transaction.
                     if (logger.IsEnabled(LogLevel.Information))
                     {
-                        logger.LogInformation("Admin card update: action={Action}, uid={CardUid}, balance={OldBal}->{NewBal}, status={OldStat}->{NewStat}, reason={Reason}, actor={Actor}",
-                            action, normalized, prevBalance, card.BalanceMillimes, prevStatus, card.Status, auditReason, actor);
+                        logger.LogInformation("Admin card update: action={Action}, balance={OldBal}->{NewBal}, status={OldStat}->{NewStat}, reason={Reason}, actor={Actor}",
+                            action, prevBalance, card.BalanceMillimes, prevStatus, card.Status, auditReason, actor);
                     }
 
                     return Results.Ok(new {

@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
+import subprocess
 import time
 import unittest
 import urllib.request
@@ -1407,6 +1409,35 @@ class ApiTests(unittest.TestCase):
         self.assertLessEqual(len(b_list["items"]), 5)
         self.assertEqual(call(f"{base}/sales?limit=0", token=ADMIN_TOKEN)[1].get("error"), "invalid_limit")
         self.assertEqual(call(f"{base}/sale-anomalies?type=NOPE", token=ADMIN_TOKEN)[1].get("error"), "invalid_type")
+
+    @unittest.skipUnless(shutil.which("docker"), "docker absent : journal d'accès de nginx non lisible")
+    def test_43_nginx_access_log_never_contains_a_card_uid(self):
+        """43. Risque 14 : le journal d'accès de nginx remplace l'UID des routes /api/cards/{uid}… par {uid} et ne garde
+        ni la chaîne de requête ni le Referer ; la route reste lisible pour l'exploitation."""
+        web_base = os.environ.get("JANUS_WEB_URL", "http://localhost:4280")
+        uid = "04" + uuid.uuid4().hex[:12].upper()
+        # User-Agent propre à l'exécution (journalisé) : retrouve les lignes de ce test, quel que soit le statut
+        # (le limiteur de débit de l'API peut répondre 429 en fin de suite ; nginx journalise alors la même ligne).
+        agent = f"janus-test-43/{uuid.uuid4().hex}"
+        for path in [f"/api/cards/{uid}/holder", f"/api/organizations/DEMO-TRANSIT/sales?cardUid={uid}"]:
+            req = urllib.request.Request(web_base + path, headers={"Authorization": f"Bearer {ADMIN_TOKEN}", "Referer": f"{web_base}/cards?uid={uid}", "User-Agent": agent})
+            try:
+                urllib.request.urlopen(req, timeout=10).close()
+            except urllib.error.HTTPError as e:
+                e.close()
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        logs, mine = "", []
+        for _ in range(20):
+            logs = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "--since", "5m", "web"], cwd=root,
+                                  capture_output=True, text=True, timeout=30).stdout
+            mine = [line for line in logs.splitlines() if agent in line]
+            if len(mine) == 2:
+                break
+            time.sleep(0.25)
+        self.assertEqual(2, len(mine), mine)
+        self.assertIn('"GET /api/cards/{uid}/holder HTTP/1.1" ', mine[0])
+        self.assertIn('"GET /api/organizations/DEMO-TRANSIT/sales HTTP/1.1" ', mine[1])
+        self.assertNotIn(uid, logs)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

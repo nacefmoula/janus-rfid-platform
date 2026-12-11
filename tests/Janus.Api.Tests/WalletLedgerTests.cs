@@ -1,8 +1,11 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Janus.Api.Tests;
@@ -396,5 +399,54 @@ public class WalletLedgerTests : IAsyncLifetime
         }
 
         await AssertLedgerBalancedAsync(uid);
+    }
+
+    [Fact]
+    public async Task LED16_AdminCreditAndUpdate_AreLogged_WithoutTheCardUid()
+    {
+        // README §16, risque 14 : depuis le lien carte-porteur, l'UID est une donnée pseudonyme. Les écritures
+        // administrateur du porte-monnaie restent journalisées (action, montants, operationId, acteur), sans l'UID.
+        using var logs = new CapturingLoggerProvider();
+        await using var app = _factory.WithWebHostBuilder(b => b.ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Trace).AddProvider(logs)));
+        using var client = app.CreateClient();
+        var uid = NewUid();
+        using var create = Authed(HttpMethod.Put, $"/api/cards/{uid}", JanusApiFactory.AdminToken,
+            new { balanceMillimes = 1000, status = "Active", reason = "ledger log test" });
+        using (var created = await client.SendAsync(create))
+            Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var operationId = Guid.NewGuid();
+        using (var credited = await CreditAsync(client, uid, operationId, 500))
+            Assert.Equal(HttpStatusCode.OK, credited.StatusCode);
+        using var correct = Authed(HttpMethod.Put, $"/api/cards/{uid}", JanusApiFactory.AdminToken,
+            new { balanceMillimes = 1200, expectedBalanceMillimes = 1500, reason = "Correction" });
+        using (var corrected = await client.SendAsync(correct))
+            Assert.Equal(HttpStatusCode.OK, corrected.StatusCode);
+
+        Assert.Equal(2, logs.Messages.Count(m => m.StartsWith("Admin card update:", StringComparison.Ordinal)));
+        Assert.Contains(logs.Messages, m => m.StartsWith("Admin card credit:", StringComparison.Ordinal)
+            && m.Contains(operationId.ToString(), StringComparison.Ordinal));
+        var leak = logs.Messages.FirstOrDefault(m => m.Contains(uid, StringComparison.OrdinalIgnoreCase));
+        Assert.True(leak is null, $"card UID found in an application log: {leak}");
+    }
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        public ConcurrentQueue<string> Messages { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(this);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class CapturingLogger(CapturingLoggerProvider owner) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                owner.Messages.Enqueue(formatter(state, exception) + (exception is null ? "" : " " + exception));
+        }
     }
 }

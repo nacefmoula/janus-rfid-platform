@@ -720,7 +720,7 @@ public class CounterSaleTests : IAsyncLifetime
     // ---------------------------------------------------------------- journaux applicatifs
 
     [Fact]
-    public async Task Sale14_ApplicationLogs_NeverContainPersonalValues_NorTheCardOrTheSignedLine()
+    public async Task Sale14_ApplicationLogs_NeverContainPersonalValues_TheCardUid_OrTheSignedLine()
     {
         var org = await SalesOrganizationAsync();
         const string LastName = "Mabroukiqq";
@@ -749,6 +749,7 @@ public class CounterSaleTests : IAsyncLifetime
 
         Assert.NotEmpty(_logs.Messages);
         Assert.Contains(_logs.Messages, m => m.Text.Contains("sale number conflict", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(_logs.Messages, m => m.Category.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal) && m.Level < LogLevel.Warning);
         var signature = (string)issue["signature"]!;
         var secrets = new Dictionary<string, string>
         {
@@ -757,18 +758,14 @@ public class CounterSaleTests : IAsyncLifetime
         };
         foreach (var (name, value) in secrets)
         {
-            // Seule exception, antérieure au lot : les journaux du framework (requête, routage) citent le chemin de l'URL,
-            // et les routes /api/cards/{uid}… portent l'UID dans ce chemin. Aucun journal de l'application ne le cite.
-            var leak = _logs.Messages.FirstOrDefault(m => m.Text.Contains(value, StringComparison.OrdinalIgnoreCase)
-                && !(name == "cardUid" && m.Category.StartsWith(FrameworkLogPrefix, StringComparison.Ordinal)
-                     && m.Text.Contains("/api/cards/" + value, StringComparison.Ordinal)));
+            // Sans exception : le framework web ne journalise plus le chemin des requêtes (filtre Warning), et l'UID que
+            // portent les routes /api/cards/{uid}… n'apparaît donc dans aucun journal.
+            var leak = _logs.Messages.FirstOrDefault(m => m.Text.Contains(value, StringComparison.OrdinalIgnoreCase));
             Assert.True(leak is null, $"{name} found in an application log ({leak?.Category}): {leak?.Text}");
         }
     }
 
-    private const string FrameworkLogPrefix = "Microsoft.AspNetCore.";
-
-    private sealed record LogLine(string Category, string Text);
+    private sealed record LogLine(string Category, LogLevel Level, string Text);
 
     private sealed class CapturingLoggerProvider : ILoggerProvider
     {
@@ -787,7 +784,7 @@ public class CounterSaleTests : IAsyncLifetime
             public bool IsEnabled(LogLevel logLevel) => true;
 
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                owner.Messages.Enqueue(new LogLine(category, formatter(state, exception) + (exception is null ? "" : " " + exception)));
+                owner.Messages.Enqueue(new LogLine(category, logLevel, formatter(state, exception) + (exception is null ? "" : " " + exception)));
         }
     }
 }
