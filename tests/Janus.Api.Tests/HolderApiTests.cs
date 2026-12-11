@@ -19,6 +19,7 @@ namespace Janus.Api.Tests;
 /// en références (jamais en copies), retrait, effacement irréversible, isolation, droits de colonne et triggers,
 /// concurrence, et aucune valeur personnelle dans les journaux applicatifs ni dans l'audit.
 /// </summary>
+[Collection(ProfilesAndHoldersCollection.Name)]
 public class HolderApiTests : IAsyncLifetime
 {
     private static readonly ServiceDayClock Clock = ServiceDayClock.Default();
