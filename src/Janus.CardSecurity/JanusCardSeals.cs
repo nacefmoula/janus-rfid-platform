@@ -21,6 +21,8 @@ public static class JanusCardSeals
 {
     /// <summary>Étiquette du sceau de transaction v2 (le format v1 commence par 0x01).</summary>
     public const byte TransactionV2Tag = 0x02;
+    /// <summary>Étiquette du sceau d'une écriture au guichet (lot 7.2a).</summary>
+    public const byte CardWriteTag = 0x03;
     /// <summary>Étiquette du sceau d'environnement.</summary>
     public const byte EnvironmentTag = 0x10;
     /// <summary>Étiquette du sceau de contrat.</summary>
@@ -72,6 +74,27 @@ public static class JanusCardSeals
         writer.Text(passage.SectionId);
         return writer.Seal(cardMacKey);
     }
+
+    /// <summary>
+    /// Sceau d'une écriture au guichet (lot 7.2a, décision G13), calculé par la carte avec sa clé de sceau de transaction
+    /// au moment où l'écriture avance son compteur : il lie la vente (guichet et numéro) à ce compteur.
+    /// </summary>
+    public static byte[] ComputeCardWriteSeal(ReadOnlySpan<byte> cardMacKey, string cardUid, SealedCardWrite write)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        ArgumentOutOfRangeException.ThrowIfNegative(write.TransactionCounter);
+        var writer = new SealWriter(CardWriteTag, cardUid);
+        writer.Int64(write.TransactionCounter);
+        writer.Int64(write.OccurredAt.ToUnixTimeMilliseconds());
+        writer.Text(write.EquipmentId);
+        writer.Int64(write.SaleNumber);
+        writer.OptionalByte(write.ContractIndex);
+        return writer.Seal(cardMacKey);
+    }
+
+    /// <summary>Vérifie le sceau d'une écriture au guichet (clé maître de sceau de transaction).</summary>
+    public static bool VerifyCardWriteSeal(ReadOnlySpan<byte> macMasterKey, string cardUid, SealedCardWrite write, string? sealHex) =>
+        Matches(ComputeCardWriteSeal(JanusCardKeys.DeriveCardKey(macMasterKey, cardUid), cardUid, write), sealHex);
 
     /// <summary>Vérifie un sceau d'environnement (clé maître des sceaux de données).</summary>
     public static bool VerifyEnvironmentSeal(ReadOnlySpan<byte> dataSealMasterKey, string cardUid, SealedEnvironment environment, string? sealHex) =>
@@ -166,6 +189,13 @@ public static class JanusCardSeals
             _buffer.AddRange(bytes);
         }
 
+        public void OptionalByte(int? value)
+        {
+            _buffer.Add(value is null ? (byte)0 : (byte)1);
+            if (value is { } present)
+                Byte(present);
+        }
+
         public void OptionalDay(DateOnly? day)
         {
             _buffer.Add(day is null ? (byte)0 : (byte)1);
@@ -235,3 +265,16 @@ public sealed record SealedPassage(
     long SaleNumber,
     string LineId,
     string SectionId);
+
+/// <summary>Données couvertes par le sceau d'une écriture au guichet (lot 7.2a).</summary>
+/// <param name="OccurredAt">Heure de la vente selon le guichet (milliseconde).</param>
+/// <param name="EquipmentId">Guichet qui a écrit la carte : pour la plateforme, le guichet authentifié.</param>
+/// <param name="TransactionCounter">Compteur de la carte après l'écriture.</param>
+/// <param name="SaleNumber">Numéro de la vente du guichet.</param>
+/// <param name="ContractIndex">Emplacement du contrat écrit, ou null (environnement : renouvellement de profil).</param>
+public sealed record SealedCardWrite(
+    DateTimeOffset OccurredAt,
+    string EquipmentId,
+    long TransactionCounter,
+    long SaleNumber,
+    int? ContractIndex);

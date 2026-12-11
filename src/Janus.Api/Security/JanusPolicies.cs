@@ -5,6 +5,8 @@ public static class JanusPolicies
 {
     /// <summary>Rôle Terminal + permission validations:create.</summary>
     public const string TerminalOnly = "TerminalOnly";
+    /// <summary>Guichet de vente authentifié (lot 7.2a) : envoi des ventes et catalogue en vigueur.</summary>
+    public const string CounterOnly = "CounterOnly";
     /// <summary>Rôle Admin + permission cards:admin.</summary>
     public const string AdminOnly = "AdminOnly";
     /// <summary>Permission cards:read (Terminal ou Admin), sans accès aux soldes.</summary>
@@ -26,4 +28,13 @@ public static class JanusRateLimitPolicies
     public const string Admin = "AdminPolicy";
     /// <summary>Fenêtre glissante par identité en lecture.</summary>
     public const string CardsRead = "CardsReadPolicy";
+}
+
+/// <summary>Rôles des principaux authentifiés par jeton.</summary>
+public static class JanusRoles
+{
+    /// <summary>Borne de validation.</summary>
+    public const string Terminal = "Terminal";
+    /// <summary>Guichet de vente (lot 7.2a).</summary>
+    public const string Counter = "Counter";
 }

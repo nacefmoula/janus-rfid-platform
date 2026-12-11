@@ -325,7 +325,7 @@ public class EdgePassageRulesTests
         Assert.Equal(
             ["CARD_COUNTER_GAP", "CARD_COUNTER_REWIND", "CARD_MAC_INVALID", "MIRROR_MISMATCH", "CLOCK_SKEW", "STALE_EVENT",
              "OPPOSED_AT_EVENT_TIME", "UNKNOWN_CARD_ACCEPTED", "LISTS_STALE", "TERMINAL_SEQUENCE_GAP", "ZONE_DEFAULTED", "FARE_NOT_FOUND",
-             "CARD_DATA_INVALID", "SERVICE_DAY_MISMATCH", "SECTION_DEFAULTED"],
+             "CARD_DATA_INVALID", "SERVICE_DAY_MISMATCH", "SECTION_DEFAULTED", "CONTRACT_WITHOUT_SALE"],
             EdgeAnomalyTypes.All);
         Assert.Equal(["RECORDED", "DUPLICATE", "CONFLICT", "ANOMALY", "INVALID"],
             [EdgeEventResults.Recorded, EdgeEventResults.Duplicate, EdgeEventResults.Conflict, EdgeEventResults.Anomaly, EdgeEventResults.Invalid]);

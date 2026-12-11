@@ -31,7 +31,7 @@ RETRY_DELAY_SEC = float(os.environ.get("PROMETHEUS_CHECK_DELAY", "2.0"))
 
 
 # Labels interdits : leur nombre de valeurs n'est pas borné (une série par borne, carte ou événement).
-UNBOUNDED_LABELS = ("terminal_id", "card_uid", "cardUid", "event_id", "eventId", "operation_id")
+UNBOUNDED_LABELS = ("terminal_id", "card_uid", "cardUid", "event_id", "eventId", "operation_id", "counter_code", "sale_number")
 
 def query_prometheus(query: str, base_url: str = PROMETHEUS_URL) -> dict:
     """Interroge l'endpoint /api/v1/query de Prometheus et retourne le JSON décodé."""
@@ -134,13 +134,19 @@ def validate_fare_payload(payload: dict) -> float:
 
 
 # Lot 6A.2 : séries des bornes, absentes tant qu'aucun lot n'a été réglé ; si elles existent, labels bornés.
+# Lot 7.2a (G17) : séries des ventes au guichet, mêmes règles ; aucun label de guichet, de carte ni de numéro de vente.
+SALE_TYPES = {"SUBSCRIPTION", "CARD_ISSUE", "PROFILE_RENEWAL", "RECONSTITUTION", "NEW_CARD_FEE", "UNKNOWN"}
 EDGE_LABEL_SETS = {
-    "janus_edge_settlements_total": ("outcome", {"POSTED", "REWIND_NOT_POSTED", "GAP_CLOSED", "LATE_AFTER_GAP"}),
-    "janus_edge_anomalies_total": ("type", {
+    "janus_edge_settlements_total": {"outcome": {"POSTED", "REWIND_NOT_POSTED", "GAP_CLOSED", "LATE_AFTER_GAP"}},
+    "janus_edge_anomalies_total": {"type": {
         "CARD_COUNTER_GAP", "CARD_COUNTER_REWIND", "CARD_MAC_INVALID", "MIRROR_MISMATCH", "CLOCK_SKEW", "STALE_EVENT",
         "OPPOSED_AT_EVENT_TIME", "UNKNOWN_CARD_ACCEPTED", "LISTS_STALE", "TERMINAL_SEQUENCE_GAP", "ZONE_DEFAULTED", "FARE_NOT_FOUND",
         # Lot 7.0b (contrat v2) ; MIRROR_MISMATCH, ZONE_DEFAULTED et FARE_NOT_FOUND ne sont plus levés mais restent valides (historique).
-        "CARD_DATA_INVALID", "SERVICE_DAY_MISMATCH", "SECTION_DEFAULTED"}),
+        "CARD_DATA_INVALID", "SERVICE_DAY_MISMATCH", "SECTION_DEFAULTED",
+        # Lot 7.2a (G12).
+        "CONTRACT_WITHOUT_SALE"}},
+    "janus_sales_total": {"type": SALE_TYPES, "outcome": {"RECORDED", "DUPLICATE", "CONFLICT", "ANOMALY", "INVALID"}},
+    "janus_sale_amount_millimes_total": {"type": SALE_TYPES - {"UNKNOWN"}},
 }
 
 
@@ -148,15 +154,16 @@ def validate_edge_payload(metric: str, payload: dict) -> int:
     """Valide une série des bornes (optionnelle) : aucun label non borné, valeurs du label métier connues."""
     if payload.get("status") != "success":
         raise ValueError(f"Statut Prometheus non-success pour {metric}")
-    label, allowed = EDGE_LABEL_SETS[metric]
+    label_sets = EDGE_LABEL_SETS[metric]
     results = payload.get("data", {}).get("result", [])
     for r in results:
         labels = r.get("metric", {})
         forbidden = [name for name in UNBOUNDED_LABELS if name in labels]
         if forbidden:
             raise ValueError(f"Label(s) à cardinalité non bornée présent(s) sur {metric} : {forbidden}")
-        if labels.get(label) not in allowed:
-            raise ValueError(f"Valeur inconnue du label {label} sur {metric} : {labels.get(label)}")
+        for label, allowed in label_sets.items():
+            if labels.get(label) not in allowed:
+                raise ValueError(f"Valeur inconnue du label {label} sur {metric} : {labels.get(label)}")
     return len(results)
 
 
@@ -363,7 +370,19 @@ def run_self_tests():
             pass
     print("  [PASS] Scénario 8 : Séries des bornes testées (absentes, bornées, label non borné, valeur inconnue).")
 
-    print("\n✅ TOUS LES AUTO-TESTS UNITAIRES (8/8) SONT VALIDÉS AVEC SUCCÈS.")
+    # Scénario 9 : séries des ventes (lot 7.2a) : deux labels bornés ; un code de guichet ou une issue inconnue échoue
+    ok_sale = {"status": "success", "data": {"result": [{"metric": {"__name__": "janus_sales_total", "type": "CARD_ISSUE", "outcome": "RECORDED"}, "value": [1700000000, "2"]}]}}
+    assert validate_edge_payload("janus_sales_total", ok_sale) == 1
+    for bad_labels in ({"type": "CARD_ISSUE", "outcome": "RECORDED", "terminal_id": "GUICHET-01"}, {"type": "CARD_ISSUE", "outcome": "LOST"}, {"outcome": "RECORDED"}):
+        bad_sale = {"status": "success", "data": {"result": [{"metric": bad_labels, "value": [1700000000, "1"]}]}}
+        try:
+            validate_edge_payload("janus_sales_total", bad_sale)
+            assert False, f"Série des ventes {bad_labels} aurait dû échouer !"
+        except ValueError:
+            pass
+    print("  [PASS] Scénario 9 : Séries des ventes testées (labels bornés, label non borné, valeur inconnue).")
+
+    print("\n✅ TOUS LES AUTO-TESTS UNITAIRES (9/9) SONT VALIDÉS AVEC SUCCÈS.")
 
 
 if __name__ == "__main__":

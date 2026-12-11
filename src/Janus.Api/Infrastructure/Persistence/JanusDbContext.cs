@@ -4,6 +4,7 @@ using Janus.Domain.EdgeSync;
 using Janus.Domain.Holders;
 using Janus.Domain.Network;
 using Janus.Domain.Organizations;
+using Janus.Domain.Sales;
 using Janus.Domain.Terminals;
 using Janus.Domain.Validations;
 using Janus.Domain.Wallet;
@@ -66,6 +67,14 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<HolderProofWithdrawal> HolderProofWithdrawals => Set<HolderProofWithdrawal>();
     /// <summary>Audit des porteurs, sans aucune valeur personnelle (lot 7.1c, ajout seul).</summary>
     public DbSet<HolderAuditLog> HolderAuditLogs => Set<HolderAuditLog>();
+    /// <summary>Ventes au guichet (lot 7.2a, en ajout seul).</summary>
+    public DbSet<Sale> Sales => Set<Sale>();
+    /// <summary>Lots de ventes reçus (lot 7.2a, en ajout seul).</summary>
+    public DbSet<SaleBatch> SaleBatches => Set<SaleBatch>();
+    /// <summary>Anomalies des ventes (lot 7.2a, en ajout seul).</summary>
+    public DbSet<SaleAnomaly> SaleAnomalies => Set<SaleAnomaly>();
+    /// <summary>Liens carte-porteur (lot 7.2a, en ajout seul).</summary>
+    public DbSet<CardHolder> CardHolders => Set<CardHolder>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

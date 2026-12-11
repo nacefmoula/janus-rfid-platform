@@ -480,9 +480,13 @@ namespace Janus.Api.Migrations
 
                     b.HasIndex("Type", "Id");
 
+                    b.HasIndex(new[] { "OrganizationId", "Detail" }, "IX_EdgeAnomalies_ContractWithoutSale")
+                        .IsUnique()
+                        .HasFilter("\"Type\" = 'CONTRACT_WITHOUT_SALE'");
+
                     b.ToTable("EdgeAnomalies", null, t =>
                         {
-                            t.HasCheckConstraint("CK_EdgeAnomalies_Type", "\"Type\" IN ('CARD_COUNTER_GAP', 'CARD_COUNTER_REWIND', 'CARD_MAC_INVALID', 'MIRROR_MISMATCH', 'CLOCK_SKEW', 'STALE_EVENT', 'OPPOSED_AT_EVENT_TIME', 'UNKNOWN_CARD_ACCEPTED', 'LISTS_STALE', 'TERMINAL_SEQUENCE_GAP', 'ZONE_DEFAULTED', 'FARE_NOT_FOUND', 'CARD_DATA_INVALID', 'SERVICE_DAY_MISMATCH', 'SECTION_DEFAULTED')");
+                            t.HasCheckConstraint("CK_EdgeAnomalies_Type", "\"Type\" IN ('CARD_COUNTER_GAP', 'CARD_COUNTER_REWIND', 'CARD_MAC_INVALID', 'MIRROR_MISMATCH', 'CLOCK_SKEW', 'STALE_EVENT', 'OPPOSED_AT_EVENT_TIME', 'UNKNOWN_CARD_ACCEPTED', 'LISTS_STALE', 'TERMINAL_SEQUENCE_GAP', 'ZONE_DEFAULTED', 'FARE_NOT_FOUND', 'CARD_DATA_INVALID', 'SERVICE_DAY_MISMATCH', 'SECTION_DEFAULTED', 'CONTRACT_WITHOUT_SALE')");
                         });
                 });
 
@@ -798,6 +802,9 @@ namespace Janus.Api.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<long?>("SaleId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset>("SettledAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -808,7 +815,12 @@ namespace Janus.Api.Migrations
 
                     b.HasIndex("OrganizationId");
 
+                    b.HasIndex("SaleId")
+                        .IsUnique();
+
                     b.HasIndex("CardId", "OrganizationId");
+
+                    b.HasIndex("SaleId", "OrganizationId");
 
                     b.HasIndex(new[] { "CardId", "Counter" }, "IX_EdgeSettlements_CardId_Counter_Gap")
                         .IsUnique()
@@ -826,7 +838,9 @@ namespace Janus.Api.Migrations
 
                             t.HasCheckConstraint("CK_EdgeSettlements_Outcome", "\"Outcome\" IN ('POSTED', 'REWIND_NOT_POSTED', 'GAP_CLOSED', 'LATE_AFTER_GAP')");
 
-                            t.HasCheckConstraint("CK_EdgeSettlements_Shape", "(\"Outcome\" = 'GAP_CLOSED') = (\"EdgePassageId\" IS NULL AND \"GapFromCounter\" IS NOT NULL AND \"GapFromCounter\" <= \"Counter\")");
+                            t.HasCheckConstraint("CK_EdgeSettlements_Shape", "(\"Outcome\" = 'GAP_CLOSED') = (\"EdgePassageId\" IS NULL AND \"SaleId\" IS NULL AND \"GapFromCounter\" IS NOT NULL AND \"GapFromCounter\" <= \"Counter\")");
+
+                            t.HasCheckConstraint("CK_EdgeSettlements_Source", "\"Outcome\" = 'GAP_CLOSED' OR ((\"EdgePassageId\" IS NULL) <> (\"SaleId\" IS NULL))");
                         });
                 });
 
@@ -1295,6 +1309,337 @@ namespace Janus.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Janus.Domain.Sales.CardHolder", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("CardId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("HolderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("LinkedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("SaleId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CardId")
+                        .IsUnique();
+
+                    b.HasIndex("CardId", "OrganizationId");
+
+                    b.HasIndex("HolderId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "HolderId");
+
+                    b.HasIndex("SaleId", "OrganizationId");
+
+                    b.ToTable("CardHolders", (string)null);
+                });
+
+            modelBuilder.Entity("Janus.Domain.Sales.Sale", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AmountMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("CardCounter")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("CardId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("CardLastServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<string>("CardSeal")
+                        .HasMaxLength(16)
+                        .HasColumnType("character(16)")
+                        .IsFixedLength();
+
+                    b.Property<string>("CardSealStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("CardUid")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<short?>("ContractIndex")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("CounterCode")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("CounterId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("FirstServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("GridVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("HolderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<short?>("KeyVersion")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateOnly?>("LastServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Line")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("LineHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("OriginalSaleCounterCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<long?>("OriginalSaleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("OriginalSaleNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PreviousHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<string>("ProductCode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("ProfileCode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateOnly?>("ProfileLastServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<long?>("ProofId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReplacedCardUid")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<long>("SaleNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("ServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Signature")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character(128)")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset>("SoldAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_Sales_Id_OrganizationId");
+
+                    b.HasIndex("CardId", "Id");
+
+                    b.HasIndex("CardId", "OrganizationId");
+
+                    b.HasIndex("CounterId", "OrganizationId");
+
+                    b.HasIndex("CounterId", "SaleNumber")
+                        .IsUnique();
+
+                    b.HasIndex("HolderId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "Id");
+
+                    b.HasIndex("OrganizationId", "ServiceDay");
+
+                    b.HasIndex("OriginalSaleId", "OrganizationId");
+
+                    b.HasIndex("ProofId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "CounterCode", "SaleNumber");
+
+                    b.ToTable("Sales", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Sales_Amount", "\"AmountMillimes\" BETWEEN 0 AND 1000000");
+
+                            t.HasCheckConstraint("CK_Sales_CardSealStatus", "\"CardSealStatus\" IN ('ABSENT', 'VALID', 'INVALID')");
+
+                            t.HasCheckConstraint("CK_Sales_CardWrite", "(\"Type\" IN ('SUBSCRIPTION', 'PROFILE_RENEWAL', 'RECONSTITUTION')) = (\"CardCounter\" >= 1 AND \"CardSeal\" ~ '^[0-9A-F]{16}$' AND \"KeyVersion\" BETWEEN 0 AND 255 AND \"CardSealStatus\" IN ('VALID', 'INVALID'))");
+
+                            t.HasCheckConstraint("CK_Sales_Contract", "(\"Type\" IN ('SUBSCRIPTION', 'RECONSTITUTION')) = (\"ProductCode\" IS NOT NULL AND \"ContractIndex\" BETWEEN 0 AND 3 AND \"FirstServiceDay\" IS NOT NULL AND \"LastServiceDay\" >= \"FirstServiceDay\")");
+
+                            t.HasCheckConstraint("CK_Sales_Hashes", "\"PreviousHash\" ~ '^[0-9A-F]{64}$' AND \"LineHash\" ~ '^[0-9A-F]{64}$'");
+
+                            t.HasCheckConstraint("CK_Sales_Original", "(\"Type\" = 'RECONSTITUTION') = (\"OriginalSaleCounterCode\" IS NOT NULL AND \"OriginalSaleNumber\" >= 1)");
+
+                            t.HasCheckConstraint("CK_Sales_Result", "\"Result\" IN ('RECORDED', 'ANOMALY')");
+
+                            t.HasCheckConstraint("CK_Sales_SaleNumber", "\"SaleNumber\" >= 1");
+
+                            t.HasCheckConstraint("CK_Sales_Signature", "\"Signature\" ~ '^[0-9A-F]{128}$'");
+
+                            t.HasCheckConstraint("CK_Sales_Type", "\"Type\" IN ('SUBSCRIPTION', 'CARD_ISSUE', 'PROFILE_RENEWAL', 'RECONSTITUTION', 'NEW_CARD_FEE')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Sales.SaleAnomaly", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("CardUid")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("CounterId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset>("DetectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("SaleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SaleNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SaleId");
+
+                    b.HasIndex("CounterId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "Id");
+
+                    b.HasIndex("SaleId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "Type", "Id");
+
+                    b.ToTable("SaleAnomalies", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SaleAnomalies_Type", "\"Type\" IN ('SALE_MALFORMED', 'SALE_SIGNATURE_INVALID', 'SALE_CHAIN_BROKEN', 'SALE_OTHER_ORGANIZATION', 'SALE_NUMBER_CONFLICT', 'SALE_SEQUENCE_GAP', 'SALE_PRICE_MISMATCH', 'SALE_NOT_IN_GRID', 'SALE_START_OUT_OF_RANGE', 'SALE_TERM_MISMATCH', 'SALE_PROOF_MISSING', 'SALE_HOLDER_REQUIRED', 'SALE_HOLDER_MISMATCH', 'SALE_SLOT_IN_USE', 'SALE_CARD_UNKNOWN', 'SALE_CARD_ALREADY_ISSUED', 'SALE_CARD_SEAL_INVALID', 'SALE_ORIGINAL_NOT_FOUND', 'SALE_FEE_WITHOUT_LOSS')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Sales.SaleBatch", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<int>("CounterId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ResultsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("SaleCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("CounterId", "BatchId")
+                        .IsUnique();
+
+                    b.HasIndex("CounterId", "OrganizationId");
+
+                    b.ToTable("SaleBatches", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SaleBatches_SaleCount", "\"SaleCount\" >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.Terminals.Terminal", b =>
                 {
                     b.Property<int>("Id")
@@ -1316,8 +1661,17 @@ namespace Janus.Api.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<string>("EquipmentType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("JournalPublicKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Label")
                         .IsRequired()
@@ -1348,6 +1702,9 @@ namespace Janus.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_Terminals_Id_OrganizationId");
+
                     b.HasIndex("Code")
                         .IsUnique();
 
@@ -1360,7 +1717,11 @@ namespace Janus.Api.Migrations
                         {
                             t.HasCheckConstraint("CK_Terminals_Code", "\"Code\" ~ '^[A-Z0-9][A-Z0-9-]{2,79}$'");
 
+                            t.HasCheckConstraint("CK_Terminals_EquipmentType", "\"EquipmentType\" IN ('TERMINAL', 'COUNTER')");
+
                             t.HasCheckConstraint("CK_Terminals_ExpiresAfterCreation", "\"ExpiresAt\" > \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_Terminals_JournalPublicKey", "(\"EquipmentType\" = 'COUNTER') = (\"JournalPublicKey\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Terminals_RevocationConsistency", "(\"Status\" = 0 AND \"RevokedAt\" IS NULL AND \"RevokedBy\" IS NULL AND \"RevocationReason\" IS NULL) OR (\"Status\" = 1 AND \"RevokedAt\" IS NOT NULL AND \"RevokedBy\" IS NOT NULL AND \"RevocationReason\" IS NOT NULL)");
 
@@ -1773,6 +2134,12 @@ namespace Janus.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_EdgeSettlements_Cards_CardId_OrganizationId");
+
+                    b.HasOne("Janus.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Janus.Domain.Holders.Holder", b =>
@@ -1891,6 +2258,114 @@ namespace Janus.Api.Migrations
                     b.HasOne("Janus.Domain.Organizations.Organization", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Sales.CardHolder", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Cards.TransitCard", null)
+                        .WithMany()
+                        .HasForeignKey("CardId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Holders.Holder", null)
+                        .WithMany()
+                        .HasForeignKey("HolderId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Sales.Sale", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Cards.TransitCard", null)
+                        .WithMany()
+                        .HasForeignKey("CardId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Janus.Domain.Terminals.Terminal", null)
+                        .WithMany()
+                        .HasForeignKey("CounterId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Holders.Holder", null)
+                        .WithMany()
+                        .HasForeignKey("HolderId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Janus.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalSaleId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Janus.Domain.Holders.HolderProof", null)
+                        .WithMany()
+                        .HasForeignKey("ProofId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Janus.Domain.Sales.SaleAnomaly", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Terminals.Terminal", null)
+                        .WithMany()
+                        .HasForeignKey("CounterId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Janus.Domain.Sales.SaleBatch", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Terminals.Terminal", null)
+                        .WithMany()
+                        .HasForeignKey("CounterId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

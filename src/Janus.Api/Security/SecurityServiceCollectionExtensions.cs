@@ -22,7 +22,8 @@ public static class SecurityServiceCollectionExtensions
             .AddScheme<AuthenticationSchemeOptions, JanusTokenAuthHandler>(JanusTokenAuthHandler.SchemeName, null);
 
         services.AddAuthorizationBuilder()
-            .AddPolicy(JanusPolicies.TerminalOnly, p => p.RequireRole("Terminal").RequireClaim("permission", "validations:create"))
+            .AddPolicy(JanusPolicies.TerminalOnly, p => p.RequireRole(JanusRoles.Terminal).RequireClaim("permission", "validations:create"))
+            .AddPolicy(JanusPolicies.CounterOnly, p => p.RequireRole(JanusRoles.Counter).RequireClaim("permission", "sales:upload"))
             .AddPolicy(JanusPolicies.AdminOnly, p => p.RequireRole("Admin").RequireClaim("permission", "cards:admin"))
             .AddPolicy(JanusPolicies.CardsRead, p => p.RequireAssertion(ctx => ctx.User.HasClaim("permission", "cards:read")))
             // LOT-3C / SEC-19 : la synthèse d'exploitation expose des agrégats financiers (masse monétaire, total débité) -> administrateurs uniquement

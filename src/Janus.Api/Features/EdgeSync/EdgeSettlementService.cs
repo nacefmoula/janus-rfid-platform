@@ -1,6 +1,7 @@
 using Janus.Api.Configuration;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Domain.EdgeSync;
+using Janus.Domain.Sales;
 using Microsoft.EntityFrameworkCore;
 
 namespace Janus.Api.Features.EdgeSync;
@@ -65,8 +66,9 @@ public sealed class EdgeSettlementService(
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<JanusDbContext>();
-            cardIds = await Settleable(db)
-                .Select(p => p.CardId!.Value)
+            // Lot 7.2a (G13) : les ventes au guichet qui ont écrit la carte attendent aussi leur règlement.
+            cardIds = await Settleable(db).Select(p => p.CardId!.Value)
+                .Union(SettleableSales(db).Select(s => s.CardId!.Value))
                 .Distinct()
                 .OrderBy(id => id)
                 .Take(MaxCardsPerSweep)
@@ -127,6 +129,17 @@ public sealed class EdgeSettlementService(
                 ReceivedAt = p.ReceivedAt,
             })
             .ToListAsync();
+        // G13 : passages et ventes forment une seule suite de compteurs (aucun faux trou quand le guichet écrit la carte).
+        candidates.AddRange(await SettleableSales(db)
+            .Where(s => s.CardId == cardId)
+            .Select(s => new SettlementCandidate
+            {
+                SaleId = s.Id,
+                TerminalId = s.CounterCode,
+                Counter = s.CardCounter!.Value,
+                ReceivedAt = s.ReceivedAt,
+            })
+            .ToListAsync());
         if (candidates.Count == 0)
             return FinancialStep.Abort(new SettlementResult(new EdgeCardSettlement(true, [], null)));
 
@@ -157,6 +170,7 @@ public sealed class EdgeSettlementService(
                 Counter = step.Counter,
                 GapFromCounter = step.GapFromCounter,
                 EdgePassageId = step.Outcome == EdgeSettlementOutcomes.GapClosed ? null : step.Passage.EdgePassageId,
+                SaleId = step.Outcome == EdgeSettlementOutcomes.GapClosed ? null : step.Passage.SaleId,
                 MirrorBeforeMillimes = card.BalanceMillimes,
                 MirrorAfterMillimes = card.BalanceMillimes,
                 SettledAt = now,
@@ -194,6 +208,11 @@ public sealed class EdgeSettlementService(
         .Where(p => p.CardId != null && p.Status == Confirmed && p.MacStatus == Valid
             && !db.EdgeSettlements.Any(s => s.EdgePassageId == p.Id));
 
+    // G13 : une vente qui a écrit une carte connue, au sceau valide, entre dans la suite, une seule fois.
+    private static IQueryable<Sale> SettleableSales(JanusDbContext db) => db.Sales.AsNoTracking()
+        .Where(s => s.CardId != null && s.CardCounter != null && s.CardSealStatus == SaleCardSealStatuses.Valid
+            && !db.EdgeSettlements.Any(e => e.SaleId == s.Id));
+
     /// <summary>Résultat typé transporté par <see cref="FinancialTransactionRunner"/> ; jamais écrit dans une réponse HTTP.</summary>
     private sealed record SettlementResult(EdgeCardSettlement Settlement) : IResult
     {
@@ -207,7 +226,11 @@ public sealed class EdgeSettlementService(
 /// interrompus. Intervalle <c>EdgeSettlement:SweepIntervalMinutes</c> (60 par défaut, 0 la désactive).
 /// Sûre avec plusieurs instances de l'API : verrou de la carte et index uniques.
 /// </summary>
-public sealed class EdgeSettlementSweeper(EdgeSettlementService settlement, IConfiguration configuration, ILogger<EdgeSettlementSweeper> logger)
+public sealed class EdgeSettlementSweeper(
+    EdgeSettlementService settlement,
+    ContractWithoutSaleDetector contractsWithoutSale,
+    IConfiguration configuration,
+    ILogger<EdgeSettlementSweeper> logger)
     : BackgroundService
 {
     /// <inheritdoc />
@@ -225,8 +248,9 @@ public sealed class EdgeSettlementSweeper(EdgeSettlementService settlement, ICon
             try
             {
                 var cards = await settlement.SweepAsync(stoppingToken);
+                var withoutSale = await contractsWithoutSale.DetectAsync(stoppingToken);
                 if (logger.IsEnabled(LogLevel.Information))
-                    logger.LogInformation("Edge settlement sweep: {Cards} card(s) examined.", cards);
+                    logger.LogInformation("Edge settlement sweep: {Cards} card(s) examined, {ContractsWithoutSale} contract(s) without sale raised.", cards, withoutSale);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

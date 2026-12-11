@@ -11,6 +11,13 @@ public sealed class Terminal
     public required string Code { get; set; }
     /// <summary>Libellé lisible (emplacement, ligne…).</summary>
     public required string Label { get; set; }
+    /// <summary>Type d'équipement (<see cref="EquipmentTypes"/>), fixé à l'enrôlement (lot 7.2a).</summary>
+    public string EquipmentType { get; set; } = EquipmentTypes.Terminal;
+    /// <summary>
+    /// Guichet seulement : clé publique ECDSA P-256 du journal des ventes (SubjectPublicKeyInfo DER en base64), fixée à
+    /// l'enrôlement. La plateforme vérifie les ventes avec elle mais ne peut pas en fabriquer.
+    /// </summary>
+    public string? JournalPublicKey { get; set; }
     /// <summary>Statut d'exploitation.</summary>
     public TerminalStatus Status { get; set; }
     /// <summary>Empreinte SHA-256 (hex majuscule) du jeton ; le jeton lui-même n'est jamais stocké.</summary>

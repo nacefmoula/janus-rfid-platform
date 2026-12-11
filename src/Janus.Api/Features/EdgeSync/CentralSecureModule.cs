@@ -13,6 +13,9 @@ public interface ICentralSecureModule
 
     /// <summary>Vérifie un sceau de transaction v2 ; faux si la version de clé est inconnue ou le sceau incorrect.</summary>
     bool VerifyTransactionSeal(string cardUid, SealedPassage passage, byte keyVersion, string transactionSeal);
+
+    /// <summary>Vérifie le sceau d'une écriture au guichet (lot 7.2a) ; faux si la version de clé est inconnue ou le sceau incorrect.</summary>
+    bool VerifyCardWriteSeal(string cardUid, SealedCardWrite write, byte keyVersion, string seal);
 }
 
 /// <summary>Modes de <c>CardSecurity:Mode</c>.</summary>
@@ -50,6 +53,10 @@ public sealed class SoftwareCentralSecureModule(SimulationKeySet keys) : ICentra
     /// <inheritdoc />
     public bool VerifyTransactionSeal(string cardUid, SealedPassage passage, byte keyVersion, string transactionSeal) =>
         keyVersion == _keys.KeyVersion && JanusCardSeals.VerifyTransactionSealV2(_keys.MacMasterKey(), cardUid, passage, transactionSeal);
+
+    /// <inheritdoc />
+    public bool VerifyCardWriteSeal(string cardUid, SealedCardWrite write, byte keyVersion, string seal) =>
+        keyVersion == _keys.KeyVersion && JanusCardSeals.VerifyCardWriteSeal(_keys.MacMasterKey(), cardUid, write, seal);
 }
 
 /// <summary>Aucune clé configurée : aucun sceau n'est vérifiable.</summary>
@@ -60,4 +67,7 @@ public sealed class UnavailableCentralSecureModule : ICentralSecureModule
 
     /// <inheritdoc />
     public bool VerifyTransactionSeal(string cardUid, SealedPassage passage, byte keyVersion, string transactionSeal) => false;
+
+    /// <inheritdoc />
+    public bool VerifyCardWriteSeal(string cardUid, SealedCardWrite write, byte keyVersion, string seal) => false;
 }

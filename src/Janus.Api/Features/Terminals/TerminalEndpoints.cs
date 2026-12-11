@@ -4,6 +4,7 @@ using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
 using Janus.Domain;
 using Janus.Domain.Organizations;
+using Janus.Domain.Sales;
 using Janus.Domain.Terminals;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -56,6 +57,20 @@ public static class TerminalEndpoints
         if (string.IsNullOrEmpty(label) || label.Length > JanusSchemaLimits.TerminalLabelMaxLength)
             return Results.BadRequest(new { error = "invalid_label", message = $"Label must be 1 to {JanusSchemaLimits.TerminalLabelMaxLength} characters." });
 
+        // Lot 7.2a (G2, G3) : le type et la clé du journal sont fixés ici, une fois pour toutes.
+        var equipmentType = EquipmentTypes.Normalize(request.Type);
+        if (equipmentType is null)
+            return Results.BadRequest(new { error = "invalid_equipment_type", message = "type must be TERMINAL or COUNTER." });
+        string? journalPublicKey = null;
+        if (equipmentType == EquipmentTypes.Counter)
+        {
+            journalPublicKey = SaleJournalKeys.Normalize(request.JournalPublicKey);
+            if (journalPublicKey is null)
+                return Results.BadRequest(new { error = "invalid_journal_public_key", message = "A counter needs journalPublicKey: an ECDSA P-256 public key (SubjectPublicKeyInfo DER, base64)." });
+        }
+        else if (request.JournalPublicKey is not null)
+            return Results.BadRequest(new { error = "invalid_journal_public_key", message = "Only a counter has a journal public key." });
+
         var lifetimeDays = TerminalTokenLifetime.ResolveDays(configuration["Terminals:TokenLifetimeDays"]);
         var actor = ActorOf(user);
 
@@ -74,6 +89,8 @@ public static class TerminalEndpoints
                 OrganizationId = organization.Id,
                 Code = code!,
                 Label = label,
+                EquipmentType = equipmentType,
+                JournalPublicKey = journalPublicKey,
                 Status = TerminalStatus.Active,
                 TokenHash = TerminalToken.ComputeHash(token),
                 ExpiresAt = now.AddDays(lifetimeDays),
@@ -99,7 +116,7 @@ public static class TerminalEndpoints
             http.Response.Headers.CacheControl = "no-store";
             http.Response.Headers.Pragma = "no-cache";
             return Results.Created($"/api/organizations/{organization.Code}/terminals",
-                new TerminalEnrollmentResult(terminal.Code, organization.Code, terminal.Label, terminal.Status.ToString(), terminal.ExpiresAt, terminal.CreatedAt, token));
+                new TerminalEnrollmentResult(terminal.Code, organization.Code, terminal.EquipmentType, terminal.Label, terminal.Status.ToString(), terminal.ExpiresAt, terminal.CreatedAt, token));
         }, cancellationToken, uniqueViolation: constraint => constraint == "IX_Terminals_Code"
             ? Results.Conflict(new { error = "terminal_code_taken", message = "A terminal with this code already exists on the platform." })
             : null);
@@ -118,7 +135,7 @@ public static class TerminalEndpoints
         var terminals = await db.Terminals.AsNoTracking()
             .Where(t => t.OrganizationId == organization.Id)
             .OrderBy(t => t.Code)
-            .Select(t => new TerminalDto(t.Code, organization.Code, t.Label, t.Status.ToString(), t.ExpiresAt, t.CreatedAt, t.CreatedBy, t.RevokedAt, t.RevokedBy, t.RevocationReason))
+            .Select(t => new TerminalDto(t.Code, organization.Code, t.EquipmentType, t.Label, t.Status.ToString(), t.ExpiresAt, t.CreatedAt, t.CreatedBy, t.RevokedAt, t.RevokedBy, t.RevocationReason))
             .ToListAsync(cancellationToken);
         return Results.Ok(terminals);
     }

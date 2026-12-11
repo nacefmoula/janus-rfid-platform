@@ -142,7 +142,7 @@ Le guichet s'enrôle comme une borne (lot 5A : jeton haché, expiration, révoca
 
 ### 6.3 Guichet hors réseau
 - Le guichet vend sans réseau. Il écrit chaque vente dans un **journal local signé** par sa clé d'équipement, **avant** de rendre la carte, et l'envoie au retour du réseau (même principe que le journal de la borne : écrit avant le signal, file d'envoi, rejeu idempotent).
-- La plateforme contrôle la signature et la continuité des numéros de vente de chaque guichet. Un trou de numérotation lève une anomalie (`SALE_SEQUENCE_GAP`, à figer au lot 7.2).
+- La plateforme contrôle la signature et la continuité des numéros de vente de chaque guichet. Un trou de numérotation lève une anomalie (`SALE_SEQUENCE_GAP`, figée au lot 7.2a, §10.3).
 - Un contrat vu dans un passage remonté dont la vente n'est pas reçue **7 jours** après ce premier passage lève **`CONTRACT_WITHOUT_SALE`** : guichet perdu ou volé, vente non envoyée, ou carte falsifiée. Opposition proposée à l'administrateur, comme pour `UNKNOWN_CARD_ACCEPTED`.
 
 ### 6.4 Perte et vol
@@ -276,6 +276,25 @@ Le lot 7.1 est livré en trois PR : **7.1a** (réseau et calendrier : lignes, se
 - **Démonstration (D8).** Aucun porteur n'est chargé.
 - **Précisions de mise en œuvre.** Les routes suivent celles du référentiel (`/api/organizations/{code}/holders…`), car l'administrateur est commun à toutes les organisations. La recherche se fait en `POST …/holders/search`, le nom dans le corps : une URL est enregistrée par les journaux d'accès de l'API et du proxy. Les écritures d'un porteur verrouillent sa ligne (`SELECT ... FOR UPDATE`) plutôt que le verrou consultatif de l'organisation.
 
+### 10.3 Mise en œuvre du lot 7.2 (décisions G1 à G17, validées par le propriétaire le 11 décembre 2026)
+
+Le lot 7.2 est livré en cinq PR : **7.2a** (plateforme : guichet, réception des ventes, journal des ventes, lien carte-porteur, `CONTRACT_WITHOUT_SALE`, ventes dans la suite des compteurs), **7.2b** (guichet simulé, perte et vol), **7.2c** (purge en fin de conservation), **7.2d** (écran du référentiel), **7.2e** (écran du guichet). Le porte-monnaie ne change pas avant le 7.3. Précisions du propriétaire : les frais de nouvelle carte ne s'appliquent qu'à un remplacement après perte ou vol (G5, comme le §2.7) ; la conservation dure **365 jours** après la fin du but (G10, lot 7.2c).
+
+**Livraison du 7.2a.**
+
+- **Guichet (G2).** `Terminals.EquipmentType` (`TERMINAL` ou `COUNTER`) et `Terminals.JournalPublicKey` (clé publique ECDSA P-256 au format SubjectPublicKeyInfo, obligatoire pour un guichet et interdite pour une borne), immuables par le trigger d'identité. Le jeton d'un guichet donne le rôle `Counter` (`sales:upload`, `catalog:read`) et aucun accès aux cartes ; une borne ne peut pas appeler une route de guichet, ni un guichet une route de borne (`403`).
+- **Journal signé (G3, décision ouverte fermée).** Chaque vente est une ligne canonique `JANUS-SALE/1|guichet|numéro|empreinte précédente|heure en ms Unix|type|carte|porteur|justificatif|profil|fin du profil|fin de la carte|produit|emplacement|première journée|dernière journée|guichet d'origine|numéro d'origine|carte remplacée|montant|version de grille|compteur carte|sceau carte|version de clé` ; un champ absent est vide. Empreinte : SHA-256 en hexadécimal majuscule ; la vente 1 chaîne 64 zéros. Signature ECDSA P-256 / SHA-256 au format IEEE P1363 (128 caractères hexadécimaux). Le code du guichet vient du jeton. Format, empreinte et clé de test sont figés par `SaleRulesTests` et recalculés indépendamment en Python (`test_api.py`).
+- **Continuité.** Une vente dont la précédente est reçue doit la chaîner ; une vente reçue en retard doit être celle que la suivante a chaînée ; sinon la vente est refusée (`SALE_CHAIN_BROKEN`). Une vente dont la précédente manque est enregistrée et lève `SALE_SEQUENCE_GAP` (numéros manquants). Même numéro et même ligne : `DUPLICATE` ; même numéro et autre ligne : `CONFLICT` et `SALE_NUMBER_CONFLICT`. Les ventes d'un guichet sont traitées une à une (verrou consultatif par guichet).
+- **Refus et anomalies (G4).** Refusées (`INVALID`), avec une anomalie et sans entrer dans la recette : ligne mal formée, signature fausse, chaîne rompue, carte, carte remplacée, porteur ou justificatif d'une autre organisation. Une vente bien signée est toujours enregistrée ; une règle enfreinte lève une anomalie : `SALE_PRICE_MISMATCH`, `SALE_NOT_IN_GRID`, `SALE_START_OUT_OF_RANGE`, `SALE_TERM_MISMATCH`, `SALE_PROOF_MISSING`, `SALE_HOLDER_REQUIRED`, `SALE_HOLDER_MISMATCH`, `SALE_SLOT_IN_USE`, `SALE_CARD_UNKNOWN`, `SALE_CARD_ALREADY_ISSUED`, `SALE_CARD_SEAL_INVALID`, `SALE_ORIGINAL_NOT_FOUND`, `SALE_FEE_WITHOUT_LOSS`.
+- **Types (G5).** `SUBSCRIPTION` (prix de la grille, 0 pour une gratuité), `CARD_ISSUE` (gratuite, crée la ligne `Cards` à solde 0 **sans écriture** au journal du porte-monnaie, l'invariant reste vrai à 0), `PROFILE_RENEWAL`, `RECONSTITUTION` (à 0, même produit et même dernière journée que la vente d'origine), `NEW_CARD_FEE` (frais de la grille, seulement si la carte remplacée est en opposition).
+- **Début (G6, décision ouverte fermée).** Entre la journée de la vente et 30 journées après ; la dernière journée suit la durée du produit, tronquée à la fin du profil (`SubscriptionTerm`).
+- **Emplacements (G7).** Un emplacement n'est réutilisé que si son contrat est terminé (dernière journée passée).
+- **Lien carte-porteur (G8).** Posé par la première vente qui cite un porteur (ou hérité de la carte remplacée), jamais changé : `CardHolders`, unique par carte, en ajout seul. Obligatoire pour un profil scolaire, universitaire ou de gratuité ; facultatif pour un civil.
+- **Écritures carte (G13).** Abonnement, renouvellement et reconstitution écrivent la carte : la vente porte le compteur, le sceau (étiquette `0x03`, clé MAC de la carte : compteur, heure, guichet, numéro de vente, emplacement) et la version de clé. Une vente au sceau valide entre dans la suite des compteurs de la carte avec les passages (`EdgeSettlements.SaleId`) : aucun faux `CARD_COUNTER_GAP`. L'émission n'avance pas le compteur (§10.1).
+- **Contrat sans vente (G12).** La tâche périodique de règlement lève `CONTRACT_WITHOUT_SALE` sur le premier passage qui cite une vente non reçue, 7 jours après sa réception ; une seule anomalie par vente citée (index unique partiel).
+- **Accès (G14).** Le guichet ne lit que le catalogue en vigueur (`GET /api/counters/me/catalog`), sans aucune donnée de porteur. Journal des ventes, recette, anomalies et liens carte-porteur : administrateur seul.
+- **Métriques (G17).** `janus_sales_total{type, outcome}` et `janus_sale_amount_millimes_total{type}`, sans label de guichet, de carte ni de numéro de vente.
+
 ## 11. Alternatives écartées
 
 - **Garder le porte-monnaie de l'ADR-009 :** contredit la confirmation de l'encadrant.
@@ -299,8 +318,8 @@ Le lot 7.1 est livré en trois PR : **7.1a** (réseau et calendrier : lignes, se
   - le guichet hors réseau devient un point de confiance : ses ventes ne sont connues qu'à son retour, d'où le journal signé et `CONTRACT_WITHOUT_SALE` ;
   - la plateforme ne connaît plus de recette par voyage, seulement des ventes et une fréquentation.
 - **Décisions encore ouvertes :**
-  - format du journal local signé du guichet et du lot de ventes (lot 7.2) ;
-  - délai maximal entre le jour de la vente et le début choisi d'un abonnement (lot 7.2) ;
+  - ~~format du journal local signé du guichet et du lot de ventes~~ : fermée au lot 7.2a (§10.3, G3) ;
+  - ~~délai maximal entre le jour de la vente et le début choisi d'un abonnement~~ : fermée au lot 7.2a, 30 journées (§10.3, G6) ;
   - documentation complète de la DESFire EV3 (accord de confidentialité NXP), toujours à demander au fournisseur.
 - **Documentation à mettre à jour lors de l'implémentation :**
   - README : contrats, tableau des risques avec le n° 13, feuille de route ;

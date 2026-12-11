@@ -208,4 +208,46 @@ public class CardSealsV2Tests
         Assert.NotEqual(Keys.DataSealMasterKey(), Keys.MacMasterKey());
         Assert.Equal(Keys.DataSealMasterKey(), SimulationKeySet.Test.DataSealMasterKey());
     }
+
+    // ---- Lot 7.2a : sceau d'une écriture au guichet (décision G13) ----
+
+    private static readonly SealedCardWrite ContractWrite = new(
+        OccurredAt: new DateTimeOffset(2027, 3, 1, 9, 15, 30, 250, TimeSpan.Zero),
+        EquipmentId: "GUICHET-01",
+        TransactionCounter: 4,
+        SaleNumber: 2,
+        ContractIndex: 0);
+
+    private static string CardWriteSeal(SealedCardWrite write, string uid = Uid) =>
+        Convert.ToHexString(JanusCardSeals.ComputeCardWriteSeal(JanusCardKeys.DeriveCardKey(Keys.MacMasterKey(), uid), uid, write));
+
+    [Fact]
+    public void CardWriteSeal_VectorsAreFrozen()
+    {
+        Assert.Equal("59B973A303729395", CardWriteSeal(ContractWrite));
+        Assert.Equal("049B696EFFC21777", CardWriteSeal(ContractWrite with { ContractIndex = null }));
+        Assert.Equal(0x03, JanusCardSeals.CardWriteTag);
+    }
+
+    public static TheoryData<string> TamperedWrites() => ["counter", "time", "counter-code", "sale", "slot", "environment"];
+
+    [Theory]
+    [MemberData(nameof(TamperedWrites))]
+    public void CardWriteSeal_BindsTheSaleToTheCardCounter(string tampered)
+    {
+        var seal = CardWriteSeal(ContractWrite);
+        var changed = tampered switch
+        {
+            "counter" => ContractWrite with { TransactionCounter = 5 },
+            "time" => ContractWrite with { OccurredAt = ContractWrite.OccurredAt.AddMilliseconds(1) },
+            "counter-code" => ContractWrite with { EquipmentId = "GUICHET-02" },
+            "sale" => ContractWrite with { SaleNumber = 3 },
+            "slot" => ContractWrite with { ContractIndex = 1 },
+            _ => ContractWrite with { ContractIndex = null },
+        };
+        Assert.True(JanusCardSeals.VerifyCardWriteSeal(Keys.MacMasterKey(), Uid, ContractWrite, seal));
+        Assert.False(JanusCardSeals.VerifyCardWriteSeal(Keys.MacMasterKey(), Uid, changed, seal));
+        Assert.False(JanusCardSeals.VerifyCardWriteSeal(Keys.MacMasterKey(), OtherUid, ContractWrite, seal));
+        Assert.False(JanusCardSeals.VerifyCardWriteSeal(Keys.DataSealMasterKey(), Uid, ContractWrite, seal));
+    }
 }

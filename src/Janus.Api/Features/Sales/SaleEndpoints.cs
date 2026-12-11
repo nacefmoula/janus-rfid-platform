@@ -1,0 +1,206 @@
+using System.Globalization;
+using Janus.Api.Features.Network;
+using Janus.Api.Infrastructure.Persistence;
+using Janus.Api.Security;
+using Janus.Domain;
+using Janus.Domain.Organizations;
+using Janus.Domain.Sales;
+using Janus.Domain.Validations;
+using Microsoft.EntityFrameworkCore;
+
+namespace Janus.Api.Features.Sales;
+
+/// <summary>
+/// Journal des ventes, recette, anomalies de vente et liens carte-porteur (lot 7.2a, décision G14) : administrateur
+/// uniquement (la recette est un agrégat financier). Aucune identité : un porteur n'est cité que par son identifiant.
+/// Listes du plus récent au plus ancien ; page suivante avec <c>afterId</c> = <c>nextAfterId</c>.
+/// </summary>
+public static class SaleEndpoints
+{
+    /// <summary>Taille de page par défaut.</summary>
+    public const int DefaultLimit = 50;
+    /// <summary>Taille de page maximale.</summary>
+    public const int MaxLimit = 200;
+    /// <summary>Période maximale d'une recette, en journées.</summary>
+    public const int MaxSummaryDays = 366;
+
+    /// <summary>Enregistre les routes.</summary>
+    public static IEndpointRouteBuilder MapSaleEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet("/api/organizations/{organizationCode}/sales", ListAsync)
+            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet("/api/organizations/{organizationCode}/sales/summary", SummaryAsync)
+            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet("/api/organizations/{organizationCode}/sale-anomalies", AnomaliesAsync)
+            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet("/api/organizations/{organizationCode}/holders/{holderId:long}/cards", HolderCardsAsync)
+            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet("/api/cards/{uid}/holder", CardHolderAsync)
+            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        return endpoints;
+    }
+
+    private static async Task<IResult> ListAsync(string organizationCode, HttpRequest http, JanusDbContext db)
+    {
+        var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, http.HttpContext.RequestAborted);
+        if (organization is null)
+            return error!;
+        var query = http.Query;
+        var type = query["type"].ToString();
+        var counter = query["counter"].ToString().Trim().ToUpperInvariant();
+        var cardUid = query["cardUid"].ToString().Trim().ToUpperInvariant();
+        if (type.Length > 0 && !SaleTypes.All.Contains(type, StringComparer.Ordinal))
+            return Invalid("invalid_type", "type must be one of the sale types.");
+        if (counter.Length > JanusSchemaLimits.TerminalCodeMaxLength)
+            return Invalid("invalid_counter", "counter is too long.");
+        if (cardUid.Length > JanusSchemaLimits.CardUidMaxLength)
+            return Invalid("invalid_card_uid", "cardUid is too long.");
+        DateOnly? day = null;
+        if (query["day"].ToString() is { Length: > 0 } dayText)
+        {
+            if (!ReferentialTransaction.TryParseDay(dayText, out var parsed))
+                return Invalid("invalid_day", "day must be a service day yyyy-MM-dd.");
+            day = parsed;
+        }
+        if (!TryPage(query, out var limit, out var afterId, out var pageError))
+            return pageError!;
+
+        var sales = db.Sales.AsNoTracking().Where(s => s.OrganizationId == organization.Id);
+        if (type.Length > 0)
+            sales = sales.Where(s => s.Type == type);
+        if (counter.Length > 0)
+            sales = sales.Where(s => s.CounterCode == counter);
+        if (cardUid.Length > 0)
+            sales = sales.Where(s => s.CardUid == cardUid);
+        if (day is { } serviceDay)
+            sales = sales.Where(s => s.ServiceDay == serviceDay);
+        if (afterId is { } cursor)
+            sales = sales.Where(s => s.Id < cursor);
+
+        var items = await sales
+            .OrderByDescending(s => s.Id)
+            .Take(limit + 1)
+            .Select(s => new SaleView(s.Id, s.CounterCode, s.SaleNumber, s.Type, s.SoldAt, s.ServiceDay, s.CardUid, s.HolderId, s.ProofId,
+                s.ProfileCode, s.ProfileLastServiceDay, s.CardLastServiceDay, s.ProductCode, s.ContractIndex, s.FirstServiceDay, s.LastServiceDay,
+                s.OriginalSaleCounterCode, s.OriginalSaleNumber, s.ReplacedCardUid, s.AmountMillimes, s.GridVersion, s.CardCounter,
+                s.CardSealStatus, s.Result, s.LineHash, s.ReceivedAt))
+            .ToListAsync(http.HttpContext.RequestAborted);
+        var hasMore = items.Count > limit;
+        if (hasMore)
+            items.RemoveAt(items.Count - 1);
+        return Results.Ok(new { items, limit, nextAfterId = hasMore ? items[^1].Id : (long?)null });
+    }
+
+    private static async Task<IResult> SummaryAsync(string organizationCode, string? from, string? to, JanusDbContext db, CancellationToken cancellationToken)
+    {
+        var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
+        if (organization is null)
+            return error!;
+        if (!ReferentialTransaction.TryParseDay(from, out var first) || !ReferentialTransaction.TryParseDay(to, out var last))
+            return Invalid("invalid_period", "from and to (service days yyyy-MM-dd) are required.");
+        if (last < first || last.DayNumber - first.DayNumber >= MaxSummaryDays)
+            return Invalid("invalid_period", $"from must not be after to, and the period lasts at most {MaxSummaryDays} days.");
+
+        // Toute vente enregistrée compte dans la recette, avec ou sans anomalie : l'argent a été encaissé (G4).
+        var rows = await db.Sales.AsNoTracking()
+            .Where(s => s.OrganizationId == organization.Id && s.ServiceDay >= first && s.ServiceDay <= last)
+            .GroupBy(s => s.Type)
+            .Select(g => new { Type = g.Key, Count = g.LongCount(), Amount = g.Sum(s => (long)s.AmountMillimes) })
+            .ToListAsync(cancellationToken);
+        var lines = SaleTypes.All
+            .Select(t => rows.SingleOrDefault(r => r.Type == t) is { } r ? new SaleSummaryLine(t, r.Count, r.Amount) : new SaleSummaryLine(t, 0, 0))
+            .ToList();
+        return Results.Ok(new SaleSummaryDto(organization.Code, first, last, lines, lines.Sum(l => l.Count), lines.Sum(l => l.AmountMillimes)));
+    }
+
+    private static async Task<IResult> AnomaliesAsync(string organizationCode, HttpRequest http, JanusDbContext db)
+    {
+        var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, http.HttpContext.RequestAborted);
+        if (organization is null)
+            return error!;
+        var type = http.Query["type"].ToString();
+        if (type.Length > 0 && !SaleAnomalyTypes.All.Contains(type, StringComparer.Ordinal))
+            return Invalid("invalid_type", "type must be one of the sale anomaly types.");
+        if (!TryPage(http.Query, out var limit, out var afterId, out var pageError))
+            return pageError!;
+
+        var anomalies = db.SaleAnomalies.AsNoTracking().Where(a => a.OrganizationId == organization.Id);
+        if (type.Length > 0)
+            anomalies = anomalies.Where(a => a.Type == type);
+        if (afterId is { } cursor)
+            anomalies = anomalies.Where(a => a.Id < cursor);
+        var page = await anomalies
+            .OrderByDescending(a => a.Id)
+            .Take(limit + 1)
+            .ToListAsync(http.HttpContext.RequestAborted);
+        var counterIds = page.Select(a => a.CounterId).Distinct().ToList();
+        var codes = await db.Terminals.AsNoTracking().Where(t => counterIds.Contains(t.Id))
+            .ToDictionaryAsync(t => t.Id, t => t.Code, http.HttpContext.RequestAborted);
+        var items = page.Select(a => new SaleAnomalyView(a.Id, codes[a.CounterId], a.Type, a.SaleId, a.SaleNumber, a.CardUid, a.Detail, a.DetectedAt)).ToList();
+        var hasMore = items.Count > limit;
+        if (hasMore)
+            items.RemoveAt(items.Count - 1);
+        return Results.Ok(new { items, limit, nextAfterId = hasMore ? items[^1].Id : (long?)null });
+    }
+
+    private static async Task<IResult> HolderCardsAsync(string organizationCode, long holderId, JanusDbContext db, CancellationToken cancellationToken)
+    {
+        var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
+        if (organization is null)
+            return error!;
+        if (!await db.Holders.AsNoTracking().AnyAsync(h => h.Id == holderId && h.OrganizationId == organization.Id, cancellationToken))
+            return Results.NotFound(new { error = "holder_not_found" });
+        var cards = await db.CardHolders.AsNoTracking()
+            .Where(l => l.HolderId == holderId && l.OrganizationId == organization.Id)
+            .Join(db.Cards, l => l.CardId, c => c.Id, (l, c) => new { c.Uid, l.HolderId, l.SaleId, l.LinkedAt })
+            .OrderBy(x => x.LinkedAt)
+            .ToListAsync(cancellationToken);
+        return Results.Ok(cards.Select(x => new CardHolderView(x.Uid, organization.Code, x.HolderId, x.SaleId, x.LinkedAt)).ToList());
+    }
+
+    private static async Task<IResult> CardHolderAsync(string uid, JanusDbContext db, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
+            return Invalid("invalid_card_uid", "Invalid card UID.");
+        var normalized = ValidationPolicy.NormalizeCardUid(uid);
+        var card = await db.Cards.AsNoTracking().Where(c => c.Uid == normalized)
+            .Join(db.Organizations, c => c.OrganizationId, o => o.Id, (c, o) => new { c.Id, c.Uid, OrganizationCode = o.Code })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (card is null)
+            return Results.NotFound(new { error = "card_not_found" });
+        var link = await db.CardHolders.AsNoTracking().SingleOrDefaultAsync(l => l.CardId == card.Id, cancellationToken);
+        return link is null
+            ? Results.NotFound(new { error = "card_holder_not_found", message = "This card is anonymous: no holder is linked." })
+            : Results.Ok(new CardHolderView(card.Uid, card.OrganizationCode, link.HolderId, link.SaleId, link.LinkedAt));
+    }
+
+    private static bool TryPage(IQueryCollection query, out int limit, out long? afterId, out IResult? error)
+    {
+        limit = DefaultLimit;
+        afterId = null;
+        error = null;
+        if (query["limit"].ToString() is { Length: > 0 } limitText
+            && (!int.TryParse(limitText, NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit < 1 || limit > MaxLimit))
+        {
+            error = Invalid("invalid_limit", $"limit must be between 1 and {MaxLimit}.");
+            return false;
+        }
+        if (query["afterId"].ToString() is { Length: > 0 } afterText)
+        {
+            if (!long.TryParse(afterText, NumberStyles.None, CultureInfo.InvariantCulture, out var cursor) || cursor < 1)
+            {
+                error = Invalid("invalid_after_id", "afterId must be a positive identifier.");
+                return false;
+            }
+            afterId = cursor;
+        }
+        return true;
+    }
+
+    private static IResult Invalid(string error, string message) => Results.BadRequest(new { error, message });
+}
