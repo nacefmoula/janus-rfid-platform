@@ -303,6 +303,13 @@ public class SaleRulesTests
         Assert.Equal(0, SaleRules.ChooseSlot(contracts, SaleDay.AddDays(1)));
     }
 
+    [Theory]
+    [InlineData(-20, 0)]  // abonnement en cours : au prorata, à partir de la reconstitution
+    [InlineData(0, 0)]
+    [InlineData(12, 12)]  // début d'origine encore à venir : conservé
+    public void Ven39_AReconstitution_StartsOnItsDay_OrOnTheOriginalFutureStart(int originalOffset, int expectedOffset) =>
+        Assert.Equal(SaleDay.AddDays(expectedOffset), SaleRules.ReconstitutionFirstDay(SaleDay, SaleDay.AddDays(originalOffset)));
+
     // ---------------------------------------------------------------- inspection d'une vente bien signée (G4)
 
     [Fact]

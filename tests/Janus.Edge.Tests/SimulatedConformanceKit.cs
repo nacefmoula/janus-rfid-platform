@@ -1,4 +1,5 @@
 using Janus.CardSecurity;
+using Janus.Domain.Offline;
 using Janus.Domain.Subscriptions;
 using Janus.Edge.Conformance;
 using Janus.Edge.Hardware;
@@ -62,6 +63,19 @@ internal sealed class SimulatedTestBed : IConformanceTestBed
 
     public void TransplantContract(IConformanceCard donor, IConformanceCard receiver, int index) =>
         VirtualCardIssuer.TransplantContract(Virtual(donor), Virtual(receiver), index);
+
+    public CardTransactionProof WriteContractAtCounter(IConformanceCard card, SubscriptionContract contract, DateTimeOffset soldAt)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        using var counterSam = SoftwareCounterSam.CreateWithNewJournalKey(SimulationKeySet.Test);
+        var counterReader = new SimulatedCardReader();
+        counterReader.Present(Virtual(card));
+        var session = counterReader.DetectCard()!;
+        if (counterSam.Authenticate(session) != CardAuthenticationStatus.Authenticated)
+            throw new InvalidOperationException("The counter could not authenticate the card.");
+        session.StageContract(new CardContractFile(contract, counterSam.SealContract(session.Uid, contract)));
+        return session.CommitCardWrite(new CardWriteContext(soldAt, contract.Sale.EquipmentId, contract.Sale.SaleNumber, contract.Index));
+    }
 
     public void SetSecureModuleAvailable(bool available) => _sam.IsAvailable = available;
 

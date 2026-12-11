@@ -79,6 +79,13 @@ public interface IConformanceTestBed
     /// <summary>Copie un abonnement authentique, sceau compris, d'une autre carte vers le même emplacement.</summary>
     void TransplantContract(IConformanceCard donor, IConformanceCard receiver, int index);
 
+    /// <summary>
+    /// Le guichet écrit un abonnement scellé sur une carte déjà émise (vente au guichet, lot 7.2b) : une transaction carte
+    /// qui avance le compteur et produit le sceau d'écriture. Sur le banc matériel : SAM du guichet et clé d'écriture.
+    /// </summary>
+    /// <returns>La preuve de l'écriture.</returns>
+    CardTransactionProof WriteContractAtCounter(IConformanceCard card, SubscriptionContract contract, DateTimeOffset soldAt);
+
     /// <summary>Rend le SAM disponible ou indisponible.</summary>
     void SetSecureModuleAvailable(bool available);
 
