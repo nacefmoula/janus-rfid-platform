@@ -23,7 +23,8 @@ internal static class ReferentialTransaction
     /// <summary>
     /// Exécute <paramref name="action"/> pour l'organisation <paramref name="organizationCode"/>. Le résultat n'est engagé
     /// que s'il est un 2xx ; un 4xx métier est renvoyé après ROLLBACK. 23505 → réponse de <paramref name="uniqueViolation"/> ;
-    /// 55P03 / 57014 → 503.
+    /// 55P03 / 57014 → 503. Sans <paramref name="serializeOrganization"/>, le verrou consultatif de l'organisation n'est pas
+    /// pris : l'action verrouille elle-même les lignes qu'elle modifie (porteurs, lot 7.1c).
     /// </summary>
     public static async Task<IResult> RunAsync(
         JanusDbContext db,
@@ -31,7 +32,8 @@ internal static class ReferentialTransaction
         string organizationCode,
         Func<Organization, Task<IResult>> action,
         CancellationToken cancellationToken,
-        Func<string?, IResult?>? uniqueViolation = null)
+        Func<string?, IResult?>? uniqueViolation = null,
+        bool serializeOrganization = true)
     {
         var orgCode = OrganizationCodes.Normalize(organizationCode);
         if (!OrganizationCodes.IsValidOrganizationCode(orgCode))
@@ -52,7 +54,8 @@ internal static class ReferentialTransaction
                 result = Results.Conflict(new { error = "organization_suspended", message = "The referential of a suspended organization cannot change." });
             else
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ReferentialLockKey}, {organization.Id})", cancellationToken);
+                if (serializeOrganization)
+                    await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ReferentialLockKey}, {organization.Id})", cancellationToken);
                 result = await action(organization);
             }
 

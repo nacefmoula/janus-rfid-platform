@@ -264,6 +264,18 @@ Le lot 7.1 est livré en trois PR : **7.1a** (réseau et calendrier : lignes, se
 - **Grilles de prix.** Une grille complète par publication, numérotée par organisation, au plus tôt le lendemain, jamais rétroactive. Prix et frais de nouvelle carte de 0 à **1 000 TND** (1 000 000 millimes ; décision 5 du propriétaire), contrôlés dans le domaine et par `CHECK`. Profil à gratuité : prix 0. Chaque profil cité doit être actif à la date d'effet. Un couple produit et profil absent n'est pas vendu.
 - **Démonstration.** En `Development`, catalogue entièrement fictif pour `DEMO-TRANSIT`, et les huit jours fériés fixes officiels de l'année en cours et de la suivante (1er janvier, 20 mars, 9 avril, 1er mai, 25 juillet, 13 août, 15 octobre, 17 décembre ; source : décret présidentiel n° 2021-223 du 7 décembre 2021, qui a fixé la fête de la Révolution au 17 décembre, le 14 janvier n'étant plus férié). Le chargement de démonstration (réseau, fériés, catalogue) se fait désormais en une seule transaction.
 
+**Livraison du 7.1c (décisions D1 à D8 validées par le propriétaire le 11 décembre 2026).**
+
+- **Données personnelles (D1).** La loi organique n° 2004-63 du 27 juillet 2004 donne un droit de rectification et impose de détruire les données quand le but est atteint. Les porteurs sont donc la seule exception à l'ajout seul du lot 7.1 : l'identité d'un porteur et la référence de ses justificatifs se modifient par les seules colonnes listées dans `v_column_updates`, et des triggers limitent ces modifications à la rectification et à l'effacement. Retraits et audit restent en ajout seul. Les obligations envers l'INPDP sont décrites au README, §16, risque 14.
+- **Identité minimale (D2).** Nom, prénom et date de naissance ; ni CIN, ni adresse, ni téléphone, ni photo.
+- **Justificatif (D3).** Une référence au document contrôlé au guichet, jamais une copie : profil justifié, référence, émetteur facultatif, journée du contrôle. La fin du document est obligatoire pour une gratuité et interdite pour le scolaire et l'universitaire. Aucune nature ni aucun taux de handicap n'est enregistré.
+- **Motifs (D4).** Codes fermés (`HOLDER_REQUEST`, `DATA_ENTRY_ERROR`, `DOCUMENT_INVALID`, `FRAUD_SUSPECTED`, `PURPOSE_ENDED`), jamais de texte libre ; l'audit nomme les champs modifiés sans leurs valeurs.
+- **Effacement (D5).** Irréversible. Le porteur garde son identifiant et chaque justificatif garde son profil, sans identité, référence ni émetteur. La purge automatique en fin de conservation arrive au lot 7.2, avec le lien entre la carte et le porteur.
+- **Idempotence (D6).** Création d'un porteur et ajout d'un justificatif par un `requestId` du client.
+- **Durée d'un justificatif (D7).** Gratuité : jusqu'à la fin du document. Scolaire et universitaire : jusqu'à la première fin d'année du profil strictement après le contrôle. Cette dernière journée est calculée une fois, à l'ajout ; un justificatif retiré ou celui d'un porteur effacé ne justifie plus rien (`HolderProofRules.Justifies`, utilisé à la vente au lot 7.2).
+- **Démonstration (D8).** Aucun porteur n'est chargé.
+- **Précisions de mise en œuvre.** Les routes suivent celles du référentiel (`/api/organizations/{code}/holders…`), car l'administrateur est commun à toutes les organisations. La recherche se fait en `POST …/holders/search`, le nom dans le corps : une URL est enregistrée par les journaux d'accès de l'API et du proxy. Les écritures d'un porteur verrouillent sa ligne (`SELECT ... FOR UPDATE`) plutôt que le verrou consultatif de l'organisation.
+
 ## 11. Alternatives écartées
 
 - **Garder le porte-monnaie de l'ADR-009 :** contredit la confirmation de l'encadrant.

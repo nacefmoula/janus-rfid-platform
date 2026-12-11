@@ -1218,5 +1218,58 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((s_now, b_now["version"], b_now["newCardFeeMillimes"]), (200, 1, 5000))
         self.assertEqual(call(f"{base}/price-grids?day={today.isoformat()}", token=ADMIN_TOKEN)[0], 404)
 
+    def test_39_holder_and_school_proof(self):
+        """39. Lot 7.1c : un porteur créé de façon idempotente reçoit un justificatif scolaire (une référence, jamais une
+        copie) valable jusqu'à la fin d'année du profil ; recherche par le corps de la requête ; une borne n'y accède pas."""
+        base = "/api/organizations/DEMO-TRANSIT/holders"
+        name = "Testapi" + "".join(chr(ord("a") + int(c, 16) % 26) for c in uuid.uuid4().hex[:8])
+        holder = {"requestId": str(uuid.uuid4()), "lastName": name, "firstName": "Amira", "birthDate": "2010-05-04"}
+        s_new, b_new = call(base, "POST", holder, token=ADMIN_TOKEN)
+        self.assertEqual(s_new, 201, b_new)
+        s_again, b_again = call(base, "POST", holder, token=ADMIN_TOKEN)
+        self.assertEqual((s_again, b_again.get("id")), (200, b_new["id"]))
+        self.assertEqual(call(base, "POST", {**holder, "firstName": "Autre"}, token=ADMIN_TOKEN)[1].get("error"), "request_id_conflict")
+        self.assertEqual(call(base + "/search", "POST", {"lastName": name}, token=TERMINAL_TOKEN)[0], 403)
+
+        proof = {"requestId": str(uuid.uuid4()), "profileCode": "SCOLAIRE", "documentReference": "CERT-TESTAPI"}
+        s_p, b_p = call(f"{base}/{b_new['id']}/proofs", "POST", proof, token=ADMIN_TOKEN)
+        self.assertEqual(s_p, 201, b_p)
+        self.assertEqual((b_p["documentReference"], b_p["status"]), ("CERT-TESTAPI", "VALID"))
+        self.assertEqual(b_p["lastValidDay"][5:], "06-30")
+        s_civil, b_civil = call(f"{base}/{b_new['id']}/proofs", "POST", {**proof, "requestId": str(uuid.uuid4()), "profileCode": "CIVIL"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_civil, b_civil.get("error")), (400, "proof_not_required"))
+
+        s_find, b_find = call(base + "/search", "POST", {"lastName": name.upper()}, token=ADMIN_TOKEN)
+        self.assertEqual((s_find, b_find["totalCount"]), (200, 1), b_find)
+
+    def test_40_holder_erasure_keeps_only_the_profile(self):
+        """40. Lot 7.1c : l'effacement est irréversible ; il retire l'identité, les références et les émetteurs, et ne
+        laisse que l'identifiant du porteur et le profil de chaque justificatif ; l'audit ne contient aucune valeur."""
+        base = "/api/organizations/DEMO-TRANSIT/holders"
+        name = "Efface" + "".join(chr(ord("a") + int(c, 16) % 26) for c in uuid.uuid4().hex[:8])
+        s_new, b_new = call(base, "POST", {"requestId": str(uuid.uuid4()), "lastName": name, "firstName": "Sami", "birthDate": "1990-01-02"}, token=ADMIN_TOKEN)
+        self.assertEqual(s_new, 201, b_new)
+        holder = f"{base}/{b_new['id']}"
+        until = (tunis_service_day(datetime.now(timezone.utc)) + timedelta(days=90)).isoformat()
+        s_p, b_p = call(f"{holder}/proofs", "POST", {"requestId": str(uuid.uuid4()), "profileCode": "GRAT-MILITAIRE",
+                                                    "documentReference": "CM-TESTAPI", "issuer": "Ministère", "validUntil": until}, token=ADMIN_TOKEN)
+        self.assertEqual((s_p, b_p.get("lastValidDay")), (201, until), b_p)
+        self.assertEqual(call(f"{holder}/erasure", "POST", {"reasonCode": "texte libre"}, token=ADMIN_TOKEN)[1].get("error"), "invalid_reason_code")
+
+        s_er, b_er = call(f"{holder}/erasure", "POST", {"reasonCode": "HOLDER_REQUEST"}, token=ADMIN_TOKEN)
+        self.assertEqual(s_er, 200, b_er)
+        self.assertTrue(b_er["erased"])
+        self.assertEqual((b_er["lastName"], b_er["firstName"], b_er["birthDate"]), (None, None, None))
+        kept = b_er["proofs"][0]
+        self.assertEqual((kept["profileCode"], kept["documentReference"], kept["issuer"]), ("GRAT-MILITAIRE", None, None))
+
+        self.assertEqual(call(f"{holder}/erasure", "POST", {"reasonCode": "HOLDER_REQUEST"}, token=ADMIN_TOKEN)[1].get("error"), "holder_erased")
+        rectify = {"expectedRevision": b_er["revision"], "lastName": name, "firstName": "Sami", "birthDate": "1990-01-02", "reasonCode": "HOLDER_REQUEST"}
+        self.assertEqual(call(f"{holder}/identity", "PUT", rectify, token=ADMIN_TOKEN)[1].get("error"), "holder_erased")
+        self.assertEqual(call(base + "/search", "POST", {"lastName": name}, token=ADMIN_TOKEN)[1]["totalCount"], 0)
+        s_audit, b_audit = call(f"{holder}/audit", token=ADMIN_TOKEN)
+        self.assertEqual([i["action"] for i in b_audit["items"]], ["ERASED", "PROOF_ADDED", "CREATED"])
+        self.assertNotIn(name, json.dumps(b_audit))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

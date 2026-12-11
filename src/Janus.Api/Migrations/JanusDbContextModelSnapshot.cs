@@ -830,6 +830,234 @@ namespace Janus.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Janus.Domain.Holders.Holder", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateOnly?>("BirthDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset?>("ErasedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ErasedBy")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("FirstName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("IdentityRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_Holders_Id_OrganizationId");
+
+                    b.HasIndex("OrganizationId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("Holders", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Holders_BirthDate", "\"BirthDate\" IS NULL OR \"BirthDate\" >= DATE '1900-01-01'");
+
+                            t.HasCheckConstraint("CK_Holders_Erasure", "(\"ErasedAt\" IS NULL AND \"ErasedBy\" IS NULL AND \"LastName\" IS NOT NULL AND \"FirstName\" IS NOT NULL AND \"BirthDate\" IS NOT NULL) OR (\"ErasedAt\" IS NOT NULL AND \"ErasedBy\" IS NOT NULL AND \"LastName\" IS NULL AND \"FirstName\" IS NULL AND \"BirthDate\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_Holders_IdentityRevision", "\"IdentityRevision\" >= 1");
+
+                            t.HasCheckConstraint("CK_Holders_Names", "(\"LastName\" IS NULL OR char_length(\"LastName\") BETWEEN 1 AND 64) AND (\"FirstName\" IS NULL OR char_length(\"FirstName\") BETWEEN 1 AND 64)");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Holders.HolderAuditLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ChangedFields")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<long>("HolderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("ProofId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("ProofId", "OrganizationId");
+
+                    b.HasIndex("HolderId", "OrganizationId", "Id");
+
+                    b.ToTable("HolderAuditLogs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_HolderAuditLogs_Action", "\"Action\" IN ('CREATED', 'RECTIFIED', 'PROOF_ADDED', 'PROOF_WITHDRAWN', 'ERASED')");
+
+                            t.HasCheckConstraint("CK_HolderAuditLogs_ChangedFields", "\"ChangedFields\" IS NULL OR \"ChangedFields\" ~ '^(lastName|firstName|birthDate|documentReference|issuer)(,(lastName|firstName|birthDate|documentReference|issuer))*$'");
+
+                            t.HasCheckConstraint("CK_HolderAuditLogs_ReasonCode", "(\"ReasonCode\" IS NULL OR \"ReasonCode\" IN ('HOLDER_REQUEST', 'DATA_ENTRY_ERROR', 'DOCUMENT_INVALID', 'FRAUD_SUSPECTED', 'PURPOSE_ENDED')) AND ((\"Action\" IN ('RECTIFIED', 'PROOF_WITHDRAWN', 'ERASED')) = (\"ReasonCode\" IS NOT NULL))");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Holders.HolderProof", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("DocumentReference")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<long>("HolderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Issuer")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateOnly>("LastValidDay")
+                        .HasColumnType("date");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProfileId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("VerifiedOn")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_HolderProofs_Id_OrganizationId");
+
+                    b.HasIndex("HolderId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("ProfileId", "OrganizationId");
+
+                    b.ToTable("HolderProofs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_HolderProofs_Days", "\"LastValidDay\" >= \"VerifiedOn\"");
+
+                            t.HasCheckConstraint("CK_HolderProofs_DocumentReference", "\"DocumentReference\" IS NULL OR \"DocumentReference\" ~ '^[A-Z0-9][A-Z0-9/-]{0,31}$'");
+
+                            t.HasCheckConstraint("CK_HolderProofs_Issuer", "(\"Issuer\" IS NULL OR (\"DocumentReference\" IS NOT NULL AND char_length(\"Issuer\") BETWEEN 1 AND 80))");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Holders.HolderProofWithdrawal", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ProofId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateOnly>("WithdrawnOn")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("ProofId")
+                        .IsUnique();
+
+                    b.HasIndex("ProofId", "OrganizationId");
+
+                    b.ToTable("HolderProofWithdrawals", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_HolderProofWithdrawals_ReasonCode", "\"ReasonCode\" IN ('HOLDER_REQUEST', 'DATA_ENTRY_ERROR', 'DOCUMENT_INVALID', 'FRAUD_SUSPECTED', 'PURPOSE_ENDED')");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.Network.NetworkLine", b =>
                 {
                     b.Property<int>("Id")
@@ -1545,6 +1773,76 @@ namespace Janus.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_EdgeSettlements_Cards_CardId_OrganizationId");
+                });
+
+            modelBuilder.Entity("Janus.Domain.Holders.Holder", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Holders.HolderAuditLog", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Holders.Holder", null)
+                        .WithMany()
+                        .HasForeignKey("HolderId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Holders.HolderProof", null)
+                        .WithMany()
+                        .HasForeignKey("ProofId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Janus.Domain.Holders.HolderProof", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Holders.Holder", null)
+                        .WithMany()
+                        .HasForeignKey("HolderId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Catalog.Profile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Holders.HolderProofWithdrawal", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Holders.HolderProof", null)
+                        .WithMany()
+                        .HasForeignKey("ProofId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Janus.Domain.Network.NetworkLine", b =>
