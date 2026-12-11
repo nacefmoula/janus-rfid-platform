@@ -20,6 +20,7 @@ namespace Janus.Api.Tests;
 /// contrat v2 des abonnements au lot 7.0b (ADR-010 §7.1).
 /// Chaque test enrôle sa propre borne : les séquences des bornes restent indépendantes d'un test à l'autre.
 /// </summary>
+[Collection(ProfilesAndHoldersCollection.Name)]
 public class EdgeBatchReceptionTests : IAsyncLifetime
 {
     private const string Url = "/api/terminals/me/validation-batches";

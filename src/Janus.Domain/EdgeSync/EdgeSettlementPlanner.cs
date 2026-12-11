@@ -2,15 +2,20 @@ using System.Globalization;
 
 namespace Janus.Domain.EdgeSync;
 
-/// <summary>Écriture carte à régler : passage confirmé, au sceau valide, d'une carte connue. Le compteur est garanti par le sceau.</summary>
+/// <summary>
+/// Écriture carte à régler, d'une carte connue, au sceau valide (le compteur est garanti par le sceau) : passage confirmé
+/// d'une borne, ou vente au guichet qui a écrit la carte (lot 7.2a, décision G13). Les deux forment une seule suite.
+/// </summary>
 public sealed record SettlementCandidate
 {
-    /// <summary>Passage remonté.</summary>
-    public required long EdgePassageId { get; init; }
-    /// <summary>Borne qui a écrit la carte.</summary>
+    /// <summary>Passage remonté ; null pour une vente.</summary>
+    public long? EdgePassageId { get; init; }
+    /// <summary>Vente au guichet ; null pour un passage.</summary>
+    public long? SaleId { get; init; }
+    /// <summary>Équipement qui a écrit la carte (borne ou guichet).</summary>
     public required string TerminalId { get; init; }
-    /// <summary>Identifiant d'idempotence du passage.</summary>
-    public required Guid EventId { get; init; }
+    /// <summary>Identifiant d'idempotence du passage ; null pour une vente.</summary>
+    public Guid? EventId { get; init; }
     /// <summary>Compteur de la carte après l'écriture.</summary>
     public required long Counter { get; init; }
     /// <summary>Réception par la plateforme.</summary>
@@ -74,7 +79,8 @@ public static class EdgeSettlementPlanner
             throw new ArgumentOutOfRangeException(nameof(chain), "The chain head is never negative.");
 
         // Ordre du compteur ; à compteur égal, le premier reçu est réglé, l'autre est un doublon (S9).
-        var ordered = candidates.OrderBy(c => c.Counter).ThenBy(c => c.ReceivedAt).ThenBy(c => c.EdgePassageId).ToList();
+        var ordered = candidates.OrderBy(c => c.Counter).ThenBy(c => c.ReceivedAt)
+            .ThenBy(c => c.EdgePassageId ?? long.MaxValue).ThenBy(c => c.SaleId ?? long.MaxValue).ToList();
         var head = chain.HeadCounter;
         var occupied = new HashSet<long>(chain.OccupiedCounters);
         var steps = new List<SettlementStep>();

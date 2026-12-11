@@ -23,8 +23,10 @@ public sealed class EdgeSettlement
     public long Counter { get; set; }
     /// <summary>Premier compteur manquant d'un trou comblé ; null sinon.</summary>
     public long? GapFromCounter { get; set; }
-    /// <summary>Passage réglé ; null pour un trou comblé.</summary>
+    /// <summary>Passage réglé ; null pour un trou comblé ou une vente.</summary>
     public long? EdgePassageId { get; set; }
+    /// <summary>Vente au guichet réglée (écriture carte, lot 7.2a) ; null pour un trou comblé ou un passage.</summary>
+    public long? SaleId { get; set; }
     /// <summary>Débit écrit au journal.</summary>
     public int DebitMillimes { get; set; }
     /// <summary>Crédit écrit au journal.</summary>

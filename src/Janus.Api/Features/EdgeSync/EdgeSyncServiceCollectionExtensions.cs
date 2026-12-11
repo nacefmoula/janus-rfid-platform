@@ -74,6 +74,7 @@ public static class EdgeSyncServiceCollectionExtensions
         });
         // Lot 6A.2 : règlement des compteurs, après chaque lot et par une tâche périodique (sans argent depuis le lot 7.0b).
         services.AddSingleton<EdgeSettlementService>();
+        services.AddSingleton<ContractWithoutSaleDetector>();
         services.AddHostedService<EdgeSettlementSweeper>();
         return services;
     }

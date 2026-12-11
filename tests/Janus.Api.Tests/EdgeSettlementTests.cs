@@ -18,6 +18,7 @@ namespace Janus.Api.Tests;
 /// le suivi de la suite des compteurs : aucun débit, aucun ajustement, aucune écriture au journal comptable.
 /// Chaque test enrôle ses bornes et émet ses cartes : les suites de compteurs restent indépendantes.
 /// </summary>
+[Collection(ProfilesAndHoldersCollection.Name)]
 public class EdgeSettlementTests : IAsyncLifetime
 {
     private const string Url = "/api/terminals/me/validation-batches";

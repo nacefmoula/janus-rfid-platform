@@ -117,10 +117,11 @@ public static partial class DemoTerminalEnrollment
         var organizationId = OrganizationDefaults.DemoOrganizationId;
         var actor = BootstrapActor;
         var status = (int)TerminalStatus.Active;
+        var equipmentType = EquipmentTypes.Terminal;
 
         var inserted = await db.Database.SqlQuery<int>($@"
-INSERT INTO ""Terminals"" (""OrganizationId"", ""Code"", ""Label"", ""Status"", ""TokenHash"", ""ExpiresAt"", ""CreatedAt"", ""CreatedBy"")
-VALUES ({organizationId}, {demo.Code}, {demo.Label}, {status}, {tokenHash}, {expiresAt}, {now}, {actor})
+INSERT INTO ""Terminals"" (""OrganizationId"", ""Code"", ""Label"", ""EquipmentType"", ""Status"", ""TokenHash"", ""ExpiresAt"", ""CreatedAt"", ""CreatedBy"")
+VALUES ({organizationId}, {demo.Code}, {demo.Label}, {equipmentType}, {status}, {tokenHash}, {expiresAt}, {now}, {actor})
 ON CONFLICT DO NOTHING
 RETURNING ""Id"" AS ""Value""").ToListAsync();
 

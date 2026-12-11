@@ -156,6 +156,16 @@ erDiagram
     Profiles ||--o{ HolderProofs : "(ProfileId, OrganizationId) FK composite"
     HolderProofs ||--o| HolderProofWithdrawals : "(ProofId, OrganizationId) FK composite"
     Holders ||--o{ HolderAuditLogs : "(HolderId, OrganizationId) FK composite"
+    Terminals ||--o{ Sales : "(CounterId, OrganizationId) FK composite, guichet"
+    Cards |o--o{ Sales : "(CardId, OrganizationId) FK composite"
+    Holders |o--o{ Sales : "(HolderId, OrganizationId) FK composite"
+    HolderProofs |o--o{ Sales : "(ProofId, OrganizationId) FK composite"
+    Sales |o--o{ Sales : "vente d'origine d'une reconstitution"
+    Terminals ||--o{ SaleBatches : "(CounterId, OrganizationId) FK composite"
+    Sales |o--o{ SaleAnomalies : "SaleId (NULL pour un refus)"
+    Cards ||--o| CardHolders : "un porteur par carte"
+    Holders ||--o{ CardHolders : "(HolderId, OrganizationId) FK composite"
+    Sales |o--o| EdgeSettlements : "SaleId, écriture carte réglée"
 ```
 
 | Table | Rôle | Garanties en base |
@@ -185,6 +195,10 @@ erDiagram
 | `HolderProofs` | Justificatif : profil justifié, référence (jamais une copie), émetteur, journée du contrôle et dernière journée justifiée | Seuls la référence et l'émetteur changent, effacés avec le porteur ; aucun ajout pour un porteur effacé ; unique `(OrganizationId, RequestId)` ; FK composites |
 | `HolderProofWithdrawals` | Retrait d'un justificatif | Append-only (triggers), un retrait par justificatif, code motif fermé |
 | `HolderAuditLogs` | Audit des porteurs, sans valeur personnelle | Append-only (triggers), action et code motif fermés, noms de champs seulement |
+| `Sales` | Journal des ventes au guichet (lot 7.2a) : ligne signée, empreinte, résultat, écriture carte | Append-only (triggers), unique `(CounterId, SaleNumber)`, type et résultat fermés, montant de 0 à 1 000 000 millimes, empreintes et signature en hexadécimal, forme d'une écriture carte, d'un contrat et d'une reconstitution, FK composites |
+| `SaleBatches` | Lots de ventes reçus et leurs résultats, pour le rejeu | Append-only (triggers), unique `(CounterId, BatchId)` |
+| `SaleAnomalies` | Refus et anomalies des ventes | Append-only (triggers), type fermé |
+| `CardHolders` | Lien carte-porteur, posé une fois | Append-only (triggers), unique `CardId`, FK composites |
 
 **Décisions de modélisation**
 
@@ -299,6 +313,10 @@ Les index uniques de `EdgeSettlements` (passage, compteur, trou) servent de seco
 ### 8.3 bis Porteurs et justificatifs (lot 7.1c)
 
 `POST /api/organizations/{code}/holders` (création), `…/holders/search` (recherche, nom dans le corps), `PUT …/holders/{id}/identity` (rectification), `POST …/holders/{id}/proofs`, `…/proofs/{proofId}/withdrawal` et `…/holders/{id}/erasure`, administrateur seul : validation par `HolderIdentityRules` et `HolderProofRules` dans `Janus.Domain`, puis transaction courte (`ReferentialTransaction` sans le verrou de l'organisation) qui verrouille la ligne du porteur, relit son état (effacé, révision), refuse ou écrit, et ajoute la ligne d'audit. L'effacement écrit d'abord le porteur, puis ses justificatifs : le trigger n'accepte l'effacement d'une référence que pour un porteur déjà effacé.
+
+### 8.3 ter Vente au guichet (lot 7.2a)
+
+`POST /api/counters/me/sale-batches` (rôle `Counter`) : le guichet est relu depuis son jeton (type `COUNTER`, clé publique du journal), le corps est lu avec une taille bornée, un lot déjà reçu est rejoué depuis `SaleBatches`. Les ventes sont traitées par numéro croissant : forme et signature (`SaleJournalFormat`, sans transaction ; un refus écrit seulement une `SaleAnomalies`), puis une opération `FinancialTransactionRunner` par vente : verrou consultatif du guichet, vente déjà reçue (`DUPLICATE` ou `CONFLICT`), chaînage (`SaleSequenceRules`), références de la même organisation, verrou de la carte (`FOR NO KEY UPDATE`), faits relus (profil, produit, grille, justificatif, lien, emplacements, vente d'origine), décision de `SaleInspector` dans `Janus.Domain`, puis écriture de `Cards` (émission), `Sales`, `CardHolders` et `SaleAnomalies`. Le lot est enregistré, puis chaque carte écrite par une vente au sceau valide est réglée (`EdgeSettlementService`, ventes et passages dans une même suite). La tâche périodique de règlement lève aussi `CONTRACT_WITHOUT_SALE` (`ContractWithoutSaleDetector`, une instruction `INSERT … SELECT … ON CONFLICT DO NOTHING`).
 
 ### 8.4 Enrôlement et révocation d'une borne
 

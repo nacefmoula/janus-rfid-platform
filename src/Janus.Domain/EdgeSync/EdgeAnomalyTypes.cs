@@ -42,13 +42,18 @@ public static class EdgeAnomalyTypes
     public const string ServiceDayMismatch = "SERVICE_DAY_MISMATCH";
     /// <summary>Section de montée par défaut de la ligne (ni GPS ni pupitre).</summary>
     public const string SectionDefaulted = "SECTION_DEFAULTED";
+    /// <summary>
+    /// Passage sur un abonnement dont la vente (guichet et numéro inscrits sur la carte) n'est toujours pas reçue
+    /// 7 jours après le premier passage qui la cite (lot 7.2a, décision G12) : contrat écrit hors du journal signé.
+    /// </summary>
+    public const string ContractWithoutSale = "CONTRACT_WITHOUT_SALE";
 
     /// <summary>Toutes les valeurs, pour la cardinalité bornée des métriques.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         CardCounterGap, CardCounterRewind, CardMacInvalid, MirrorMismatch, ClockSkew, StaleEvent,
         OpposedAtEventTime, UnknownCardAccepted, ListsStale, TerminalSequenceGap, ZoneDefaulted, FareNotFound,
-        CardDataInvalid, ServiceDayMismatch, SectionDefaulted,
+        CardDataInvalid, ServiceDayMismatch, SectionDefaulted, ContractWithoutSale,
     ];
 }
 
@@ -65,4 +70,21 @@ public static class EdgeEventResults
     public const string Anomaly = "ANOMALY";
     /// <summary>Événement mal formé ou pas encore terminé : rien n'est enregistré, la borne le garde.</summary>
     public const string Invalid = "INVALID";
+}
+
+/// <summary>
+/// Contrat sans vente (lot 7.2a, décision G12) : un passage cite une vente que la plateforme n'a pas reçue. Le guichet a
+/// pu être hors réseau : l'anomalie n'est levée que 7 jours après le premier passage qui cite cette vente, comme le délai
+/// d'un trou de compteurs.
+/// </summary>
+public static class ContractWithoutSaleRule
+{
+    /// <summary>Attente d'une vente citée avant de lever l'anomalie.</summary>
+    public static readonly TimeSpan Deadline = TimeSpan.FromDays(7);
+
+    /// <summary>L'anomalie est-elle due ? Oui dès que 7 jours se sont écoulés depuis la réception du premier passage.</summary>
+    public static bool IsDue(DateTimeOffset firstPassageReceivedAt, DateTimeOffset now) => now - firstPassageReceivedAt >= Deadline;
+
+    /// <summary>Dernière réception d'un premier passage dont l'anomalie est due à <paramref name="now"/>.</summary>
+    public static DateTimeOffset Cutoff(DateTimeOffset now) => now - Deadline;
 }

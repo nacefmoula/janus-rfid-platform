@@ -312,7 +312,7 @@ Chaque organisation tient son catalogue par l'API d'administration, selon le mê
 
 ### 8.9 Porteurs et justificatifs (lot 7.1c)
 
-Chaque organisation tient ses porteurs et leurs justificatifs par l'API d'administration. Le lien entre une carte et son porteur, et l'usage d'un justificatif à la vente, arrivent au lot 7.2 avec le guichet. Ce sont des **données personnelles** : voir le README, §16, risque 14 (loi organique n° 2004-63 du 27 juillet 2004, INPDP).
+Chaque organisation tient ses porteurs et leurs justificatifs par l'API d'administration. Le lien entre une carte et son porteur, et l'usage d'un justificatif à la vente, arrivent avec le guichet (§8.10). Ce sont des **données personnelles** : voir le README, §16, risque 14 (loi organique n° 2004-63 du 27 juillet 2004, INPDP).
 
 | Règle | Détail |
 |---|---|
@@ -326,6 +326,26 @@ Chaque organisation tient ses porteurs et leurs justificatifs par l'API d'admini
 | Motifs | Codes fermés, jamais de texte libre : `HOLDER_REQUEST`, `DATA_ENTRY_ERROR`, `DOCUMENT_INVALID`, `FRAUD_SUSPECTED`, `PURPOSE_ENDED`. Un texte libre pourrait contenir des données personnelles qui resteraient dans un journal en ajout seul, hors d'atteinte de l'effacement. |
 | Recherche | Par préfixe du nom (2 caractères au moins, sans distinction de casse) et, au choix, date de naissance. Le nom voyage dans le corps de la requête, jamais dans l'URL, que les journaux d'accès enregistrent. |
 | Confidentialité | Administrateur seul. Aucun message d'erreur ne reprend une valeur saisie ; aucune valeur personnelle dans les journaux applicatifs ni dans les métriques. |
+
+### 8.10 Vente au guichet (lot 7.2a)
+
+Le guichet est un équipement enrôlé comme une borne, avec un type distinct et la clé publique de son journal ([ADR-010 §6 et §10.3](adr/ADR-010-abonnements-sans-porte-monnaie.md)). Il vend hors réseau et envoie ses ventes plus tard.
+
+| Règle | Détail |
+|---|---|
+| Journal signé | Chaque vente est une ligne chaînée à la précédente par son empreinte et signée par le guichet. La plateforme vérifie la signature avec la clé publique enregistrée à l'enrôlement : elle ne peut pas fabriquer une vente. |
+| Numérotation | Continue par guichet, à partir de 1. Un numéro manquant lève `SALE_SEQUENCE_GAP` ; une ligne réécrite ou un journal bifurqué est refusé (`SALE_CHAIN_BROKEN`) ; deux ventes différentes sous le même numéro lèvent `SALE_NUMBER_CONFLICT`. Rejouer un lot renvoie les mêmes résultats. |
+| Refus | Seules les ventes mal formées, mal signées, à la chaîne rompue ou qui citent une carte, un porteur ou un justificatif d'une autre organisation sont refusées. Elles ne comptent pas dans la recette. |
+| Vente avec anomalie | Une vente bien signée n'est jamais refusée pour une raison métier : l'argent a été encaissé. Elle est enregistrée, compte dans la recette, et l'anomalie est levée pour l'administrateur (prix différent de la grille, produit absent, justificatif qui ne couvre pas le jour, début hors délai, emplacement occupé…). |
+| Prix | Celui de la grille en vigueur le jour de la vente pour le couple produit et profil ; 0 pour une gratuité. L'émission d'une carte est gratuite ; les frais de nouvelle carte ne s'appliquent qu'au remplacement d'une carte en opposition (perte ou vol). Une reconstitution est à 0. |
+| Début et fin | Début entre le jour de la vente et 30 journées après. Dernière journée : début plus la durée du produit, tronquée à la fin du profil. Une reconstitution garde la dernière journée de la vente d'origine. |
+| Emplacements | Quatre par carte ; un emplacement n'est réutilisé qu'une fois son contrat terminé. |
+| Profil | Un profil scolaire, universitaire ou de gratuité demande un justificatif du porteur qui couvre le jour de la vente ; sa fin suit `ProfileEndRule`. Un profil civil n'a ni justificatif ni fin. |
+| Lien carte-porteur | Posé une fois, jamais changé. Obligatoire pour un profil non civil ; une carte civile peut rester anonyme. Une carte de remplacement reçoit le porteur de la carte remplacée. Une vente qui cite un autre porteur lève `SALE_HOLDER_MISMATCH`, sans changer le lien. |
+| Carte émise | Créée à solde 0, sans écriture au journal du porte-monnaie (retiré au lot 7.3). |
+| Suite des compteurs | Une vente qui écrit la carte porte le compteur et le sceau de cette écriture ; elle est réglée avec les passages, dans l'ordre du compteur. Un sceau faux lève `SALE_CARD_SEAL_INVALID` et n'entre pas dans la suite. |
+| Contrat sans vente | Un passage qui cite une vente encore inconnue 7 jours après sa réception lève `CONTRACT_WITHOUT_SALE` (guichet perdu, vente non envoyée ou carte falsifiée). |
+| Confidentialité | Le guichet ne lit que le catalogue en vigueur ; les ventes et la recette sont réservées à l'administrateur ; un porteur n'apparaît dans une vente que par son identifiant. |
 
 ## 9. Hors périmètre actuel
 

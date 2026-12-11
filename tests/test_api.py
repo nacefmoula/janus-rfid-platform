@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
+import base64
 import concurrent.futures
+import hashlib
 import json
 import os
+import secrets
 import time
 import unittest
 import urllib.request
@@ -107,6 +110,75 @@ def event(uid="04A1B2C3D4E5F6", event_id=None):
         "occurredAt": datetime.now(timezone.utc).isoformat(),
         "eventType": "TRANSPORT_VALIDATION"
     }
+
+# ---- Lot 7.2a : journal signé du guichet (ECDSA P-256 / SHA-256, sans dépendance : la CI n'installe aucun paquet) ----
+_P256_P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
+_P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+_P256_G = (0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+           0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5)
+_P256_SPKI_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
+SALE_GENESIS = "0" * 64
+
+
+def _p256_add(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    if a[0] == b[0] and (a[1] + b[1]) % _P256_P == 0:
+        return None
+    if a == b:
+        lam = (3 * a[0] * a[0] - 3) * pow(2 * a[1], -1, _P256_P) % _P256_P
+    else:
+        lam = (b[1] - a[1]) * pow(b[0] - a[0], -1, _P256_P) % _P256_P
+    x = (lam * lam - a[0] - b[0]) % _P256_P
+    return x, (lam * (a[0] - x) - a[1]) % _P256_P
+
+
+def _p256_mul(k, point=_P256_G):
+    result = None
+    while k:
+        if k & 1:
+            result = _p256_add(result, point)
+        point = _p256_add(point, point)
+        k >>= 1
+    return result
+
+
+class CounterSigner:
+    """Clé de journal d'un guichet simulé : clé publique SPKI en Base64, signature IEEE P1363 en hexadécimal."""
+
+    def __init__(self):
+        self.private = secrets.randbelow(_P256_N - 1) + 1
+        x, y = _p256_mul(self.private)
+        der = _P256_SPKI_PREFIX + b"\x04" + x.to_bytes(32, "big") + y.to_bytes(32, "big")
+        self.public_key = base64.b64encode(der).decode()
+
+    def sign(self, text):
+        e = int.from_bytes(hashlib.sha256(text.encode()).digest(), "big")
+        while True:
+            k = secrets.randbelow(_P256_N - 1) + 1
+            r = _p256_mul(k)[0] % _P256_N
+            s = pow(k, -1, _P256_N) * (e + r * self.private) % _P256_N
+            if r and s:
+                return (r.to_bytes(32, "big") + s.to_bytes(32, "big")).hex().upper()
+
+
+SALE_FIELDS = ["holderId", "proofId", "profileCode", "profileLastServiceDay", "cardLastServiceDay", "productCode", "contractIndex",
+               "firstServiceDay", "lastServiceDay", "originalSaleCounterCode", "originalSaleNumber", "replacedCardUid",
+               "amountMillimes", "gridVersion", "cardCounter", "cardSeal", "keyVersion"]
+
+
+def sale_canonical(counter_code, sale):
+    """Ligne canonique JANUS-SALE/1 (format figé par SaleRulesTests.Ven01) ; un champ absent est une chaîne vide."""
+    sold_ms = int(datetime.fromisoformat(sale["soldAt"]).timestamp() * 1000)
+    head = ["JANUS-SALE/1", counter_code, str(sale["saleNumber"]), sale["previousHash"], str(sold_ms), sale["type"], sale["cardUid"]]
+    return "|".join(head + ["" if sale.get(f) is None else str(sale[f]) for f in SALE_FIELDS])
+
+
+def sale_hash(counter_code, sale):
+    return hashlib.sha256(sale_canonical(counter_code, sale).encode()).hexdigest().upper()
+
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
@@ -1270,6 +1342,71 @@ class ApiTests(unittest.TestCase):
         s_audit, b_audit = call(f"{holder}/audit", token=ADMIN_TOKEN)
         self.assertEqual([i["action"] for i in b_audit["items"]], ["ERASED", "PROOF_ADDED", "CREATED"])
         self.assertNotIn(name, json.dumps(b_audit))
+
+    def test_41_counter_sales_signed_journal(self):
+        """41. Lot 7.2a : un guichet enrôlé avec sa clé de journal envoie des ventes signées et chaînées ; l'émission crée
+        la carte sans écriture de porte-monnaie ; un lot rejoué renvoie les mêmes résultats ; une signature fausse est refusée."""
+        org = "DEMO-TRANSIT"
+        signer = CounterSigner()
+        code = "GUICHET-" + uuid.uuid4().hex[:8].upper()
+        enroll = {"code": code, "label": "Guichet test_api", "type": "COUNTER", "journalPublicKey": signer.public_key}
+        s_enr, b_enr = call(f"/api/organizations/{org}/terminals", "POST", enroll, token=ADMIN_TOKEN)
+        self.assertEqual((s_enr, b_enr.get("type")), (201, "COUNTER"), b_enr)
+        counter_token = b_enr["token"]
+        no_key = {**enroll, "code": code + "X", "journalPublicKey": None}
+        self.assertEqual(call(f"/api/organizations/{org}/terminals", "POST", no_key, token=ADMIN_TOKEN)[1].get("error"), "invalid_journal_public_key")
+
+        now = datetime.now(timezone.utc).replace(microsecond=(datetime.now(timezone.utc).microsecond // 1000) * 1000)
+        day = tunis_service_day(now)
+        uid = "04" + uuid.uuid4().hex[:12].upper()
+        sale = {"saleNumber": 1, "previousHash": SALE_GENESIS, "soldAt": now.isoformat(timespec="milliseconds"), "type": "CARD_ISSUE",
+                "cardUid": uid, "profileCode": "CIVIL", "cardLastServiceDay": day.replace(year=day.year + 5).isoformat(), "amountMillimes": 0}
+        sale["signature"] = signer.sign(sale_canonical(code, sale))
+        batch = {"batchId": str(uuid.uuid4()), "sales": [sale]}
+
+        self.assertEqual(call("/api/counters/me/sale-batches", "POST", batch, token=TERMINAL_TOKEN)[0], 403)
+        s_post, b_post = call("/api/counters/me/sale-batches", "POST", batch, token=counter_token)
+        self.assertEqual(s_post, 200, b_post)
+        self.assertEqual((b_post["results"][0]["result"], b_post["replayed"]), ("RECORDED", False), b_post)
+        s_rep, b_rep = call("/api/counters/me/sale-batches", "POST", batch, token=counter_token)
+        self.assertEqual((s_rep, b_rep["replayed"], b_rep["results"][0]["result"]), (200, True, "RECORDED"))
+
+        s_card, b_card = get_card(uid)
+        self.assertEqual((s_card, b_card.get("balanceMillimes")), (200, 0), b_card)
+        s_led, b_led = call(f"/api/cards/{uid}/ledger", token=ADMIN_TOKEN)
+        self.assertEqual((s_led, b_led["totalCount"], b_led["isBalanced"]), (200, 0, True), b_led)
+
+        second = {"saleNumber": 2, "previousHash": sale_hash(code, sale), "soldAt": sale["soldAt"], "type": "CARD_ISSUE",
+                  "cardUid": "04" + uuid.uuid4().hex[:12].upper(), "profileCode": "CIVIL", "cardLastServiceDay": sale["cardLastServiceDay"], "amountMillimes": 0}
+        second["signature"] = CounterSigner().sign(sale_canonical(code, second))
+        s_bad, b_bad = call("/api/counters/me/sale-batches", "POST", {"batchId": str(uuid.uuid4()), "sales": [second]}, token=counter_token)
+        self.assertEqual(s_bad, 200, b_bad)
+        self.assertEqual((b_bad["results"][0]["result"], b_bad["results"][0]["anomalies"]), ("INVALID", ["SALE_SIGNATURE_INVALID"]))
+        second["signature"] = signer.sign(sale_canonical(code, second))
+        s_ok, b_ok = call("/api/counters/me/sale-batches", "POST", {"batchId": str(uuid.uuid4()), "sales": [second]}, token=counter_token)
+        self.assertEqual((s_ok, b_ok["results"][0]["result"]), (200, "RECORDED"), b_ok)
+
+        s_cat, b_cat = call("/api/counters/me/catalog", token=counter_token)
+        self.assertEqual(s_cat, 200, b_cat)
+        self.assertTrue(b_cat["profiles"])
+        self.assertNotIn("holders", json.dumps(b_cat))
+
+    def test_42_sales_journal_and_takings_are_admin_only(self):
+        """42. Lot 7.2a : le journal des ventes, la recette et les anomalies de vente sont réservés à l'administrateur."""
+        base = "/api/organizations/DEMO-TRANSIT"
+        today = tunis_service_day(datetime.now(timezone.utc)).isoformat()
+        for path in [f"{base}/sales", f"{base}/sales/summary?from={today}&to={today}", f"{base}/sale-anomalies"]:
+            self.assertEqual(call(path, token=TERMINAL_TOKEN)[0], 403, path)
+            self.assertEqual(call(path, token=None)[0], 401, path)
+        s_sum, b_sum = call(f"{base}/sales/summary?from={today}&to={today}", token=ADMIN_TOKEN)
+        self.assertEqual(s_sum, 200, b_sum)
+        self.assertEqual([t["type"] for t in b_sum["types"]], ["SUBSCRIPTION", "CARD_ISSUE", "PROFILE_RENEWAL", "RECONSTITUTION", "NEW_CARD_FEE"])
+        self.assertEqual(call(f"{base}/sales/summary?from={today}", token=ADMIN_TOKEN)[1].get("error"), "invalid_period")
+        s_list, b_list = call(f"{base}/sales?limit=5", token=ADMIN_TOKEN)
+        self.assertEqual(s_list, 200, b_list)
+        self.assertLessEqual(len(b_list["items"]), 5)
+        self.assertEqual(call(f"{base}/sales?limit=0", token=ADMIN_TOKEN)[1].get("error"), "invalid_limit")
+        self.assertEqual(call(f"{base}/sale-anomalies?type=NOPE", token=ADMIN_TOKEN)[1].get("error"), "invalid_type")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

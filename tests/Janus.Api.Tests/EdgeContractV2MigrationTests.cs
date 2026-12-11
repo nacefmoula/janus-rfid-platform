@@ -67,7 +67,8 @@ public class EdgeContractV2MigrationTests : IAsyncLifetime
         {
             ["EdgePassages"] = await RowsAsync(connectionString, $"SELECT (to_jsonb(p) - ARRAY[{dropped}])::text FROM \"EdgePassages\" p ORDER BY \"Id\""),
             ["EdgeAnomalies"] = await RowsAsync(connectionString, "SELECT to_jsonb(a)::text FROM \"EdgeAnomalies\" a ORDER BY \"Id\""),
-            ["EdgeSettlements"] = await RowsAsync(connectionString, "SELECT to_jsonb(s)::text FROM \"EdgeSettlements\" s ORDER BY \"Id\""),
+            // Lot 7.2a : SaleId (règlement d'une vente au guichet) est postérieur et vide sur l'historique, vérifié à part.
+            ["EdgeSettlements"] = await RowsAsync(connectionString, "SELECT (to_jsonb(s) - 'SaleId')::text FROM \"EdgeSettlements\" s ORDER BY \"Id\""),
             ["EdgeBatches"] = await RowsAsync(connectionString, "SELECT to_jsonb(b)::text FROM \"EdgeBatches\" b ORDER BY \"Id\""),
             ["WalletLedgerEntries"] = await RowsAsync(connectionString, "SELECT to_jsonb(l)::text FROM \"WalletLedgerEntries\" l ORDER BY \"Id\""),
         };
@@ -150,6 +151,8 @@ public class EdgeContractV2MigrationTests : IAsyncLifetime
                 Assert.NotEmpty(rows);
                 Assert.Equal(rows, after[table]);
             }
+            Assert.Equal(0L, Convert.ToInt64(await ScalarAsync(tempConn,
+                "SELECT count(*) FROM \"EdgeSettlements\" WHERE \"SaleId\" IS NOT NULL"), CultureInfo.InvariantCulture));
             Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(tempConn,
                 "SELECT count(*) FROM \"EdgePassages\" WHERE \"FormatVersion\" = 1 AND num_nonnulls(\"ContractSaleEquipmentId\", \"ContractSaleNumber\", \"SectionId\", \"SectionSource\", \"ServiceDay\", \"ReportedServiceDay\") = 0"), CultureInfo.InvariantCulture));
             var formatDefault = await ScalarAsync(tempConn,

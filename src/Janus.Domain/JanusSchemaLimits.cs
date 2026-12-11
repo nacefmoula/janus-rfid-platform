@@ -48,4 +48,8 @@ public static class JanusSchemaLimits
     public const int HolderIssuerMaxLength = 80;
     /// <summary>Longueur maximale de la liste des champs modifiés d'un audit de porteur (lot 7.1c).</summary>
     public const int HolderChangedFieldsMaxLength = 64;
+    /// <summary>Longueur maximale d'un code de vente (type, résultat, anomalie, statut de sceau), lot 7.2a.</summary>
+    public const int SaleCodeMaxLength = 32;
+    /// <summary>Longueur maximale d'un type d'équipement (lot 7.2a).</summary>
+    public const int EquipmentTypeMaxLength = 16;
 }
