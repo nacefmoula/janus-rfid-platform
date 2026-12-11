@@ -176,10 +176,12 @@ public static class WalletEndpoints
 
                 return FinancialStep.Commit(() =>
                 {
+                    // Sans UID de carte (donnée pseudonyme depuis le lien carte-porteur, README §16, risque 14) : l'operationId
+                    // retrouve le mouvement dans WalletLedgerEntries et l'audit dans CardAuditLogs.
                     if (logger.IsEnabled(LogLevel.Information))
                     {
-                        logger.LogInformation("Admin card credit: uid={CardUid}, amount={Amount}, balance={OldBal}->{NewBal}, operationId={OperationId}, actor={Actor}",
-                            card.Uid, request.AmountMillimes, previousBalance, card.BalanceMillimes, request.OperationId, actor);
+                        logger.LogInformation("Admin card credit: amount={Amount}, balance={OldBal}->{NewBal}, operationId={OperationId}, actor={Actor}",
+                            request.AmountMillimes, previousBalance, card.BalanceMillimes, request.OperationId, actor);
                     }
 
                     return Results.Ok(new {
