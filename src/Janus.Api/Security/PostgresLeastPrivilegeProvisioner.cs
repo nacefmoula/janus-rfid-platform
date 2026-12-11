@@ -235,7 +235,9 @@ DECLARE
     -- Aucun DELETE / TRUNCATE / DDL n'est jamais accordé. Toute modification : ici ET dans l'autre fichier, avec un test.
     v_column_updates text[] := ARRAY[
         ['Cards', 'Status'], ['Cards', 'Label'], ['Cards', 'BalanceMillimes'],
-        ['Terminals', 'Status'], ['Terminals', 'RevokedAt'], ['Terminals', 'RevokedBy'], ['Terminals', 'RevocationReason']
+        ['Terminals', 'Status'], ['Terminals', 'RevokedAt'], ['Terminals', 'RevokedBy'], ['Terminals', 'RevocationReason'],
+        ['Holders', 'LastName'], ['Holders', 'FirstName'], ['Holders', 'BirthDate'], ['Holders', 'IdentityRevision'],
+        ['Holders', 'ErasedAt'], ['Holders', 'ErasedBy'], ['HolderProofs', 'DocumentReference'], ['HolderProofs', 'Issuer']
     ];
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_runtime_user) THEN

@@ -147,7 +147,9 @@ run_psql <<-'EOSQL'
         -- Aucun DELETE / TRUNCATE / DDL n'est jamais accordé. Toute modification : ici ET dans l'autre fichier, avec un test.
         v_column_updates text[] := ARRAY[
             ['Cards', 'Status'], ['Cards', 'Label'], ['Cards', 'BalanceMillimes'],
-            ['Terminals', 'Status'], ['Terminals', 'RevokedAt'], ['Terminals', 'RevokedBy'], ['Terminals', 'RevocationReason']
+            ['Terminals', 'Status'], ['Terminals', 'RevokedAt'], ['Terminals', 'RevokedBy'], ['Terminals', 'RevocationReason'],
+            ['Holders', 'LastName'], ['Holders', 'FirstName'], ['Holders', 'BirthDate'], ['Holders', 'IdentityRevision'],
+            ['Holders', 'ErasedAt'], ['Holders', 'ErasedBy'], ['HolderProofs', 'DocumentReference'], ['HolderProofs', 'Issuer']
         ];
     BEGIN
         PERFORM pg_advisory_xact_lock(20261019, 2);

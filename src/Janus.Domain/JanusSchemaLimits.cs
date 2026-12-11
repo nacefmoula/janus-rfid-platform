@@ -40,4 +40,12 @@ public static class JanusSchemaLimits
     public const int NetworkNameMaxLength = 120;
     /// <summary>Longueur du statut d'une version de ligne.</summary>
     public const int NetworkStatusMaxLength = 16;
+    /// <summary>Longueur maximale du nom ou du prénom d'un porteur (lot 7.1c).</summary>
+    public const int HolderNameMaxLength = 64;
+    /// <summary>Longueur maximale de la référence d'un justificatif (lot 7.1c).</summary>
+    public const int HolderDocumentReferenceMaxLength = 32;
+    /// <summary>Longueur maximale de l'émetteur d'un justificatif (lot 7.1c).</summary>
+    public const int HolderIssuerMaxLength = 80;
+    /// <summary>Longueur maximale de la liste des champs modifiés d'un audit de porteur (lot 7.1c).</summary>
+    public const int HolderChangedFieldsMaxLength = 64;
 }

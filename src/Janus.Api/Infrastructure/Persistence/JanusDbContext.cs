@@ -1,6 +1,7 @@
 using Janus.Domain.Cards;
 using Janus.Domain.Catalog;
 using Janus.Domain.EdgeSync;
+using Janus.Domain.Holders;
 using Janus.Domain.Network;
 using Janus.Domain.Organizations;
 using Janus.Domain.Terminals;
@@ -57,6 +58,14 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<PriceGrid> PriceGrids => Set<PriceGrid>();
     /// <summary>Prix des grilles (lot 7.1b, ajout seul).</summary>
     public DbSet<PriceGridEntry> PriceGridEntries => Set<PriceGridEntry>();
+    /// <summary>Porteurs (lot 7.1c) : seules la rectification et l'effacement modifient leur identité.</summary>
+    public DbSet<Holder> Holders => Set<Holder>();
+    /// <summary>Justificatifs des porteurs (lot 7.1c) : des références, jamais des copies.</summary>
+    public DbSet<HolderProof> HolderProofs => Set<HolderProof>();
+    /// <summary>Retraits de justificatifs (lot 7.1c, ajout seul).</summary>
+    public DbSet<HolderProofWithdrawal> HolderProofWithdrawals => Set<HolderProofWithdrawal>();
+    /// <summary>Audit des porteurs, sans aucune valeur personnelle (lot 7.1c, ajout seul).</summary>
+    public DbSet<HolderAuditLog> HolderAuditLogs => Set<HolderAuditLog>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

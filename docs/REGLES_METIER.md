@@ -310,6 +310,23 @@ Chaque organisation tient son catalogue par l'API d'administration, selon le mê
 
 **Données de démonstration.** En `Development`, `DEMO-TRANSIT` reçoit un catalogue **entièrement fictif** (profils, produits, prix et frais de carte) et les jours fériés fixes officiels de Tunisie de l'année en cours et de la suivante : 1er janvier, 20 mars, 9 avril, 1er mai, 25 juillet, 13 août, 15 octobre et 17 décembre (décret présidentiel n° 2021-223 du 7 décembre 2021 ; le 14 janvier n'est plus férié). Les fêtes religieuses, à date lunaire, sont ajoutées chaque année par l'administrateur.
 
+### 8.9 Porteurs et justificatifs (lot 7.1c)
+
+Chaque organisation tient ses porteurs et leurs justificatifs par l'API d'administration. Le lien entre une carte et son porteur, et l'usage d'un justificatif à la vente, arrivent au lot 7.2 avec le guichet. Ce sont des **données personnelles** : voir le README, §16, risque 14 (loi organique n° 2004-63 du 27 juillet 2004, INPDP).
+
+| Règle | Détail |
+|---|---|
+| Identité minimale | Nom, prénom et date de naissance, et rien d'autre : ni numéro de CIN (un mineur n'en a pas), ni adresse, ni téléphone, ni photo. Nom et prénom : lettres latines ou arabes, espace, trait d'union et apostrophe, 64 caractères au plus. Date de naissance du 1er janvier 1900 à aujourd'hui. |
+| Création | Idempotente par un `requestId` choisi par le client : un rejeu identique renvoie le même porteur, un contenu différent est refusé (`request_id_conflict`). |
+| Rectification | Avec la révision lue par le client (`stale_holder` sinon) et un code motif. L'audit garde le **nom** des champs modifiés, jamais leurs valeurs. |
+| Justificatif | Une **référence** au document contrôlé au guichet, **jamais une copie** : profil justifié, référence du document, émetteur facultatif, journée du contrôle. Un profil civil n'a pas de justificatif. Le profil doit être actif le jour du contrôle. |
+| Durée d'un justificatif | Gratuité : jusqu'à la fin du document, donnée au guichet et pas encore passée. Scolaire et universitaire : jusqu'à la **première fin d'année du profil strictement après le contrôle** (même règle que la fin du profil). Cette dernière journée est calculée une fois, à l'ajout. |
+| Retrait | Un justificatif peut être retiré une fois, avec un code motif : à partir de ce jour, il ne justifie plus rien. Il reste listé, à l'état `WITHDRAWN`. |
+| Effacement | Irréversible, avec un code motif. Nom, prénom, date de naissance, références et émetteurs des justificatifs sont effacés. L'identifiant du porteur reste, pour l'historique des ventes du lot 7.2, et chaque justificatif garde son profil, sans identité associée. Un porteur effacé n'est plus rectifié, ne reçoit plus de justificatif et n'apparaît plus dans la recherche. |
+| Motifs | Codes fermés, jamais de texte libre : `HOLDER_REQUEST`, `DATA_ENTRY_ERROR`, `DOCUMENT_INVALID`, `FRAUD_SUSPECTED`, `PURPOSE_ENDED`. Un texte libre pourrait contenir des données personnelles qui resteraient dans un journal en ajout seul, hors d'atteinte de l'effacement. |
+| Recherche | Par préfixe du nom (2 caractères au moins, sans distinction de casse) et, au choix, date de naissance. Le nom voyage dans le corps de la requête, jamais dans l'URL, que les journaux d'accès enregistrent. |
+| Confidentialité | Administrateur seul. Aucun message d'erreur ne reprend une valeur saisie ; aucune valeur personnelle dans les journaux applicatifs ni dans les métriques. |
+
 ## 9. Hors périmètre actuel
 
 - Produits et titres (carnet de 10 trajets), tarifs par ligne, zone ou heure.

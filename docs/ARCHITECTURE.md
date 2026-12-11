@@ -66,6 +66,7 @@ src/
 │   ├── Offline/             # CardLayout (capacités de la carte), CardCounterPolicy (compteur qui recule) ; règle porte-monnaie retirée au lot 7.0b
 │   ├── Network/             # Référentiel du réseau (lot 7.1a) : NetworkCodes, LineVersionRules (version en vigueur, section par défaut), HolidaySchedule (journal des fériés), ReferentialChangeWindow, VersionSchedule
 │   ├── Catalog/             # Catalogue (lot 7.1b) : ProfileRules et ProfileEndRule (fin d'un profil), ProductRules (périmètre), PriceGridRules (prix et frais)
+│   ├── Holders/             # Porteurs et justificatifs (lot 7.1c) : HolderIdentityRules (identité minimale), HolderProofRules (référence, durée justifiée), codes motifs fermés
 │   ├── EdgeSync/            # Réception des lots (6A.1, contrat v2 au 7.0b) : EdgePassageRules, EdgeDecisionFingerprint v2 ; règlement sans argent : EdgeSettlementPlanner, entités
 │   └── JanusSchemaLimits.cs # Longueurs maximales partagées entre persistance et validation d'entrée
 ├── Janus.Api/
@@ -150,6 +151,11 @@ erDiagram
     PriceGrids ||--o{ PriceGridEntries : "(PriceGridId, OrganizationId) FK composite"
     Products ||--o{ PriceGridEntries : "(ProductId, OrganizationId) FK composite"
     Profiles ||--o{ PriceGridEntries : "(ProfileId, OrganizationId) FK composite"
+    Organizations ||--o{ Holders : "OrganizationId"
+    Holders ||--o{ HolderProofs : "(HolderId, OrganizationId) FK composite"
+    Profiles ||--o{ HolderProofs : "(ProfileId, OrganizationId) FK composite"
+    HolderProofs ||--o| HolderProofWithdrawals : "(ProofId, OrganizationId) FK composite"
+    Holders ||--o{ HolderAuditLogs : "(HolderId, OrganizationId) FK composite"
 ```
 
 | Table | Rôle | Garanties en base |
@@ -175,6 +181,10 @@ erDiagram
 | `ProductSections` | Sections couvertes par un produit (ligne et section par leur code) | Append-only (triggers), unique `(ProductId, LineCode, SectionCode)`, FK composite |
 | `PriceGrids` | Grille de prix versionnée et frais de nouvelle carte | Append-only (triggers), unique `(OrganizationId, Version)`, frais de 0 à 1 000 000 millimes |
 | `PriceGridEntries` | Prix d'un couple produit et profil dans une grille | Append-only (triggers), unique `(PriceGridId, ProductId, ProfileId)`, prix de 0 à 1 000 000 millimes, FK composites |
+| `Holders` | Porteur (lot 7.1c) : nom, prénom, date de naissance, révision | Seules la rectification et l'effacement modifient l'identité (droits de colonne et trigger) ; effacé si et seulement si l'identité est vide ; unique `(OrganizationId, RequestId)` ; jamais supprimé |
+| `HolderProofs` | Justificatif : profil justifié, référence (jamais une copie), émetteur, journée du contrôle et dernière journée justifiée | Seuls la référence et l'émetteur changent, effacés avec le porteur ; aucun ajout pour un porteur effacé ; unique `(OrganizationId, RequestId)` ; FK composites |
+| `HolderProofWithdrawals` | Retrait d'un justificatif | Append-only (triggers), un retrait par justificatif, code motif fermé |
+| `HolderAuditLogs` | Audit des porteurs, sans valeur personnelle | Append-only (triggers), action et code motif fermés, noms de champs seulement |
 
 **Décisions de modélisation**
 
@@ -183,6 +193,7 @@ erDiagram
 - **Statuts stockés en entier** avec `CHECK` pour les tables récentes (`Terminals`, `Organizations`).
 - **`Validations.ReceivedAt`** (horloge serveur) est la référence de l'anti-passback ; `OccurredAt` (déclaré par la borne) est informatif.
 - **Référentiel versionné, jamais réécrit (lot 7.1a).** Une modification d'une ligne est une nouvelle version, qui prend effet au plus tôt à la journée de service suivante ; le calendrier des fériés est le résultat d'un journal. Raison : les journées déjà commencées restent jugées avec le référentiel qui était en vigueur, et l'historique sert de base au paquet descendant signé du lot 7.4. Les publications d'une organisation sont sérialisées par un verrou consultatif transactionnel `(20261209, OrganizationId)` ; une version de base (`baseVersion`) refuse les publications faites sur un état dépassé (`409 stale_version`).
+- **Porteurs : la seule exception à l'ajout seul (lot 7.1c).** La loi organique n° 2004-63 donne un droit de rectification et impose de détruire les données personnelles quand le but est atteint : une table en ajout seul ne le permet pas. L'identité d'un porteur et la référence de ses justificatifs sont donc modifiables, mais seulement par les colonnes listées dans `v_column_updates`, et des triggers limitent ces modifications à la rectification (révision + 1) et à l'effacement (définitif). Tout le reste (retraits, audit) reste en ajout seul, et l'audit ne contient aucune valeur personnelle. Les écritures d'un porteur verrouillent sa ligne (`SELECT ... FOR UPDATE`) au lieu du verrou de l'organisation.
 - **Catalogue versionné, prix jamais rétroactifs (lot 7.1b).** Profils et grilles de prix suivent la même règle (version datée, au plus tôt le lendemain, même verrou consultatif) ; un produit ne change jamais. Le périmètre d'un produit cite lignes et sections **par leur code** et est vérifié contre la dernière version publiée de chaque ligne : une section retirée plus tard n'invalide aucun produit ni aucun abonnement vendu. Le plafond de 1 000 TND d'un prix est un contrôle contre la faute de frappe, doublé d'une contrainte `CHECK`.
 
 ## 7. Cycle de vie du schéma et des droits
@@ -193,7 +204,7 @@ erDiagram
 
 Détails et raisons : [ADR-004](adr/ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md).
 
-**Les 13 migrations** : `InitialCreate`, `AddFareTransactionsAndBalance`, `AddCardAuditLogs`, `AddAntiPassbackIndexOnValidations`, `AddCheckConstraintBalanceNonNegative`, `AddCardAuditLogsProtectionTrigger`, `AddWalletLedger` (reprise des soldes en `OPENING_BALANCE`), `AddOrganizationsAndTerminals` (organisation de reprise, `OrganizationId` partout sans `UPDATE`, FK composites, triggers), `AddEdgeBatchReception` (lot 6A.1), `AddEdgeSettlement` (lot 6A.2), `EdgePassagesContractV2` (lot 7.0b, historique v1 conservé), `AddNetworkReferential` (lot 7.1a) et `AddCatalogAndPrices` (lot 7.1b). Détail de chacune : README §7.3.
+**Les 14 migrations** : `InitialCreate`, `AddFareTransactionsAndBalance`, `AddCardAuditLogs`, `AddAntiPassbackIndexOnValidations`, `AddCheckConstraintBalanceNonNegative`, `AddCardAuditLogsProtectionTrigger`, `AddWalletLedger` (reprise des soldes en `OPENING_BALANCE`), `AddOrganizationsAndTerminals` (organisation de reprise, `OrganizationId` partout sans `UPDATE`, FK composites, triggers), `AddEdgeBatchReception` (lot 6A.1), `AddEdgeSettlement` (lot 6A.2), `EdgePassagesContractV2` (lot 7.0b, historique v1 conservé), `AddNetworkReferential` (lot 7.1a), `AddCatalogAndPrices` (lot 7.1b) et `AddHoldersAndProofs` (lot 7.1c). Détail de chacune : README §7.3.
 
 ## 8. Flux principaux
 
@@ -284,6 +295,10 @@ Les index uniques de `EdgeSettlements` (passage, compteur, trou) servent de seco
 ### 8.3 Publication du référentiel et du catalogue (lots 7.1a et 7.1b)
 
 `POST /api/organizations/{code}/lines` (puis `…/lines/{lineCode}/versions`), `POST /api/organizations/{code}/holidays` (puis `…/{day}/move` et `…/{day}/removal`), et depuis le lot 7.1b `…/profiles`, `…/products` et `…/price-grids`, administrateur seul : validation par `LineVersionRules`, `HolidaySchedule`, `ProfileRules`, `ProductRules` ou `PriceGridRules` dans `Janus.Domain` (journée en cours donnée par `ServiceDayClock`), puis transaction courte (`ReferentialTransaction`) qui prend le verrou consultatif de l'organisation, relit l'état (dernière version, calendrier courant), refuse ou insère, et valide. Les bornes ne lisent pas encore ce référentiel : il descendra dans le paquet signé du lot 7.4.
+
+### 8.3 bis Porteurs et justificatifs (lot 7.1c)
+
+`POST /api/organizations/{code}/holders` (création), `…/holders/search` (recherche, nom dans le corps), `PUT …/holders/{id}/identity` (rectification), `POST …/holders/{id}/proofs`, `…/proofs/{proofId}/withdrawal` et `…/holders/{id}/erasure`, administrateur seul : validation par `HolderIdentityRules` et `HolderProofRules` dans `Janus.Domain`, puis transaction courte (`ReferentialTransaction` sans le verrou de l'organisation) qui verrouille la ligne du porteur, relit son état (effacé, révision), refuse ou écrit, et ajoute la ligne d'audit. L'effacement écrit d'abord le porteur, puis ses justificatifs : le trigger n'accepte l'effacement d'une référence que pour un porteur déjà effacé.
 
 ### 8.4 Enrôlement et révocation d'une borne
 

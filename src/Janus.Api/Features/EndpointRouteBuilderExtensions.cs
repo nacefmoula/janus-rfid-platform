@@ -3,6 +3,7 @@ using Janus.Api.Features.Catalog;
 using Janus.Api.Features.Dashboard;
 using Janus.Api.Features.EdgeSync;
 using Janus.Api.Features.Health;
+using Janus.Api.Features.Holders;
 using Janus.Api.Features.Network;
 using Janus.Api.Features.Organizations;
 using Janus.Api.Features.Simulator;
@@ -33,6 +34,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapProfileEndpoints();
         endpoints.MapProductEndpoints();
         endpoints.MapPriceGridEndpoints();
+        endpoints.MapHolderEndpoints();
         return endpoints;
     }
 }
