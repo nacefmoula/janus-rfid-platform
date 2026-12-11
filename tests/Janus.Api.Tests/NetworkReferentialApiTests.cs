@@ -444,6 +444,7 @@ public class NetworkReferentialApiTests : IAsyncLifetime
             {
                 await using var owner = _factory.CreateMigrationDbContext();
                 await using var tx = await owner.Database.BeginTransactionAsync();
+                await ProvisioningLock.AcquireAsync(owner.Database); // TRUNCATE … CASCADE : voir ProvisioningLock.
                 var refused = await Assert.ThrowsAsync<PostgresException>(() => owner.Database.ExecuteSqlRawAsync(sql));
                 Assert.Equal("23000", refused.SqlState);
                 await tx.RollbackAsync();

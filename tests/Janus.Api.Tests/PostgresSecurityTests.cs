@@ -302,7 +302,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
             {
                 setupCmd.Transaction = ownerTx;
                 setupCmd.CommandText = $@"
-                    SELECT pg_advisory_xact_lock(20261019, 2);
+                    {ProvisioningLock.AcquireSql}
                     DROP ROLE IF EXISTS {nonSuperOwnerRole};
                     CREATE ROLE {nonSuperOwnerRole} WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
                     GRANT USAGE ON SCHEMA public TO {nonSuperOwnerRole};
@@ -366,6 +366,44 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         using var verifyDb = _factory.CreateDbContext();
         var untouched = await verifyDb.CardAuditLogs.SingleAsync(a => a.Id == auditId);
         Assert.Equal("TRIGGER_TEST", untouched.Action);
+    }
+
+    [Fact]
+    public async Task SEC_PRV_LOCK_TestTruncateLock_IsTheProvisioningLock_AndProvisioningWaitsForIt()
+    {
+        // Les tests de trigger prennent ProvisioningLock avant leurs TRUNCATE … CASCADE du propriétaire. Ce test vérifie
+        // que c'est bien le verrou du provisionnement : tant qu'un test le tient, EnsureProvisionedAsync attend.
+        await using var conn = new NpgsqlConnection(_factory.MigrationConnectionString);
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        await ProvisioningLock.AcquireAsync(conn, tx);
+
+        var provisioning = Task.Run(async () =>
+        {
+            await using var migrationDb = _factory.CreateMigrationDbContext();
+            await PostgresLeastPrivilegeProvisioner.EnsureProvisionedAsync(
+                migrationDb, _factory.RuntimeConnectionString, _factory.MigrationConnectionString);
+        });
+
+        await using (var probe = new NpgsqlConnection(_factory.MigrationConnectionString))
+        {
+            await probe.OpenAsync();
+            await using var waiting = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = @c AND objid = @o AND objsubid = 2", probe);
+            waiting.Parameters.AddWithValue("c", ProvisioningLock.ClassId);
+            waiting.Parameters.AddWithValue("o", ProvisioningLock.ObjectId);
+            var deadline = Stopwatch.StartNew();
+            while ((long)(await waiting.ExecuteScalarAsync())! == 0)
+            {
+                Assert.False(provisioning.IsCompleted, "provisioning finished while the test held ProvisioningLock: the keys differ");
+                Assert.True(deadline.Elapsed < TimeSpan.FromSeconds(30), "provisioning never waited for ProvisioningLock");
+                await Task.Delay(50);
+            }
+        }
+
+        Assert.False(provisioning.IsCompleted);
+        await tx.RollbackAsync();
+        await provisioning.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     [Fact]
