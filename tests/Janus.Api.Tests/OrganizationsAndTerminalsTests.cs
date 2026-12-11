@@ -131,8 +131,12 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
     {
         await using var conn = new NpgsqlConnection(connectionString);
         await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        return await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync());
+        await using var tx = await conn.BeginTransactionAsync();
+        await ProvisioningLock.AcquireAsync(conn, tx); // TRUNCATE … CASCADE du propriétaire : voir ProvisioningLock.
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
+        var ex = await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync());
+        await tx.RollbackAsync();
+        return ex;
     }
 
     // ---------------------------------------------------------------- migration
