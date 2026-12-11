@@ -26,8 +26,11 @@ public sealed record VirtualCardPersonalization
 /// <remarks>
 /// L'accès est typé, pas octet par octet : le format binaire des fichiers sera fixé avec les adaptateurs
 /// réels (lot 6E). L'authentification est un défi-réponse simplifié, pas le protocole EV2 complet.
-/// Les fichiers 01 et 02 sont écrits à l'émission, sans faire avancer le compteur (ADR-010 §10.1) ; seul un
-/// passage accepté écrit la carte ensuite.
+/// Les fichiers 01 et 02 sont écrits à l'émission, sans faire avancer le compteur (ADR-010 §10.1). Ensuite, seuls un
+/// passage accepté (borne) et une vente au guichet (lot 7.2b : abonnement, renouvellement, reconstitution) écrivent la
+/// carte, chacun en une transaction qui avance le compteur. Le droit d'écrire les fichiers 01 et 02, réservé au guichet
+/// sur une vraie carte (clé d'écriture, lot 6E), est représenté ici par les sceaux de données : une écriture sans la clé
+/// des sceaux est refusée par la borne et par le guichet (K15 à K17).
 /// </remarks>
 public sealed class VirtualDesfireCard
 {
@@ -61,6 +64,12 @@ public sealed class VirtualDesfireCard
     /// <summary>Injection de panne : la prochaine validation échoue comme si la carte quittait le champ.</summary>
     public bool TearOnNextCommit { get; set; }
 
+    /// <summary>
+    /// Injection de panne : la prochaine validation est appliquée par la carte, mais la carte quitte le champ avant de
+    /// répondre (l'équipement ne sait pas si l'écriture a eu lieu et doit relire la carte).
+    /// </summary>
+    public bool LoseResponseOnNextCommit { get; set; }
+
     internal ICardSession OpenSession() => new Session(this);
 
     /// <summary>Personnalisation : inscrit un abonnement scellé, sans transaction carte (le compteur ne bouge pas).</summary>
@@ -92,6 +101,8 @@ public sealed class VirtualDesfireCard
     {
         private bool _authenticated;
         private readonly List<SubscriptionPassageRecord> _stagedPassages = [];
+        private readonly List<CardContractFile> _stagedContracts = [];
+        private CardEnvironmentFile? _stagedEnvironment;
 
         public string Uid => card.Uid;
 
@@ -114,27 +125,35 @@ public sealed class VirtualDesfireCard
             _stagedPassages.Add(record);
         }
 
+        public void StageEnvironment(CardEnvironmentFile file)
+        {
+            RequireAuthentication();
+            _stagedEnvironment = file ?? throw new ArgumentNullException(nameof(file));
+        }
+
+        public void StageContract(CardContractFile file)
+        {
+            RequireAuthentication();
+            ArgumentNullException.ThrowIfNull(file);
+            _stagedContracts.Add(file);
+        }
+
         public CardTransactionProof Commit(TransactionContext context)
         {
             ArgumentNullException.ThrowIfNull(context);
             RequireAuthentication();
             try
             {
-                if (card.TearOnNextCommit)
-                {
-                    card.TearOnNextCommit = false;
-                    throw new CardRemovedException();
-                }
-
+                if (_stagedEnvironment is not null || _stagedContracts.Count > 0)
+                    throw new CardOperationException("A passage and a counter write cannot share a card transaction.");
                 var counter = card.TransactionCounter + 1;
                 var seal = JanusCardSeals.ComputeTransactionSealV2(card._macKey, card.Uid, context.ToSealed(counter));
-
-                card.TransactionCounter = counter;
-                card._passages.AddRange(_stagedPassages);
-                if (card._passages.Count > CardLayout.PassageRecordCapacity)
-                    card._passages.RemoveRange(0, card._passages.Count - CardLayout.PassageRecordCapacity);
-
-                return new CardTransactionProof(counter, Convert.ToHexString(seal), card.KeyVersion);
+                return Apply(counter, seal, () =>
+                {
+                    card._passages.AddRange(_stagedPassages);
+                    if (card._passages.Count > CardLayout.PassageRecordCapacity)
+                        card._passages.RemoveRange(0, card._passages.Count - CardLayout.PassageRecordCapacity);
+                });
             }
             finally
             {
@@ -142,7 +161,65 @@ public sealed class VirtualDesfireCard
             }
         }
 
-        public void Abort() => _stagedPassages.Clear();
+        public CardTransactionProof CommitCardWrite(CardWriteContext context)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            RequireAuthentication();
+            try
+            {
+                if (_stagedPassages.Count > 0)
+                    throw new CardOperationException("A passage and a counter write cannot share a card transaction.");
+                if (_stagedEnvironment is null && _stagedContracts.Count == 0)
+                    throw new CardOperationException("Nothing to write.");
+                // Capacité vérifiée avant toute écriture : un emplacement nouveau ne dépasse jamais le fichier 02.
+                var contracts = new SortedDictionary<int, CardContractFile>(card._contracts);
+                foreach (var file in _stagedContracts)
+                {
+                    if (!contracts.ContainsKey(file.Contract.Index) && contracts.Count >= CardLayout.MaxContracts)
+                        throw new CardOperationException("The contract file is full.");
+                    contracts[file.Contract.Index] = file;
+                }
+                var environment = _stagedEnvironment ?? card.Environment;
+                var counter = card.TransactionCounter + 1;
+                var seal = JanusCardSeals.ComputeCardWriteSeal(card._macKey, card.Uid, context.ToSealed(counter));
+                return Apply(counter, seal, () =>
+                {
+                    card.Environment = environment;
+                    card._contracts.Clear();
+                    foreach (var (index, file) in contracts)
+                        card._contracts[index] = file;
+                });
+            }
+            finally
+            {
+                Abort();
+            }
+        }
+
+        public void Abort()
+        {
+            _stagedPassages.Clear();
+            _stagedContracts.Clear();
+            _stagedEnvironment = null;
+        }
+
+        // Tout ou rien : la carte retirée avant la validation n'écrit rien ; une réponse perdue arrive après l'écriture.
+        private CardTransactionProof Apply(long counter, byte[] seal, Action write)
+        {
+            if (card.TearOnNextCommit)
+            {
+                card.TearOnNextCommit = false;
+                throw new CardRemovedException();
+            }
+            card.TransactionCounter = counter;
+            write();
+            if (card.LoseResponseOnNextCommit)
+            {
+                card.LoseResponseOnNextCommit = false;
+                throw new CardRemovedException("The card left the field after the write, before answering.");
+            }
+            return new CardTransactionProof(counter, Convert.ToHexString(seal), card.KeyVersion);
+        }
 
         private void RequireAuthentication()
         {

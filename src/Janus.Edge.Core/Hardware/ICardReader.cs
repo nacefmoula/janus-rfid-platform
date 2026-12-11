@@ -37,8 +37,37 @@ public interface ICardSession
     /// <exception cref="CardOperationException">Écriture refusée par la carte : rien n'est écrit.</exception>
     CardTransactionProof Commit(TransactionContext context);
 
+    /// <summary>
+    /// Prépare la réécriture du fichier 01, scellé par le guichet (renouvellement de profil, lot 7.2b). Ne se mélange pas
+    /// avec un passage dans la même transaction.
+    /// </summary>
+    void StageEnvironment(CardEnvironmentFile file);
+
+    /// <summary>Prépare l'écriture d'un abonnement scellé par le guichet dans le fichier 02 (lot 7.2b).</summary>
+    void StageContract(CardContractFile file);
+
+    /// <summary>
+    /// Valide les écritures du guichet en une transaction carte (ADR-010 §10.3, G13) : la carte incrémente son compteur et
+    /// calcule le sceau d'écriture (étiquette <c>0x03</c>) qui lie la vente à ce compteur. Tout ou rien.
+    /// </summary>
+    /// <exception cref="CardRemovedException">Carte retirée : rien n'est écrit, ou la réponse est perdue (relire la carte).</exception>
+    /// <exception cref="CardOperationException">Écriture refusée par la carte : rien n'est écrit.</exception>
+    CardTransactionProof CommitCardWrite(CardWriteContext context);
+
     /// <summary>Abandonne les écritures préparées.</summary>
     void Abort();
+}
+
+/// <summary>Données d'une écriture au guichet incluses dans son sceau (avec le compteur, ajouté par la carte).</summary>
+/// <param name="OccurredAt">Heure de la vente selon le guichet (milliseconde).</param>
+/// <param name="EquipmentId">Guichet qui écrit.</param>
+/// <param name="SaleNumber">Numéro de la vente du guichet.</param>
+/// <param name="ContractIndex">Emplacement du contrat écrit, ou null (renouvellement de profil).</param>
+public sealed record CardWriteContext(DateTimeOffset OccurredAt, string EquipmentId, long SaleNumber, int? ContractIndex)
+{
+    /// <summary>Données scellées pour le compteur après l'écriture.</summary>
+    public SealedCardWrite ToSealed(long transactionCounter) =>
+        new(OccurredAt, EquipmentId, transactionCounter, SaleNumber, ContractIndex);
 }
 
 /// <summary>Fichier 01 : environnement de la carte et profil du porteur, avec leur sceau (écrits par le guichet).</summary>

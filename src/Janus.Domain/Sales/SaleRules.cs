@@ -42,6 +42,13 @@ public static class SaleRules
         return !contracts.Any(c => c.Index == index && c.LastServiceDay >= saleDay);
     }
 
+    /// <summary>
+    /// Première journée d'un abonnement reconstitué après perte ou vol (ADR-010 §2.7) : au prorata, à partir de la journée de
+    /// la reconstitution, ou à la première journée d'origine si elle est encore à venir. La dernière journée ne change pas.
+    /// </summary>
+    public static DateOnly ReconstitutionFirstDay(DateOnly saleDay, DateOnly originalFirstServiceDay) =>
+        originalFirstServiceDay > saleDay ? originalFirstServiceDay : saleDay;
+
     /// <summary>Premier emplacement libre de la carte le jour de la vente ; null si la carte est pleine (le guichet refuse : card_full).</summary>
     public static int? ChooseSlot(IEnumerable<CardContractSlot> contracts, DateOnly saleDay)
     {

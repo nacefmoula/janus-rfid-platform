@@ -15,7 +15,7 @@ namespace Janus.Edge.Conformance;
 /// Les cas suivent l'ordre de l'ADR-009 : carte clonée, compteur qui recule, carte retirée pendant l'écriture,
 /// journalisation « en cours » puis « confirmé », SAM absent, horloge décalée, liste périmée, invariants et limite
 /// connue du redémarrage ; puis ceux de l'ADR-010 : données de la carte modifiées ou copiées, compteur à 0 après
-/// l'émission, journée de service, périmètre et variante. Les cas K11, K12 et K12 bis (actions de recharge) ont
+/// l'émission, journée de service, périmètre et variante ; enfin l'écriture au guichet sur une carte émise (K21, K22, lot 7.2b). Les cas K11, K12 et K12 bis (actions de recharge) ont
 /// disparu avec le porte-monnaie.
 /// </remarks>
 public abstract class EdgeConformanceKit
@@ -506,6 +506,62 @@ public abstract class EdgeConformanceKit
         Assert.True(sunday.Decision.IsAccepted);
         Assert.True(holiday.Decision.IsAccepted);
         Assert.Equal(new ConformanceCardState(2, 2), Bed.Inspect(card));
+    }
+
+    // ---- K21 et K22 : écriture au guichet sur une carte émise (ADR-010 §10.3, G13 ; lot 7.2b) ----
+
+    /// <summary>
+    /// K21. Le guichet vend un abonnement sur une carte émise : son écriture est une transaction carte qui avance le
+    /// compteur (1). La borne accepte l'abonnement écrit, lit le compteur 1 et écrit le 2 : la vente et les passages forment
+    /// une seule suite de compteurs, sans faux trou.
+    /// </summary>
+    [Fact]
+    public void K21_ContractWrittenAtTheCounter_IsAcceptedByTheBorne_InOneCounterSequence()
+    {
+        var borne = StartBorne();
+        var card = Issue(contracts: []);
+        var sold = new SubscriptionContract(2, "MONTH-NETWORK", new DateOnly(2026, 12, 7), new DateOnly(2027, 1, 5),
+            SubscriptionPerimeter.Network, SubscriptionVariant.AllDays, new SaleReference("GUICHET-01", 42));
+
+        var write = Bed.WriteContractAtCounter(card, sold, T0.AddMinutes(-10));
+        Assert.Equal(1, write.TransactionCounter);
+        Assert.Equal(new ConformanceCardState(1, 0), Bed.Inspect(card));
+
+        var outcome = borne.Tap(card, Data());
+
+        Assert.True(outcome.Decision.IsAccepted);
+        Assert.Equal(2, outcome.Decision.ContractIndex);
+        Assert.Equal(new SaleReference("GUICHET-01", 42), outcome.Decision.Sale);
+        var entry = Assert.Single(borne.Journal.Entries);
+        Assert.Equal(1, entry.CardTransactionCounter);
+        Assert.Equal(2, entry.Proof!.TransactionCounter);
+        Assert.True(Bed.SecureModule.VerifyTransactionSeal(Uid, Context(entry), entry.Proof));
+    }
+
+    /// <summary>
+    /// K22. Une copie de la carte prise avant la vente (vraies clés, compteur 0, sans le nouvel abonnement) est présentée à
+    /// la borne qui a vu la carte après la vente : le compteur recule, la copie est refusée et rien n'est écrit. Une vente au
+    /// guichet ne peut pas être annulée en restaurant l'ancienne carte.
+    /// </summary>
+    [Fact]
+    public void K22_CardRestoredToItsStateBeforeTheCounterWrite_IsRefusedByTheBorneThatSawTheWrite()
+    {
+        var borne = StartBorne();
+        var card = Issue();
+        var beforeSale = Bed.CaptureState(card);
+        Bed.WriteContractAtCounter(card, Contract(index: 1, last: new DateOnly(2027, 1, 5)), T0.AddMinutes(-10));
+
+        Assert.True(borne.Tap(card, Data()).Decision.IsAccepted);
+        Assert.Equal(2, borne.CounterHistory.LastKnown(Uid));
+
+        borne.Clock.Now = T0.AddMinutes(5);
+        var outcome = borne.Tap(beforeSale, Data());
+
+        Assert.Equal(new PassengerSignal(false, SubscriptionValidationReasons.CardCounterRewind), outcome.Signal);
+        Assert.Null(outcome.Proof);
+        Assert.Equal(new ConformanceCardState(0, 0), Bed.Inspect(beforeSale));
+        Assert.Equal(0, borne.Journal.Entries[^1].CardTransactionCounter);
+        Assert.Equal(2, borne.Journal.Entries[^1].LastKnownCardCounter);
     }
 
     // ---- Outils ----

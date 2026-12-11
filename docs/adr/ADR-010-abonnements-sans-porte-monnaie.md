@@ -295,6 +295,16 @@ Le lot 7.2 est livré en cinq PR : **7.2a** (plateforme : guichet, réception de
 - **Accès (G14).** Le guichet ne lit que le catalogue en vigueur (`GET /api/counters/me/catalog`), sans aucune donnée de porteur. Journal des ventes, recette, anomalies et liens carte-porteur : administrateur seul.
 - **Métriques (G17).** `janus_sales_total{type, outcome}` et `janus_sale_amount_millimes_total{type}`, sans label de guichet, de carte ni de numéro de vente.
 
+**Livraison du 7.2b-1 (décisions H0 à H19, validées par le propriétaire le 11 décembre 2026).** Le 7.2b est livré en deux PR (H0) : **7.2b-1**, le guichet simulé, sans migration ni changement d'API ; **7.2b-2**, la déclaration de perte ou de vol, le plan de reconstitution et les routes du simulateur en `Development`.
+
+- **Emplacement (H1).** `Janus.Edge.Core/Counter` (vente, devis, file d'envoi, client HTTP des routes du guichet) ; ports `ICounterSecureModule`, `ICounterJournal`, `ICardPersonalizer` ; implémentations simulées `SoftwareCounterSam`, `InMemoryCounterJournal`, `SimulatedCardPersonalizer`. La carte virtuelle accepte les écritures du guichet (fichiers 01 et 02) en une transaction qui avance le compteur et produit le sceau `0x03`, jamais mêlées à un passage.
+- **Journal avant la carte (H2).** Ligne entière (numéro = dernière vente confirmée + 1, chaînage sur elle, compteur lu + 1, sceau calculé d'avance par le SAM du guichet), signée, inscrite en attente, puis carte écrite, puis vente confirmée. Carte retirée : la vente reste en attente ; relue, elle est confirmée, rejouée à l'identique ou abandonnée si la carte a changé. Une vente abandonnée n'est jamais envoyée et son numéro est réutilisé. Une seule vente en attente à la fois.
+- **Contrôles (H3).** Le guichet refuse avant d'écrire ce que la plateforme relèverait, avec les règles du domaine ; le devis affiche le prix et la fin réelle, et la vente doit les reprendre (`QUOTE_CHANGED`).
+- **Envoi (H5).** Ventes confirmées dans l'ordre ; `DUPLICATE` vaut acceptation ; `INVALID` ou `CONFLICT` arrête la file.
+- **Stockage (H6).** Journal en mémoire ; SQLite au lot 6C pour la borne et le guichet. Limite documentée à côté de K14 (REGLES_METIER §8.3, K14 bis).
+- **Reconstitution.** `SaleRules.ReconstitutionFirstDay` : journée de la reconstitution, ou début d'origine s'il est à venir ; la même règle servira au plan de la plateforme (H10, 7.2b-2).
+- **Kit de conformité.** K21 (abonnement écrit au guichet puis accepté par la borne, une seule suite de compteurs) et K22 (copie de la carte d'avant la vente refusée par la borne qui a vu la vente).
+
 ## 11. Alternatives écartées
 
 - **Garder le porte-monnaie de l'ADR-009 :** contredit la confirmation de l'encadrant.

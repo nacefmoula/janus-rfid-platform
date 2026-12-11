@@ -1,0 +1,322 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Janus.CardSecurity;
+using Janus.Domain.EdgeSync;
+using Janus.Domain.Sales;
+using Janus.Domain.Subscriptions;
+using Janus.Domain.Terminals;
+using Janus.Edge.Counter;
+using Janus.Edge.Hardware;
+using Janus.Edge.Simulated;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+
+namespace Janus.Api.Tests;
+
+/// <summary>
+/// Lot 7.2b-1 — Le guichet simulé de <c>Janus.Edge.Core</c> contre la plateforme réelle (G15) : catalogue et réception des
+/// lots par les routes du guichet, avec son jeton ; ventes enregistrées sans anomalie ; écriture carte dans la suite des
+/// compteurs avec les passages d'une borne ; envoi différé, rejeu et numéro abandonné ; remplacement après perte ou vol.
+/// </summary>
+[Collection(ProfilesAndHoldersCollection.Name)]
+public sealed class SimulatedCounterTests : IAsyncLifetime
+{
+    private static readonly ServiceDayClock Clock = ServiceDayClock.Default();
+
+    private readonly JanusApiFactory _factory = new();
+    private WebApplicationFactory<Program> _app = null!;
+    private HttpClient _client = null!;
+    private readonly List<IDisposable> _owned = [];
+
+    public Task InitializeAsync()
+    {
+        _app = _factory.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["RateLimiting:AdminPermitLimit"] = "10000",
+            ["RateLimiting:AnonymousPermitLimit"] = "10000",
+            ["RateLimiting:CardsReadPermitLimit"] = "10000",
+        })));
+        _client = _app.CreateClient();
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync()
+    {
+        foreach (var owned in _owned)
+            owned.Dispose();
+        _client.Dispose();
+        await _app.DisposeAsync();
+        await _factory.DisposeAsync();
+    }
+
+    // ---------------------------------------------------------------- outils
+
+    private static string Suffix() => Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+    private DateOnly Today => Clock.ServiceDayOf(_factory.SimulatedTime.GetUtcNow());
+
+    private async Task<HttpResponseMessage> AdminAsync(HttpMethod method, string url, object? body = null)
+    {
+        using var req = new HttpRequestMessage(method, url);
+        if (body is not null) req.Content = JsonContent.Create(body);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", JanusApiFactory.AdminToken);
+        return await _client.SendAsync(req);
+    }
+
+    private async Task<JsonElement> CreatedAsync(string url, object body)
+    {
+        using var resp = await AdminAsync(HttpMethod.Post, url, body);
+        var text = await resp.Content.ReadAsStringAsync();
+        Assert.True(resp.StatusCode == HttpStatusCode.Created, $"{url}: {(int)resp.StatusCode} {text}");
+        using var doc = JsonDocument.Parse(text);
+        return doc.RootElement.Clone();
+    }
+
+    /// <summary>
+    /// Organisation : profils SCOLAIRE (fin 30/06) et CIVIL, produit RESEAU-30, grille v1 (60 000 civil, 25 000 scolaire,
+    /// carte neuve 5 000) en vigueur demain ; l'horloge passe à demain 9 h.
+    /// </summary>
+    private async Task<string> OrganizationAsync()
+    {
+        var org = "SIM-" + Suffix();
+        await CreatedAsync("/api/organizations", new { code = org, name = "Guichet " + org });
+        var tomorrow = Today.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        foreach (var (code, nature, endOfYear) in new[] { ("SCOLAIRE", "SCHOOL", (string?)"06-30"), ("CIVIL", "CIVIL", null) })
+            await CreatedAsync($"/api/organizations/{org}/profiles", new { code, nature, name = "Profil " + code, endOfYear, effectiveFrom = tomorrow, reason = "Ouverture" });
+        await CreatedAsync($"/api/organizations/{org}/products", new { code = "RESEAU-30", name = "Réseau 30 jours", durationDays = 30, wholeNetwork = true, reason = "Lancement" });
+        await CreatedAsync($"/api/organizations/{org}/price-grids", new
+        {
+            baseVersion = 0, effectiveFrom = tomorrow, newCardFeeMillimes = 5_000, reason = "Tarifs",
+            prices = new[]
+            {
+                new { productCode = "RESEAU-30", profileCode = "CIVIL", priceMillimes = 60_000 },
+                new { productCode = "RESEAU-30", profileCode = "SCOLAIRE", priceMillimes = 25_000 },
+            },
+        });
+        _factory.SimulatedTime.SetUtcNow(Clock.StartOf(Today.AddDays(1)).AddHours(9).ToUniversalTime());
+        return org;
+    }
+
+    /// <summary>Guichet simulé enrôlé dans l'organisation, avec la clé publique de son SAM.</summary>
+    private async Task<SimulatedCounter> CounterAsync(string org)
+    {
+        var sam = SoftwareCounterSam.CreateWithNewJournalKey(SimulationKeySet.Test);
+        _owned.Add(sam);
+        var code = "GUICHET-" + Suffix();
+        var enrolled = await CreatedAsync($"/api/organizations/{org}/terminals",
+            new { code, label = "Guichet " + code, type = EquipmentTypes.Counter, journalPublicKey = sam.JournalPublicKey });
+        var platform = new SwitchablePlatform(new HttpCounterPlatform(_client, enrolled.GetProperty("token").GetString()!));
+        return new SimulatedCounter(code, sam, platform, _factory.SimulatedTime);
+    }
+
+    private async Task<(string Code, string Token)> TerminalAsync(string org)
+    {
+        var code = "BORNE-" + Suffix();
+        var body = await CreatedAsync($"/api/organizations/{org}/terminals", new { code, label = "Borne " + code });
+        return (code, body.GetProperty("token").GetString()!);
+    }
+
+    private sealed class SimulatedCounter
+    {
+        public SimulatedCounter(string code, SoftwareCounterSam sam, SwitchablePlatform platform, TimeProvider time)
+        {
+            Code = code;
+            Platform = platform;
+            Service = new CounterSaleService(Reader, sam, Journal, Personalizer, time, Clock, code);
+            Uploader = new CounterUploader(Journal, platform);
+        }
+
+        public string Code { get; }
+        public SimulatedCardReader Reader { get; } = new();
+        public InMemoryCounterJournal Journal { get; } = new();
+        public SimulatedCardPersonalizer Personalizer { get; } = new(SimulationKeySet.Test);
+        public SwitchablePlatform Platform { get; }
+        public CounterSaleService Service { get; }
+        public CounterUploader Uploader { get; }
+
+        public VirtualDesfireCard Issue(CounterCatalog catalog, string uid, string profile = "CIVIL", CounterProof? proof = null, string? replaced = null)
+        {
+            var outcome = Service.IssueCard(new CardIssueRequest
+            {
+                CardUid = uid, ProfileCode = profile, CardLastServiceDay = new DateOnly(2031, 12, 31), Proof = proof, ReplacedCardUid = replaced,
+            }, catalog);
+            Assert.True(outcome.Succeeded, outcome.Refusal);
+            return Personalizer.Issued[uid];
+        }
+
+        public CounterSaleOutcome Sell(VirtualDesfireCard card, CounterCatalog catalog, bool expectSuccess = true)
+        {
+            Reader.Present(card);
+            try
+            {
+                var quote = Service.QuoteSubscription(new SubscriptionRequest("RESEAU-30"), catalog);
+                Assert.True(quote.IsAllowed, quote.Refusal);
+                var outcome = Service.SellSubscription(new SubscriptionRequest("RESEAU-30"), catalog, quote.AmountMillimes!.Value, quote.LastServiceDay!.Value);
+                if (expectSuccess)
+                    Assert.True(outcome.Succeeded, outcome.Refusal);
+                return outcome;
+            }
+            finally
+            {
+                Reader.RemoveCard();
+            }
+        }
+    }
+
+    /// <summary>Plateforme réelle, avec une coupure réseau simulée.</summary>
+    private sealed class SwitchablePlatform(ICounterPlatform inner) : ICounterPlatform
+    {
+        public bool Offline { get; set; }
+
+        public Task<CounterCatalog> GetCatalogAsync(DateOnly? serviceDay, CancellationToken cancellationToken) =>
+            Offline ? throw new CounterPlatformUnavailableException() : inner.GetCatalogAsync(serviceDay, cancellationToken);
+
+        public Task<IReadOnlyList<CounterSaleResult>> SendSalesAsync(Guid batchId, IReadOnlyList<CounterJournalEntry> sales, CancellationToken cancellationToken) =>
+            Offline ? throw new CounterPlatformUnavailableException() : inner.SendSalesAsync(batchId, sales, cancellationToken);
+    }
+
+    private async Task<List<Sale>> SalesOfAsync(string counterCode)
+    {
+        await using var db = _factory.CreateDbContext();
+        return await db.Sales.AsNoTracking().Where(s => s.CounterCode == counterCode).OrderBy(s => s.SaleNumber).ToListAsync();
+    }
+
+    private async Task<string[]> SaleAnomaliesOfAsync(string counterCode)
+    {
+        await using var db = _factory.CreateDbContext();
+        var counterId = await db.Terminals.Where(t => t.Code == counterCode).Select(t => t.Id).SingleAsync();
+        return await db.SaleAnomalies.AsNoTracking().Where(a => a.CounterId == counterId).Select(a => a.Type).ToArrayAsync();
+    }
+
+    // ---------------------------------------------------------------- tests
+
+    [Fact]
+    public async Task SimCtr01_TheSimulatedCounter_SellsThroughTheRealRoutes_AndItsWriteJoinsTheCardCounterSequence()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        Assert.Equal(Today, catalog.ServiceDay);
+        Assert.Equal(1, catalog.Grid!.Version);
+
+        var uid = EdgeBench.NewUid();
+        var card = counter.Issue(catalog, uid);
+        counter.Sell(card, catalog);
+        var report = await counter.Uploader.SyncAsync();
+
+        Assert.Equal(new CounterSyncReport(CounterSyncStatus.UpToDate, 2), report);
+        var sales = await SalesOfAsync(counter.Code);
+        Assert.Equal([SaleTypes.CardIssue, SaleTypes.Subscription], sales.Select(s => s.Type));
+        Assert.All(sales, s => Assert.Equal(SaleResults.Recorded, s.Result));
+        Assert.Equal(SaleCardSealStatuses.Valid, sales[1].CardSealStatus);
+        Assert.Empty(await SaleAnomaliesOfAsync(counter.Code));
+
+        // Passage à une borne de la même organisation : la vente (compteur 1) et le passage (compteur 2) forment une suite.
+        var (terminalCode, terminalToken) = await TerminalAsync(org);
+        var bench = new EdgeBench(terminalCode, _factory.SimulatedTime.GetUtcNow().AddMinutes(10));
+        var passage = bench.Tap(card);
+        Assert.Equal(new SaleReference(counter.Code, 2), passage.ContractSale);
+        _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(15)); // lot reçu après le passage
+        using (var req = new HttpRequestMessage(HttpMethod.Post, "/api/terminals/me/validation-batches"))
+        {
+            req.Content = JsonContent.Create(EdgeBench.Batch([EdgeBench.ToEvent(passage)]));
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", terminalToken);
+            using var resp = await _client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        }
+
+        await using var db = _factory.CreateDbContext();
+        var cardId = await db.Cards.Where(c => c.Uid == uid).Select(c => c.Id).SingleAsync();
+        var settlements = await db.EdgeSettlements.Where(s => s.CardId == cardId).OrderBy(s => s.Counter).ToListAsync();
+        Assert.Equal([1L, 2L], settlements.Select(s => s.Counter));
+        Assert.All(settlements, s => Assert.Equal(EdgeSettlementOutcomes.Posted, s.Outcome));
+        Assert.Equal(sales[1].Id, settlements[0].SaleId);
+        Assert.NotNull(settlements[1].EdgePassageId);
+        Assert.Empty(await db.EdgeAnomalies.Where(a => a.CardUid == uid).Select(a => a.Type + ": " + a.Detail).ToListAsync());
+        Assert.False(await db.WalletLedgerEntries.AnyAsync(e => e.CardId == cardId));
+    }
+
+    [Fact]
+    public async Task SimCtr02_OfflineSales_AreSentLaterInOrder_AReplayIsADuplicate_AndAnAbandonedNumberLeavesNoGap()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        counter.Platform.Offline = true;
+
+        var card = counter.Issue(catalog, EdgeBench.NewUid());
+        card.TearOnNextCommit = true;
+        Assert.Equal(CounterRefusals.CardWriteInterrupted, counter.Sell(card, catalog, expectSuccess: false).Refusal);
+        counter.Service.AbandonPending();
+        counter.Sell(card, catalog);
+        counter.Sell(card, catalog);
+        Assert.Equal(CounterSyncStatus.Offline, (await counter.Uploader.SyncAsync()).Status);
+        Assert.Empty(await SalesOfAsync(counter.Code));
+
+        counter.Platform.Offline = false;
+        Assert.Equal(new CounterSyncReport(CounterSyncStatus.UpToDate, 3), await counter.Uploader.SyncAsync());
+
+        // Rejeu des mêmes ventes dans un nouveau lot (réponse perdue) : déjà reçues, rien n'est enregistré deux fois.
+        var confirmed = counter.Journal.Entries.Where(e => e.Status == CounterJournalStatus.Confirmed).ToList();
+        var replay = await counter.Platform.SendSalesAsync(Guid.NewGuid(), confirmed, CancellationToken.None);
+        Assert.All(replay, r => Assert.Equal(SaleResults.Duplicate, r.Result));
+
+        var sales = await SalesOfAsync(counter.Code);
+        Assert.Equal([1L, 2L, 3L], sales.Select(s => s.SaleNumber));
+        Assert.All(sales, s => Assert.Equal(SaleResults.Recorded, s.Result));
+        Assert.Equal(sales[1].LineHash, sales[2].PreviousHash);
+        Assert.Empty(await SaleAnomaliesOfAsync(counter.Code)); // ni trou de numérotation ni chaîne rompue
+    }
+
+    [Fact]
+    public async Task SimCtr03_AReplacement_IssueReconstitutionAndFee_AreRecordedWithoutAnomaly_AndTheHolderIsInherited()
+    {
+        var org = await OrganizationAsync();
+        var holder = (await CreatedAsync($"/api/organizations/{org}/holders",
+            new { requestId = Guid.NewGuid(), lastName = "Ben Salah", firstName = "Amira", birthDate = "2010-05-04" })).GetProperty("id").GetInt64();
+        var proof = (await CreatedAsync($"/api/organizations/{org}/holders/{holder}/proofs",
+            new { requestId = Guid.NewGuid(), profileCode = "SCOLAIRE", documentReference = "CERT-" + Suffix() })).GetProperty("id").GetInt64();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+
+        var lostUid = EdgeBench.NewUid();
+        var lost = counter.Issue(catalog, lostUid, "SCOLAIRE", new CounterProof(holder, proof, null));
+        var original = counter.Sell(lost, catalog).Entry!.Line;
+        Assert.Equal(25_000, original.AmountMillimes);
+        await counter.Uploader.SyncAsync();
+
+        // La carte est perdue : opposition par l'administrateur (la déclaration de perte arrive au lot 7.2b-2).
+        using (var revoke = await AdminAsync(HttpMethod.Put, $"/api/cards/{lostUid}", new { status = "Revoked", reason = "Carte perdue" }))
+            Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+
+        _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddDays(3));
+        catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var newUid = EdgeBench.NewUid();
+        var replacement = counter.Issue(catalog, newUid, "SCOLAIRE", new CounterProof(holder, proof, null), replaced: lostUid);
+        counter.Reader.Present(replacement);
+        var reconstitution = counter.Service.Reconstitute(new ReconstitutionRequest(new SaleReference(counter.Code, original.SaleNumber),
+            original.ProductCode!, original.ContractIndex!.Value, original.FirstServiceDay!.Value, original.LastServiceDay!.Value), catalog);
+        Assert.True(reconstitution.Succeeded, reconstitution.Refusal);
+        Assert.True(counter.Service.ChargeNewCardFee(newUid, lostUid, catalog).Succeeded);
+        Assert.Equal(new CounterSyncReport(CounterSyncStatus.UpToDate, 3), await counter.Uploader.SyncAsync());
+
+        var sales = await SalesOfAsync(counter.Code);
+        Assert.Equal([SaleTypes.CardIssue, SaleTypes.Subscription, SaleTypes.CardIssue, SaleTypes.Reconstitution, SaleTypes.NewCardFee],
+            sales.Select(s => s.Type));
+        Assert.All(sales, s => Assert.Equal(SaleResults.Recorded, s.Result));
+        Assert.Empty(await SaleAnomaliesOfAsync(counter.Code));
+        var rebuilt = sales[3];
+        Assert.Equal(sales[1].Id, rebuilt.OriginalSaleId);
+        Assert.Equal(Today, rebuilt.FirstServiceDay);
+        Assert.Equal(original.LastServiceDay, rebuilt.LastServiceDay);
+        Assert.Equal(5_000, sales[4].AmountMillimes);
+
+        await using var db = _factory.CreateDbContext();
+        var newCardId = await db.Cards.Where(c => c.Uid == newUid).Select(c => c.Id).SingleAsync();
+        Assert.Equal(holder, await db.CardHolders.Where(l => l.CardId == newCardId).Select(l => l.HolderId).SingleAsync());
+    }
+}

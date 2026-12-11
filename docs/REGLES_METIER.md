@@ -218,12 +218,15 @@ Les cas d'erreur volontaires de l'ADR-009 §6 sont écrits une fois, dans `tests
 | K11, K12, K12 bis | Actions de recharge | **Retirés au lot 7.0b** : il n'y a plus d'actions de recharge (ADR-010) |
 | K13 | Suite de passages variés | Séquences croissantes, compteur lu sur chaque carte authentifiée, preuves vérifiées et consécutives au compteur lu, aucun signal avant la fin du journal |
 | K14 | Redémarrage de la borne | **Limite connue jusqu'au lot 6C :** l'historique des compteurs est en mémoire et se perd, la carte remise à un état antérieur est alors acceptée (rattrapée par la plateforme comme en K03). Avec l'historique SQLite du lot 6C, le même cas exige le refus |
+| K14 bis (lot 7.2b-1) | Redémarrage du guichet simulé | **Limite connue jusqu'au lot 6C (décision H6) :** le journal du guichet est en mémoire et se perd. Une vente hors ligne pas encore envoyée disparaît avec lui ; la carte porte pourtant son contrat, et la plateforme le relève par `CONTRACT_WITHOUT_SALE` 7 jours après le premier passage qui le cite. Avec le journal SQLite du lot 6C, la vente survit au redémarrage et part au retour du réseau |
 | K15 (lot 7.0b) | Contrat prolongé sur la carte sans la clé des sceaux de données | `CARD_DATA_INVALID`, rien n'est écrit |
 | K16 (lot 7.0b) | Profil expiré, prolongé sur la carte sans la clé | `CARD_DATA_INVALID` ; la carte d'origine, au profil expiré, n'est pas bloquée (`PROFILE_EXPIRED`) |
 | K17 (lot 7.0b) | Contrat copié depuis une autre carte, avec son sceau | `CARD_DATA_INVALID` : le sceau de contrat est lié à l'UID |
 | K18 (lot 7.0b) | Carte émise avec son profil et ses contrats | Compteur à 0 après émission, le premier passage écrit le compteur 1 (pas de faux trou, T11) |
 | K19 (lot 7.0b) | Abonnement dont la dernière journée est la veille ; passages à 2 h 30 puis à 3 h, heure de Tunis | 2 h 30 compte pour la veille : accepté ; à 3 h, c'est le lendemain : `SUBSCRIPTION_NOT_IN_PERIOD` |
 | K20 (lot 7.0b) | Abonnement « dimanches et fériés » limité à deux sections d'une ligne | Refusé un lundi ordinaire (`DAY_NOT_COVERED`) et sur une autre ligne (`OUTSIDE_PERIMETER`) ; accepté le dimanche et un lundi férié |
+| K21 (lot 7.2b-1) | Abonnement écrit au guichet sur une carte émise | L'écriture est une transaction carte (compteur 1) ; la borne accepte l'abonnement, lit 1 et écrit 2 : vente et passages forment une seule suite |
+| K22 (lot 7.2b-1) | Copie de la carte prise avant la vente, présentée à la borne qui a vu la carte après la vente | `CARD_COUNTER_REWIND`, rien n'est écrit : une vente ne s'annule pas en restaurant l'ancienne carte |
 
 ### 8.4 Réception des lots de passages (lot 6A.1)
 
@@ -346,6 +349,21 @@ Le guichet est un équipement enrôlé comme une borne, avec un type distinct et
 | Suite des compteurs | Une vente qui écrit la carte porte le compteur et le sceau de cette écriture ; elle est réglée avec les passages, dans l'ordre du compteur. Un sceau faux lève `SALE_CARD_SEAL_INVALID` et n'entre pas dans la suite. |
 | Contrat sans vente | Un passage qui cite une vente encore inconnue 7 jours après sa réception lève `CONTRACT_WITHOUT_SALE` (guichet perdu, vente non envoyée ou carte falsifiée). |
 | Confidentialité | Le guichet ne lit que le catalogue en vigueur ; les ventes et la recette sont réservées à l'administrateur ; un porteur n'apparaît dans une vente que par son identifiant. |
+
+### 8.11 Guichet simulé (lot 7.2b-1)
+
+Le logiciel du guichet vit dans `Janus.Edge.Core` (`Counter/`), à côté de celui de la borne, avec un SAM de guichet, un journal local et un encodeur de cartes vierges simulés ([ADR-010 §10.3](adr/ADR-010-abonnements-sans-porte-monnaie.md), décisions H1 à H6). Il joint la plateforme par les routes réelles du guichet, avec son jeton.
+
+| Règle | Détail |
+|---|---|
+| Journal avant la carte | La vente est construite entière, signée et inscrite « en attente » avant d'écrire la carte : numéro suivant la dernière vente confirmée, chaînage sur elle, compteur de la carte lu + 1, sceau d'écriture calculé d'avance par le SAM du guichet. La carte est ensuite écrite en tout ou rien, puis la vente est confirmée. |
+| Carte retirée | La vente reste en attente et bloque la suivante. À la présentation suivante : carte écrite, la vente est confirmée sans réécrire ; carte intacte, la même écriture est rejouée (même ligne, même numéro, même sceau) ; carte modifiée entre-temps (passage à une borne), la vente est abandonnée. L'agent peut aussi l'abandonner (client parti). |
+| Vente abandonnée | Jamais envoyée ; son numéro est réutilisé par la vente suivante, chaînée sur la dernière vente confirmée : la plateforme ne voit aucun trou. |
+| Contrôles avant écriture | Ceux que la plateforme relèverait : catalogue d'une journée future, carte expirée, produit ou couple produit et profil absent de la grille, début au-delà de 30 journées ou avant la vente, carte pleine, emplacement occupé, profil inactif, justificatif absent pour un profil non civil, fin de justificatif passée pour une gratuité. Le prix et la fin réelle affichés avant le paiement doivent être ceux de la vente (`QUOTE_CHANGED`). |
+| Carte présentée | Authentifiée et ses sceaux de données vérifiés par le SAM du guichet : une carte clonée, modifiée sans la clé ou d'une autre version de clés est refusée avant toute écriture. |
+| Reconstitution | Même produit, même emplacement et même dernière journée que le contrat d'origine ; première journée = journée de la reconstitution, ou début d'origine s'il est encore à venir (`SaleRules.ReconstitutionFirstDay`) ; un contrat terminé n'est pas reconstitué. Les frais de nouvelle carte sont une vente sans écriture carte, au montant de la grille. |
+| Envoi | Les ventes confirmées partent dans l'ordre du journal, jamais une vente en attente ou abandonnée. Une vente déjà reçue (`DUPLICATE`) compte comme acceptée ; un refus (`INVALID`) ou un conflit (`CONFLICT`) arrête la file jusqu'à l'intervention d'un administrateur. Sans réseau, rien ne change et le guichet continue de vendre. |
+| Redémarrage | Journal en mémoire jusqu'au lot 6C : voir K14 bis (§8.3). |
 
 ## 9. Hors périmètre actuel
 
