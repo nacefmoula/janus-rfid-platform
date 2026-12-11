@@ -20,6 +20,7 @@ namespace Janus.Api.Tests;
 /// sans effet rétroactif. Accès administrateur seul, isolation, refus explicites, publications concurrentes, tables en
 /// ajout seul, catalogue et jours fériés fixes de démonstration.
 /// </summary>
+[Collection(ProfilesAndHoldersCollection.Name)]
 public class CatalogApiTests : IAsyncLifetime
 {
     private static readonly ServiceDayClock Clock = ServiceDayClock.Default();
