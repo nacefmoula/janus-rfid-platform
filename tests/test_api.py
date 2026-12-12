@@ -1572,5 +1572,53 @@ class ApiTests(unittest.TestCase):
         self.assertIn('"GET /api/simulator/cards/{uid}/image HTTP/1.1" ', mine[2])
         self.assertNotIn(uid, logs)
 
+    def test_47_erasure_refused_while_a_counter_sold_contract_runs(self):
+        """47. Lot 7.2c (G9) : un porteur dont la carte, vendue par un guichet, a un contrat en cours ne peut pas être
+        effacé (409, quel que soit le motif) ; sa fiche donne la dernière journée de conservation ; l'aperçu de la purge est
+        réservé à l'administrateur et ne montre que des identifiants."""
+        org = "DEMO-TRANSIT"
+        base = f"/api/organizations/{org}/holders"
+        signer = CounterSigner()
+        code = "GUICHET-" + uuid.uuid4().hex[:8].upper()
+        s_enr, b_enr = call(f"/api/organizations/{org}/terminals", "POST",
+                            {"code": code, "label": "Guichet test 47", "type": "COUNTER", "journalPublicKey": signer.public_key}, token=ADMIN_TOKEN)
+        self.assertEqual(s_enr, 201, b_enr)
+        name = "Contrat" + "".join(chr(ord("a") + int(c, 16) % 26) for c in uuid.uuid4().hex[:8])
+        s_h, b_h = call(base, "POST", {"requestId": str(uuid.uuid4()), "lastName": name, "firstName": "Sami", "birthDate": "1990-01-02"}, token=ADMIN_TOKEN)
+        self.assertEqual(s_h, 201, b_h)
+        holder_id = b_h["id"]
+
+        now = datetime.now(timezone.utc).replace(microsecond=(datetime.now(timezone.utc).microsecond // 1000) * 1000)
+        day = tunis_service_day(now)
+        last = day + timedelta(days=29)
+        uid = "04" + uuid.uuid4().hex[:12].upper()
+        issue = {"saleNumber": 1, "previousHash": SALE_GENESIS, "soldAt": now.isoformat(timespec="milliseconds"), "type": "CARD_ISSUE",
+                 "cardUid": uid, "holderId": holder_id, "profileCode": "CIVIL", "cardLastServiceDay": day.replace(year=day.year + 5).isoformat(),
+                 "amountMillimes": 0}
+        issue["signature"] = signer.sign(sale_canonical(code, issue))
+        # Sceau volontairement faux : la vente est enregistrée avec son anomalie, et son contrat compte quand même (G9).
+        subscription = {"saleNumber": 2, "previousHash": sale_hash(code, issue), "soldAt": issue["soldAt"], "type": "SUBSCRIPTION", "cardUid": uid,
+                        "holderId": holder_id, "profileCode": "CIVIL", "productCode": "RESEAU-30", "contractIndex": 0,
+                        "firstServiceDay": day.isoformat(), "lastServiceDay": last.isoformat(), "amountMillimes": 60000, "gridVersion": 1,
+                        "cardCounter": 1, "cardSeal": "0" * 16, "keyVersion": 1}
+        subscription["signature"] = signer.sign(sale_canonical(code, subscription))
+        s_b, b_b = call("/api/counters/me/sale-batches", "POST", {"batchId": str(uuid.uuid4()), "sales": [issue, subscription]}, token=b_enr["token"])
+        self.assertEqual(s_b, 200, b_b)
+        self.assertTrue(all(r["result"] in ("RECORDED", "ANOMALY") for r in b_b["results"]), b_b)
+
+        for reason in ("HOLDER_REQUEST", "DATA_ENTRY_ERROR"):
+            s_er, b_er = call(f"{base}/{holder_id}/erasure", "POST", {"reasonCode": reason}, token=ADMIN_TOKEN)
+            self.assertEqual((s_er, b_er.get("error"), b_er.get("runningContracts"), b_er.get("lastServiceDay")),
+                             (409, "holder_has_running_contracts", 1, last.isoformat()), b_er)
+            self.assertNotIn(name, json.dumps(b_er))
+        s_get, b_get = call(f"{base}/{holder_id}", token=ADMIN_TOKEN)
+        self.assertEqual((s_get, b_get["erased"], b_get["retentionEndsOn"]), (200, False, (last + timedelta(days=365)).isoformat()), b_get)
+
+        self.assertEqual(call(f"{base}/purge-preview", token=TERMINAL_TOKEN)[0], 403)
+        s_pre, b_pre = call(f"{base}/purge-preview", token=ADMIN_TOKEN)
+        self.assertEqual((s_pre, b_pre.get("retentionDays")), (200, 365), b_pre)
+        self.assertNotIn(holder_id, b_pre["holderIds"])
+        self.assertNotIn(name, json.dumps(b_pre))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -149,7 +149,11 @@ EDGE_LABEL_SETS = {
     "janus_sale_amount_millimes_total": {"type": SALE_TYPES - {"UNKNOWN"}},
     # Lot 7.2b-2 (H15) : déclarations de perte ou de vol, par motif seulement (jamais d'UID de carte).
     "janus_card_oppositions_total": {"reason": {"LOST", "STOLEN"}},
+    # Lot 7.2c (P8) : porteurs purgés en fin de conservation, sans aucun label métier (ni porteur ni organisation).
+    "janus_holders_purged_total": {},
 }
+# Labels ajoutés par l'exportateur et par Prometheus (cible, ressource OpenTelemetry) : seuls admis sur une série sans label métier.
+INFRA_LABELS = {"__name__", "job", "instance", "application", "environment", "otel_scope_name", "otel_scope_version", "otel_scope_schema_url"}
 
 
 def validate_edge_payload(metric: str, payload: dict) -> int:
@@ -166,6 +170,10 @@ def validate_edge_payload(metric: str, payload: dict) -> int:
         for label, allowed in label_sets.items():
             if labels.get(label) not in allowed:
                 raise ValueError(f"Valeur inconnue du label {label} sur {metric} : {labels.get(label)}")
+        if not label_sets:
+            extra = sorted(set(labels) - INFRA_LABELS)
+            if extra:
+                raise ValueError(f"Label(s) métier interdit(s) sur {metric} : {extra}")
     return len(results)
 
 
@@ -396,7 +404,21 @@ def run_self_tests():
             pass
     print("  [PASS] Scénario 10 : Séries des oppositions testées (motif borné, UID de carte, motif inconnu).")
 
-    print("\n✅ TOUS LES AUTO-TESTS UNITAIRES (10/10) SONT VALIDÉS AVEC SUCCÈS.")
+    # Scénario 11 : purges de porteurs (lot 7.2c, P8) : aucun label métier ; un identifiant de porteur ou une organisation échoue
+    ok_purge = {"status": "success", "data": {"result": [{"metric": {"__name__": "janus_holders_purged_total", "job": "janus-api", "instance": "api:8080",
+                                                                     "otel_scope_name": "Janus.Api"}, "value": [1700000000, "3"]}]}}
+    assert validate_edge_payload("janus_holders_purged_total", ok_purge) == 1
+    assert validate_edge_payload("janus_holders_purged_total", {"status": "success", "data": {"result": []}}) == 0
+    for bad_labels in ({"holder_id": "42"}, {"organization": "DEMO-TRANSIT"}, {"card_uid": "04A1B2C3D4E5F6"}):
+        bad_purge = {"status": "success", "data": {"result": [{"metric": bad_labels, "value": [1700000000, "1"]}]}}
+        try:
+            validate_edge_payload("janus_holders_purged_total", bad_purge)
+            assert False, f"Série des purges {bad_labels} aurait dû échouer !"
+        except ValueError:
+            pass
+    print("  [PASS] Scénario 11 : Séries des purges de porteurs testées (sans label, identifiant de porteur, organisation).")
+
+    print("\n✅ TOUS LES AUTO-TESTS UNITAIRES (11/11) SONT VALIDÉS AVEC SUCCÈS.")
 
 
 if __name__ == "__main__":

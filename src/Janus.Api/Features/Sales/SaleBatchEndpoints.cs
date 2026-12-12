@@ -287,6 +287,18 @@ public static class SaleBatchEndpoints
         if (locked.Length > 0)
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"Cards\" WHERE \"Id\" = ANY({locked}) ORDER BY \"Id\" FOR NO KEY UPDATE");
 
+        // Lot 7.2c (P7) : verrou partagé des porteurs que la vente cite ou dont elle touche une carte liée, pris avant de lire
+        // s'ils sont effacés. Il est en conflit avec le FOR UPDATE d'un effacement ou d'une purge : la vente attend la purge
+        // et voit le porteur effacé, ou la purge attend la vente et recalcule la fin du but avec elle. Sans ce verrou, seul
+        // le FOR KEY SHARE de la clé étrangère, pris à l'insertion, protégerait la vente, après sa lecture.
+        int[] linkedCards = [.. new[] { card?.Id, replaced?.Id }.OfType<int>()];
+        var linkedHolders = linkedCards.Length == 0 ? []
+            : await db.CardHolders.AsNoTracking().Where(l => linkedCards.Contains(l.CardId)).Select(l => l.HolderId).ToListAsync();
+        long[] heldHolders = [.. new[] { line.HolderId, proof?.HolderId }.OfType<long>().Concat(linkedHolders).Distinct().Order()];
+        if (heldHolders.Length > 0)
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"Holders\" WHERE \"Id\" = ANY({heldHolders}) AND \"OrganizationId\" = {context.OrganizationId} ORDER BY \"Id\" FOR KEY SHARE");
+
         var saleDay = services.Clock.ServiceDayOf(line.SoldAt);
         var facts = await LoadFactsAsync(db, context, line, saleDay, chain, record.SealStatus, card?.Id, replaced is null ? null : (replaced.Id, replaced.Status), proof);
         var inspection = SaleInspector.Inspect(line, facts);

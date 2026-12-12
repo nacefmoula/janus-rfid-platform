@@ -81,6 +81,10 @@ services:
       # LOT-7.0b : journée de service des abonnements (fuseau IANA, fin HH:mm de 00:00 à 06:00) ; vérifiée au démarrage.
       ServiceDay__TimeZone: ${SERVICE_DAY_TIME_ZONE:-Africa/Tunis}
       ServiceDay__EndTime: ${SERVICE_DAY_END_TIME:-03:00}
+      # LOT-7.2c : conservation des porteurs (G10) : journées après la fin du but (30 à 3650) et intervalle de la purge
+      # en heures (0 à 168, 0 la désactive) ; une valeur hors bornes arrête le démarrage.
+      Holders__RetentionDays: ${HOLDERS_RETENTION_DAYS:-365}
+      Holders__PurgeIntervalHours: ${HOLDERS_PURGE_INTERVAL_HOURS:-24}
       AntiPassback__Enabled: ${ANTIPASSBACK_ENABLED:-true}
       AntiPassback__WindowSeconds: ${ANTIPASSBACK_WINDOW_SECONDS:-30}
       TerminalAuth__Terminal2Token: ${TERMINAL_02_TOKEN:-dev-terminal-02-token-change-me}
