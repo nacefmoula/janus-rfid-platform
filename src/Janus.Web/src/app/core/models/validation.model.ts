@@ -28,17 +28,3 @@ export interface ValidationResult {
   duplicate: boolean;
   receivedAt: string;
 }
-
-export interface SimulatedValidationSessionEntry {
-  id: string;
-  timestamp: Date;
-  request: ValidationRequest;
-  response?: ValidationResult;
-  error?: {
-    status: number;
-    error: string;
-    message: string;
-  };
-  durationMs: number;
-  scenario: 'STANDARD' | 'DUPLICATE_RETRY' | 'IDEMPOTENCY_CONFLICT' | 'UNAUTHORIZED';
-}

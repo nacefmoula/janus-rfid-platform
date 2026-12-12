@@ -273,7 +273,7 @@
     <div class="dashboard-col">
       <div class="card-panel">
         <div class="card-panel-header">
-          <h3>Dernières validations (Activité en direct)</h3>
+          <h3>Derniers passages sur la borne de démonstration</h3>
           <a routerLink="/simulator" class="header-link">
             <span>Simulateur RFID</span>
             <span class="link-arrow">→</span>
@@ -287,11 +287,11 @@
                 <path d="M7 15a4 4 0 0 1 0-6"/>
                 <path d="M10 13a1.5 1.5 0 0 1 0-2"/>
               </svg>
-              <p>Aucune validation effectuée dans cette session.</p>
+              <p>Aucun passage dans cette session.</p>
               <a routerLink="/simulator" class="btn btn-secondary btn-sm">Ouvrir le valideur RFID</a>
             </div>
           } @else {
-            <div class="feed-list" role="list" aria-label="Historique des validations en direct">
+            <div class="feed-list" role="list" aria-label="Historique des passages de la session">
               @for (entry of validationSession.entries().slice(0, 8); track entry.id) {
                 <div class="feed-item" [ngClass]="{
                   'feed-accepted': entry.response?.decision === 'ACCEPTED',
@@ -319,24 +319,17 @@
                   <div class="feed-details">
                     <div class="feed-id-row">
                       <code class="feed-uid">{{ entry.request.cardUid }}</code>
-                      @if (entry.response?.duplicate) {
-                        <span class="duplicate-pill">Rejeu</span>
-                      }
                     </div>
                     <div class="feed-meta-row">
                       @if (entry.response) {
-                        <span class="feed-reason">{{ entry.response.reason }}</span>
+                        <span class="feed-reason">{{ entry.response.signal.reason }}</span>
                       } @else if (entry.error) {
                         <span class="feed-reason text-danger">{{ entry.error.message }}</span>
                       }
                     </div>
                   </div>
                   <div class="feed-amount-col">
-                    @if (entry.response?.amountDebited) {
-                      <span class="feed-amount text-success">-{{ entry.response!.amountDebited | millimes }}</span>
-                    } @else {
-                      <span class="feed-amount feed-amount-muted">0 TND</span>
-                    }
+                    <span class="feed-amount feed-amount-muted">Ligne {{ entry.request.lineId }}</span>
                   </div>
                 </div>
               }

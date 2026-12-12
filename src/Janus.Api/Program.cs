@@ -22,6 +22,7 @@ builder.Services
     .AddJanusNetwork()
     .AddJanusHolders()
     .AddJanusCounterSimulator()
+    .AddJanusTerminalSimulator()
     .AddJanusObservability();
 
 var app = builder.Build();

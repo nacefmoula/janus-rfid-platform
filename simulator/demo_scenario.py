@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
 """
-Scénario de Démonstration de Bout en Bout — Janus RFID Platform
-==============================================================
-Démontre le flux opérationnel complet pour le PFE :
-1. Provisionnement administratif de carte avec solde initial et audit log
-2. Validation RFID nominale par le terminal avec débit atomique
-3. Résistance au rejeu d'événement (idempotence stricte)
-4. Deuxième débit et épuisement du solde
-5. Refus pour solde insuffisant et refus pour carte révoquée (aucun débit financier)
-6. Consultation administrative de l'historique financier et de l'audit (avec preuve d'isolation RBAC)
+Scénario de démonstration de bout en bout — Janus RFID Platform (lot 7.3a)
+=========================================================================
+Parcours sans porte-monnaie (ADR-010) : la carte ne porte que des abonnements vendus au guichet.
+1. Guichet de démonstration : émission d'une carte, devis et vente d'un abonnement, envoi du journal signé
+2. Borne de démonstration : passage accepté, écrit sur la carte et remonté par la vraie route des lots
+3. Anti-retour : second passage dans la minute refusé, carte non écrite
+4. Carte sans abonnement : passage refusé
+5. Perte déclarée : la carte est en opposition à la borne
+6. Traçabilité et contrôle des rôles : journal des ventes réservé à l'administrateur
+
+Prérequis : stack compose en Development avec CardSecurity__Mode=Simulation (guichet et borne de démonstration montés).
 """
 
 import json
 import os
-import sys
 import time
 import urllib.request
 import urllib.error
 import uuid
-from datetime import datetime, timezone
 
 BASE = os.environ.get("JANUS_BASE_URL", "http://localhost:5080")
 TERMINAL_TOKEN = os.environ.get("TERMINAL_DEMO_TOKEN", "dev-terminal-token-change-me")
-TERMINAL_02_TOKEN = os.environ.get("TERMINAL_02_TOKEN", "dev-terminal-02-token-change-me")
 ADMIN_TOKEN = os.environ.get("ADMIN_DEMO_TOKEN", "dev-admin-token-change-me")
+COUNTER = "/api/simulator/counter"
+PASSAGES = "/api/simulator/terminal/passages"
+PRODUCT = "RESEAU-30"
 
 def http_call(path, method="GET", payload=None, token=None, retry_on_429=True):
     headers = {}
@@ -54,158 +56,98 @@ def step(title):
     print(f"▶ {title}")
     print("=" * 70)
 
+def issue_card(with_subscription):
+    """Émet une carte civile au guichet de démonstration, vend l'abonnement si demandé, puis envoie les ventes."""
+    status, body = http_call(f"{COUNTER}/cards", "POST", {"profileCode": "CIVIL"}, token=ADMIN_TOKEN)
+    assert status == 200 and body["outcome"]["succeeded"], f"Émission refusée : {body}"
+    uid = body["cardUid"]
+    print(f"✔ Carte {uid} émise au guichet COUNTER-DEMO-01 (vente n° {body['outcome']['sale']['saleNumber']}, type CARD_ISSUE).")
+    if with_subscription:
+        status, quote = http_call(f"{COUNTER}/quotes", "POST", {"cardUid": uid, "productCode": PRODUCT}, token=ADMIN_TOKEN)
+        assert status == 200 and quote["isAllowed"], f"Devis refusé : {quote}"
+        print(f"  Devis {PRODUCT} : du {quote['firstServiceDay']} au {quote['lastServiceDay']}, {quote['amountMillimes']} millimes encaissés au guichet.")
+        status, sale = http_call(f"{COUNTER}/sales", "POST", {
+            "cardUid": uid, "productCode": PRODUCT,
+            "expectedAmountMillimes": quote["amountMillimes"], "expectedLastServiceDay": quote["lastServiceDay"],
+        }, token=ADMIN_TOKEN)
+        assert status == 200 and sale["succeeded"], f"Vente refusée : {sale}"
+        print(f"✔ Abonnement écrit sur la carte (vente n° {sale['sale']['saleNumber']}, ligne signée ECDSA P-256).")
+    status, sync = http_call(f"{COUNTER}/sync", "POST", {}, token=ADMIN_TOKEN)
+    assert status == 200 and sync["status"] == "UpToDate", f"Envoi du journal du guichet en échec : {sync}"
+    print(f"✔ Journal du guichet envoyé à la plateforme ({sync['accepted']} vente(s) acceptée(s)).")
+    return uid
+
+
+def tap(uid, line="3", section="S01"):
+    status, body = http_call(PASSAGES, "POST", {"cardUid": uid, "lineId": line, "sectionId": section}, token=ADMIN_TOKEN)
+    assert status == 200, f"Passage en échec : HTTP {status} {body}"
+    assert "balanceMillimes" not in body, "Un passage ne doit jamais exposer de solde"
+    upload = body["upload"]["result"] if body["upload"] else "EN ATTENTE"
+    print(f"Borne {body['terminalCode']} : {body['decision']} ({body['signal']['reason']}), séquence {body['sequence']}, plateforme : {upload}")
+    return body
+
+
+def card_counter(uid):
+    status, image = http_call(f"/api/simulator/cards/{uid}/image", token=ADMIN_TOKEN)
+    assert status == 200, f"Image de carte indisponible : {image}"
+    return image["transactionCounter"]
+
+
 def main():
     print("╔════════════════════════════════════════════════════════════════════╗")
     print("║     PARCOURS DE DÉMONSTRATION DE BOUT EN BOUT — JANUS RFID        ║")
-    print("║    Billettique atomique, Idempotence, Contrôle RBAC & Audit       ║")
+    print("║   Guichet, abonnements, borne hors ligne, opposition et rôles     ║")
     print("╚════════════════════════════════════════════════════════════════════╝")
 
-    card_uid = f"04DEMO{uuid.uuid4().hex[:8].upper()}"
-    revoked_uid = f"04REVOKED{uuid.uuid4().hex[:6].upper()}"
-    event_id_1 = str(uuid.uuid4())
-    event_id_apb = str(uuid.uuid4())
-    event_id_2 = str(uuid.uuid4())
-    event_id_3 = str(uuid.uuid4())
+    step("ÉTAPE 1 : Vente au guichet de démonstration (carte et abonnement)")
+    uid = issue_card(with_subscription=True)
 
-    # ---------------------------------------------------------
-    step("ÉTAPE 1 : Provisionnement administratif de la carte (Rôle Administrateur)")
-    # ---------------------------------------------------------
-    print(f"L'administrateur crée la carte {card_uid} avec un solde initial de 3000 millimes (2 trajets).")
-    payload_admin = {
-        "balanceMillimes": 3000,
-        "status": "Active",
-        "label": "Pass Voyageur PFE Demo",
-        "reason": "Dotation initiale voyageur pour validation"
-    }
-    status, body = http_call(f"/api/cards/{card_uid}", method="PUT", payload=payload_admin, token=ADMIN_TOKEN)
-    print(f"HTTP {status} : {json.dumps(body, indent=2)}")
-    assert status == 200, "Échec création carte"
+    step("ÉTAPE 2 : Passage sur la borne de démonstration TERMINAL-DEMO-01")
+    before = card_counter(uid)
+    body = tap(uid)
+    assert body["decision"] == "ACCEPTED" and body["reason"] == "SUBSCRIPTION_VALID", "Le passage aurait dû être accepté"
+    assert body["upload"] and body["upload"]["result"] == "RECORDED", f"Passage non reçu par la plateforme : {body['upload']}"
+    assert card_counter(uid) == before + 1, "Le passage accepté doit être écrit sur la carte"
+    print(f"✔ Abonnement de l'emplacement {body['contractIndex']} (vente n° {body['contractSale']['saleNumber']}) ; compteur de la carte {before} → {before + 1}.")
 
-    # Provisionnement d'une carte à solde insuffisant et d'une carte révoquée pour les tests de refus
-    empty_uid = f"04EMPTY{uuid.uuid4().hex[:7].upper()}"
-    http_call(f"/api/cards/{empty_uid}", method="PUT", payload={
-        "balanceMillimes": 500,
-        "status": "Active",
-        "label": "Carte solde insuffisant démo",
-        "reason": "Test solde inférieur au tarif unitaire"
-    }, token=ADMIN_TOKEN)
+    step("ÉTAPE 3 : Anti-retour — second passage immédiat de la même carte")
+    counter = card_counter(uid)
+    body = tap(uid)
+    assert body["decision"] == "REJECTED" and body["reason"] == "ALREADY_VALIDATED", "L'anti-retour aurait dû refuser le passage"
+    assert card_counter(uid) == counter, "Un passage refusé n'écrit jamais la carte"
+    print("✔ Passage refusé (ALREADY_VALIDATED), carte non écrite, refus remonté à la plateforme.")
 
-    http_call(f"/api/cards/{revoked_uid}", method="PUT", payload={
-        "balanceMillimes": 5000,
-        "status": "Revoked",
-        "label": "Carte révoquée démo",
-        "reason": "Mise en liste noire préventive"
-    }, token=ADMIN_TOKEN)
+    step("ÉTAPE 4 : Carte sans abonnement")
+    bare = issue_card(with_subscription=False)
+    body = tap(bare)
+    assert body["decision"] == "REJECTED" and body["reason"] == "NO_SUBSCRIPTION", "Une carte sans abonnement doit être refusée"
+    print("✔ Passage refusé (NO_SUBSCRIPTION).")
 
-    # ---------------------------------------------------------
-    step("ÉTAPE 2 : Premier passage RFID — Cas nominal (Rôle Terminal)")
-    # ---------------------------------------------------------
-    print(f"Borne TERMINAL-DEMO-01 lit la carte {card_uid} (EventId: {event_id_1}).")
-    val_payload_1 = {
-        "eventId": event_id_1,
-        "cardUid": card_uid,
-        "occurredAt": datetime.now(timezone.utc).isoformat(),
-        "eventType": "TRANSPORT_VALIDATION"
-    }
-    status, body = http_call("/api/validations", method="POST", payload=val_payload_1, token=TERMINAL_TOKEN)
-    print(f"HTTP {status} : {json.dumps(body, indent=2)}")
-    assert status == 200 and body["decision"] == "ACCEPTED" and body["balanceMillimes"] == 1500, "Échec premier débit"
-    print(f"✔ Décision : {body['decision']} | Montant débité : {body['amountDebited']} millimes | Nouveau solde : {body['balanceMillimes']} millimes")
+    step("ÉTAPE 5 : Perte déclarée — opposition à la borne")
+    status, declared = http_call(f"/api/cards/{uid}/loss-declarations", "POST", {"reason": "LOST", "requestId": str(uuid.uuid4())}, token=ADMIN_TOKEN)
+    assert status == 201, f"Déclaration de perte en échec : HTTP {status} {declared}"
+    print(f"✔ Perte déclarée ; plan de reconstitution : {len(declared['plan']['contracts'])} abonnement(s) à reconstituer.")
+    body = tap(uid)
+    assert body["decision"] == "REJECTED" and body["reason"] == "CARD_OPPOSED", "La carte déclarée perdue doit être en opposition"
+    print("✔ Passage refusé (CARD_OPPOSED).")
 
-    # ---------------------------------------------------------
-    step("ÉTAPE 3 : Rejeu exact de l'événement (Simulation coupure réseau / rejeu)")
-    # ---------------------------------------------------------
-    print(f"La borne renvoie le MÊME événement (EventId: {event_id_1}).")
-    status, body = http_call("/api/validations", method="POST", payload=val_payload_1, token=TERMINAL_TOKEN)
-    print(f"HTTP {status} : {json.dumps(body, indent=2)}")
-    assert status == 200 and body["duplicate"] is True, "Échec détection doublon"
-    print("✔ Détection d'idempotence réussie : duplicate=True, AUCUN débit financier supplémentaire n'a été appliqué.")
-
-    # ---------------------------------------------------------
-    step("ÉTAPE 4 : Règle Anti-Passback — Tentative de repassage immédiat sur la même borne")
-    # ---------------------------------------------------------
-    print(f"Tentative de repassage immédiat de la même carte sur TERMINAL-DEMO-01 (EventId: {event_id_apb}).")
-    val_payload_apb = {
-        "eventId": event_id_apb,
-        "cardUid": card_uid,
-        "occurredAt": datetime.now(timezone.utc).isoformat(),
-        "eventType": "TRANSPORT_VALIDATION"
-    }
-    status, body = http_call("/api/validations", method="POST", payload=val_payload_apb, token=TERMINAL_TOKEN)
-    print(f"HTTP {status} : {json.dumps(body, indent=2)}")
-    assert status == 200 and body["decision"] == "REJECTED" and body["reason"] == "PASSBACK_VIOLATION", "Échec anti-passback"
-    assert body["amountDebited"] == 0 and body["balanceMillimes"] == 1500, "Échec préservation solde anti-passback"
-    print("✔ Anti-Passback activé : PASSBACK_VIOLATION. Aucun débit financier, solde préservé à 1500 millimes.")
-
-    # ---------------------------------------------------------
-    step("ÉTAPE 5 : Validation sur une autre borne (TERMINAL-DEMO-02) — Épuisement du solde")
-    # ---------------------------------------------------------
-    print(f"Validation légitime sur TERMINAL-DEMO-02 (EventId: {event_id_2}).")
-    val_payload_2 = {
-        "eventId": event_id_2,
-        "cardUid": card_uid,
-        "occurredAt": datetime.now(timezone.utc).isoformat(),
-        "eventType": "TRANSPORT_VALIDATION"
-    }
-    status, body = http_call("/api/validations", method="POST", payload=val_payload_2, token=TERMINAL_02_TOKEN)
-    print(f"HTTP {status} : {json.dumps(body, indent=2)}")
-    assert status == 200 and body["decision"] == "ACCEPTED" and body["balanceMillimes"] == 0, "Échec deuxième débit"
-    print(f"✔ Décision : {body['decision']} sur borne {body['terminalId']} | Nouveau solde : {body['balanceMillimes']} millimes (solde épuisé).")
-
-    # ---------------------------------------------------------
-    step("ÉTAPE 6 : Cas d'erreur — Solde insuffisant & Carte révoquée")
-    # ---------------------------------------------------------
-    print(f"1) Tentative de passage avec solde insuffisant carte {empty_uid} (EventId: {event_id_3}) :")
-    val_payload_3 = {
-        "eventId": event_id_3,
-        "cardUid": empty_uid,
-        "occurredAt": datetime.now(timezone.utc).isoformat(),
-        "eventType": "TRANSPORT_VALIDATION"
-    }
-    status, body = http_call("/api/validations", method="POST", payload=val_payload_3, token=TERMINAL_TOKEN)
-    print(f"HTTP {status} : {json.dumps(body, indent=2)}")
-    assert status == 200 and body["decision"] == "REJECTED" and body["reason"] == "INSUFFICIENT_FUNDS", "Échec rejet solde"
-    print("✔ Passage rejeté : INSUFFICIENT_FUNDS. Solde préservé à 500 millimes.")
-
-    print(f"\n2) Tentative de passage avec carte révoquée {revoked_uid} :")
-    val_payload_rev = {
-        "eventId": str(uuid.uuid4()),
-        "cardUid": revoked_uid,
-        "occurredAt": datetime.now(timezone.utc).isoformat(),
-        "eventType": "TRANSPORT_VALIDATION"
-    }
-    status, body = http_call("/api/validations", method="POST", payload=val_payload_rev, token=TERMINAL_TOKEN)
-    print(f"HTTP {status} : {json.dumps(body, indent=2)}")
-    assert status == 200 and body["decision"] == "REJECTED" and body["reason"] == "CARD_REVOKED", "Échec rejet révocation"
-    print("✔ Passage rejeté : CARD_REVOKED. Aucun débit financier appliqué.")
-
-    # ---------------------------------------------------------
-    step("ÉTAPE 7 : Traçabilité et Audit — Contrôle RBAC & Cohérence Ledger")
-    # ---------------------------------------------------------
-    print(f"1) Consultation de la carte par l'administrateur GET /api/cards/{card_uid} (Données billettiques et financières) :")
-    status, body = http_call(f"/api/cards/{card_uid}", token=ADMIN_TOKEN)
-    print(f"HTTP {status} : transactionsCount={body.get('transactionsCount')}, solde={body.get('balanceMillimes')}")
-    print(f"Nombre de transactions enregistrées dans le registre financier : {len(body.get('transactions', []))}")
-    assert "auditLogs" not in body, "Fuite de journaux d'audit vers le terminal !"
-    assert body["transactionsCount"] == 2, "Incohérence du nombre de débits réels"
-    print("✔ La borne ne voit AUCUN journal d'audit administratif (isolation des rôles respectée).")
-
-    print(f"\n2) Tentative d'accès de la borne à l'endpoint d'audit GET /api/cards/{card_uid}/audit :")
-    status_sec, body_sec = http_call(f"/api/cards/{card_uid}/audit", token=TERMINAL_TOKEN)
-    print(f"HTTP {status_sec} : {json.dumps(body_sec)}")
-    assert status_sec == 403, "Le terminal ne devrait pas avoir accès aux audits !"
-    print("✔ Accès borne refusé avec HTTP 403 Forbidden.")
-
-    print(f"\n3) Consultation autorisée de l'audit par l'administrateur GET /api/cards/{card_uid}/audit :")
-    status_aud, body_aud = http_call(f"/api/cards/{card_uid}/audit", token=ADMIN_TOKEN)
-    print(f"HTTP {status_aud} : totalCount={body_aud.get('totalCount')}, cardUid={body_aud.get('cardUid')}")
-    print("Détails des traces d'audit administratives :")
-    for log in body_aud.get("items", []):
-        print(f" - [{log['createdAt']}] Action={log['action']} | Status={log['newStatus']} | Solde={log['newBalanceMillimes']} m | Motif='{log['reason']}'")
+    step("ÉTAPE 6 : Traçabilité et contrôle des rôles")
+    status, sales = http_call(f"/api/organizations/DEMO-TRANSIT/sales?cardUid={uid}", token=ADMIN_TOKEN)
+    assert status == 200, f"Journal des ventes indisponible : {sales}"
+    print("Journal des ventes de la carte (administrateur) :")
+    for sale in sales["items"]:
+        print(f" - n° {sale['saleNumber']} {sale['type']} le {sale['serviceDay']} : {sale['amountMillimes']} millimes, {sale['result']}")
+    assert sorted(s["type"] for s in sales["items"]) == ["CARD_ISSUE", "SUBSCRIPTION"], "Ventes inattendues"
+    status_term, _ = http_call(f"/api/organizations/DEMO-TRANSIT/sales?cardUid={uid}", token=TERMINAL_TOKEN)
+    assert status_term == 403, "Une borne ne doit jamais lire le journal des ventes"
+    status_sim, _ = http_call(PASSAGES, "POST", {"cardUid": uid, "lineId": "3", "sectionId": "S01"}, token=TERMINAL_TOKEN)
+    assert status_sim == 403, "Le simulateur de borne est réservé à l'administrateur"
+    print("✔ Journal des ventes et simulateur refusés à une borne (HTTP 403).")
 
     print("\n" + "=" * 70)
     print("✅ TOUTES LES VÉRIFICATIONS DU SCÉNARIO DE DÉMONSTRATION SONT VALIDÉES")
     print("=" * 70)
+
 
 if __name__ == "__main__":
     main()
