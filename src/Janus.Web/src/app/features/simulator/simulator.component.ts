@@ -1,20 +1,47 @@
-import { Component, inject, OnInit, OnDestroy, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy, signal, computed, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Subscription } from 'rxjs';
+import { Observable, Subscription, of, switchMap, map } from 'rxjs';
 import { JanusApiService } from '../../core/services/api.service';
 import { SessionService } from '../../core/services/session.service';
 import { ValidationSessionService } from '../../core/services/validation-session.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { SimulatorCard } from '../../core/models/card.model';
-import { ValidationRequest, ValidationResult, SimulatedValidationSessionEntry } from '../../core/models/validation.model';
+import { SectionSource, SimulatorPassageRequest, SimulatorPassageResult } from '../../core/models/terminal-simulator.model';
 import { BadgeComponent } from '../../shared/components/badge/badge.component';
-import { MillimesPipe } from '../../shared/pipes/millimes.pipe';
 
+/** Profil et produit du catalogue de démonstration (DEMO-TRANSIT) utilisés pour émettre une carte de test. */
+export const DEMO_PROFILE_CODE = 'CIVIL';
+export const DEMO_PRODUCT_CODE = 'RESEAU-30';
+
+/** Libellés des motifs de la règle en 6 étapes (ADR-010 §5) et des signaux propres à la borne. */
+export const PASSAGE_REASON_LABELS: Readonly<Record<string, string>> = {
+  SUBSCRIPTION_VALID: 'Abonnement valable',
+  NO_SUBSCRIPTION: 'Aucun abonnement sur la carte',
+  ALREADY_VALIDATED: 'Déjà validée il y a moins de 60 s (anti-retour)',
+  CARD_OPPOSED: 'Carte en opposition (perte, vol ou révocation)',
+  PROFILE_EXPIRED: 'Profil expiré',
+  SUBSCRIPTION_NOT_IN_PERIOD: 'Abonnement hors de sa période',
+  OUTSIDE_PERIMETER: 'Hors du périmètre de l\'abonnement',
+  DAY_NOT_COVERED: 'Jour non couvert par l\'abonnement',
+  CARD_EXPIRED: 'Carte expirée',
+  CARD_NOT_AUTHENTICATED: 'Carte non authentifiée',
+  CARD_DATA_INVALID: 'Données de la carte invalides',
+  CARD_COUNTER_REWIND: 'Compteur de la carte en recul',
+  EQUIPMENT_OPPOSED: 'Borne en opposition',
+  SAM_UNAVAILABLE: 'Module de sécurité indisponible',
+  CARD_WRITE_ABORTED: 'Carte retirée pendant l\'écriture : présentez-la à nouveau',
+  JOURNAL_UNAVAILABLE: 'Journal de la borne indisponible'
+};
+
+/**
+ * Simulateur de borne (lot 7.3a, décision R8) : la borne TERMINAL-DEMO-01 hébergée par l'API lit et écrit les cartes
+ * virtuelles émises par le guichet de démonstration, applique la règle en 6 étapes et envoie chaque passage par la vraie
+ * route des lots. Aucun montant ni solde. Session administrateur, API en Development seulement.
+ */
 @Component({
   selector: 'app-simulator',
   standalone: true,
-  imports: [CommonModule, FormsModule, BadgeComponent, MillimesPipe],
+  imports: [CommonModule, FormsModule, BadgeComponent],
   templateUrl: './simulator.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./simulator.component.css']
@@ -25,232 +52,197 @@ export class SimulatorComponent implements OnInit, OnDestroy {
   readonly validationSession = inject(ValidationSessionService);
   private readonly notification = inject(NotificationService);
 
-  readonly demoCards = signal<SimulatorCard[]>([]);
+  readonly demoProductCode = DEMO_PRODUCT_CODE;
+  readonly isAdmin = computed(() => this.session.activeRole() === 'ADMIN');
+
+  /** Cartes virtuelles émises par le guichet de démonstration depuis le démarrage de l'API (la plus récente d'abord). */
+  readonly demoCards = signal<string[]>([]);
   readonly loadingCards = signal(false);
+  readonly simulatorUnavailable = signal<string | null>(null);
+  readonly isIssuing = signal(false);
   readonly isProcessing = signal(false);
 
   selectedUid = '';
-  customUid = '';
-  useCustomUid = false;
+  lineId = '3';
+  sectionId = 'S01';
+  sectionSource: SectionSource = 'GPS';
 
-  // Dernier résultat de validation pour affichage dynamique sur l'écran du terminal
-  readonly currentResult = signal<ValidationResult | null>(null);
+  readonly currentResult = signal<SimulatorPassageResult | null>(null);
   readonly currentError = signal<{ status: number; error: string; message: string } | null>(null);
   readonly lastDurationMs = signal<number>(0);
-  readonly lastRequestSent = signal<ValidationRequest | null>(null);
-
-  // État du solde avant validation (renseigné si disponible)
-  readonly balanceBefore = signal<number | null>(null);
+  readonly lastRequestSent = signal<SimulatorPassageRequest | null>(null);
 
   private sessionSub?: Subscription;
   private cardsSub?: Subscription;
-  private validationSub?: Subscription;
+  private issueSub?: Subscription;
+  private passageSub?: Subscription;
 
   ngOnInit(): void {
-    this.loadDemoCards();
-    this.sessionSub = this.session.sessionChanges$.subscribe((role) => {
-      this.onSessionChanged(role);
-    });
+    if (this.isAdmin()) {
+      this.loadDemoCards();
+    }
+    this.sessionSub = this.session.sessionChanges$.subscribe((role) => this.onSessionChanged(role));
   }
 
   ngOnDestroy(): void {
     this.sessionSub?.unsubscribe();
     this.cardsSub?.unsubscribe();
-    this.validationSub?.unsubscribe();
+    this.issueSub?.unsubscribe();
+    this.passageSub?.unsubscribe();
+  }
+
+  reasonLabel(code: string | null | undefined): string {
+    if (!code) return '';
+    return PASSAGE_REASON_LABELS[code] ?? code;
   }
 
   private onSessionChanged(role: string): void {
     this.cardsSub?.unsubscribe();
-    this.validationSub?.unsubscribe();
+    this.issueSub?.unsubscribe();
+    this.passageSub?.unsubscribe();
 
     this.demoCards.set([]);
     this.selectedUid = '';
     this.currentResult.set(null);
     this.currentError.set(null);
     this.lastRequestSent.set(null);
-    this.balanceBefore.set(null);
+    this.simulatorUnavailable.set(null);
     this.loadingCards.set(false);
+    this.isIssuing.set(false);
     this.isProcessing.set(false);
 
-    if (role !== 'ANONYMOUS') {
+    if (role === 'ADMIN') {
       this.loadDemoCards();
     }
   }
 
-  loadDemoCards(): void {
+  loadDemoCards(selectUid?: string): void {
     this.cardsSub?.unsubscribe();
     const expectedVersion = this.session.sessionVersion();
     this.loadingCards.set(true);
 
-    this.cardsSub = this.api.getSimulatorCards().subscribe({
-      next: (cards) => {
+    this.cardsSub = this.api.getDemoCounterJournal().subscribe({
+      next: (journal) => {
         if (this.session.sessionVersion() !== expectedVersion) return;
-        this.demoCards.set(cards);
+        const uids = [...new Set(journal.entries
+          .filter(e => e.type === 'CARD_ISSUE')
+          .map(e => e.cardUid)
+          .reverse())];
+        this.demoCards.set(uids);
+        this.simulatorUnavailable.set(null);
         this.loadingCards.set(false);
-        if (cards.length > 0 && !this.selectedUid) {
-          this.selectedUid = cards[0].uid;
-          this.balanceBefore.set(cards[0].balanceMillimes ?? null);
+        if (selectUid && uids.includes(selectUid)) {
+          this.selectedUid = selectUid;
+        } else if (!uids.includes(this.selectedUid)) {
+          this.selectedUid = uids[0] ?? '';
         }
       },
-      error: () => {
+      error: (err) => {
         if (this.session.sessionVersion() !== expectedVersion) return;
         this.demoCards.set([]);
         this.loadingCards.set(false);
+        this.simulatorUnavailable.set(err?.status === 404
+          ? 'Le simulateur n\'est monté que si l\'API tourne en Development avec CardSecurity__Mode=Simulation.'
+          : (err?.error?.message || 'Guichet de démonstration indisponible.'));
       }
     });
   }
 
-  onCardChange(): void {
-    const card = this.demoCards().find(c => c.uid === this.selectedUid);
-    this.balanceBefore.set(card?.balanceMillimes ?? null);
-  }
-
-  get effectiveUid(): string {
-    return this.useCustomUid ? this.customUid.trim().toUpperCase() : this.selectedUid;
-  }
-
   /**
-   * Scénario 1 : Validation standard avec génération d'un EventId unique (UUID v4).
+   * Émet une carte civile au guichet de démonstration, lui vend l'abonnement de démonstration si demandé, puis envoie
+   * les ventes à la plateforme : la carte existe alors côté plateforme et la borne peut la contrôler.
    */
-  simulateValidation(): void {
-    const uid = this.effectiveUid;
-    if (!uid) {
-      this.notification.warning('Saisie requise', 'Veuillez sélectionner ou saisir un UID de carte.');
-      return;
-    }
-
-    const eventId = this.generateUuidV4();
-    const request: ValidationRequest = {
-      eventId,
-      cardUid: uid,
-      occurredAt: new Date().toISOString(),
-      eventType: 'TRANSPORT_VALIDATION'
-    };
-
-    this.executeValidationRequest(request, 'STANDARD');
-  }
-
-  /**
-   * Scénario 2 : Répétition exacte de la dernière requête (Test d'idempotence).
-   */
-  simulateDuplicate(): void {
-    const last = this.lastRequestSent();
-    if (!last) {
-      this.notification.warning('Aucune transaction préalable', 'Effectuez d\'abord une validation standard avant de tester le rejeu.');
-      return;
-    }
-
-    this.executeValidationRequest(last, 'DUPLICATE_RETRY');
-  }
-
-  /**
-   * Scénario 3 : Conflit d'idempotence (Même EventId avec payload modifié).
-   */
-  simulateConflict(): void {
-    const last = this.lastRequestSent();
-    if (!last) {
-      this.notification.warning('Aucune transaction préalable', 'Effectuez d\'abord une validation standard avant de tester le conflit.');
-      return;
-    }
-
-    // Réutilise le même EventId mais altère l'UID ou l'heure
-    const conflictRequest: ValidationRequest = {
-      eventId: last.eventId,
-      cardUid: last.cardUid === '04A1B2C3D4E5F6' ? '04DEAD00000001' : '04A1B2C3D4E5F6',
-      occurredAt: new Date(Date.now() + 5000).toISOString(),
-      eventType: 'TRANSPORT_VALIDATION'
-    };
-
-    this.executeValidationRequest(conflictRequest, 'IDEMPOTENCY_CONFLICT');
-  }
-
-  /**
-   * Scénario 4 : Test sans jeton de borne (Démonstration du contrôle de sécurité 401).
-   * Utilise un bypass de contexte strictement limité à cette requête sans altérer SessionService.
-   */
-  simulateUnauthorized(): void {
-    const uid = this.effectiveUid;
-    const eventId = this.generateUuidV4();
-    const request: ValidationRequest = {
-      eventId,
-      cardUid: uid || '04A1B2C3D4E5F6',
-      occurredAt: new Date().toISOString(),
-      eventType: 'TRANSPORT_VALIDATION'
-    };
-
-    this.executeValidationRequest(request, 'UNAUTHORIZED');
-  }
-
-  private executeValidationRequest(
-    request: ValidationRequest,
-    scenario: SimulatedValidationSessionEntry['scenario']
-  ): void {
-    this.validationSub?.unsubscribe();
+  issueDemoCard(withSubscription: boolean): void {
+    this.issueSub?.unsubscribe();
     const expectedVersion = this.session.sessionVersion();
+    this.isIssuing.set(true);
 
+    this.issueSub = this.api.issueDemoCard(DEMO_PROFILE_CODE).pipe(
+      switchMap(issued => {
+        if (!issued.outcome.succeeded) {
+          throw new Error(`Émission refusée : ${issued.outcome.refusal ?? 'motif inconnu'}`);
+        }
+        return withSubscription ? this.sellDemoSubscription(issued.cardUid) : of(issued.cardUid);
+      }),
+      switchMap(uid => this.api.syncDemoCounter().pipe(map(() => uid)))
+    ).subscribe({
+      next: (uid) => {
+        if (this.session.sessionVersion() !== expectedVersion) return;
+        this.isIssuing.set(false);
+        this.notification.success('Carte émise', withSubscription
+          ? `Carte ${uid} émise avec l'abonnement ${DEMO_PRODUCT_CODE}.`
+          : `Carte ${uid} émise sans abonnement.`);
+        this.loadDemoCards(uid);
+      },
+      error: (err) => {
+        if (this.session.sessionVersion() !== expectedVersion) return;
+        this.isIssuing.set(false);
+        this.notification.warning('Guichet de démonstration', err?.error?.message || err?.message || 'Émission impossible.');
+      }
+    });
+  }
+
+  private sellDemoSubscription(uid: string): Observable<string> {
+    return this.api.quoteDemoSubscription(uid, DEMO_PRODUCT_CODE).pipe(
+      switchMap(quote => {
+        if (!quote.isAllowed || quote.amountMillimes === null || !quote.lastServiceDay) {
+          throw new Error(`Vente refusée : ${quote.refusal ?? 'motif inconnu'}`);
+        }
+        return this.api.sellDemoSubscription(uid, DEMO_PRODUCT_CODE, quote.amountMillimes, quote.lastServiceDay);
+      }),
+      map(outcome => {
+        if (!outcome.succeeded) {
+          throw new Error(`Vente refusée : ${outcome.refusal ?? 'motif inconnu'}`);
+        }
+        return uid;
+      })
+    );
+  }
+
+  /** Présente la carte sélectionnée à la borne de démonstration. */
+  presentCard(): void {
+    const uid = this.selectedUid;
+    if (!uid) {
+      this.notification.warning('Carte requise', 'Émettez ou sélectionnez d\'abord une carte de démonstration.');
+      return;
+    }
+    const request: SimulatorPassageRequest = {
+      cardUid: uid,
+      lineId: this.lineId.trim().toUpperCase(),
+      sectionId: this.sectionId.trim().toUpperCase(),
+      sectionSource: this.sectionSource
+    };
+
+    this.passageSub?.unsubscribe();
+    const expectedVersion = this.session.sessionVersion();
     this.isProcessing.set(true);
     this.currentResult.set(null);
     this.currentError.set(null);
     this.lastRequestSent.set(request);
-
-    // Mémorise le solde actuel avant la requête s'il est disponible
-    const cardBefore = this.demoCards().find(c => c.uid === request.cardUid);
-    if (cardBefore) {
-      this.balanceBefore.set(cardBefore.balanceMillimes ?? null);
-    }
-
     const start = performance.now();
-    const requestOptions = scenario === 'UNAUTHORIZED'
-      ? { skipAuth: true, skipErrorToast: true }
-      : { skipErrorToast: true };
 
-    this.validationSub = this.api.validate(request, requestOptions).subscribe({
+    this.passageSub = this.api.simulatePassage(request).subscribe({
       next: (res) => {
         if (this.session.sessionVersion() !== expectedVersion) return;
         const duration = Math.round(performance.now() - start);
         this.lastDurationMs.set(duration);
         this.currentResult.set(res);
         this.isProcessing.set(false);
-
-        // Enregistre l'événement dans le journal de session
-        this.validationSession.addEntry({
-          id: request.eventId,
-          timestamp: new Date(),
-          request,
-          response: res,
-          durationMs: duration,
-          scenario
-        });
-
-        // Actualise la liste des cartes pour synchroniser le nouveau solde
-        this.loadDemoCards();
+        this.validationSession.addEntry({ id: crypto.randomUUID(), timestamp: new Date(), request, response: res, durationMs: duration });
       },
       error: (err) => {
         if (this.session.sessionVersion() !== expectedVersion) return;
         const duration = Math.round(performance.now() - start);
         this.lastDurationMs.set(duration);
         this.isProcessing.set(false);
-
         const errorInfo = {
-          status: err.status || 0,
-          error: err.error?.error || 'HTTP_ERROR',
-          message: err.error?.message || err.message || 'Erreur lors de la validation'
+          status: err?.status || 0,
+          error: err?.error?.error || 'HTTP_ERROR',
+          message: err?.error?.message || err?.message || 'Erreur lors du passage'
         };
         this.currentError.set(errorInfo);
-
-        this.validationSession.addEntry({
-          id: request.eventId,
-          timestamp: new Date(),
-          request,
-          error: errorInfo,
-          durationMs: duration,
-          scenario
-        });
+        this.validationSession.addEntry({ id: crypto.randomUUID(), timestamp: new Date(), request, error: errorInfo, durationMs: duration });
       }
     });
-  }
-
-  private generateUuidV4(): string {
-    return crypto.randomUUID();
   }
 }

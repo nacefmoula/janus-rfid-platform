@@ -4,6 +4,10 @@ import { Observable, map } from 'rxjs';
 import { ApiHealth, PrometheusMetricsSummary } from '../models/health.model';
 import { TransitCard, SimulatorCard, CardDetail, CardUpsertRequest, CardAuditResponse, PagedResult, CardCreditRequest, CardCreditResult } from '../models/card.model';
 import { ValidationRequest, ValidationResult } from '../models/validation.model';
+import {
+  DemoCardIssueResult, DemoCounterJournal, DemoCounterOutcome, DemoCounterSyncResult, DemoSubscriptionQuote,
+  SimulatorPassageRequest, SimulatorPassageResult
+} from '../models/terminal-simulator.model';
 import { SKIP_AUTH_CONTEXT, SKIP_AUTH_HEADER } from '../interceptors/auth.interceptor';
 import { SKIP_ERROR_TOAST_CONTEXT, SKIP_GLOBAL_ERROR_TOAST_HEADER } from '../interceptors/error.interceptor';
 
@@ -137,6 +141,44 @@ export class JanusApiService {
     }
 
     return this.http.post<ValidationResult>(`${this.basePath}/api/validations`, request, { context, headers });
+  }
+
+  /**
+   * Présente une carte virtuelle à la borne de démonstration TERMINAL-DEMO-01 hébergée par l'API (lot 7.3a) : règle en
+   * 6 étapes, écriture de la carte, puis envoi du passage par la vraie route des lots. Admin, Development seulement.
+   * POST /api/simulator/terminal/passages
+   */
+  simulatePassage(request: SimulatorPassageRequest): Observable<SimulatorPassageResult> {
+    return this.http.post<SimulatorPassageResult>(`${this.basePath}/api/simulator/terminal/passages`, request, {
+      context: new HttpContext().set(SKIP_ERROR_TOAST_CONTEXT, true),
+      headers: new HttpHeaders().set(SKIP_GLOBAL_ERROR_TOAST_HEADER, 'true')
+    });
+  }
+
+  /** Journal signé du guichet de démonstration (cartes émises depuis le démarrage de l'API). GET /api/simulator/counter/journal */
+  getDemoCounterJournal(): Observable<DemoCounterJournal> {
+    return this.http.get<DemoCounterJournal>(`${this.basePath}/api/simulator/counter/journal`);
+  }
+
+  /** Émet une carte virtuelle au guichet de démonstration. POST /api/simulator/counter/cards */
+  issueDemoCard(profileCode: string): Observable<DemoCardIssueResult> {
+    return this.http.post<DemoCardIssueResult>(`${this.basePath}/api/simulator/counter/cards`, { profileCode });
+  }
+
+  /** Devis d'un abonnement sur une carte virtuelle. POST /api/simulator/counter/quotes */
+  quoteDemoSubscription(cardUid: string, productCode: string): Observable<DemoSubscriptionQuote> {
+    return this.http.post<DemoSubscriptionQuote>(`${this.basePath}/api/simulator/counter/quotes`, { cardUid, productCode });
+  }
+
+  /** Vente d'un abonnement aux valeurs du devis. POST /api/simulator/counter/sales */
+  sellDemoSubscription(cardUid: string, productCode: string, expectedAmountMillimes: number, expectedLastServiceDay: string): Observable<DemoCounterOutcome> {
+    return this.http.post<DemoCounterOutcome>(`${this.basePath}/api/simulator/counter/sales`,
+      { cardUid, productCode, expectedAmountMillimes, expectedLastServiceDay });
+  }
+
+  /** Envoie les ventes du guichet de démonstration à la plateforme. POST /api/simulator/counter/sync */
+  syncDemoCounter(): Observable<DemoCounterSyncResult> {
+    return this.http.post<DemoCounterSyncResult>(`${this.basePath}/api/simulator/counter/sync`, {});
   }
 
   /**

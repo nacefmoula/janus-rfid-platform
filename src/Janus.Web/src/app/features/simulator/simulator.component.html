@@ -1,81 +1,63 @@
 <div class="simulator-view">
-  <!-- Avertissement réglementaire & banc d'essai -->
+  <!-- Banc d'essai : borne et guichet de démonstration hébergés par l'API -->
   <div class="disclaimer-alert">
     <div class="alert-icon" aria-hidden="true">ℹ️</div>
     <div class="alert-body">
-      <strong>Banc d'essai logiciel pour démonstration :</strong>
-      <span> Cette interface émule le comportement d'un valideur de transport physique (ISO/IEC 14443 NFC) connecté à l'API Janus Kestrel.</span>
+      <strong>Borne de démonstration hébergée par l'API :</strong>
+      <span> la borne lit et écrit la carte virtuelle émise par le guichet de démonstration, applique la règle en 6 étapes,
+        puis envoie le passage par la vraie route des lots. Aucun montant : la carte ne porte que des abonnements.</span>
     </div>
     <div class="kiosk-specs">
       <span class="spec-badge">ID: TERMINAL-DEMO-01</span>
-      <span class="spec-badge">Tarif: 1,500 TND</span>
+      <span class="spec-badge">Guichet: COUNTER-DEMO-01</span>
     </div>
   </div>
 
+  @if (!isAdmin()) {
+    <div class="card-panel">
+      <div class="card-panel-body">
+        <p class="admin-required">Le simulateur de borne demande une session administrateur (API en Development).</p>
+      </div>
+    </div>
+  } @else {
   <div class="simulator-layout">
-    <!-- VALIDEUR VIRTUEL PROFESSIONNEL -->
+    <!-- VALIDEUR VIRTUEL -->
     <section class="kiosk-column" aria-label="Valideur RFID">
       <div class="kiosk-device">
-        <!-- En-tête du valideur avec voyants lumineux -->
         <div class="kiosk-head">
           <div class="kiosk-brand">
             <span class="kiosk-model">JANUS-VALIDATOR</span>
-            <span class="kiosk-series">Série V-100</span>
+            <span class="kiosk-series">Borne hors ligne</span>
           </div>
           <div class="kiosk-indicators" aria-label="Voyants d'état">
-            <div class="indicator-lamp green" [class.on]="currentResult()?.decision === 'ACCEPTED'" title="Titre accepté"></div>
-            <div class="indicator-lamp red" [class.on]="currentResult()?.decision === 'REJECTED' || currentError() !== null" title="Titre refusé"></div>
-            <div class="indicator-lamp amber" [class.on]="currentResult()?.duplicate" title="Rejeu d'idempotence"></div>
+            <div class="indicator-lamp green" [class.on]="currentResult()?.signal?.accepted === true" title="Passage accepté"></div>
+            <div class="indicator-lamp red" [class.on]="currentResult()?.signal?.accepted === false || currentError() !== null" title="Passage refusé"></div>
+            <div class="indicator-lamp amber" [class.on]="(currentResult()?.unsent ?? 0) > 0" title="Passages en attente du réseau"></div>
           </div>
         </div>
 
-        <!-- AFFICHEUR DU VALIDEUR (ÉCRAN HAUTE LISIBILITÉ) -->
         <div class="kiosk-screen" [ngClass]="{
-          'screen-accepted': currentResult()?.decision === 'ACCEPTED' && !currentResult()?.duplicate,
-          'screen-duplicate': $safeNavigationMigration(currentResult()?.duplicate),
-          'screen-rejected': currentResult()?.decision === 'REJECTED',
-          'screen-conflict': currentError()?.status === 409,
-          'screen-unauthorized': currentError()?.status === 401,
+          'screen-accepted': currentResult()?.signal?.accepted === true,
+          'screen-rejected': currentResult()?.signal?.accepted === false,
+          'screen-conflict': currentError() !== null,
           'screen-loading': isProcessing()
         }">
           @if (isProcessing()) {
             <div class="screen-content">
               <div class="loading-ring" aria-label="Traitement en cours"></div>
               <div class="screen-primary">LECTURE EN COURS</div>
-              <div class="screen-secondary">Communication sécurisée avec l'API...</div>
+              <div class="screen-secondary">Authentification de la carte et contrôle des abonnements…</div>
             </div>
           } @else if (currentResult()) {
-            @if (currentResult()!.decision === 'ACCEPTED') {
+            @if (currentResult()!.signal.accepted) {
               <div class="screen-content">
-                @if (currentResult()!.duplicate) {
-                  <span class="state-symbol amber" aria-hidden="true">🔁</span>
-                  <div class="screen-primary">TITRE DÉJÀ VALIDÉ</div>
-                  <div class="screen-secondary">Rejeu détecté (Idempotence) : Aucun second débit</div>
-                  <div class="financial-summary">
-                    <div class="fin-col">
-                      <span class="fin-label">Débit appliqué</span>
-                      <span class="fin-val debit">0 TND (Idempotent)</span>
-                    </div>
-                    <div class="fin-divider"></div>
-                    <div class="fin-col">
-                      <span class="fin-label">Solde carte</span>
-                      <span class="fin-val balance">Inchangé</span>
-                    </div>
-                  </div>
-                } @else {
-                  <span class="state-symbol green" aria-hidden="true">✔</span>
-                  <div class="screen-primary">TITRE ACCEPTÉ</div>
-                  <div class="screen-secondary">Bon voyage sur le réseau</div>
-                  <div class="financial-summary">
-                    <div class="fin-col">
-                      <span class="fin-label">Tarif débité</span>
-                      <span class="fin-val debit">{{ currentResult()!.amountDebited | millimes }}</span>
-                    </div>
-                    <div class="fin-divider"></div>
-                    <div class="fin-col">
-                      <span class="fin-label">Nouveau solde</span>
-                      <span class="fin-val balance">{{ currentResult()!.balanceMillimes | millimes }}</span>
-                    </div>
+                <span class="state-symbol green" aria-hidden="true">✔</span>
+                <div class="screen-primary">PASSAGE ACCEPTÉ</div>
+                <div class="screen-secondary">{{ reasonLabel(currentResult()!.reason) }}</div>
+                @if (currentResult()!.contractSale) {
+                  <div class="screen-secondary">
+                    Abonnement de l'emplacement {{ currentResult()!.contractIndex }}, vente n° {{ currentResult()!.contractSale!.saleNumber }}
+                    ({{ currentResult()!.contractSale!.counterCode }})
                   </div>
                 }
               </div>
@@ -83,174 +65,134 @@
               <div class="screen-content">
                 <span class="state-symbol red" aria-hidden="true">✖</span>
                 <div class="screen-primary">PASSAGE REFUSÉ</div>
-                <div class="screen-reason">
-                  @switch (currentResult()!.reason) {
-                    @case ('INSUFFICIENT_FUNDS') { Solde insuffisant pour ce trajet }
-                    @case ('CARD_REVOKED') { Carte révoquée / mise en opposition }
-                    @case ('UNKNOWN_CARD') { Carte inconnue au registre }
-                    @case ('PASSBACK_VIOLATION') { Anti-passback : Titre déjà validé récemment sur cette borne (Veuillez patienter 30s) }
-                    @default { {{ currentResult()!.reason }} }
-                  }
-                </div>
-                @if (currentResult()!.balanceMillimes !== undefined) {
-                  <div class="screen-secondary">Solde disponible : {{ currentResult()!.balanceMillimes | millimes }}</div>
-                }
+                <div class="screen-reason">{{ reasonLabel(currentResult()!.signal.reason) }}</div>
               </div>
             }
           } @else if (currentError()) {
             <div class="screen-content">
               <span class="state-symbol red" aria-hidden="true">⚠</span>
-              <div class="screen-primary">
-                @if (currentError()!.status === 409) { CONFLIT D'INTÉGRITÉ (409) }
-                @else if (currentError()!.status === 401) { ACCÈS REFUSÉ (401) }
-                @else { ERREUR SYSTÈME ({{ currentError()!.status }}) }
-              </div>
+              <div class="screen-primary">ERREUR ({{ currentError()!.status }})</div>
               <div class="screen-secondary">{{ currentError()!.message }}</div>
             </div>
           } @else {
             <div class="screen-content idle">
               <span class="nfc-target-icon" aria-hidden="true">📶</span>
-              <div class="screen-primary">PRÉSENTEZ VOTRE TITRE</div>
+              <div class="screen-primary">PRÉSENTEZ VOTRE CARTE</div>
               <div class="screen-secondary">Sans contact RFID / NFC</div>
             </div>
           }
         </div>
 
-        <!-- ZONE DE CONTACT RFID SANS CONTACT -->
-        <button type="button" class="touch-target" (click)="simulateValidation()" [disabled]="isProcessing() || !effectiveUid">
+        <button type="button" class="touch-target" (click)="presentCard()" [disabled]="isProcessing() || !selectedUid">
           <span class="target-symbol" aria-hidden="true">💳</span>
-          <span class="target-title">Badger sur la cible</span>
-          <span class="target-uid">Support : <strong>{{ effectiveUid || 'Aucun' }}</strong></span>
+          <span class="target-title">Présenter la carte</span>
+          <span class="target-uid">Carte : <strong>{{ selectedUid || 'Aucune' }}</strong></span>
         </button>
 
-        <!-- Pied d'informations techniques du valideur -->
         <div class="kiosk-foot">
-          <span>Latence API : <strong>{{ lastDurationMs() }} ms</strong></span>
-          <span>Jeton borne : <strong [ngClass]="session.hasTerminalAuth() ? 'text-success' : 'text-danger'">{{ session.hasTerminalAuth() ? 'Actif' : 'Non fourni' }}</strong></span>
+          <span>Durée : <strong>{{ lastDurationMs() }} ms</strong></span>
+          <span>Ligne {{ lineId }}, section {{ sectionId }} ({{ sectionSource }})</span>
         </div>
       </div>
     </section>
 
-    <!-- COLONNE CONTRÔLES D'EXPLOITATION -->
+    <!-- CONTRÔLES -->
     <div class="operations-column">
-      <!-- 1. Sélection de la carte -->
+      <!-- 1. Carte -->
       <div class="card-panel">
         <div class="card-panel-header">
-          <h2>1. Sélection du support de transport</h2>
+          <h2>1. Carte de démonstration</h2>
           <button type="button" class="btn btn-secondary" (click)="loadDemoCards()" [disabled]="loadingCards()" title="Actualiser la liste">
             🔄 Actualiser
           </button>
         </div>
-
         <div class="card-panel-body">
-          <div class="mode-selector">
-            <label class="radio-label">
-              <input type="radio" [value]="false" [(ngModel)]="useCustomUid" />
-              <span>Cartes de démonstration enregistrées</span>
-            </label>
-            <label class="radio-label">
-              <input type="radio" [value]="true" [(ngModel)]="useCustomUid" />
-              <span>UID personnalisé / Carte inconnue</span>
-            </label>
+          @if (simulatorUnavailable()) {
+            <p class="text-danger simulator-unavailable">{{ simulatorUnavailable() }}</p>
+          }
+          <div class="actions-grid">
+            <button type="button" class="action-card primary" (click)="issueDemoCard(true)" [disabled]="isIssuing()">
+              <div class="action-icon">🎫</div>
+              <div class="action-text">
+                <strong>Émettre une carte avec abonnement</strong>
+                <small>Profil civil et abonnement <code>{{ demoProductCode }}</code> vendus au guichet de démonstration</small>
+              </div>
+            </button>
+            <button type="button" class="action-card warning" (click)="issueDemoCard(false)" [disabled]="isIssuing()">
+              <div class="action-icon">🪪</div>
+              <div class="action-text">
+                <strong>Émettre une carte sans abonnement</strong>
+                <small>La borne refuse alors le passage (<code>NO_SUBSCRIPTION</code>)</small>
+              </div>
+            </button>
           </div>
 
-          @if (!useCustomUid) {
+          @if (demoCards().length === 0) {
+            <p class="field-hint">Aucune carte émise par le guichet de démonstration depuis le démarrage de l'API.</p>
+          } @else {
             <div class="cards-grid">
-              @for (card of demoCards(); track card.uid) {
-                <div class="card-choice"
-                     [class.selected]="selectedUid === card.uid"
-                     (click)="selectedUid = card.uid; onCardChange()">
+              @for (uid of demoCards(); track uid) {
+                <div class="card-choice" [class.selected]="selectedUid === uid" (click)="selectedUid = uid">
                   <div class="card-choice-head">
-                    <span class="card-choice-uid">{{ card.uid }}</span>
-                    <app-badge [value]="card.status"></app-badge>
+                    <span class="card-choice-uid">{{ uid }}</span>
                   </div>
-                  <div class="card-choice-desc">{{ card.label }}</div>
-                  @if (card.balanceMillimes !== undefined && card.balanceMillimes !== null) {
-                    <div class="card-choice-balance">
-                      Solde : <strong>{{ card.balanceMillimes | millimes }}</strong>
-                    </div>
-                  }
                 </div>
               }
-            </div>
-          } @else {
-            <div class="custom-input-box">
-              <label class="form-label" for="customUidField">Identifiant UID (Hexadécimal) :</label>
-              <input
-                id="customUidField"
-                type="text"
-                class="form-input"
-                placeholder="Ex: 04DEADBEEF0001"
-                [(ngModel)]="customUid"
-                maxlength="64"
-              />
-              <span class="field-hint">Utile pour tester le refus pour carte inexistante (<code>UNKNOWN_CARD</code>).</span>
             </div>
           }
         </div>
       </div>
 
-      <!-- 2. Actions & Scénarios de test -->
+      <!-- 2. Montée -->
       <div class="card-panel">
         <div class="card-panel-header">
-          <h2>2. Scénarios de validation opérationnelle</h2>
+          <h2>2. Montée dans le véhicule</h2>
         </div>
-
-        <div class="card-panel-body">
-          <div class="actions-grid">
-            <button type="button" class="action-card primary" (click)="simulateValidation()" [disabled]="isProcessing() || !effectiveUid">
-              <div class="action-icon">🎯</div>
-              <div class="action-text">
-                <strong>Validation normale</strong>
-                <small>Crée un <code>eventId</code> unique et débite le tarif (1,500 TND)</small>
-              </div>
-            </button>
-
-            <button type="button" class="action-card warning" (click)="simulateDuplicate()" [disabled]="isProcessing() || !lastRequestSent()">
-              <div class="action-icon">🔁</div>
-              <div class="action-text">
-                <strong>Test de rejeu (Idempotence)</strong>
-                <small>Renvoie le même <code>eventId</code> : <code>duplicate=true</code> sans débit</small>
-              </div>
-            </button>
-
-            <button type="button" class="action-card purple" (click)="simulateConflict()" [disabled]="isProcessing() || !lastRequestSent()">
-              <div class="action-icon">⚡</div>
-              <div class="action-text">
-                <strong>Conflit d'intégrité</strong>
-                <small>Même <code>eventId</code> avec payload altéré : rejet 409 Conflict</small>
-              </div>
-            </button>
-
-            <button type="button" class="action-card danger" (click)="simulateUnauthorized()" [disabled]="isProcessing()">
-              <div class="action-icon">🛡️</div>
-              <div class="action-text">
-                <strong>Contrôle de sécurité sans jeton</strong>
-                <small>Omet le jeton de borne : rejet 401 Unauthorized par l'API</small>
-              </div>
-            </button>
-          </div>
+        <div class="card-panel-body boarding-grid">
+          <label class="form-label" for="lineField">Ligne</label>
+          <input id="lineField" type="text" class="form-input" [(ngModel)]="lineId" maxlength="16" />
+          <label class="form-label" for="sectionField">Section de montée</label>
+          <input id="sectionField" type="text" class="form-input" [(ngModel)]="sectionId" maxlength="16" />
+          <label class="form-label" for="sourceField">Origine de la section</label>
+          <select id="sourceField" class="form-input" [(ngModel)]="sectionSource">
+            <option value="GPS">GPS</option>
+            <option value="DRIVER">Pupitre du conducteur</option>
+            <option value="LINE_DEFAULT">Section de départ de la ligne</option>
+          </select>
+          <span class="field-hint">Repasser la même carte dans la minute déclenche l'anti-retour (<code>ALREADY_VALIDATED</code>).</span>
         </div>
       </div>
 
-      <!-- 3. Inspecteur de données techniques (Dernière requête) -->
-      @if (lastRequestSent()) {
+      <!-- 3. Données techniques -->
+      @if (currentResult(); as result) {
         <div class="card-panel">
           <div class="card-panel-header">
-            <h2>3. Données techniques de la transaction</h2>
+            <h2>3. Passage remonté à la plateforme</h2>
           </div>
           <div class="card-panel-body">
+            <dl class="passage-facts">
+              <dt>Journée de service</dt><dd>{{ result.serviceDay }}</dd>
+              <dt>Séquence de la borne</dt><dd>{{ result.sequence ?? '—' }}</dd>
+              <dt>Compteur de la carte</dt><dd>{{ result.cardTransactionCounter ?? 'carte non écrite' }}</dd>
+              <dt>Marqueurs</dt><dd>{{ result.markers.length ? result.markers.join(', ') : 'aucun' }}</dd>
+              <dt>Réponse de la plateforme</dt>
+              <dd>
+                @if (result.upload) {
+                  <app-badge [value]="result.upload.result"></app-badge>
+                  @if (result.upload.anomalies.length) { <code>{{ result.upload.anomalies.join(', ') }}</code> }
+                } @else {
+                  En attente du réseau ({{ result.unsent }} passage(s))
+                }
+              </dd>
+            </dl>
             <div class="json-inspector">
               <div class="json-pane">
-                <span class="pane-title">Requête envoyée (POST /api/validations)</span>
+                <span class="pane-title">Requête (POST /api/simulator/terminal/passages)</span>
                 <pre><code>{{ lastRequestSent() | json }}</code></pre>
               </div>
               <div class="json-pane">
-                <span class="pane-title">
-                  @if (currentResult()) { Réponse reçue (200 OK) }
-                  @else if (currentError()) { Erreur reçue ({{ currentError()!.status }}) }
-                </span>
-                <pre><code>{{ (currentResult() || currentError()) | json }}</code></pre>
+                <span class="pane-title">Réponse (200 OK)</span>
+                <pre><code>{{ result | json }}</code></pre>
               </div>
             </div>
           </div>
@@ -258,13 +200,14 @@
       }
     </div>
   </div>
+  }
 
-  <!-- JOURNAL DES VALIDATIONS EN MÉMOIRE DE SESSION -->
+  <!-- JOURNAL DES PASSAGES DE LA SESSION -->
   <section class="card-panel session-log" aria-label="Historique de la session">
     <div class="card-panel-header">
       <div class="header-title-wrap">
-        <h2>Historique des validations (Session en cours)</h2>
-        <span class="count-tag">{{ validationSession.count() }} événement(s)</span>
+        <h2>Historique des passages (session en cours)</h2>
+        <span class="count-tag">{{ validationSession.count() }} passage(s)</span>
       </div>
       @if (validationSession.count() > 0) {
         <button type="button" class="btn btn-secondary" (click)="validationSession.clear()">Effacer l'historique</button>
@@ -275,35 +218,28 @@
       @if (validationSession.count() === 0) {
         <div class="empty-placeholder">
           <span class="empty-glyph" aria-hidden="true">⏱️</span>
-          <p>Aucune validation effectuée dans cette session. Sélectionnez une carte et badgez sur le valideur.</p>
+          <p>Aucun passage dans cette session. Émettez une carte puis présentez-la à la borne.</p>
         </div>
       } @else {
         <div class="table-container">
           <table class="data-table">
             <thead>
               <tr>
-                <th scope="col">Horodatage</th>
-                <th scope="col">Scénario</th>
-                <th scope="col">Event ID</th>
-                <th scope="col">UID Carte</th>
+                <th scope="col">Heure</th>
+                <th scope="col">UID carte</th>
+                <th scope="col">Ligne / section</th>
                 <th scope="col">Décision</th>
-                <th scope="col">Motif métier</th>
-                <th scope="col">Montant débité</th>
-                <th scope="col">Rejeu</th>
-                <th scope="col">Latence</th>
+                <th scope="col">Motif</th>
+                <th scope="col">Plateforme</th>
+                <th scope="col">Durée</th>
               </tr>
             </thead>
             <tbody>
               @for (entry of validationSession.entries(); track entry.id) {
                 <tr>
                   <td>{{ entry.timestamp | date:'HH:mm:ss' }}</td>
-                  <td>
-                    <span class="scenario-pill" [ngClass]="'pill-' + entry.scenario.toLowerCase()">
-                      {{ entry.scenario }}
-                    </span>
-                  </td>
-                  <td><code>{{ entry.request.eventId | slice:0:8 }}...</code></td>
                   <td><strong>{{ entry.request.cardUid }}</strong></td>
+                  <td>{{ entry.request.lineId }} / {{ entry.request.sectionId }}</td>
                   <td>
                     @if (entry.response) {
                       <app-badge [value]="entry.response.decision"></app-badge>
@@ -313,25 +249,12 @@
                   </td>
                   <td>
                     @if (entry.response) {
-                      <code>{{ entry.response.reason }}</code>
+                      <code>{{ entry.response.signal.reason }}</code>
                     } @else if (entry.error) {
                       <span class="text-danger">{{ entry.error.message }}</span>
                     }
                   </td>
-                  <td>
-                    @if ($safeNavigationMigration(entry.response?.amountDebited) !== undefined) {
-                      {{ entry.response!.amountDebited | millimes }}
-                    } @else {
-                      —
-                    }
-                  </td>
-                  <td>
-                    @if (entry.response?.duplicate) {
-                      <strong class="text-warning">OUI</strong>
-                    } @else {
-                      <span class="text-dim">NON</span>
-                    }
-                  </td>
+                  <td>{{ entry.response?.upload?.result ?? (entry.response ? 'EN ATTENTE' : '—') }}</td>
                   <td>{{ entry.durationMs }} ms</td>
                 </tr>
               }

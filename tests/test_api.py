@@ -1620,5 +1620,39 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn(holder_id, b_pre["holderIds"])
         self.assertNotIn(name, json.dumps(b_pre))
 
+    def test_48_demo_terminal_checks_counter_sold_subscriptions_offline(self):
+        """48. Lot 7.3a (R8) : la borne de démonstration hébergée (Development, clés de simulation) lit la carte virtuelle
+        émise par le guichet de démonstration, applique la règle en 6 étapes, écrit le passage sur la carte et l'envoie par la
+        vraie route des lots ; jamais de solde ; route réservée à l'administrateur, UID dans le corps."""
+        url = "/api/simulator/terminal/passages"
+        sim = "/api/simulator/counter"
+        self.assertEqual(call(url, "POST", {"cardUid": "04A1B2C3D4E5F6", "lineId": "3", "sectionId": "S01"}, token=TERMINAL_TOKEN)[0], 403)
+        s_unknown, b_unknown = call(url, "POST", {"cardUid": "04" + uuid.uuid4().hex[:12].upper(), "lineId": "3", "sectionId": "S01"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_unknown, b_unknown.get("error")), (404, "card_not_in_simulator"), b_unknown)
+
+        s_issue, b_issue = call(f"{sim}/cards", "POST", {"profileCode": "CIVIL"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_issue, b_issue["outcome"]["succeeded"]), (200, True), b_issue)
+        uid = b_issue["cardUid"]
+        s_quote, quote = call(f"{sim}/quotes", "POST", {"cardUid": uid, "productCode": "RESEAU-30"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_quote, quote.get("isAllowed")), (200, True), quote)
+        s_sale, b_sale = call(f"{sim}/sales", "POST", {"cardUid": uid, "productCode": "RESEAU-30", "expectedAmountMillimes": quote["amountMillimes"],
+                                                       "expectedLastServiceDay": quote["lastServiceDay"]}, token=ADMIN_TOKEN)
+        self.assertEqual((s_sale, b_sale.get("succeeded")), (200, True), b_sale)
+        self.assertEqual(call(f"{sim}/sync", "POST", {}, token=ADMIN_TOKEN)[1].get("status"), "UpToDate")
+
+        s_ok, b_ok = call(url, "POST", {"cardUid": uid, "lineId": "3", "sectionId": "S01"}, token=ADMIN_TOKEN)
+        self.assertEqual(s_ok, 200, b_ok)
+        self.assertEqual((b_ok["terminalCode"], b_ok["decision"], b_ok["reason"]), ("TERMINAL-DEMO-01", "ACCEPTED", "SUBSCRIPTION_VALID"), b_ok)
+        self.assertEqual((b_ok["upload"]["result"], b_ok["upload"]["anomalies"], b_ok["unsent"]), ("RECORDED", [], 0), b_ok)
+        self.assertEqual(b_ok["contractSale"]["counterCode"], "COUNTER-DEMO-01")
+        self.assertNotIn("balanceMillimes", b_ok)
+        self.assertNotIn("amountDebited", b_ok)
+        self.assertEqual(call(f"/api/simulator/cards/{uid}/image", token=ADMIN_TOKEN)[1]["transactionCounter"], b_ok["cardTransactionCounter"])
+
+        s_again, b_again = call(url, "POST", {"cardUid": uid, "lineId": "3", "sectionId": "S01"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_again, b_again["decision"], b_again["reason"], b_again["cardTransactionCounter"]),
+                         (200, "REJECTED", "ALREADY_VALIDATED", None), b_again)
+        self.assertEqual(b_again["sequence"], b_ok["sequence"] + 1)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

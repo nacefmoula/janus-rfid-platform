@@ -163,6 +163,19 @@ public sealed class InMemoryEventJournal : IEventJournal
     private readonly List<EdgeJournalEntry> _entries = [];
     private long _lastSequence;
 
+    /// <summary>Crée un journal vide, dont la première séquence est 1.</summary>
+    public InMemoryEventJournal() { }
+
+    /// <summary>
+    /// Crée un journal vide qui reprend après la séquence <paramref name="lastSequence"/> (borne hébergée redémarrée : sa
+    /// suite reprend au dernier passage reçu par la plateforme, sans trou ni doublon de séquence).
+    /// </summary>
+    public InMemoryEventJournal(long lastSequence)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(lastSequence);
+        _lastSequence = lastSequence;
+    }
+
     /// <summary>Injection de panne : faux = toute écriture lève <see cref="JournalUnavailableException"/>.</summary>
     public bool IsAvailable { get; set; } = true;
 

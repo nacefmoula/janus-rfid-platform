@@ -227,8 +227,8 @@ public static class CounterSimulatorServiceCollectionExtensions
         return services;
     }
 
-    // Première adresse d'écoute de l'API (ASPNETCORE_URLS=http://+:8080 dans l'image), jointe sur la boucle locale.
-    private static Uri LoopbackAddress(IServiceProvider services)
+    /// <summary>Première adresse d'écoute de l'API (ASPNETCORE_URLS=http://+:8080 dans l'image), jointe sur la boucle locale.</summary>
+    internal static Uri LoopbackAddress(IServiceProvider services)
     {
         var addresses = services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses ?? [];
         var address = addresses.FirstOrDefault(a => a.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) ?? addresses.FirstOrDefault()

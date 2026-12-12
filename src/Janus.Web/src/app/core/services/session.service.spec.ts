@@ -66,9 +66,8 @@ describe('SessionService & HeaderComponent Session Management', () => {
     validationSession.addEntry({
       id: 'evt-1',
       timestamp: new Date(),
-      request: { eventId: 'evt-1', cardUid: '04A1B2C3D4E5F6', eventType: 'TRANSPORT_VALIDATION' },
-      durationMs: 12,
-      scenario: 'STANDARD'
+      request: { cardUid: '04A1B2C3D4E5F6', lineId: '3', sectionId: 'S01' },
+      durationMs: 12
     });
     expect(validationSession.count()).toBe(1);
 
@@ -160,9 +159,8 @@ describe('SessionService & HeaderComponent Session Management', () => {
     const sampleEntry = {
       id: 'evt-transition-1',
       timestamp: new Date(),
-      request: { eventId: 'evt-transition-1', cardUid: '04A1B2C3D4E5F6', eventType: 'TRANSPORT_VALIDATION' as const },
-      durationMs: 15,
-      scenario: 'STANDARD' as const
+      request: { cardUid: '04A1B2C3D4E5F6', lineId: '3', sectionId: 'S01' },
+      durationMs: 15
     };
 
     service.configureSession({

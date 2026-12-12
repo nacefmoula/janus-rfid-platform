@@ -501,3 +501,35 @@
 .text-danger { color: var(--color-danger); font-weight: 700; }
 .text-warning { color: var(--color-warning); font-weight: 700; }
 .text-dim { color: var(--color-text-dim); }
+
+/* Lot 7.3a : borne de démonstration hébergée par l'API */
+.admin-required,
+.simulator-unavailable {
+  margin: 0;
+}
+
+.boarding-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.6rem 1rem;
+  align-items: center;
+}
+
+.boarding-grid .field-hint {
+  grid-column: 1 / -1;
+}
+
+.passage-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.passage-facts dt {
+  color: var(--color-text-muted, #64748b);
+}
+
+.passage-facts dd {
+  margin: 0;
+}
