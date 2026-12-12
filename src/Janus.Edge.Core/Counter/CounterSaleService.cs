@@ -317,6 +317,77 @@ public sealed class CounterSaleService
             : CounterSaleOutcome.Refused(CounterRefusals.JournalUnavailable);
     }
 
+    // ------------------------------------------------------------------ passage de remplacement (lot 7.2b-2, H19)
+
+    /// <summary>
+    /// Émet la carte de remplacement d'après le plan de la plateforme (H19) : elle cite la carte perdue ou volée et reçoit
+    /// le profil de sa dernière attribution (fin recalculée le jour de l'émission). Un nouveau justificatif remplace celui du
+    /// plan s'il ne justifie plus le profil. Le porteur est celui de la carte perdue (G8).
+    /// </summary>
+    public CounterSaleOutcome IssueReplacementCard(CounterReplacementPlan plan, string newCardUid, CounterCatalog catalog, CounterProof? proof = null)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(catalog);
+        if (plan.ReplacementCardUid is not null || HasConfirmed(e => e.Line.Type == SaleTypes.CardIssue && e.Line.ReplacedCardUid == NormalizeUid(plan.CardUid)))
+            return CounterSaleOutcome.Refused(CounterRefusals.AlreadyReplaced);
+        if (plan.Profile is not { } profile)
+            return CounterSaleOutcome.Refused(CounterRefusals.NoReplacementProfile);
+        if (profile.CardLastServiceDay is not { } cardLastServiceDay)
+            return CounterSaleOutcome.Refused(CounterRefusals.InvalidCardLastServiceDay);
+        var planProof = profile is { ProofId: { } proofId, HolderId: { } holderId } ? new CounterProof(holderId, proofId, profile.ProofLastValidDay) : null;
+        return IssueCard(new CardIssueRequest
+        {
+            CardUid = newCardUid,
+            ProfileCode = profile.ProfileCode,
+            CardLastServiceDay = cardLastServiceDay,
+            Proof = proof ?? planProof,
+            HolderId = profile.HolderId,
+            ReplacedCardUid = plan.CardUid,
+        }, catalog);
+    }
+
+    /// <summary>
+    /// Termine le passage de remplacement avec la carte de remplacement présente (H19) : chaque abonnement du plan est
+    /// reconstitué, puis les frais de nouvelle carte sont encaissés, avec des numéros de vente consécutifs. Ce qui est déjà
+    /// fait (vente confirmée au journal, frais déjà encaissés) n'est pas refait : après une interruption, l'agent relance le
+    /// même passage. Les opérations s'arrêtent au premier refus, qui est la dernière issue rendue.
+    /// </summary>
+    public IReadOnlyList<CounterSaleOutcome> CompleteReplacement(CounterReplacementPlan plan, CounterCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(catalog);
+        if (_journal.PendingEntry() is { } pending)
+            return [CounterSaleOutcome.Refused(CounterRefusals.PendingSale, pending)];
+        var (card, readRefusal) = ReadPresentCard();
+        if (card is null)
+            return [CounterSaleOutcome.Refused(readRefusal!)];
+        card.Session.Abort();
+        var lost = NormalizeUid(plan.CardUid);
+        var present = card.Uid;
+        // La carte présente doit être la carte de remplacement de ce plan (émise ici ou connue de la plateforme).
+        if (present != plan.ReplacementCardUid
+            && !HasConfirmed(e => e.Line.Type == SaleTypes.CardIssue && e.Line.CardUid == present && e.Line.ReplacedCardUid == lost))
+            return [CounterSaleOutcome.Refused(CounterRefusals.WrongCard)];
+
+        var outcomes = new List<CounterSaleOutcome>();
+        foreach (var contract in plan.Contracts)
+        {
+            if (HasConfirmed(e => e.Line.Type == SaleTypes.Reconstitution && e.Line.CardUid == present
+                && e.Line.OriginalSaleCounterCode == contract.OriginalSale.EquipmentId && e.Line.OriginalSaleNumber == contract.OriginalSale.SaleNumber))
+                continue;
+            var outcome = Reconstitute(contract, catalog);
+            outcomes.Add(outcome);
+            if (!outcome.Succeeded)
+                return outcomes;
+        }
+        if (!plan.NewCardFeeCharged && !HasConfirmed(e => e.Line.Type == SaleTypes.NewCardFee && e.Line.ReplacedCardUid == lost))
+            outcomes.Add(ChargeNewCardFee(present, lost, catalog));
+        return outcomes;
+    }
+
+    private bool HasConfirmed(Func<CounterJournalEntry, bool> predicate) =>
+        _journal.Entries.Any(e => e.Status == CounterJournalStatus.Confirmed && predicate(e));
+
     // ------------------------------------------------------------------ vente en attente
 
     /// <summary>

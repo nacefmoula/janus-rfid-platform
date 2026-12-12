@@ -182,6 +182,32 @@ def sale_hash(counter_code, sale):
     return hashlib.sha256(sale_canonical(counter_code, sale).encode()).hexdigest().upper()
 
 
+# Lot 7.2b-2 : clé publique du guichet de démonstration, dérivée du libellé public (figée par SaleRulesTests.Ven42).
+DEMO_COUNTER_KEY_LABEL = "JANUS-SIMULATION-ONLY/DEMO-COUNTER-JOURNAL/v1"
+
+
+def p256_verify(public_key_b64, text, signature_hex):
+    """Vérifie une signature ECDSA P-256/SHA-256 (IEEE P1363, hexadécimal) avec une clé publique SPKI en Base64."""
+    der = base64.b64decode(public_key_b64)
+    if not der.startswith(_P256_SPKI_PREFIX + b"\x04") or len(der) != len(_P256_SPKI_PREFIX) + 65:
+        return False
+    point = (int.from_bytes(der[-64:-32], "big"), int.from_bytes(der[-32:], "big"))
+    raw = bytes.fromhex(signature_hex)
+    r, s = int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")
+    if not (0 < r < _P256_N and 0 < s < _P256_N):
+        return False
+    e = int.from_bytes(hashlib.sha256(text.encode()).digest(), "big")
+    w = pow(s, -1, _P256_N)
+    total = _p256_add(_p256_mul(e * w % _P256_N), _p256_mul(r * w % _P256_N, point))
+    return total is not None and total[0] % _P256_N == r
+
+
+def demo_counter_public_key():
+    private = int.from_bytes(hashlib.sha256(DEMO_COUNTER_KEY_LABEL.encode()).digest(), "big")
+    x, y = _p256_mul(private)
+    return base64.b64encode(_P256_SPKI_PREFIX + b"\x04" + x.to_bytes(32, "big") + y.to_bytes(32, "big")).decode()
+
+
 class ApiTests(unittest.TestCase):
     def setUp(self):
         # Garantit l'état nominal des cartes communes de démo avant chaque test via le rôle admin
@@ -1437,6 +1463,113 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(2, len(mine), mine)
         self.assertIn('"GET /api/cards/{uid}/holder HTTP/1.1" ', mine[0])
         self.assertIn('"GET /api/organizations/DEMO-TRANSIT/sales HTTP/1.1" ', mine[1])
+        self.assertNotIn(uid, logs)
+
+    def test_44_loss_declaration_and_replacement_plan(self):
+        """44. Lot 7.2b-2 : l'administrateur déclare une carte perdue ou volée (opposition, audit, porte-monnaie intact) ;
+        la déclaration est idempotente par requestId, irréversible, et ouvre le plan de reconstitution."""
+        uid = fresh_active_card("04D7", balance_millimes=4200)
+        request_id = str(uuid.uuid4())
+        url = f"/api/cards/{uid}/loss-declarations"
+        self.assertEqual(call(url, "POST", {"reason": "LOST", "requestId": request_id}, token=TERMINAL_TOKEN)[0], 403)
+        s_decl, b_decl = call(url, "POST", {"reason": "LOST", "requestId": request_id}, token=ADMIN_TOKEN)
+        self.assertEqual((s_decl, b_decl.get("reason"), b_decl.get("duplicate")), (201, "LOST", False), b_decl)
+        self.assertEqual(b_decl["plan"]["contracts"], [])
+        s_rep, b_rep = call(url, "POST", {"reason": "LOST", "requestId": request_id}, token=ADMIN_TOKEN)
+        self.assertEqual((s_rep, b_rep.get("duplicate")), (200, True), b_rep)
+        s_conf, b_conf = call(url, "POST", {"reason": "STOLEN", "requestId": request_id}, token=ADMIN_TOKEN)
+        self.assertEqual((s_conf, b_conf.get("error")), (409, "idempotency_conflict"))
+        s_again, b_again = call(url, "POST", {"reason": "STOLEN", "requestId": str(uuid.uuid4())}, token=ADMIN_TOKEN)
+        self.assertEqual((s_again, b_again.get("error")), (409, "card_already_declared"))
+
+        s_card, b_card = get_card(uid)
+        self.assertEqual((s_card, b_card["status"], b_card["balanceMillimes"]), (200, "Revoked", 4200), b_card)
+        s_led, b_led = call(f"/api/cards/{uid}/ledger", token=ADMIN_TOKEN)
+        self.assertEqual((s_led, b_led["isBalanced"]), (200, True), b_led)
+        s_aud, b_aud = get_audit(uid)
+        self.assertIn("CARD_LOSS_DECLARED", [a["action"] for a in b_aud["items"]], b_aud)
+        s_act, b_act = call(f"/api/cards/{uid}", "PUT", {"status": "Active", "reason": "Retrouvée"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_act, b_act.get("error")), (409, "card_declared_lost"))
+        s_plan, b_plan = call(f"/api/cards/{uid}/replacement-plan", token=ADMIN_TOKEN)
+        self.assertEqual((s_plan, b_plan.get("reason"), b_plan.get("replacementCardUid")), (200, "LOST", None), b_plan)
+        self.assertEqual(call(f"/api/cards/{uid}/replacement-plan", token=TERMINAL_TOKEN)[0], 403)
+
+    def test_45_demo_counter_journey_signed_by_the_demo_key(self):
+        """45. Lot 7.2b-2 : le guichet de démonstration hébergé (Development, clés de simulation) vend par la vraie route ;
+        chaque ligne de son journal se vérifie ici, en Python, avec la clé de démonstration dérivée de son libellé public ;
+        après déclaration de perte, le passage de remplacement émet, reconstitue et facture avec des numéros consécutifs."""
+        sim = "/api/simulator/counter"
+        self.assertEqual(call(f"{sim}/journal", token=TERMINAL_TOKEN)[0], 403)
+        s_issue, b_issue = call(f"{sim}/cards", "POST", {"profileCode": "CIVIL"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_issue, b_issue["outcome"]["succeeded"]), (200, True), b_issue)
+        uid = b_issue["cardUid"]
+        s_quote, quote = call(f"{sim}/quotes", "POST", {"cardUid": uid, "productCode": "RESEAU-30"}, token=ADMIN_TOKEN)
+        self.assertEqual((s_quote, quote.get("isAllowed")), (200, True), quote)
+        s_sale, b_sale = call(f"{sim}/sales", "POST", {"cardUid": uid, "productCode": "RESEAU-30", "expectedAmountMillimes": quote["amountMillimes"],
+                                                       "expectedLastServiceDay": quote["lastServiceDay"]}, token=ADMIN_TOKEN)
+        self.assertEqual((s_sale, b_sale.get("succeeded")), (200, True), b_sale)
+        s_img, b_img = call(f"/api/simulator/cards/{uid}/image", token=ADMIN_TOKEN)
+        self.assertEqual((s_img, [c["productCode"] for c in b_img["contracts"]]), (200, ["RESEAU-30"]), b_img)
+        s_sync, b_sync = call(f"{sim}/sync", "POST", {}, token=ADMIN_TOKEN)
+        self.assertEqual((s_sync, b_sync.get("status")), (200, "UpToDate"), b_sync)
+
+        s_dec, b_dec = call(f"/api/cards/{uid}/loss-declarations", "POST", {"reason": "STOLEN", "requestId": str(uuid.uuid4())}, token=ADMIN_TOKEN)
+        self.assertEqual(s_dec, 201, b_dec)
+        s_rep, b_rep = call(f"{sim}/replacements", "POST", {"lostCardUid": uid}, token=ADMIN_TOKEN)
+        self.assertEqual(s_rep, 200, b_rep)
+        self.assertTrue(all(o["succeeded"] for o in b_rep["outcomes"]), b_rep)
+        self.assertEqual([o["sale"]["type"] for o in b_rep["outcomes"]], ["CARD_ISSUE", "RECONSTITUTION", "NEW_CARD_FEE"])
+        numbers = [o["sale"]["saleNumber"] for o in b_rep["outcomes"]]
+        self.assertEqual(numbers, list(range(numbers[0], numbers[0] + 3)))
+        self.assertEqual(call(f"{sim}/sync", "POST", {}, token=ADMIN_TOKEN)[1].get("status"), "UpToDate")
+
+        s_j, journal = call(f"{sim}/journal", token=ADMIN_TOKEN)
+        self.assertEqual(s_j, 200, journal)
+        self.assertEqual(journal["journalPublicKey"], demo_counter_public_key())
+        self.assertTrue(journal["entries"])
+        previous = journal["origin"]["lineHash"]
+        for entry in journal["entries"]:
+            self.assertTrue(p256_verify(demo_counter_public_key(), entry["canonical"], entry["signature"]), entry)
+            self.assertEqual(hashlib.sha256(entry["canonical"].encode()).hexdigest().upper(), entry["lineHash"])
+            self.assertEqual(entry["canonical"].split("|")[3], previous)
+            previous = entry["lineHash"]
+        tampered = journal["entries"][-1]["canonical"].replace("|5000|", "|1|")
+        self.assertFalse(p256_verify(demo_counter_public_key(), tampered, journal["entries"][-1]["signature"]))
+
+        s_sales, b_sales = call(f"/api/organizations/DEMO-TRANSIT/sales?cardUid={uid}", token=ADMIN_TOKEN)
+        self.assertEqual(s_sales, 200, b_sales)
+        self.assertEqual(sorted({s["result"] for s in b_sales["items"]}), ["RECORDED"], b_sales)
+
+    def test_46_nginx_access_log_masks_the_uid_on_the_loss_and_simulator_routes(self):
+        """46. Risque 14 étendu au lot 7.2b-2 : déclaration, plan et image de carte simulée passent par nginx sans UID dans
+        le journal d'accès (le guichet de démonstration n'a aucun UID dans ses autres routes)."""
+        web_base = os.environ.get("JANUS_WEB_URL", "http://localhost:4280")
+        uid = "04" + uuid.uuid4().hex[:12].upper()
+        agent = f"janus-test-46/{uuid.uuid4().hex}"
+        requests = [("POST", f"/api/cards/{uid}/loss-declarations", {"reason": "LOST", "requestId": str(uuid.uuid4())}),
+                    ("GET", f"/api/cards/{uid}/replacement-plan", None),
+                    ("GET", f"/api/simulator/cards/{uid}/image", None)]
+        for method, path, body in requests:
+            data = json.dumps(body).encode() if body is not None else None
+            req = urllib.request.Request(web_base + path, data=data, method=method, headers={
+                "Authorization": f"Bearer {ADMIN_TOKEN}", "Content-Type": "application/json", "User-Agent": agent})
+            try:
+                urllib.request.urlopen(req, timeout=10).close()
+            except urllib.error.HTTPError as e:
+                e.close()
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        logs, mine = "", []
+        for _ in range(20):
+            logs = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "--since", "5m", "web"], cwd=root,
+                                  capture_output=True, text=True, timeout=30).stdout
+            mine = [line for line in logs.splitlines() if agent in line]
+            if len(mine) == 3:
+                break
+            time.sleep(0.25)
+        self.assertEqual(3, len(mine), mine)
+        self.assertIn('"POST /api/cards/{uid}/loss-declarations HTTP/1.1" ', mine[0])
+        self.assertIn('"GET /api/cards/{uid}/replacement-plan HTTP/1.1" ', mine[1])
+        self.assertIn('"GET /api/simulator/cards/{uid}/image HTTP/1.1" ', mine[2])
         self.assertNotIn(uid, logs)
 
 if __name__ == "__main__":

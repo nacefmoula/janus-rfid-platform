@@ -11,7 +11,8 @@ namespace Janus.Edge.Counter;
 public sealed record CounterSaleResult(long SaleNumber, string Result, IReadOnlyList<string> Anomalies, string? Reason);
 
 /// <summary>
-/// Plateforme vue par le guichet (G14) : le catalogue en vigueur et la réception des lots de ventes, rien d'autre.
+/// Plateforme vue par le guichet (G14, étendu par H11) : le catalogue en vigueur, la réception des lots de ventes et le
+/// plan de reconstitution d'une carte déclarée perdue ou volée, rien d'autre.
 /// </summary>
 public interface ICounterPlatform
 {
@@ -22,6 +23,13 @@ public interface ICounterPlatform
     /// <summary>Envoie un lot de ventes confirmées, dans l'ordre du journal.</summary>
     /// <exception cref="CounterPlatformUnavailableException">Réseau ou plateforme indisponible : rien n'est acquis.</exception>
     Task<IReadOnlyList<CounterSaleResult>> SendSalesAsync(Guid batchId, IReadOnlyList<CounterJournalEntry> sales, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Plan de reconstitution d'une carte déclarée perdue ou volée de l'organisation (lot 7.2b-2, H11) ; null si aucune
+    /// carte de l'organisation n'est déclarée sous cet UID.
+    /// </summary>
+    /// <exception cref="CounterPlatformUnavailableException">Réseau ou plateforme indisponible : le remplacement attend le réseau.</exception>
+    Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken);
 }
 
 /// <summary>Réseau ou plateforme indisponible : le guichet continue de vendre et renverra plus tard.</summary>

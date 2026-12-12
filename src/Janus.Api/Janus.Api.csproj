@@ -3,6 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Janus.Domain\Janus.Domain.csproj" />
     <ProjectReference Include="..\Janus.CardSecurity\Janus.CardSecurity.csproj" />
+    <!-- Lot 7.2b-2 (H1, H16) : guichet simulé hébergé, monté en Development avec CardSecurity:Mode=Simulation seulement. -->
+    <ProjectReference Include="..\Janus.Edge.Core\Janus.Edge.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Lot 7.1a : lignes de démonstration SORETRAK (Development uniquement ; arrêts réels, sections et tarifs fictifs). -->

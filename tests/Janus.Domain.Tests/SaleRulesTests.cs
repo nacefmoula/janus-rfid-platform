@@ -390,9 +390,9 @@ public class SaleRulesTests
     [Fact]
     public void Ven26_ANewCardFee_IsOnlyForAReplacementAfterLossOrTheft()
     {
-        var lost = Facts() with { CardKnown = false, LinkedHolderId = null, ReplacedCardKnown = true, ReplacedCardOpposed = true };
+        var lost = Facts() with { CardKnown = false, LinkedHolderId = null, ReplacedCardKnown = true, ReplacedCardDeclared = true };
         Assert.Empty(Findings(Fee(), lost));
-        Assert.Equal([SaleAnomalyTypes.FeeWithoutLoss], Findings(Fee(), lost with { ReplacedCardOpposed = false }));
+        Assert.Equal([SaleAnomalyTypes.FeeWithoutLoss], Findings(Fee(), lost with { ReplacedCardDeclared = false }));
         Assert.Equal([SaleAnomalyTypes.FeeWithoutLoss], Findings(Fee(), lost with { ReplacedCardKnown = false }));
         Assert.Equal([SaleAnomalyTypes.PriceMismatch], Findings(Fee() with { AmountMillimes = 4_000 }, lost));
         Assert.Equal([SaleAnomalyTypes.NotInGrid], Findings(Fee(), lost with { Grid = null }));
@@ -401,7 +401,7 @@ public class SaleRulesTests
     [Fact]
     public void Ven27_AReconstitution_KeepsTheOriginalProductAndLastDay_AtZero()
     {
-        var facts = Facts() with { Original = new SaleOriginalFact("RESEAU-30", D(2027, 3, 30)) };
+        var facts = Facts() with { Original = new SaleOriginalFact("RESEAU-30", D(2027, 3, 30), "04A1B2C3D4E5F6", false), CardReplacesUid = "04A1B2C3D4E5F6" };
         Assert.Empty(Findings(Reconstitution(), facts));
         Assert.Equal([SaleAnomalyTypes.TermMismatch], Findings(Reconstitution() with { LastServiceDay = D(2027, 4, 29) }, facts));
         Assert.Equal([SaleAnomalyTypes.PriceMismatch], Findings(Reconstitution() with { AmountMillimes = 60_000 }, facts));
@@ -477,7 +477,7 @@ public class SaleRulesTests
     public void Ven34_AReplacementCard_IsLinkedToTheHolderOfTheReplacedCard()
     {
         var replacement = Issue() with { HolderId = null, ProofId = null, ReplacedCardUid = "04FFFFFFFFFFFF", ProfileCode = "CIVIL", ProfileLastServiceDay = null };
-        var facts = Facts(Civil) with { CardKnown = false, LinkedHolderId = null, ReplacedCardKnown = true, ReplacedCardOpposed = true, ReplacedCardHolderId = 17 };
+        var facts = Facts(Civil) with { CardKnown = false, LinkedHolderId = null, ReplacedCardKnown = true, ReplacedCardDeclared = true, ReplacedCardHolderId = 17 };
         Assert.Equal(17, SaleInspector.Inspect(replacement, facts).HolderToLink);
         var other = SaleInspector.Inspect(replacement with { HolderId = 18 }, facts);
         Assert.Null(other.HolderToLink);
@@ -487,7 +487,7 @@ public class SaleRulesTests
     [Fact]
     public void Ven35_ANewCardFee_LinksNoHolder()
     {
-        var facts = Facts() with { CardKnown = true, LinkedHolderId = null, ReplacedCardKnown = true, ReplacedCardOpposed = true, ReplacedCardHolderId = 17 };
+        var facts = Facts() with { CardKnown = true, LinkedHolderId = null, ReplacedCardKnown = true, ReplacedCardDeclared = true, ReplacedCardHolderId = 17 };
         Assert.Null(SaleInspector.Inspect(Fee() with { HolderId = 17 }, facts).HolderToLink);
     }
 
@@ -519,12 +519,55 @@ public class SaleRulesTests
         Assert.Null(plan.WaitingForCounter);
     }
 
+    // ---------------------------------------------------------------- perte et vol (lot 7.2b-2, H12)
+
+    [Fact]
+    public void Ven40_AReplacementIssue_NeedsADeclaredLostCard()
+    {
+        var replacement = Issue() with { ReplacedCardUid = "04FFFFFFFFFFFF" };
+        var facts = Facts() with { CardKnown = false, LinkedHolderId = null, ReplacedCardKnown = true, ReplacedCardDeclared = true, ReplacedCardHolderId = 17,
+            Proof = new SaleProofFact(17, true, D(2027, 6, 30)) };
+        Assert.Empty(Findings(replacement, facts));
+        Assert.Equal([SaleAnomalyTypes.ReplacementWithoutLoss], Findings(replacement, facts with { ReplacedCardDeclared = false }));
+        Assert.Equal([SaleAnomalyTypes.ReplacementWithoutLoss], Findings(replacement, facts with { ReplacedCardKnown = false, ReplacedCardHolderId = null }));
+        Assert.Empty(Findings(Issue(), facts with { ReplacedCardKnown = false, ReplacedCardDeclared = false }));
+    }
+
+    [Fact]
+    public void Ven41_AnOriginalSale_IsRebuiltOnce_AndOnlyOnTheCardThatReplacesItsCard()
+    {
+        var facts = Facts() with { Original = new SaleOriginalFact("RESEAU-30", D(2027, 3, 30), "04A1B2C3D4E5F6", false), CardReplacesUid = "04A1B2C3D4E5F6" };
+        Assert.Empty(Findings(Reconstitution(), facts));
+        Assert.Equal([SaleAnomalyTypes.AlreadyReconstituted],
+            Findings(Reconstitution(), facts with { Original = facts.Original! with { AlreadyReconstituted = true } }));
+        Assert.Equal([SaleAnomalyTypes.OriginalNotReplaced], Findings(Reconstitution(), facts with { CardReplacesUid = "04000000000000" }));
+        Assert.Equal([SaleAnomalyTypes.OriginalNotReplaced], Findings(Reconstitution(), facts with { CardReplacesUid = null }));
+    }
+
+    [Fact]
+    public void Ven42_TheDemoCounterKey_DerivesFromAPublicLabel_AndIsFrozen()
+    {
+        using var key = SaleJournalKeys.CreateDemoCounterKey();
+        Assert.Equal("JANUS-SIMULATION-ONLY/DEMO-COUNTER-JOURNAL/v1", SaleJournalKeys.DemoCounterKeyLabel);
+        Assert.Equal(
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6pbTD9alb6dPJo63b95CqNRAB9V4XhwzFHK3+u17e0Q4YjpOowkU7wVdKi3+dJv+ZY9YsxcZzDu7Eaq3N0gDjQ==",
+            SaleJournalKeys.DemoCounterPublicKey);
+        Assert.Equal(SaleJournalKeys.DemoCounterPublicKey, SaleJournalKeys.Export(key));
+        Assert.True(SaleJournalKeys.IsDemoCounterKey(SaleJournalKeys.DemoCounterPublicKey));
+        using var other = TestKey();
+        Assert.False(SaleJournalKeys.IsDemoCounterKey(SaleJournalKeys.Export(other)));
+        Assert.False(SaleJournalKeys.IsDemoCounterKey(null));
+        var canonical = SaleJournalFormat.Canonical(Subscription());
+        Assert.True(SaleJournalFormat.VerifySignature(SaleJournalKeys.DemoCounterPublicKey, canonical, SaleJournalFormat.Sign(key, canonical)));
+    }
+
     [Fact]
     public void Ven38_ContractualValues_AreFrozen()
     {
         Assert.Equal(["SUBSCRIPTION", "CARD_ISSUE", "PROFILE_RENEWAL", "RECONSTITUTION", "NEW_CARD_FEE"], SaleTypes.All);
         Assert.Equal(["RECORDED", "DUPLICATE", "CONFLICT", "ANOMALY", "INVALID"], SaleResults.All);
-        Assert.Equal(19, SaleAnomalyTypes.All.Count);
+        Assert.Equal(22, SaleAnomalyTypes.All.Count);
+        Assert.Equal(["SALE_REPLACEMENT_WITHOUT_LOSS", "SALE_ALREADY_RECONSTITUTED", "SALE_ORIGINAL_NOT_REPLACED"], SaleAnomalyTypes.All.TakeLast(3));
         Assert.Equal(SaleAnomalyTypes.All.Count, SaleAnomalyTypes.All.Distinct().Count());
         Assert.All(SaleAnomalyTypes.All, t => Assert.StartsWith("SALE_", t, StringComparison.Ordinal));
         Assert.Equal("CONTRACT_WITHOUT_SALE", EdgeAnomalyTypes.ContractWithoutSale);

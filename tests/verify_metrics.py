@@ -147,6 +147,8 @@ EDGE_LABEL_SETS = {
         "CONTRACT_WITHOUT_SALE"}},
     "janus_sales_total": {"type": SALE_TYPES, "outcome": {"RECORDED", "DUPLICATE", "CONFLICT", "ANOMALY", "INVALID"}},
     "janus_sale_amount_millimes_total": {"type": SALE_TYPES - {"UNKNOWN"}},
+    # Lot 7.2b-2 (H15) : déclarations de perte ou de vol, par motif seulement (jamais d'UID de carte).
+    "janus_card_oppositions_total": {"reason": {"LOST", "STOLEN"}},
 }
 
 
@@ -382,7 +384,19 @@ def run_self_tests():
             pass
     print("  [PASS] Scénario 9 : Séries des ventes testées (labels bornés, label non borné, valeur inconnue).")
 
-    print("\n✅ TOUS LES AUTO-TESTS UNITAIRES (9/9) SONT VALIDÉS AVEC SUCCÈS.")
+    # Scénario 10 : oppositions (lot 7.2b-2, H15) : motif borné ; un UID de carte ou un motif inconnu échoue
+    ok_opp = {"status": "success", "data": {"result": [{"metric": {"__name__": "janus_card_oppositions_total", "reason": "STOLEN"}, "value": [1700000000, "1"]}]}}
+    assert validate_edge_payload("janus_card_oppositions_total", ok_opp) == 1
+    for bad_labels in ({"reason": "LOST", "card_uid": "04A1B2C3D4E5F6"}, {"reason": "BROKEN"}, {}):
+        bad_opp = {"status": "success", "data": {"result": [{"metric": bad_labels, "value": [1700000000, "1"]}]}}
+        try:
+            validate_edge_payload("janus_card_oppositions_total", bad_opp)
+            assert False, f"Série des oppositions {bad_labels} aurait dû échouer !"
+        except ValueError:
+            pass
+    print("  [PASS] Scénario 10 : Séries des oppositions testées (motif borné, UID de carte, motif inconnu).")
+
+    print("\n✅ TOUS LES AUTO-TESTS UNITAIRES (10/10) SONT VALIDÉS AVEC SUCCÈS.")
 
 
 if __name__ == "__main__":

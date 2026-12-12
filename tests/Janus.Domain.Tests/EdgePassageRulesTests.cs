@@ -55,11 +55,34 @@ public class EdgePassageRulesTests
 
     private static EdgeInspectionContext Context(
         EdgeMacStatus mac = EdgeMacStatus.Valid, bool cardKnown = true, long? previousSequence = 11,
-        DateTimeOffset? receivedAt = null, long? clockOffsetMs = null) =>
-        new(receivedAt ?? T0.AddMinutes(5), clockOffsetMs, mac, cardKnown, previousSequence);
+        DateTimeOffset? receivedAt = null, long? clockOffsetMs = null, DateTimeOffset? declaredAt = null) =>
+        new(receivedAt ?? T0.AddMinutes(5), clockOffsetMs, mac, cardKnown, previousSequence, declaredAt);
 
     private static IReadOnlyList<string> Anomalies(EdgePassageReport report, EdgeInspectionContext context) =>
         EdgePassageRules.Inspect(report, context, EdgeSyncSettings.Default).Anomalies;
+
+    // --- Opposition à l'heure du passage (lot 7.2b-2, H13) ---
+
+    [Fact]
+    public void OpposedAtEventTime_IsRaised_ForAnAcceptedPassage_AtOrAfterTheDeclaration_ComparedWithThePassageTime()
+    {
+        Assert.Contains(EdgeAnomalyTypes.OpposedAtEventTime, Anomalies(Accepted(), Context(declaredAt: T0)));            // égalité comprise
+        Assert.Contains(EdgeAnomalyTypes.OpposedAtEventTime, Anomalies(Accepted(), Context(declaredAt: T0.AddSeconds(-1))));
+        // Déclarée après le passage mais avant la réception : le passage était légitime.
+        Assert.DoesNotContain(EdgeAnomalyTypes.OpposedAtEventTime, Anomalies(Accepted(), Context(declaredAt: T0.AddSeconds(1))));
+        Assert.DoesNotContain(EdgeAnomalyTypes.OpposedAtEventTime, Anomalies(Accepted(), Context()));
+        // Un refus ne fait courir aucun risque.
+        Assert.DoesNotContain(EdgeAnomalyTypes.OpposedAtEventTime, Anomalies(Refused(), Context(declaredAt: T0.AddHours(-1))));
+    }
+
+    [Fact]
+    public void OpposedAtEventTime_UsesTheCorrectedPassageTime_WhenTheVehicleClockIsSkewed()
+    {
+        // Horloge du véhicule en avance de 10 min : le passage a eu lieu à T0 − 10 min, avant la déclaration à T0 − 5 min.
+        var skewed = Context(declaredAt: T0.AddMinutes(-5), clockOffsetMs: 600_000);
+        Assert.DoesNotContain(EdgeAnomalyTypes.OpposedAtEventTime, Anomalies(Accepted(), skewed));
+        Assert.Contains(EdgeAnomalyTypes.OpposedAtEventTime, Anomalies(Accepted(), Context(declaredAt: T0.AddMinutes(-15), clockOffsetMs: 600_000)));
+    }
 
     // --- Forme ---
 

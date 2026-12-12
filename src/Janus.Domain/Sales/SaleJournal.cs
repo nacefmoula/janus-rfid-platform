@@ -269,6 +269,33 @@ public static class SaleJournalKeys
         return key is null ? null : Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
     }
 
+    /// <summary>Libellé public d'où dérive la clé du guichet de démonstration (lot 7.2b-2, H16).</summary>
+    public const string DemoCounterKeyLabel = "JANUS-SIMULATION-ONLY/DEMO-COUNTER-JOURNAL/v1";
+
+    /// <summary>
+    /// Clé privée du journal du guichet de démonstration <c>COUNTER-DEMO-01</c> (lot 7.2b-2, H16), dérivée publiquement du
+    /// libellé <see cref="DemoCounterKeyLabel"/> comme les clés de <c>SimulationKeySet.Test</c> : <b>aucune valeur secrète</b>.
+    /// N'importe qui peut signer une vente avec elle : la plateforme refuse sa clé publique hors Development.
+    /// </summary>
+    public static ECDsa CreateDemoCounterKey()
+    {
+        // Scalaire privé = SHA-256 du libellé (inférieur à l'ordre de P-256 pour ce libellé, vérifié par test).
+        var d = SHA256.HashData(Encoding.UTF8.GetBytes(DemoCounterKeyLabel));
+        return ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = d });
+    }
+
+    /// <summary>Clé publique du guichet de démonstration, au format enregistré.</summary>
+    public static string DemoCounterPublicKey { get; } = ExportDemoPublicKey();
+
+    /// <summary>Vrai si la clé publique (forme canonique) est celle, publique, du guichet de démonstration.</summary>
+    public static bool IsDemoCounterKey(string? publicKey) => string.Equals(Normalize(publicKey), DemoCounterPublicKey, StringComparison.Ordinal);
+
+    private static string ExportDemoPublicKey()
+    {
+        using var key = CreateDemoCounterKey();
+        return Export(key);
+    }
+
     /// <summary>Clé publique P-256 au format enregistré.</summary>
     public static string Export(ECDsa key)
     {

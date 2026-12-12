@@ -508,6 +508,88 @@ public sealed class CounterTests : IDisposable
         Assert.Single(platform.Batches);
         Assert.Equal(CounterUploadStatus.NotSent, _rig.Journal.Entries[^1].Upload);
     }
+
+    // ------------------------------------------------------------------ passage de remplacement (lot 7.2b-2, H19)
+
+    private const string NewUid = "04FFEEDDCCBBAA";
+
+    /// <summary>Plan de la plateforme pour la carte perdue : profil SCOLAIRE du porteur 17 et le contrat de la vente 2.</summary>
+    private static CounterReplacementPlan PlanFor(VirtualDesfireCard lost, SaleJournalLine original, bool feeCharged = false, string? replacement = null) => new(
+        lost.Uid,
+        new CounterReplacementProfile("SCOLAIRE", new DateOnly(2031, 12, 31), 17, 5, new DateOnly(2027, 6, 30)),
+        [new ReconstitutionRequest(new SaleReference(CounterTestRig.Code, original.SaleNumber), original.ProductCode!, original.ContractIndex!.Value,
+            original.FirstServiceDay!.Value, original.LastServiceDay!.Value)],
+        5_000, feeCharged, replacement, UnreceivedContracts: 0);
+
+    [Fact]
+    public void Ctr24_TheReplacementPassage_IssuesFromThePlan_ThenReconstitutesAndCharges_WithConsecutiveNumbers()
+    {
+        var lost = _rig.Issue(profile: "SCOLAIRE", proof: new CounterProof(17, 5, null));
+        var original = _rig.Sell(lost).Entry!.Line;
+        _rig.Clock.Now = CounterTestRig.T0.AddDays(10);
+        var plan = PlanFor(lost, original);
+
+        var issue = _rig.Counter.IssueReplacementCard(plan, NewUid, CounterTestRig.Catalog());
+        Assert.True(issue.Succeeded, issue.Refusal);
+        var issued = issue.Entry!.Line;
+        Assert.Equal((lost.Uid, "SCOLAIRE", 17L, 5L), (issued.ReplacedCardUid!, issued.ProfileCode!, issued.HolderId!.Value, issued.ProofId!.Value));
+        Assert.Equal(new DateOnly(2027, 6, 30), issued.ProfileLastServiceDay);
+
+        _rig.Reader.Present(_rig.Personalizer.Issued[NewUid]);
+        var outcomes = _rig.Counter.CompleteReplacement(plan, CounterTestRig.Catalog());
+
+        Assert.All(outcomes, o => Assert.True(o.Succeeded, o.Refusal));
+        Assert.Equal([SaleTypes.Reconstitution, SaleTypes.NewCardFee], outcomes.Select(o => o.Entry!.Line.Type));
+        Assert.Equal([3L, 4L, 5L], new[] { issue, outcomes[0], outcomes[1] }.Select(o => o.Entry!.Line.SaleNumber));
+        Assert.Equal(Today.AddDays(10), outcomes[0].Entry!.Line.FirstServiceDay);
+        Assert.Equal(original.LastServiceDay, outcomes[0].Entry!.Line.LastServiceDay);
+        Assert.Equal(5_000, outcomes[1].Entry!.Line.AmountMillimes);
+
+        // Relancé après coup, le passage ne refait rien : tout est déjà au journal.
+        Assert.Empty(_rig.Counter.CompleteReplacement(plan, CounterTestRig.Catalog()));
+        Assert.Equal(CounterRefusals.AlreadyReplaced, _rig.Counter.IssueReplacementCard(plan, "04AABBCCDDEE01", CounterTestRig.Catalog()).Refusal);
+    }
+
+    [Fact]
+    public void Ctr25_AnInterruptedReplacement_ResumesWhereItStopped_AndAFeeAlreadyCharged_IsNotChargedAgain()
+    {
+        var lost = _rig.Issue(profile: "SCOLAIRE", proof: new CounterProof(17, 5, null));
+        var original = _rig.Sell(lost).Entry!.Line;
+        _rig.Clock.Now = CounterTestRig.T0.AddDays(2);
+        var plan = PlanFor(lost, original, feeCharged: true);
+        Assert.True(_rig.Counter.IssueReplacementCard(plan, NewUid, CounterTestRig.Catalog()).Succeeded);
+        var card = _rig.Personalizer.Issued[NewUid];
+        _rig.Reader.Present(card);
+
+        card.TearOnNextCommit = true;
+        var torn = _rig.Counter.CompleteReplacement(plan, CounterTestRig.Catalog());
+        Assert.Equal(CounterRefusals.CardWriteInterrupted, Assert.Single(torn).Refusal);
+        Assert.Equal(CounterRefusals.PendingSale, Assert.Single(_rig.Counter.CompleteReplacement(plan, CounterTestRig.Catalog())).Refusal);
+        Assert.True(_rig.Counter.ResolvePending().Succeeded); // même ligne rejouée
+
+        Assert.Empty(_rig.Counter.CompleteReplacement(plan, CounterTestRig.Catalog()));
+        Assert.DoesNotContain(_rig.Journal.Entries, e => e.Line.Type == SaleTypes.NewCardFee);
+        Assert.Single(card.Contracts);
+    }
+
+    [Fact]
+    public void Ctr26_TheReplacementPassage_RefusesAPlanWithoutProfile_AnotherCard_AndALostCardAlreadyReplaced()
+    {
+        var lost = _rig.Issue(profile: "SCOLAIRE", proof: new CounterProof(17, 5, null));
+        var original = _rig.Sell(lost).Entry!.Line;
+        var plan = PlanFor(lost, original);
+
+        Assert.Equal(CounterRefusals.NoReplacementProfile, _rig.Counter.IssueReplacementCard(plan with { Profile = null }, NewUid, CounterTestRig.Catalog()).Refusal);
+        Assert.Equal(CounterRefusals.AlreadyReplaced, _rig.Counter.IssueReplacementCard(plan with { ReplacementCardUid = "04AABBCCDDEE01" }, NewUid, CounterTestRig.Catalog()).Refusal);
+        // Sans justificatif encore valable dans le plan, un profil scolaire attend un nouveau justificatif.
+        Assert.Equal(CounterRefusals.ProofRequired, _rig.Counter.IssueReplacementCard(
+            plan with { Profile = plan.Profile! with { ProofId = null } }, NewUid, CounterTestRig.Catalog()).Refusal);
+
+        // La carte présente n'est pas la carte de remplacement de ce plan.
+        _rig.Reader.Present(lost);
+        Assert.Equal(CounterRefusals.WrongCard, Assert.Single(_rig.Counter.CompleteReplacement(plan, CounterTestRig.Catalog())).Refusal);
+        Assert.Equal(2, _rig.Journal.Entries.Count);
+    }
 }
 
 /// <summary>Un guichet simulé complet : lecteur, SAM du guichet, journal en mémoire, encodeur, horloge réglable.</summary>
@@ -620,4 +702,9 @@ internal sealed class FakeCounterPlatform : ICounterPlatform
         _batches.Add([.. sales]);
         return Task.FromResult<IReadOnlyList<CounterSaleResult>>([.. sales.Select(e => new CounterSaleResult(e.Line.SaleNumber, ResultFor(e), [], null))]);
     }
+
+    public Dictionary<string, CounterReplacementPlan> Plans { get; } = [];
+
+    public Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken) =>
+        Offline ? throw new CounterPlatformUnavailableException() : Task.FromResult(Plans.GetValueOrDefault(cardUid));
 }

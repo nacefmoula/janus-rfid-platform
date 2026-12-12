@@ -10,13 +10,15 @@ using Janus.Edge.Hardware;
 namespace Janus.Edge.Counter;
 
 /// <summary>
-/// Plateforme jointe par HTTP avec le jeton du guichet : <c>GET /api/counters/me/catalog</c> et
-/// <c>POST /api/counters/me/sale-batches</c>, les routes réelles (G15). Le code du guichet vient du jeton, jamais du corps.
+/// Plateforme jointe par HTTP avec le jeton du guichet : <c>GET /api/counters/me/catalog</c>,
+/// <c>POST /api/counters/me/sale-batches</c> et <c>POST /api/counters/me/replacement-plans</c>, les routes réelles (G15).
+/// Le code du guichet vient du jeton, jamais du corps ; un UID de carte n'est jamais placé dans une URL.
 /// </summary>
 public sealed class HttpCounterPlatform : ICounterPlatform
 {
     private const string CatalogPath = "/api/counters/me/catalog";
     private const string BatchPath = "/api/counters/me/sale-batches";
+    private const string ReplacementPlanPath = "/api/counters/me/replacement-plans";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient _http;
@@ -58,6 +60,30 @@ public sealed class HttpCounterPlatform : ICounterPlatform
         };
         var body = await SendAsync<BatchResponseBody>(request, cancellationToken).ConfigureAwait(false);
         return [.. body.Results.Select(r => new CounterSaleResult(r.SaleNumber, r.Result, r.Anomalies ?? [], r.Reason))];
+    }
+
+    /// <inheritdoc />
+    public async Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cardUid);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ReplacementPlanPath, UriKind.Relative))
+        {
+            Content = JsonContent.Create(new PlanRequestBody(cardUid), options: Json),
+        };
+        PlanBody body;
+        try
+        {
+            body = await SendAsync<PlanBody>(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (CounterPlatformException ex) when (ex.StatusCode == (int)HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+        var profile = body.Profile is { } p ? new CounterReplacementProfile(p.ProfileCode, p.CardLastServiceDay, p.HolderId, p.ProofId, p.ProofLastValidDay) : null;
+        return new CounterReplacementPlan(body.CardUid, profile,
+            [.. body.Contracts.Select(c => new ReconstitutionRequest(new SaleReference(c.OriginalSaleCounterCode, c.OriginalSaleNumber),
+                c.ProductCode, c.ContractIndex, c.OriginalFirstServiceDay, c.LastServiceDay))],
+            body.NewCardFeeMillimes, body.NewCardFeeCharged, body.ReplacementCardUid, body.UnreceivedContracts);
     }
 
     private async Task<T> SendAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -135,4 +161,15 @@ public sealed class HttpCounterPlatform : ICounterPlatform
     private sealed record GridBody(int Version, int NewCardFeeMillimes, IReadOnlyList<PriceBody> Prices);
 
     private sealed record PriceBody(string ProductCode, string ProfileCode, int PriceMillimes);
+
+    private sealed record PlanRequestBody(string CardUid);
+
+    private sealed record PlanBody(
+        string CardUid, PlanProfileBody? Profile, IReadOnlyList<PlanContractBody> Contracts, int? NewCardFeeMillimes, bool NewCardFeeCharged,
+        string? ReplacementCardUid, int UnreceivedContracts);
+
+    private sealed record PlanProfileBody(string ProfileCode, DateOnly? CardLastServiceDay, long? HolderId, long? ProofId, DateOnly? ProofLastValidDay);
+
+    private sealed record PlanContractBody(
+        string OriginalSaleCounterCode, long OriginalSaleNumber, string ProductCode, int ContractIndex, DateOnly OriginalFirstServiceDay, DateOnly LastServiceDay);
 }

@@ -105,6 +105,10 @@ public static class CounterRefusals
     public const string ContractEnded = "CONTRACT_ENDED";
     /// <summary>Dernière journée de la carte avant la journée de la vente.</summary>
     public const string InvalidCardLastServiceDay = "INVALID_CARD_LAST_SERVICE_DAY";
+    /// <summary>Plan de reconstitution sans profil reçu : l'agent choisit le profil et émet la carte sans le plan (lot 7.2b-2).</summary>
+    public const string NoReplacementProfile = "NO_REPLACEMENT_PROFILE";
+    /// <summary>La carte perdue ou volée a déjà une carte de remplacement émise (lot 7.2b-2).</summary>
+    public const string AlreadyReplaced = "ALREADY_REPLACED";
 }
 
 /// <summary>Motifs d'abandon d'une vente en attente.</summary>
@@ -167,6 +171,34 @@ public sealed record ReconstitutionRequest(
     int ContractIndex,
     DateOnly OriginalFirstServiceDay,
     DateOnly LastServiceDay);
+
+/// <summary>Profil de la carte de remplacement, d'après le plan de la plateforme (identifiants seulement, aucune identité).</summary>
+/// <param name="ProfileCode">Profil de la dernière attribution de la carte perdue.</param>
+/// <param name="CardLastServiceDay">Dernière journée de la carte perdue.</param>
+/// <param name="HolderId">Porteur lié à la carte perdue, ou null (carte anonyme).</param>
+/// <param name="ProofId">Justificatif qui justifie encore le profil, ou null (un nouveau justificatif est à contrôler).</param>
+/// <param name="ProofLastValidDay">Dernière journée justifiée de ce justificatif.</param>
+public sealed record CounterReplacementProfile(string ProfileCode, DateOnly? CardLastServiceDay, long? HolderId, long? ProofId, DateOnly? ProofLastValidDay);
+
+/// <summary>
+/// Plan de reconstitution lu à la plateforme (<c>POST /api/counters/me/replacement-plans</c>, lot 7.2b-2, H10 et H11) pour une
+/// carte déclarée perdue ou volée.
+/// </summary>
+/// <param name="CardUid">Carte perdue ou volée.</param>
+/// <param name="Profile">Profil à attribuer, ou null si aucune attribution n'a été reçue.</param>
+/// <param name="Contracts">Abonnements à reconstituer.</param>
+/// <param name="NewCardFeeMillimes">Frais de la grille en vigueur, ou null.</param>
+/// <param name="NewCardFeeCharged">Frais déjà encaissés.</param>
+/// <param name="ReplacementCardUid">Carte de remplacement déjà émise, ou null.</param>
+/// <param name="UnreceivedContracts">Contrats vus en passage dont la vente n'est pas encore reçue (pas reconstituables).</param>
+public sealed record CounterReplacementPlan(
+    string CardUid,
+    CounterReplacementProfile? Profile,
+    IReadOnlyList<ReconstitutionRequest> Contracts,
+    int? NewCardFeeMillimes,
+    bool NewCardFeeCharged,
+    string? ReplacementCardUid,
+    int UnreceivedContracts);
 
 /// <summary>Devis affiché avant le paiement (ADR-010 §2.5) : prix et fin réelle, ou motif de refus.</summary>
 public sealed record CounterQuote

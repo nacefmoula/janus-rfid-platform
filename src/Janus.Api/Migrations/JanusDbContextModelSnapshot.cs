@@ -79,6 +79,55 @@ namespace Janus.Api.Migrations
                     b.ToTable("CardAuditLogs", (string)null);
                 });
 
+            modelBuilder.Entity("Janus.Domain.Cards.CardLossDeclaration", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("CardId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("DeclaredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("ServiceDay")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CardId")
+                        .IsUnique();
+
+                    b.HasIndex("CardId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("CardLossDeclarations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CardLossDeclarations_Reason", "\"Reason\" IN ('LOST', 'STOLEN')");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.Cards.TransitCard", b =>
                 {
                     b.Property<int>("Id")
@@ -1588,7 +1637,7 @@ namespace Janus.Api.Migrations
 
                     b.ToTable("SaleAnomalies", null, t =>
                         {
-                            t.HasCheckConstraint("CK_SaleAnomalies_Type", "\"Type\" IN ('SALE_MALFORMED', 'SALE_SIGNATURE_INVALID', 'SALE_CHAIN_BROKEN', 'SALE_OTHER_ORGANIZATION', 'SALE_NUMBER_CONFLICT', 'SALE_SEQUENCE_GAP', 'SALE_PRICE_MISMATCH', 'SALE_NOT_IN_GRID', 'SALE_START_OUT_OF_RANGE', 'SALE_TERM_MISMATCH', 'SALE_PROOF_MISSING', 'SALE_HOLDER_REQUIRED', 'SALE_HOLDER_MISMATCH', 'SALE_SLOT_IN_USE', 'SALE_CARD_UNKNOWN', 'SALE_CARD_ALREADY_ISSUED', 'SALE_CARD_SEAL_INVALID', 'SALE_ORIGINAL_NOT_FOUND', 'SALE_FEE_WITHOUT_LOSS')");
+                            t.HasCheckConstraint("CK_SaleAnomalies_Type", "\"Type\" IN ('SALE_MALFORMED', 'SALE_SIGNATURE_INVALID', 'SALE_CHAIN_BROKEN', 'SALE_OTHER_ORGANIZATION', 'SALE_NUMBER_CONFLICT', 'SALE_SEQUENCE_GAP', 'SALE_PRICE_MISMATCH', 'SALE_NOT_IN_GRID', 'SALE_START_OUT_OF_RANGE', 'SALE_TERM_MISMATCH', 'SALE_PROOF_MISSING', 'SALE_HOLDER_REQUIRED', 'SALE_HOLDER_MISMATCH', 'SALE_SLOT_IN_USE', 'SALE_CARD_UNKNOWN', 'SALE_CARD_ALREADY_ISSUED', 'SALE_CARD_SEAL_INVALID', 'SALE_ORIGINAL_NOT_FOUND', 'SALE_FEE_WITHOUT_LOSS', 'SALE_REPLACEMENT_WITHOUT_LOSS', 'SALE_ALREADY_RECONSTITUTED', 'SALE_ORIGINAL_NOT_REPLACED')");
                         });
                 });
 
@@ -1967,6 +2016,22 @@ namespace Janus.Api.Migrations
                     b.HasOne("Janus.Domain.Organizations.Organization", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Cards.CardLossDeclaration", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Cards.TransitCard", null)
+                        .WithMany()
+                        .HasForeignKey("CardId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

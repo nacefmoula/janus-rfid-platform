@@ -276,9 +276,16 @@ public static class SaleBatchEndpoints
         if (foreign is not null)
             return Refuse(db, context, line, SaleAnomalyTypes.OtherOrganization, foreign);
 
-        // Verrou de la carte : deux guichets qui écrivent la même carte (emplacement, lien) sont sérialisés.
-        if (card is not null)
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"Cards\" WHERE \"Id\" = {card.Id} FOR NO KEY UPDATE");
+        // Verrou de la carte : deux guichets qui écrivent la même carte (emplacement, lien) sont sérialisés. Une
+        // reconstitution verrouille aussi la carte de sa vente d'origine (lot 7.2b-2, H12) : deux reconstitutions de la même
+        // vente sont sérialisées et la seconde est relevée (SALE_ALREADY_RECONSTITUTED). Ordre croissant : pas d'interblocage.
+        var originalCardId = line.Type != SaleTypes.Reconstitution ? null
+            : await db.Sales.AsNoTracking()
+                .Where(s => s.OrganizationId == context.OrganizationId && s.CounterCode == line.OriginalSaleCounterCode && s.SaleNumber == line.OriginalSaleNumber)
+                .Select(s => s.CardId).SingleOrDefaultAsync();
+        int[] locked = [.. new[] { card?.Id, originalCardId }.OfType<int>().Distinct().Order()];
+        if (locked.Length > 0)
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"Cards\" WHERE \"Id\" = ANY({locked}) ORDER BY \"Id\" FOR NO KEY UPDATE");
 
         var saleDay = services.Clock.ServiceDayOf(line.SoldAt);
         var facts = await LoadFactsAsync(db, context, line, saleDay, chain, record.SealStatus, card?.Id, replaced is null ? null : (replaced.Id, replaced.Status), proof);
@@ -368,6 +375,12 @@ public static class SaleBatchEndpoints
             : await db.CardHolders.AsNoTracking().Where(l => l.CardId == cardId).Select(l => (long?)l.HolderId).SingleOrDefaultAsync();
         long? replacedHolder = replaced is not { } r ? null
             : await db.CardHolders.AsNoTracking().Where(l => l.CardId == r.Id).Select(l => (long?)l.HolderId).SingleOrDefaultAsync();
+        // Lot 7.2b-2 (H12) : la carte remplacée doit être déclarée perdue ou volée ; la carte de la vente remplace celle que
+        // cite sa vente d'émission reçue (la première, si la carte a été émise deux fois).
+        var replacedDeclared = replaced is { } declaredCard && await db.CardLossDeclarations.AsNoTracking().AnyAsync(d => d.CardId == declaredCard.Id);
+        var cardReplaces = cardId is null ? null
+            : await db.Sales.AsNoTracking().Where(s => s.CardId == cardId && s.Type == SaleTypes.CardIssue)
+                .OrderBy(s => s.Id).Select(s => s.ReplacedCardUid).FirstOrDefaultAsync();
         var contracts = cardId is null ? []
             : await db.Sales.AsNoTracking()
                 .Where(s => s.CardId == cardId && s.ContractIndex != null && s.LastServiceDay != null)
@@ -377,7 +390,8 @@ public static class SaleBatchEndpoints
             : await db.Sales.AsNoTracking()
                 .Where(s => s.OrganizationId == organizationId && s.CounterCode == line.OriginalSaleCounterCode && s.SaleNumber == line.OriginalSaleNumber
                     && s.ProductCode != null && s.LastServiceDay != null)
-                .Select(s => new SaleOriginalFact(s.ProductCode!, s.LastServiceDay!.Value))
+                .Select(s => new SaleOriginalFact(s.ProductCode!, s.LastServiceDay!.Value, s.CardUid,
+                    db.Sales.Any(r => r.OrganizationId == organizationId && r.OriginalSaleId == s.Id)))
                 .SingleOrDefaultAsync();
 
         return new SaleFacts
@@ -388,7 +402,8 @@ public static class SaleBatchEndpoints
             CardKnown = cardId is not null,
             LinkedHolderId = linkedHolder,
             ReplacedCardKnown = replaced is not null,
-            ReplacedCardOpposed = replaced?.Status == CardStatus.Revoked,
+            ReplacedCardDeclared = replacedDeclared,
+            CardReplacesUid = cardReplaces,
             ReplacedCardHolderId = replacedHolder,
             Profile = profile,
             ProductDurationDays = product?.DurationDays,

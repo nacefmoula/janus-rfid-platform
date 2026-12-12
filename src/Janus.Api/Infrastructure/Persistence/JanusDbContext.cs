@@ -75,6 +75,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<SaleAnomaly> SaleAnomalies => Set<SaleAnomaly>();
     /// <summary>Liens carte-porteur (lot 7.2a, en ajout seul).</summary>
     public DbSet<CardHolder> CardHolders => Set<CardHolder>();
+    /// <summary>Déclarations de perte ou de vol (lot 7.2b-2, en ajout seul, une par carte).</summary>
+    public DbSet<CardLossDeclaration> CardLossDeclarations => Set<CardLossDeclaration>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
