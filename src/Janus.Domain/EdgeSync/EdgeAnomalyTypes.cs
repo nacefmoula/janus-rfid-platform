@@ -21,7 +21,10 @@ public static class EdgeAnomalyTypes
     public const string ClockSkew = "CLOCK_SKEW";
     /// <summary>Passage plus vieux que l'autonomie exigée (7 jours).</summary>
     public const string StaleEvent = "STALE_EVENT";
-    /// <summary>Passage accepté avec une liste antérieure à l'opposition (lot 6B).</summary>
+    /// <summary>
+    /// Passage accepté d'une carte déjà déclarée perdue ou volée à l'heure du passage : la liste d'opposition n'avait pas
+    /// encore atteint la borne (levée depuis le lot 7.2b-2, décision H13 ; mesure de la fenêtre de risque).
+    /// </summary>
     public const string OpposedAtEventTime = "OPPOSED_AT_EVENT_TIME";
     /// <summary>Carte authentifiée et acceptée, absente de la base de l'organisation de la borne.</summary>
     public const string UnknownCardAccepted = "UNKNOWN_CARD_ACCEPTED";

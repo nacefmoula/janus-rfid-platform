@@ -42,6 +42,7 @@ public static class TerminalEndpoints
         ClaimsPrincipal user,
         JanusDbContext db,
         IConfiguration configuration,
+        IHostEnvironment environment,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -67,6 +68,9 @@ public static class TerminalEndpoints
             journalPublicKey = SaleJournalKeys.Normalize(request.JournalPublicKey);
             if (journalPublicKey is null)
                 return Results.BadRequest(new { error = "invalid_journal_public_key", message = "A counter needs journalPublicKey: an ECDSA P-256 public key (SubjectPublicKeyInfo DER, base64)." });
+            // Lot 7.2b-2 (H16) : la clé du guichet de démonstration dérive d'un libellé public ; elle n'a aucune valeur hors Development.
+            if (!environment.IsDevelopment() && SaleJournalKeys.IsDemoCounterKey(journalPublicKey))
+                return Results.BadRequest(new { error = "demo_journal_key_refused", message = "The public demo counter key is accepted in Development only." });
         }
         else if (request.JournalPublicKey is not null)
             return Results.BadRequest(new { error = "invalid_journal_public_key", message = "Only a counter has a journal public key." });

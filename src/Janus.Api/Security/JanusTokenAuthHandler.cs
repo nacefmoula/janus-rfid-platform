@@ -154,7 +154,7 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         // Lot 7.2a (G2, G14) : un guichet n'a que l'envoi de ses ventes et la lecture du catalogue en vigueur ; jamais les
         // droits d'une borne (validations, lecture des cartes), ni l'inverse.
         var principal = terminal.EquipmentType == EquipmentTypes.Counter
-            ? CreatePrincipal(terminal.Code, JanusRoles.Counter, ["sales:upload", "catalog:read"])
+            ? CreatePrincipal(terminal.Code, JanusRoles.Counter, ["sales:upload", "catalog:read", "replacement-plan:read"])
             : CreatePrincipal(terminal.Code, JanusRoles.Terminal, ["validations:create", "cards:read"]);
         var identity = (ClaimsIdentity)principal.Identity!;
         identity.AddClaim(new Claim(JanusClaims.OrganizationId, terminal.OrganizationId.ToString(System.Globalization.CultureInfo.InvariantCulture)));

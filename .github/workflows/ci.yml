@@ -95,6 +95,7 @@ jobs:
       POSTGRES_RUNTIME_PASSWORD: ci_runtime_password_secure_99
       TERMINAL_DEMO_TOKEN: ci_terminal_token_secure_99
       TERMINAL_02_TOKEN: ci_terminal_02_token_secure_99
+      COUNTER_DEMO_TOKEN: ci_counter_token_secure_99
       ADMIN_DEMO_TOKEN: ci_admin_token_secure_99
       METRICS_SCRAPE_TOKEN: ci_metrics_scrape_token_secure_99
       FARE_AMOUNT_MILLIMES: 1500
@@ -349,6 +350,7 @@ jobs:
       ConnectionStrings__MigrationDb: "Host=localhost;Port=5433;Database=janus_ci_db;Username=janus_ci_user;Password=ci_test_password_secure_99"
       TERMINAL_DEMO_TOKEN: ci_terminal_token_secure_99
       TERMINAL_02_TOKEN: ci_terminal_02_token_secure_99
+      COUNTER_DEMO_TOKEN: ci_counter_token_secure_99
       ADMIN_DEMO_TOKEN: ci_admin_token_secure_99
       METRICS_SCRAPE_TOKEN: ci_metrics_scrape_token_secure_99
       FARE_AMOUNT_MILLIMES: 1500

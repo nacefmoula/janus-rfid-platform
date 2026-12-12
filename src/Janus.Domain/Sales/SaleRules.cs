@@ -85,7 +85,9 @@ public sealed record SaleProofFact(long HolderId, bool Justifies, DateOnly LastV
 /// <summary>Vente d'origine d'une reconstitution.</summary>
 /// <param name="ProductCode">Produit.</param>
 /// <param name="LastServiceDay">Dernière journée couverte.</param>
-public sealed record SaleOriginalFact(string ProductCode, DateOnly LastServiceDay);
+/// <param name="CardUid">Carte écrite par la vente d'origine (lot 7.2b-2).</param>
+/// <param name="AlreadyReconstituted">Une autre vente a-t-elle déjà reconstitué cette vente d'origine (lot 7.2b-2) ?</param>
+public sealed record SaleOriginalFact(string ProductCode, DateOnly LastServiceDay, string CardUid, bool AlreadyReconstituted);
 
 /// <summary>Faits chargés par la plateforme sous les verrous du guichet et de la carte, pour l'inspection d'une vente.</summary>
 public sealed record SaleFacts
@@ -102,8 +104,10 @@ public sealed record SaleFacts
     public long? LinkedHolderId { get; init; }
     /// <summary>Carte remplacée connue de l'organisation.</summary>
     public bool ReplacedCardKnown { get; init; }
-    /// <summary>Carte remplacée en opposition.</summary>
-    public bool ReplacedCardOpposed { get; init; }
+    /// <summary>Carte remplacée déclarée perdue ou volée (lot 7.2b-2, H12 : une simple opposition ne suffit plus).</summary>
+    public bool ReplacedCardDeclared { get; init; }
+    /// <summary>Carte que la carte de la vente remplace, d'après sa vente d'émission reçue ; null sinon (lot 7.2b-2, H12).</summary>
+    public string? CardReplacesUid { get; init; }
     /// <summary>Porteur lié à la carte remplacée.</summary>
     public long? ReplacedCardHolderId { get; init; }
     /// <summary>Profil de la vente dans le catalogue ; null s'il est inconnu.</summary>
@@ -175,8 +179,11 @@ public static class SaleInspector
         else if (line.Type != SaleTypes.NewCardFee && !facts.CardKnown)
             add(SaleAnomalyTypes.CardUnknown, null);
 
-        if (line.Type == SaleTypes.NewCardFee && !(facts.ReplacedCardKnown && facts.ReplacedCardOpposed))
-            add(SaleAnomalyTypes.FeeWithoutLoss, $"replacedCardKnown={facts.ReplacedCardKnown}, opposed={facts.ReplacedCardOpposed}");
+        // Lot 7.2b-2 (H12) : les frais et l'émission d'une carte de remplacement exigent une déclaration de perte ou de vol.
+        if (line.Type == SaleTypes.NewCardFee && !(facts.ReplacedCardKnown && facts.ReplacedCardDeclared))
+            add(SaleAnomalyTypes.FeeWithoutLoss, $"replacedCardKnown={facts.ReplacedCardKnown}, declared={facts.ReplacedCardDeclared}");
+        if (line.Type == SaleTypes.CardIssue && line.ReplacedCardUid is not null && !(facts.ReplacedCardKnown && facts.ReplacedCardDeclared))
+            add(SaleAnomalyTypes.ReplacementWithoutLoss, $"replacedCardKnown={facts.ReplacedCardKnown}, declared={facts.ReplacedCardDeclared}");
     }
 
     private static void CheckPrice(SaleJournalLine line, SaleFacts facts, Action<string, FormattableString?> add)
@@ -223,9 +230,18 @@ public static class SaleInspector
         {
             // Même produit et même dernière journée que la vente d'origine (G11) ; une vente d'origine non reçue n'est pas reconstituée.
             if (facts.Original is not { } original)
+            {
                 add(SaleAnomalyTypes.OriginalNotFound, $"original={line.OriginalSaleCounterCode}/{line.OriginalSaleNumber}");
-            else if (original.ProductCode != line.ProductCode || original.LastServiceDay != last)
+                return;
+            }
+            if (original.ProductCode != line.ProductCode || original.LastServiceDay != last)
                 add(SaleAnomalyTypes.TermMismatch, $"last={last:yyyy-MM-dd}, originalLast={original.LastServiceDay:yyyy-MM-dd}, originalProduct={original.ProductCode}");
+            // Lot 7.2b-2 (H12) : une vente d'origine ne se reconstitue qu'une fois, et seulement sur la carte qui remplace la
+            // carte qu'elle avait écrite.
+            if (original.AlreadyReconstituted)
+                add(SaleAnomalyTypes.AlreadyReconstituted, $"original={line.OriginalSaleCounterCode}/{line.OriginalSaleNumber}");
+            if (!string.Equals(original.CardUid, facts.CardReplacesUid, StringComparison.Ordinal))
+                add(SaleAnomalyTypes.OriginalNotReplaced, $"original={line.OriginalSaleCounterCode}/{line.OriginalSaleNumber}, replaces={(facts.CardReplacesUid is null ? "none" : "other")}");
             return;
         }
 

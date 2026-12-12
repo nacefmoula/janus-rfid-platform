@@ -164,8 +164,11 @@ public static class EdgeBatchEndpoints
                     .Where(c => c.Uid == report.CardUid && c.OrganizationId == context.OrganizationId)
                     .Select(c => (int?)c.Id)
                     .SingleOrDefaultAsync();
+                // Lot 7.2b-2 (H13) : heure de la déclaration de perte ou de vol de la carte, pour OPPOSED_AT_EVENT_TIME.
+                var declaredAt = cardId is not { } knownCard ? null
+                    : await db.CardLossDeclarations.AsNoTracking().Where(d => d.CardId == knownCard).Select(d => (DateTimeOffset?)d.DeclaredAt).SingleOrDefaultAsync();
                 var inspection = EdgePassageRules.Inspect(report,
-                    new EdgeInspectionContext(context.ReceivedAt, context.ClockOffsetMs, macStatus, cardId is not null, context.LastSequence),
+                    new EdgeInspectionContext(context.ReceivedAt, context.ClockOffsetMs, macStatus, cardId is not null, context.LastSequence, declaredAt),
                     services.Settings);
 
                 var aborted = report.Kind == EdgeEventKind.CardWriteAborted;
@@ -318,6 +321,7 @@ public static class EdgeBatchEndpoints
         EdgeAnomalyTypes.CardDataInvalid => Invariant($"reason={report.Reason}, counterRead={report.CardCounterRead}"),
         EdgeAnomalyTypes.ServiceDayMismatch => Invariant($"reported={EdgeContractCodes.Format(report.ServiceDay)}, platform={EdgeContractCodes.Format(inspection.ServiceDay)}, occurredAt={report.OccurredAt.ToUniversalTime():O}"),
         EdgeAnomalyTypes.SectionDefaulted => Invariant($"lineId={report.LineId}, sectionId={report.SectionId}"),
+        EdgeAnomalyTypes.OpposedAtEventTime => Invariant($"occurredAt={(inspection.CorrectedOccurredAt ?? report.OccurredAt).ToUniversalTime():O}"),
         _ => null,
     };
 

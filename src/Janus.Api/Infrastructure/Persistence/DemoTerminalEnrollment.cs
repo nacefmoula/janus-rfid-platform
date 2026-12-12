@@ -1,4 +1,5 @@
 using Janus.Domain.Organizations;
+using Janus.Domain.Sales;
 using Janus.Domain.Terminals;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -6,7 +7,8 @@ using Npgsql;
 namespace Janus.Api.Infrastructure.Persistence;
 
 /// <summary>
-/// Enrôlement des bornes de démonstration (Lot 5A), en Development uniquement, par l'API elle-même :
+/// Enrôlement des bornes de démonstration (Lot 5A) et du guichet de démonstration (lot 7.2b-2, H16), en Development
+/// uniquement, par l'API elle-même :
 /// <list type="bullet">
 /// <item>les jetons <c>TerminalAuth:*</c> sont déjà fournis au conteneur <c>api</c> ; le migrateur ne reçoit aucun secret de plus ;</item>
 /// <item>seule l'empreinte SHA-256 est écrite, avec les droits INSERT du rôle runtime (aucun droit supplémentaire) ;</item>
@@ -20,10 +22,18 @@ public static partial class DemoTerminalEnrollment
     /// <summary>Acteur inscrit à l'audit des enrôlements automatiques.</summary>
     public const string BootstrapActor = "DEV-BOOTSTRAP";
 
+    /// <summary>Code du guichet de démonstration (lot 7.2b-2, H16).</summary>
+    public const string DemoCounterCode = "COUNTER-DEMO-01";
+
+    /// <summary>Clé de configuration du jeton du guichet de démonstration.</summary>
+    public const string DemoCounterTokenKey = "CounterAuth:DemoToken";
+
     private static readonly DemoTerminal[] DemoTerminals =
     [
         new("TERMINAL-DEMO-01", "TerminalAuth:DemoToken", "TERMINAL_DEMO_TOKEN", "Borne de démonstration 1"),
-        new("TERMINAL-DEMO-02", "TerminalAuth:Terminal2Token", "TERMINAL_02_TOKEN", "Borne de démonstration 2")
+        new("TERMINAL-DEMO-02", "TerminalAuth:Terminal2Token", "TERMINAL_02_TOKEN", "Borne de démonstration 2"),
+        // Le guichet de démonstration signe avec la clé publique de test (SaleJournalKeys.CreateDemoCounterKey).
+        new(DemoCounterCode, DemoCounterTokenKey, "COUNTER_DEMO_TOKEN", "Guichet de démonstration 1", EquipmentTypes.Counter, SaleJournalKeys.DemoCounterPublicKey)
     ];
 
     /// <summary>
@@ -39,7 +49,7 @@ public static partial class DemoTerminalEnrollment
         {
             if (DemoTerminals.Any(t => !string.IsNullOrWhiteSpace(app.Configuration[t.ConfigKey])))
             {
-                logger.LogWarning("TerminalAuth:* is configured but ignored outside Development: terminals authenticate only with tokens enrolled through POST /api/organizations/{{code}}/terminals.");
+                logger.LogWarning("TerminalAuth:* or CounterAuth:* is configured but ignored outside Development: terminals and counters authenticate only with tokens enrolled through POST /api/organizations/{{code}}/terminals.");
             }
             return null;
         }
@@ -117,11 +127,12 @@ public static partial class DemoTerminalEnrollment
         var organizationId = OrganizationDefaults.DemoOrganizationId;
         var actor = BootstrapActor;
         var status = (int)TerminalStatus.Active;
-        var equipmentType = EquipmentTypes.Terminal;
+        var equipmentType = demo.EquipmentType;
+        var journalPublicKey = demo.JournalPublicKey;
 
         var inserted = await db.Database.SqlQuery<int>($@"
-INSERT INTO ""Terminals"" (""OrganizationId"", ""Code"", ""Label"", ""EquipmentType"", ""Status"", ""TokenHash"", ""ExpiresAt"", ""CreatedAt"", ""CreatedBy"")
-VALUES ({organizationId}, {demo.Code}, {demo.Label}, {equipmentType}, {status}, {tokenHash}, {expiresAt}, {now}, {actor})
+INSERT INTO ""Terminals"" (""OrganizationId"", ""Code"", ""Label"", ""EquipmentType"", ""JournalPublicKey"", ""Status"", ""TokenHash"", ""ExpiresAt"", ""CreatedAt"", ""CreatedBy"")
+VALUES ({organizationId}, {demo.Code}, {demo.Label}, {equipmentType}, {journalPublicKey}, {status}, {tokenHash}, {expiresAt}, {now}, {actor})
 ON CONFLICT DO NOTHING
 RETURNING ""Id"" AS ""Value""").ToListAsync();
 
@@ -133,7 +144,9 @@ RETURNING ""Id"" AS ""Value""").ToListAsync();
                 TerminalId = inserted[0],
                 TerminalCode = demo.Code,
                 Action = TerminalAuditActions.Enrolled,
-                Reason = "Borne de démonstration enrôlée au démarrage (Development)",
+                Reason = equipmentType == EquipmentTypes.Counter
+                    ? "Guichet de démonstration enrôlé au démarrage (Development)"
+                    : "Borne de démonstration enrôlée au démarrage (Development)",
                 TokenExpiresAt = expiresAt,
                 Actor = actor,
                 CreatedAt = now
@@ -144,7 +157,8 @@ RETURNING ""Id"" AS ""Value""").ToListAsync();
         await tx.CommitAsync();
     }
 
-    private sealed record DemoTerminal(string Code, string ConfigKey, string EnvVar, string Label);
+    private sealed record DemoTerminal(
+        string Code, string ConfigKey, string EnvVar, string Label, string EquipmentType = EquipmentTypes.Terminal, string? JournalPublicKey = null);
 
     // Messages journalisés générés à la compilation (aucune évaluation d'argument si le niveau est désactivé).
     [LoggerMessage(Level = LogLevel.Warning,

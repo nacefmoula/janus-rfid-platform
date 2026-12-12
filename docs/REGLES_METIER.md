@@ -104,6 +104,8 @@ La correction d'un solde existant est une **exception** (erreur d'exploitation) 
 
 La révocation d'une carte fait refuser tous ses futurs passages (`CARD_REVOKED`) et ses recharges. Elle est tracée dans l'audit avec le motif. Aucune liste noire n'est diffusée aux bornes aujourd'hui : la borne interroge le serveur à chaque passage (voir §8 pour la validation hors ligne).
 
+Une carte **déclarée perdue ou volée** (lot 7.2b-2, §8.12) est révoquée pour toujours : la réactiver est refusé (`409 card_declared_lost`, et un trigger en base). Le client reçoit une carte de remplacement au guichet.
+
 ## 5. Organisations et bornes
 
 ### 5.1 Organisations
@@ -219,6 +221,7 @@ Les cas d'erreur volontaires de l'ADR-009 §6 sont écrits une fois, dans `tests
 | K13 | Suite de passages variés | Séquences croissantes, compteur lu sur chaque carte authentifiée, preuves vérifiées et consécutives au compteur lu, aucun signal avant la fin du journal |
 | K14 | Redémarrage de la borne | **Limite connue jusqu'au lot 6C :** l'historique des compteurs est en mémoire et se perd, la carte remise à un état antérieur est alors acceptée (rattrapée par la plateforme comme en K03). Avec l'historique SQLite du lot 6C, le même cas exige le refus |
 | K14 bis (lot 7.2b-1) | Redémarrage du guichet simulé | **Limite connue jusqu'au lot 6C (décision H6) :** le journal du guichet est en mémoire et se perd. Une vente hors ligne pas encore envoyée disparaît avec lui ; la carte porte pourtant son contrat, et la plateforme le relève par `CONTRACT_WITHOUT_SALE` 7 jours après le premier passage qui le cite. Avec le journal SQLite du lot 6C, la vente survit au redémarrage et part au retour du réseau |
+| K14 ter (lot 7.2b-2) | Redémarrage de l'API qui héberge le guichet de démonstration | **Même limite que K14 bis :** les cartes virtuelles et le journal du guichet `COUNTER-DEMO-01` sont en mémoire et se perdent. Au premier usage, le journal reprend sa chaîne à la dernière vente reçue par la plateforme ; une vente hors ligne pas encore envoyée est perdue et relevée comme en K14 bis |
 | K15 (lot 7.0b) | Contrat prolongé sur la carte sans la clé des sceaux de données | `CARD_DATA_INVALID`, rien n'est écrit |
 | K16 (lot 7.0b) | Profil expiré, prolongé sur la carte sans la clé | `CARD_DATA_INVALID` ; la carte d'origine, au profil expiré, n'est pas bloquée (`PROFILE_EXPIRED`) |
 | K17 (lot 7.0b) | Contrat copié depuis une autre carte, avec son sceau | `CARD_DATA_INVALID` : le sceau de contrat est lié à l'UID |
@@ -340,7 +343,7 @@ Le guichet est un équipement enrôlé comme une borne, avec un type distinct et
 | Numérotation | Continue par guichet, à partir de 1. Un numéro manquant lève `SALE_SEQUENCE_GAP` ; une ligne réécrite ou un journal bifurqué est refusé (`SALE_CHAIN_BROKEN`) ; deux ventes différentes sous le même numéro lèvent `SALE_NUMBER_CONFLICT`. Rejouer un lot renvoie les mêmes résultats. |
 | Refus | Seules les ventes mal formées, mal signées, à la chaîne rompue ou qui citent une carte, un porteur ou un justificatif d'une autre organisation sont refusées. Elles ne comptent pas dans la recette. |
 | Vente avec anomalie | Une vente bien signée n'est jamais refusée pour une raison métier : l'argent a été encaissé. Elle est enregistrée, compte dans la recette, et l'anomalie est levée pour l'administrateur (prix différent de la grille, produit absent, justificatif qui ne couvre pas le jour, début hors délai, emplacement occupé…). |
-| Prix | Celui de la grille en vigueur le jour de la vente pour le couple produit et profil ; 0 pour une gratuité. L'émission d'une carte est gratuite ; les frais de nouvelle carte ne s'appliquent qu'au remplacement d'une carte en opposition (perte ou vol). Une reconstitution est à 0. |
+| Prix | Celui de la grille en vigueur le jour de la vente pour le couple produit et profil ; 0 pour une gratuité. L'émission d'une carte est gratuite ; les frais de nouvelle carte ne s'appliquent qu'au remplacement d'une carte déclarée perdue ou volée (§8.12). Une reconstitution est à 0. |
 | Début et fin | Début entre le jour de la vente et 30 journées après. Dernière journée : début plus la durée du produit, tronquée à la fin du profil. Une reconstitution garde la dernière journée de la vente d'origine. |
 | Emplacements | Quatre par carte ; un emplacement n'est réutilisé qu'une fois son contrat terminé. |
 | Profil | Un profil scolaire, universitaire ou de gratuité demande un justificatif du porteur qui couvre le jour de la vente ; sa fin suit `ProfileEndRule`. Un profil civil n'a ni justificatif ni fin. |
@@ -364,6 +367,21 @@ Le logiciel du guichet vit dans `Janus.Edge.Core` (`Counter/`), à côté de cel
 | Reconstitution | Même produit, même emplacement et même dernière journée que le contrat d'origine ; première journée = journée de la reconstitution, ou début d'origine s'il est encore à venir (`SaleRules.ReconstitutionFirstDay`) ; un contrat terminé n'est pas reconstitué. Les frais de nouvelle carte sont une vente sans écriture carte, au montant de la grille. |
 | Envoi | Les ventes confirmées partent dans l'ordre du journal, jamais une vente en attente ou abandonnée. Une vente déjà reçue (`DUPLICATE`) compte comme acceptée ; un refus (`INVALID`) ou un conflit (`CONFLICT`) arrête la file jusqu'à l'intervention d'un administrateur. Sans réseau, rien ne change et le guichet continue de vendre. |
 | Redémarrage | Journal en mémoire jusqu'au lot 6C : voir K14 bis (§8.3). |
+
+### 8.12 Perte, vol et reconstitution (lot 7.2b-2)
+
+Une carte perdue ou volée ne fait perdre aucun argent (il n'y en a plus sur la carte), mais ses abonnements en cours doivent être rendus au client sur une nouvelle carte, sans pouvoir servir deux fois ([ADR-010 §2.7 et §10.3](adr/ADR-010-abonnements-sans-porte-monnaie.md), décisions H7 à H19).
+
+| Règle | Détail |
+|---|---|
+| Déclaration | Par l'administrateur seul, motif « perdue » ou « volée ». La carte passe en opposition dans la même transaction, avec une ligne d'audit ; son solde historique n'est pas touché. Rejouer la même déclaration renvoie la même réponse ; une seconde déclaration de la même carte est refusée. |
+| Irréversible | Une carte déclarée ne redevient jamais active, même retrouvée : le client garde la carte de remplacement. |
+| Plan de reconstitution | Calculé à la demande à partir des ventes **reçues** de la carte perdue : pour chaque emplacement, le dernier contrat écrit, s'il n'est ni terminé ni déjà reconstitué. Il est rendu à l'identique (produit, emplacement, dernière journée), à partir du jour de la reconstitution, ou de son début d'origine s'il est encore à venir. Le profil est celui de la dernière attribution ; le justificatif n'est repris que s'il justifie encore le profil ce jour-là, sinon l'agent en contrôle un nouveau. |
+| Vente pas encore reçue | Un contrat vu dans un passage dont la vente n'est pas encore arrivée n'est pas reconstitué : le plan affiche combien il y en a, pour que l'agent attende l'envoi du guichet concerné. |
+| Passage au guichet | Une visite : carte de remplacement qui cite la carte perdue (même porteur, profil du plan), puis une reconstitution par contrat, puis les frais de nouvelle carte de la grille, avec des numéros de vente consécutifs. Interrompue, la visite reprend où elle s'était arrêtée ; rien n'est vendu deux fois. |
+| Contrôles de la plateforme | Jamais de refus (l'argent a été encaissé), mais une anomalie : carte de remplacement ou frais sans déclaration de la carte remplacée, vente d'origine déjà reconstituée, reconstitution sur une carte qui ne remplace pas celle de la vente d'origine. |
+| Carte utilisée après la déclaration | Une borne pas encore à jour peut accepter la carte : la plateforme lève `OPPOSED_AT_EVENT_TIME` si le passage a eu lieu à l'heure de la déclaration ou après (heure du passage corrigée du décalage de la borne). Un passage antérieur reçu plus tard n'est pas signalé. |
+| Guichet de démonstration | `COUNTER-DEMO-01`, hébergé par l'API en `Development` seulement : sa clé de journal est publique (dérivée d'un libellé), elle est refusée hors `Development`. Limite au redémarrage : K14 ter (§8.3). |
 
 ## 9. Hors périmètre actuel
 

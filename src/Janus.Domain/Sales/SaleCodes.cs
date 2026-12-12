@@ -98,8 +98,20 @@ public static class SaleAnomalyTypes
     public const string CardSealInvalid = "SALE_CARD_SEAL_INVALID";
     /// <summary>Reconstitution dont la vente d'origine n'a pas été reçue.</summary>
     public const string OriginalNotFound = "SALE_ORIGINAL_NOT_FOUND";
-    /// <summary>Frais de nouvelle carte sans carte remplacée en opposition (G5 : frais seulement après perte ou vol).</summary>
+    /// <summary>
+    /// Frais de nouvelle carte sans déclaration de perte ou de vol de la carte remplacée (G5 : frais seulement après perte
+    /// ou vol ; depuis le lot 7.2b-2, décision H12, une simple opposition ne suffit plus).
+    /// </summary>
     public const string FeeWithoutLoss = "SALE_FEE_WITHOUT_LOSS";
+    /// <summary>Émission d'une carte de remplacement qui cite une carte sans déclaration de perte ou de vol (lot 7.2b-2, H12).</summary>
+    public const string ReplacementWithoutLoss = "SALE_REPLACEMENT_WITHOUT_LOSS";
+    /// <summary>Reconstitution d'une vente d'origine déjà reconstituée par une autre vente (lot 7.2b-2, H12).</summary>
+    public const string AlreadyReconstituted = "SALE_ALREADY_RECONSTITUTED";
+    /// <summary>
+    /// Reconstitution dont la vente d'origine a écrit une autre carte que celle que la carte présente remplace (lot 7.2b-2,
+    /// H12) : la carte n'a pas été émise en remplacement de la carte d'origine.
+    /// </summary>
+    public const string OriginalNotReplaced = "SALE_ORIGINAL_NOT_REPLACED";
 
     /// <summary>Types qui refusent la vente (<see cref="SaleResults.Invalid"/>).</summary>
     public static IReadOnlyList<string> Refusals { get; } = [Malformed, SignatureInvalid, ChainBroken, OtherOrganization];
@@ -109,7 +121,7 @@ public static class SaleAnomalyTypes
     [
         Malformed, SignatureInvalid, ChainBroken, OtherOrganization, NumberConflict, SequenceGap, PriceMismatch, NotInGrid,
         StartOutOfRange, TermMismatch, ProofMissing, HolderRequired, HolderMismatch, SlotInUse, CardUnknown, CardAlreadyIssued,
-        CardSealInvalid, OriginalNotFound, FeeWithoutLoss,
+        CardSealInvalid, OriginalNotFound, FeeWithoutLoss, ReplacementWithoutLoss, AlreadyReconstituted, OriginalNotReplaced,
     ];
 }
 

@@ -22,7 +22,9 @@ public static class EndpointRouteBuilderExtensions
     {
         endpoints.MapHealthEndpoints(environment, configuration);
         endpoints.MapCardsEndpoints();
+        endpoints.MapCardLossEndpoints();
         endpoints.MapSimulatorEndpoints();
+        endpoints.MapCounterSimulatorEndpoints(environment, configuration);
         endpoints.MapDashboardEndpoints();
         endpoints.MapWalletEndpoints();
         endpoints.MapValidationEndpoints();
@@ -38,6 +40,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapHolderEndpoints();
         endpoints.MapSaleBatchEndpoints();
         endpoints.MapCounterCatalogEndpoints();
+        endpoints.MapCounterReplacementPlanEndpoints();
         endpoints.MapSaleEndpoints();
         return endpoints;
     }

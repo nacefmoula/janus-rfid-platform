@@ -177,6 +177,9 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
 
         public Task<IReadOnlyList<CounterSaleResult>> SendSalesAsync(Guid batchId, IReadOnlyList<CounterJournalEntry> sales, CancellationToken cancellationToken) =>
             Offline ? throw new CounterPlatformUnavailableException() : inner.SendSalesAsync(batchId, sales, cancellationToken);
+
+        public Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken) =>
+            Offline ? throw new CounterPlatformUnavailableException() : inner.GetReplacementPlanAsync(cardUid, cancellationToken);
     }
 
     private async Task<List<Sale>> SalesOfAsync(string counterCode)
@@ -272,51 +275,236 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
         Assert.Empty(await SaleAnomaliesOfAsync(counter.Code)); // ni trou de numérotation ni chaîne rompue
     }
 
-    [Fact]
-    public async Task SimCtr03_AReplacement_IssueReconstitutionAndFee_AreRecordedWithoutAnomaly_AndTheHolderIsInherited()
+    private async Task PostPassagesAsync(string terminalToken, params EdgeJournalEntry[] passages)
     {
-        var org = await OrganizationAsync();
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/terminals/me/validation-batches");
+        req.Content = JsonContent.Create(EdgeBench.Batch(passages.Select(p => (object)EdgeBench.ToEvent(p))));
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", terminalToken);
+        using var resp = await _client.SendAsync(req);
+        Assert.True(resp.StatusCode == HttpStatusCode.OK, await resp.Content.ReadAsStringAsync());
+    }
+
+    private async Task DeclareAsync(string uid, string reason = "LOST")
+    {
+        using var resp = await AdminAsync(HttpMethod.Post, $"/api/cards/{uid}/loss-declarations", new { reason, requestId = Guid.NewGuid() });
+        Assert.True(resp.StatusCode == HttpStatusCode.Created, await resp.Content.ReadAsStringAsync());
+    }
+
+    private async Task<string[]> EdgeAnomaliesOfAsync(string uid)
+    {
+        await using var db = _factory.CreateDbContext();
+        return await db.EdgeAnomalies.AsNoTracking().Where(a => a.CardUid == uid).Select(a => a.Type).ToArrayAsync();
+    }
+
+    /// <summary>Porteur scolaire avec un justificatif, et la carte perdue émise puis vendue (vente 2) au guichet.</summary>
+    private async Task<(long Holder, long Proof, VirtualDesfireCard Lost, SaleJournalLine Original)> LostSchoolCardAsync(string org, SimulatedCounter counter, CounterCatalog catalog)
+    {
         var holder = (await CreatedAsync($"/api/organizations/{org}/holders",
             new { requestId = Guid.NewGuid(), lastName = "Ben Salah", firstName = "Amira", birthDate = "2010-05-04" })).GetProperty("id").GetInt64();
         var proof = (await CreatedAsync($"/api/organizations/{org}/holders/{holder}/proofs",
             new { requestId = Guid.NewGuid(), profileCode = "SCOLAIRE", documentReference = "CERT-" + Suffix() })).GetProperty("id").GetInt64();
+        var lost = counter.Issue(catalog, EdgeBench.NewUid(), "SCOLAIRE", new CounterProof(holder, proof, null));
+        var original = counter.Sell(lost, catalog).Entry!.Line;
+        return (holder, proof, lost, original);
+    }
+
+    [Fact]
+    public async Task SimCtr03_AReplacement_FromThePlatformPlan_IsRecordedWithoutAnomaly_TheHolderIsInherited_AndTheNewCardTravels()
+    {
+        var org = await OrganizationAsync();
         var counter = await CounterAsync(org);
         var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
-
-        var lostUid = EdgeBench.NewUid();
-        var lost = counter.Issue(catalog, lostUid, "SCOLAIRE", new CounterProof(holder, proof, null));
-        var original = counter.Sell(lost, catalog).Entry!.Line;
+        var (holder, proof, lost, original) = await LostSchoolCardAsync(org, counter, catalog);
         Assert.Equal(25_000, original.AmountMillimes);
         await counter.Uploader.SyncAsync();
+        Assert.Null(await counter.Platform.GetReplacementPlanAsync(lost.Uid, CancellationToken.None)); // pas encore déclarée
 
-        // La carte est perdue : opposition par l'administrateur (la déclaration de perte arrive au lot 7.2b-2).
-        using (var revoke = await AdminAsync(HttpMethod.Put, $"/api/cards/{lostUid}", new { status = "Revoked", reason = "Carte perdue" }))
-            Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
-
+        await DeclareAsync(lost.Uid);
         _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddDays(3));
         catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+
+        // Le guichet lit le plan par sa route (vraie plateforme), émet la carte de remplacement, puis reconstitue et facture.
+        var plan = await counter.Platform.GetReplacementPlanAsync(lost.Uid, CancellationToken.None);
+        Assert.NotNull(plan);
+        Assert.Equal(("SCOLAIRE", holder, proof), (plan.Profile!.ProfileCode, plan.Profile.HolderId, plan.Profile.ProofId));
+        var contract = Assert.Single(plan.Contracts);
+        Assert.Equal((new SaleReference(counter.Code, 2), original.FirstServiceDay!.Value, original.LastServiceDay!.Value), (contract.OriginalSale, contract.OriginalFirstServiceDay, contract.LastServiceDay));
+        Assert.Equal((5_000, false, 0), (plan.NewCardFeeMillimes, plan.NewCardFeeCharged, plan.UnreceivedContracts));
+
         var newUid = EdgeBench.NewUid();
-        var replacement = counter.Issue(catalog, newUid, "SCOLAIRE", new CounterProof(holder, proof, null), replaced: lostUid);
+        var issue = counter.Service.IssueReplacementCard(plan, newUid, catalog);
+        Assert.True(issue.Succeeded, issue.Refusal);
+        var replacement = counter.Personalizer.Issued[newUid];
         counter.Reader.Present(replacement);
-        var reconstitution = counter.Service.Reconstitute(new ReconstitutionRequest(new SaleReference(counter.Code, original.SaleNumber),
-            original.ProductCode!, original.ContractIndex!.Value, original.FirstServiceDay!.Value, original.LastServiceDay!.Value), catalog);
-        Assert.True(reconstitution.Succeeded, reconstitution.Refusal);
-        Assert.True(counter.Service.ChargeNewCardFee(newUid, lostUid, catalog).Succeeded);
+        var completion = counter.Service.CompleteReplacement(plan, catalog);
+        counter.Reader.RemoveCard();
+        Assert.All(completion, o => Assert.True(o.Succeeded, o.Refusal));
         Assert.Equal(new CounterSyncReport(CounterSyncStatus.UpToDate, 3), await counter.Uploader.SyncAsync());
 
         var sales = await SalesOfAsync(counter.Code);
         Assert.Equal([SaleTypes.CardIssue, SaleTypes.Subscription, SaleTypes.CardIssue, SaleTypes.Reconstitution, SaleTypes.NewCardFee],
             sales.Select(s => s.Type));
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], sales.Select(s => s.SaleNumber));
         Assert.All(sales, s => Assert.Equal(SaleResults.Recorded, s.Result));
         Assert.Empty(await SaleAnomaliesOfAsync(counter.Code));
-        var rebuilt = sales[3];
-        Assert.Equal(sales[1].Id, rebuilt.OriginalSaleId);
-        Assert.Equal(Today, rebuilt.FirstServiceDay);
-        Assert.Equal(original.LastServiceDay, rebuilt.LastServiceDay);
+        Assert.Equal(sales[1].Id, sales[3].OriginalSaleId);
+        Assert.Equal(Today, sales[3].FirstServiceDay);
         Assert.Equal(5_000, sales[4].AmountMillimes);
+
+        // Le plan relu indique la carte de remplacement, les frais facturés et plus aucun contrat à reconstituer.
+        var after = await counter.Platform.GetReplacementPlanAsync(lost.Uid, CancellationToken.None);
+        Assert.Equal((newUid, true, 0, 1), (after!.ReplacementCardUid, after.NewCardFeeCharged, after.Contracts.Count, 1));
 
         await using var db = _factory.CreateDbContext();
         var newCardId = await db.Cards.Where(c => c.Uid == newUid).Select(c => c.Id).SingleAsync();
         Assert.Equal(holder, await db.CardHolders.Where(l => l.CardId == newCardId).Select(l => l.HolderId).SingleAsync());
+
+        // Bout en bout : la nouvelle carte passe à une borne ; la reconstitution (compteur 1) et le passage (2) se suivent.
+        var (terminalCode, terminalToken) = await TerminalAsync(org);
+        var bench = new EdgeBench(terminalCode, _factory.SimulatedTime.GetUtcNow().AddMinutes(10));
+        var passage = bench.Tap(replacement);
+        Assert.Equal(new SaleReference(counter.Code, 4), passage.ContractSale);
+        _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(15));
+        await PostPassagesAsync(terminalToken, passage);
+        var settlements = await db.EdgeSettlements.AsNoTracking().Where(s => s.CardId == newCardId).OrderBy(s => s.Counter).ToListAsync();
+        Assert.Equal([1L, 2L], settlements.Select(s => s.Counter));
+        Assert.All(settlements, s => Assert.Equal(EdgeSettlementOutcomes.Posted, s.Outcome));
+        Assert.Empty(await EdgeAnomaliesOfAsync(newUid));
+    }
+
+    [Fact]
+    public async Task SimCtr04_TheCounterPlan_LeavesOutASaleNotYetReceived_WarnsAboutIt_AndIncludesItOnceReceived()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var lost = counter.Issue(catalog, EdgeBench.NewUid());
+        await counter.Uploader.SyncAsync();             // émission reçue : la carte est connue
+        counter.Platform.Offline = true;
+        counter.Sell(lost, catalog);                    // vente 2 pas encore envoyée
+
+        // La carte passe à une borne : la plateforme voit le contrat de la vente 2 avant la vente elle-même.
+        var (terminalCode, terminalToken) = await TerminalAsync(org);
+        var bench = new EdgeBench(terminalCode, _factory.SimulatedTime.GetUtcNow().AddMinutes(10));
+        var passage = bench.Tap(lost);
+        _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(15));
+        await PostPassagesAsync(terminalToken, passage);
+        await DeclareAsync(lost.Uid, "STOLEN");
+
+        counter.Platform.Offline = false;
+        var before = await counter.Platform.GetReplacementPlanAsync(lost.Uid, CancellationToken.None);
+        Assert.Empty(before!.Contracts);
+        Assert.Equal(1, before.UnreceivedContracts);
+        Assert.Equal("CIVIL", before.Profile!.ProfileCode);
+        Assert.Null(before.Profile.HolderId);
+
+        await counter.Uploader.SyncAsync();
+        var after = await counter.Platform.GetReplacementPlanAsync(lost.Uid, CancellationToken.None);
+        Assert.Equal(new SaleReference(counter.Code, 2), Assert.Single(after!.Contracts).OriginalSale);
+        Assert.Equal(0, after.UnreceivedContracts);
+    }
+
+    [Fact]
+    public async Task SimCtr05_ReplacementSales_WithoutDeclaration_TwiceRebuilt_OrOnAnotherCard_AreRecordedWithAnomalies()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var (holder, proof, lost, original) = await LostSchoolCardAsync(org, counter, catalog);
+        var request = new ReconstitutionRequest(new SaleReference(counter.Code, original.SaleNumber), original.ProductCode!,
+            original.ContractIndex!.Value, original.FirstServiceDay!.Value, original.LastServiceDay!.Value);
+
+        await counter.Uploader.SyncAsync();
+
+        // Carte de remplacement et frais sans déclaration (opposition seule) : vendus, mais signalés (H12).
+        using (var revoke = await AdminAsync(HttpMethod.Put, $"/api/cards/{lost.Uid}", new { status = "Revoked", reason = "Opposition" }))
+            Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+        var first = counter.Issue(catalog, EdgeBench.NewUid(), "SCOLAIRE", new CounterProof(holder, proof, null), replaced: lost.Uid);
+        counter.Reader.Present(first);
+        Assert.True(counter.Service.Reconstitute(request, catalog).Succeeded);
+        Assert.True(counter.Service.ChargeNewCardFee(first.Uid, lost.Uid, catalog).Succeeded);
+        counter.Reader.RemoveCard();
+
+        // Une carte émise sans remplacer la carte perdue reconstitue la même vente : déjà reconstituée et pas remplacée.
+        var stranger = counter.Issue(catalog, EdgeBench.NewUid(), "SCOLAIRE", new CounterProof(holder, proof, null));
+        counter.Reader.Present(stranger);
+        Assert.True(counter.Service.Reconstitute(request, catalog).Succeeded);
+        counter.Reader.RemoveCard();
+        await counter.Uploader.SyncAsync();
+
+        var sales = await SalesOfAsync(counter.Code);
+        Assert.Equal([SaleResults.Recorded, SaleResults.Recorded, SaleResults.Anomaly, SaleResults.Recorded, SaleResults.Anomaly, SaleResults.Recorded, SaleResults.Anomaly],
+            sales.Select(s => s.Result));
+        string[] expected = [SaleAnomalyTypes.AlreadyReconstituted, SaleAnomalyTypes.FeeWithoutLoss, SaleAnomalyTypes.OriginalNotReplaced, SaleAnomalyTypes.ReplacementWithoutLoss];
+        Assert.Equal(expected.Order(StringComparer.Ordinal), (await SaleAnomaliesOfAsync(counter.Code)).Order(StringComparer.Ordinal));
+        // La première reconstitution, sur la carte qui remplace la carte perdue, n'est pas signalée.
+        Assert.Equal(SaleResults.Recorded, sales[3].Result);
+    }
+
+    [Fact]
+    public async Task SimCtr06_APassageAcceptedAfterTheDeclaration_IsFlaggedOpposed_ButNotOneAcceptedBefore()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var lost = counter.Issue(catalog, EdgeBench.NewUid());
+        counter.Sell(lost, catalog);
+        await counter.Uploader.SyncAsync();
+        var (terminalCode, terminalToken) = await TerminalAsync(org);
+        var bench = new EdgeBench(terminalCode, _factory.SimulatedTime.GetUtcNow().AddMinutes(10));
+
+        var before = bench.Tap(lost);                                    // T + 10 min
+        _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(20));
+        await DeclareAsync(lost.Uid);                                     // T + 20 min
+        await PostPassagesAsync(terminalToken, before);                   // reçu après la déclaration, mais passé avant
+        Assert.DoesNotContain(EdgeAnomalyTypes.OpposedAtEventTime, await EdgeAnomaliesOfAsync(lost.Uid));
+
+        bench.Clock.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(30)); // borne sans la liste à jour
+        var after = bench.Tap(lost);
+        Assert.True(after.Decision == Domain.Validations.ValidationDecision.Accepted);
+        _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(40));
+        await PostPassagesAsync(terminalToken, after);
+        Assert.Single(await EdgeAnomaliesOfAsync(lost.Uid), t => t == EdgeAnomalyTypes.OpposedAtEventTime);
+    }
+
+    [Fact]
+    public async Task SimCtr07_TheCounterPlanRoute_IsLimitedToDeclaredCardsOfItsOrganization_AndCarriesNoHolderData()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var (_, _, lost, _) = await LostSchoolCardAsync(org, counter, catalog);
+        var other = counter.Issue(catalog, EdgeBench.NewUid());
+        await counter.Uploader.SyncAsync();
+        await DeclareAsync(lost.Uid);
+
+        var otherOrg = await OrganizationAsync();
+        var foreign = await CounterAsync(otherOrg);
+        Assert.Null(await foreign.Platform.GetReplacementPlanAsync(lost.Uid, CancellationToken.None)); // autre organisation : 404
+        Assert.Null(await counter.Platform.GetReplacementPlanAsync(other.Uid, CancellationToken.None)); // non déclarée : 404
+
+        var (_, terminalToken) = await TerminalAsync(org);
+        foreach (var (token, expected) in new[] { (terminalToken, HttpStatusCode.Forbidden), (JanusApiFactory.AdminToken, HttpStatusCode.Forbidden) })
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/counters/me/replacement-plans") { Content = JsonContent.Create(new { cardUid = lost.Uid }) };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var resp = await _client.SendAsync(req);
+            Assert.Equal(expected, resp.StatusCode);
+        }
+
+        // Ni nom, ni prénom, ni date de naissance, ni référence de justificatif : des identifiants seulement (G9).
+        using var secondSam = SoftwareCounterSam.CreateWithNewJournalKey(SimulationKeySet.Test);
+        var counterToken = (await CreatedAsync($"/api/organizations/{org}/terminals", new
+        {
+            code = "GUICHET-" + Suffix(), label = "Guichet bis", type = EquipmentTypes.Counter,
+            journalPublicKey = secondSam.JournalPublicKey,
+        })).GetProperty("token").GetString()!;
+        using var plan = new HttpRequestMessage(HttpMethod.Post, "/api/counters/me/replacement-plans") { Content = JsonContent.Create(new { cardUid = lost.Uid }) };
+        plan.Headers.Authorization = new AuthenticationHeaderValue("Bearer", counterToken);
+        using var planResp = await _client.SendAsync(plan);
+        var text = await planResp.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, planResp.StatusCode);
+        foreach (var personal in new[] { "Ben Salah", "Amira", "2010-05-04", "CERT-", "lastName", "birthDate", "documentReference" })
+            Assert.DoesNotContain(personal, text, StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -51,12 +51,14 @@ public sealed record EdgeSyncSettings
 /// <param name="MacStatus">Résultat du contrôle du sceau par le SAM central.</param>
 /// <param name="CardKnown">La carte existe dans l'organisation de la borne.</param>
 /// <param name="PreviousTerminalSequence">Plus grande séquence déjà enregistrée pour la borne, ou null.</param>
+/// <param name="CardDeclaredAt">Heure de la déclaration de perte ou de vol de la carte, ou null (lot 7.2b-2, H13).</param>
 public sealed record EdgeInspectionContext(
     DateTimeOffset ReceivedAt,
     long? ClockOffsetMs,
     EdgeMacStatus MacStatus,
     bool CardKnown,
-    long? PreviousTerminalSequence);
+    long? PreviousTerminalSequence,
+    DateTimeOffset? CardDeclaredAt = null);
 
 /// <summary>Résultat du contrôle : anomalies dans l'ordre de <see cref="EdgeAnomalyTypes.All"/>, heure corrigée et journée de service.</summary>
 /// <param name="Anomalies">Types d'anomalie, sans doublon.</param>
@@ -156,6 +158,8 @@ public static class EdgePassageRules
 
         if (report.Decision == ValidationDecision.Accepted && report.WroteCard && !context.CardKnown)
             found.Add(EdgeAnomalyTypes.UnknownCardAccepted);
+        if (IsOpposedAtEventTime(report, context, corrected))
+            found.Add(EdgeAnomalyTypes.OpposedAtEventTime);
         if (report.Markers.HasFlag(SubscriptionPassageMarkers.ListsStale))
             found.Add(EdgeAnomalyTypes.ListsStale);
         if (context.PreviousTerminalSequence is { } previous && report.Sequence > previous + 1)
@@ -172,6 +176,20 @@ public static class EdgePassageRules
             found.Add(EdgeAnomalyTypes.SectionDefaulted);
 
         return new EdgeInspection([.. EdgeAnomalyTypes.All.Where(found.Contains)], corrected, serviceDay);
+    }
+
+    /// <summary>
+    /// Passage accepté d'une carte déjà déclarée perdue ou volée à l'heure du passage (lot 7.2b-2, H13) : la liste
+    /// d'opposition n'avait pas encore atteint la borne. L'anomalie mesure la fenêtre de risque résiduel (ADR-010 §6.4).
+    /// L'heure comparée est celle du passage (corrigée en cas de décalage d'horloge), jamais celle de la réception.
+    /// </summary>
+    public static bool IsOpposedAtEventTime(EdgePassageReport report, EdgeInspectionContext context, DateTimeOffset? correctedOccurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(context);
+        return report.Decision == ValidationDecision.Accepted
+            && context.CardDeclaredAt is { } declaredAt
+            && declaredAt <= (correctedOccurredAt ?? report.OccurredAt);
     }
 
     // Tolérance dépassée : décalage déclaré par la borne (corrigé de ce décalage), ou passage daté dans

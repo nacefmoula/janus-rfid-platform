@@ -233,6 +233,16 @@ public static class CardsEndpoints
                     organizationId = card.OrganizationId;
                 }
 
+                // LOT-7.2b-2 (H9) : une carte déclarée perdue ou volée reste en opposition (trigger en base) ; sans ce contrôle,
+                // le trigger lèverait 23000 et l'API répondrait 500.
+                if (card is not null && requestedStatus == CardStatus.Active && await db.CardLossDeclarations.AsNoTracking().AnyAsync(d => d.CardId == card.Id))
+                {
+                    return FinancialStep.Abort(Results.Conflict(new {
+                        error = "card_declared_lost",
+                        message = "This card is declared lost or stolen: it stays revoked. Issue a replacement card at a counter."
+                    }));
+                }
+
                 // LOT-3D / FIN-10 : une modification absolue du solde d'une carte existante exige la garde optimiste.
                 // Sans elle, le serveur ne peut pas distinguer une correction volontaire d'un écrasement accidentel (lecture périmée).
                 if (card is not null && request.BalanceMillimes is int requestedBalance && requestedBalance != card.BalanceMillimes && request.ExpectedBalanceMillimes is null)
