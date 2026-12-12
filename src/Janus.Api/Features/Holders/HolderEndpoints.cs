@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Janus.Api.Common;
+using Janus.Api.Configuration;
 using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
@@ -18,6 +19,8 @@ namespace Janus.Api.Features.Holders;
 /// créations idempotentes par <c>requestId</c> (D6). Toute modification d'un porteur verrouille sa ligne
 /// (<c>SELECT ... FOR UPDATE</c>) : rectification, ajout de justificatif, retrait et effacement sont sérialisés par porteur.
 /// Aucune valeur personnelle n'est écrite dans les journaux applicatifs ni reprise dans un message d'erreur.
+/// Lot 7.2c : effacement refusé tant qu'une carte liée a un contrat en cours (G9), dernière journée de conservation dans la
+/// fiche et aperçu de la purge (identifiants seulement) ; la purge elle-même est faite par <see cref="HolderRetentionService"/>.
 /// </summary>
 public static class HolderEndpoints
 {
@@ -33,6 +36,7 @@ public static class HolderEndpoints
         endpoints.MapPost(Base + "/{holderId:long}/proofs", AddProofAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapPost(Base + "/{holderId:long}/proofs/{proofId:long}/withdrawal", WithdrawProofAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapPost(Base + "/{holderId:long}/erasure", EraseAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet(Base + "/purge-preview", PurgePreviewAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapGet(Base + "/{holderId:long}/audit", AuditAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
         return endpoints;
     }
@@ -47,6 +51,7 @@ public static class HolderEndpoints
         IConfiguration configuration,
         TimeProvider timeProvider,
         ServiceDayClock clock,
+        HolderRetentionSettings retention,
         CancellationToken cancellationToken)
     {
         if (request.RequestId is not { } requestId || requestId == Guid.Empty)
@@ -66,7 +71,7 @@ public static class HolderEndpoints
                 if (existing.IsErased)
                     return HolderErased();
                 return HolderIdentityRules.ChangedFields(existing, identity!).Count == 0
-                    ? Results.Ok(await ToDtoAsync(db, organization, existing, clock.ServiceDayOf(now), cancellationToken))
+                    ? Results.Ok(await ToDtoAsync(db, organization, existing, clock.ServiceDayOf(now), retention, clock, cancellationToken))
                     : RequestIdConflict();
             }
 
@@ -86,7 +91,7 @@ public static class HolderEndpoints
             AddAudit(db, holder, HolderAuditActions.Created, null, null, null, actor, now);
             await db.SaveChangesAsync(cancellationToken);
             return Results.Created($"/api/organizations/{organization.Code}/holders/{holder.Id}",
-                await ToDtoAsync(db, organization, holder, clock.ServiceDayOf(now), cancellationToken));
+                await ToDtoAsync(db, organization, holder, clock.ServiceDayOf(now), retention, clock, cancellationToken));
         }, cancellationToken, uniqueViolation: RequestInProgress, serializeOrganization: false);
     }
 
@@ -99,6 +104,7 @@ public static class HolderEndpoints
         IConfiguration configuration,
         TimeProvider timeProvider,
         ServiceDayClock clock,
+        HolderRetentionSettings retention,
         CancellationToken cancellationToken)
     {
         if (request.ExpectedRevision is not { } expectedRevision || expectedRevision < 1)
@@ -115,7 +121,7 @@ public static class HolderEndpoints
 
         return await ReferentialTransaction.RunAsync(db, configuration, organizationCode, async organization =>
         {
-            var holder = await LockHolderAsync(db, organization, holderId, cancellationToken);
+            var holder = await HolderRetentionStore.LockAsync(db, organization.Id, holderId, cancellationToken);
             if (holder is null)
                 return HolderNotFound();
             if (holder.IsErased)
@@ -133,7 +139,7 @@ public static class HolderEndpoints
             holder.IdentityRevision++;
             AddAudit(db, holder, HolderAuditActions.Rectified, reasonCode, string.Join(',', changed), null, actor, now);
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(await ToDtoAsync(db, organization, holder, today, cancellationToken));
+            return Results.Ok(await ToDtoAsync(db, organization, holder, today, retention, clock, cancellationToken));
         }, cancellationToken, serializeOrganization: false);
     }
 
@@ -159,7 +165,7 @@ public static class HolderEndpoints
 
         return await ReferentialTransaction.RunAsync(db, configuration, organizationCode, async organization =>
         {
-            var holder = await LockHolderAsync(db, organization, holderId, cancellationToken);
+            var holder = await HolderRetentionStore.LockAsync(db, organization.Id, holderId, cancellationToken);
             if (holder is null)
                 return HolderNotFound();
             if (holder.IsErased)
@@ -229,7 +235,7 @@ public static class HolderEndpoints
 
         return await ReferentialTransaction.RunAsync(db, configuration, organizationCode, async organization =>
         {
-            var holder = await LockHolderAsync(db, organization, holderId, cancellationToken);
+            var holder = await HolderRetentionStore.LockAsync(db, organization.Id, holderId, cancellationToken);
             if (holder is null)
                 return HolderNotFound();
             if (holder.IsErased)
@@ -265,41 +271,38 @@ public static class HolderEndpoints
         IConfiguration configuration,
         TimeProvider timeProvider,
         ServiceDayClock clock,
+        HolderRetentionSettings retention,
         CancellationToken cancellationToken)
     {
         var reasonCode = HolderReasonCodes.Normalize(request.ReasonCode);
         if (reasonCode is null)
             return InvalidReasonCode();
         var now = timeProvider.GetUtcNow();
+        var today = clock.ServiceDayOf(now);
         var actor = ReferentialTransaction.ActorOf(user);
 
         return await ReferentialTransaction.RunAsync(db, configuration, organizationCode, async organization =>
         {
-            var holder = await LockHolderAsync(db, organization, holderId, cancellationToken);
+            var holder = await HolderRetentionStore.LockAsync(db, organization.Id, holderId, cancellationToken);
             if (holder is null)
                 return HolderNotFound();
             if (holder.IsErased)
                 return HolderErased();
 
-            // Le porteur d'abord : le trigger des justificatifs n'accepte leur effacement que pour un porteur effacé.
-            holder.LastName = null;
-            holder.FirstName = null;
-            holder.BirthDate = null;
-            holder.ErasedAt = now;
-            holder.ErasedBy = actor;
-            holder.IdentityRevision++;
-            await db.SaveChangesAsync(cancellationToken);
+            // G9 (lot 7.2c, P5) : refusé tant qu'une carte liée non déclarée a un contrat en cours, quel que soit le motif.
+            // Calculé sous le verrou du porteur : une vente en cours qui le cite (ou cite une carte liée) est attendue.
+            var state = await HolderRetentionStore.LoadAsync(db, holder, clock, today, cancellationToken);
+            if (state.Running.Count > 0)
+                return Results.Conflict(new
+                {
+                    error = "holder_has_running_contracts",
+                    message = "A card linked to this holder has a running contract: erasure is possible after its last day. Rectify the identity if it is wrong.",
+                    runningContracts = state.Running.Count,
+                    lastServiceDay = state.Running.LastServiceDay
+                });
 
-            var proofs = await db.HolderProofs.Where(p => p.HolderId == holder.Id && p.OrganizationId == organization.Id).ToListAsync(cancellationToken);
-            foreach (var proof in proofs)
-            {
-                proof.DocumentReference = null;
-                proof.Issuer = null;
-            }
-            var changed = proofs.Count == 0 ? "lastName,firstName,birthDate" : "lastName,firstName,birthDate,documentReference,issuer";
-            AddAudit(db, holder, HolderAuditActions.Erased, reasonCode, changed, null, actor, now);
-            await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(await ToDtoAsync(db, organization, holder, clock.ServiceDayOf(now), cancellationToken));
+            await HolderRetentionStore.EraseAsync(db, holder, reasonCode, actor, now, cancellationToken);
+            return Results.Ok(await ToDtoAsync(db, organization, holder, today, retention, clock, cancellationToken));
         }, cancellationToken, serializeOrganization: false);
     }
 
@@ -354,6 +357,7 @@ public static class HolderEndpoints
         JanusDbContext db,
         TimeProvider timeProvider,
         ServiceDayClock clock,
+        HolderRetentionSettings retention,
         CancellationToken cancellationToken)
     {
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
@@ -362,7 +366,7 @@ public static class HolderEndpoints
         var holder = await db.Holders.AsNoTracking().SingleOrDefaultAsync(h => h.Id == holderId && h.OrganizationId == organization.Id, cancellationToken);
         return holder is null
             ? HolderNotFound()
-            : Results.Ok(await ToDtoAsync(db, organization, holder, clock.ServiceDayOf(timeProvider.GetUtcNow()), cancellationToken));
+            : Results.Ok(await ToDtoAsync(db, organization, holder, clock.ServiceDayOf(timeProvider.GetUtcNow()), retention, clock, cancellationToken));
     }
 
     private static async Task<IResult> AuditAsync(
@@ -387,14 +391,23 @@ public static class HolderEndpoints
         return Results.Ok(paging.ToResult(items, total));
     }
 
-    // ------------------------------------------------------------------ outils
+    /// <summary>
+    /// Aperçu de la purge (lot 7.2c, P8) : nombre de porteurs dus et identifiants que le prochain passage purgerait. Des
+    /// identifiants seulement, jamais de noms : « voir avant de purger ».
+    /// </summary>
+    private static async Task<IResult> PurgePreviewAsync(
+        string organizationCode,
+        JanusDbContext db,
+        HolderRetentionService retention,
+        CancellationToken cancellationToken)
+    {
+        var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
+        if (organization is null)
+            return error!;
+        return Results.Ok(await retention.PreviewAsync(db, organization.Id, organization.Code, cancellationToken));
+    }
 
-    /// <summary>Lit et verrouille la ligne du porteur (FOR UPDATE), sans composer la requête.</summary>
-    private static async Task<Holder?> LockHolderAsync(JanusDbContext db, Organization organization, long holderId, CancellationToken cancellationToken) =>
-        (await db.Holders
-            .FromSqlInterpolated($"SELECT * FROM \"Holders\" WHERE \"Id\" = {holderId} AND \"OrganizationId\" = {organization.Id} FOR UPDATE")
-            .ToListAsync(cancellationToken))
-        .SingleOrDefault();
+    // ------------------------------------------------------------------ outils
 
     private static bool IsSameProof(HolderProof existing, Holder holder, Profile profile, HolderProofRequest request)
     {
@@ -421,11 +434,15 @@ public static class HolderEndpoints
             CreatedAt = now
         });
 
-    private static async Task<HolderDto> ToDtoAsync(JanusDbContext db, Organization organization, Holder holder, DateOnly today, CancellationToken cancellationToken)
+    private static async Task<HolderDto> ToDtoAsync(
+        JanusDbContext db, Organization organization, Holder holder, DateOnly today, HolderRetentionSettings retention, ServiceDayClock clock, CancellationToken cancellationToken)
     {
         var proofs = await ProofDtosAsync(db, db.HolderProofs.AsNoTracking().Where(p => p.HolderId == holder.Id && p.OrganizationId == organization.Id), today, cancellationToken);
+        // Lot 7.2c (P8) : dernière journée de conservation, pour informer le porteur ; aucune pour un porteur effacé.
+        DateOnly? retentionEndsOn = holder.IsErased ? null
+            : HolderRetention.RetentionEndsOn((await HolderRetentionStore.LoadAsync(db, holder, clock, today, cancellationToken)).EndOfPurpose, retention.RetentionDays);
         return new HolderDto(holder.Id, organization.Code, holder.IsErased, holder.LastName, holder.FirstName, holder.BirthDate,
-            holder.IdentityRevision, holder.CreatedBy, holder.CreatedAt, holder.ErasedAt, proofs);
+            holder.IdentityRevision, holder.CreatedBy, holder.CreatedAt, holder.ErasedAt, retentionEndsOn, proofs);
     }
 
     private static async Task<HolderProofDto> ProofDtoAsync(JanusDbContext db, HolderProof proof, DateOnly today, CancellationToken cancellationToken) =>

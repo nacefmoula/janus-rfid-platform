@@ -49,7 +49,9 @@ public sealed record HolderProofDto(
 
 /// <summary>
 /// Porteur avec ses justificatifs : tout ce que la plateforme détient sur lui (droit d'accès). Un porteur effacé n'a plus
-/// d'identité ; ses justificatifs gardent leur profil, sans référence ni émetteur.
+/// d'identité ; ses justificatifs gardent leur profil, sans référence ni émetteur. <c>RetentionEndsOn</c> (lot 7.2c) : la
+/// dernière journée de conservation à ce jour (fin du but plus la durée de conservation) ; elle recule à chaque nouvelle
+/// vente ou nouveau justificatif, et vaut null pour un porteur effacé.
 /// </summary>
 public sealed record HolderDto(
     long Id,
@@ -62,6 +64,7 @@ public sealed record HolderDto(
     string CreatedBy,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ErasedAt,
+    DateOnly? RetentionEndsOn,
     IReadOnlyList<HolderProofDto> Proofs);
 
 /// <summary>Porteur trouvé par la recherche.</summary>

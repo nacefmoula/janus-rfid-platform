@@ -59,7 +59,10 @@ public class JanusApiFactory : WebApplicationFactory<Program>
                 ["AntiPassback:Enabled"] = AntiPassbackEnabledOverride ? "true" : "false",
                 ["AntiPassback:WindowSeconds"] = AntiPassbackWindowSecondsOverride.ToString(),
                 // Clés de sceau de test : acceptées en Development seulement (les tests en Production les retirent d'office).
-                ["CardSecurity:Mode"] = context.HostingEnvironment.IsDevelopment() ? "Simulation" : null
+                ["CardSecurity:Mode"] = context.HostingEnvironment.IsDevelopment() ? "Simulation" : null,
+                // Lot 7.2c : pas de purge automatique dans les tests (base partagée) ; les tests de la purge l'appellent
+                // pour leur propre organisation, ou réactivent la tâche explicitement.
+                ["Holders:PurgeIntervalHours"] = "0"
             };
             foreach (var (key, value) in ExtraSettings)
             {

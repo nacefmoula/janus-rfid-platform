@@ -1,6 +1,7 @@
 using Janus.Api.Configuration;
 using Janus.Api.Features;
 using Janus.Api.Features.EdgeSync;
+using Janus.Api.Features.Holders;
 using Janus.Api.Features.Network;
 using Janus.Api.Features.Simulator;
 using Janus.Api.Infrastructure.ErrorHandling;
@@ -19,6 +20,7 @@ builder.Services
     .AddJanusSecurity()
     .AddJanusEdgeSync()
     .AddJanusNetwork()
+    .AddJanusHolders()
     .AddJanusCounterSimulator()
     .AddJanusObservability();
 

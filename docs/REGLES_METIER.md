@@ -383,6 +383,20 @@ Une carte perdue ou volée ne fait perdre aucun argent (il n'y en a plus sur la 
 | Carte utilisée après la déclaration | Une borne pas encore à jour peut accepter la carte : la plateforme lève `OPPOSED_AT_EVENT_TIME` si le passage a eu lieu à l'heure de la déclaration ou après (heure du passage corrigée du décalage de la borne). Un passage antérieur reçu plus tard n'est pas signalé. |
 | Guichet de démonstration | `COUNTER-DEMO-01`, hébergé par l'API en `Development` seulement : sa clé de journal est publique (dérivée d'un libellé), elle est refusée hors `Development`. Limite au redémarrage : K14 ter (§8.3). |
 
+### 8.13 Conservation et purge des porteurs (lot 7.2c)
+
+Les données d'un porteur ne sont gardées que le temps du but : vendre et contrôler ses abonnements et ses profils, puis une durée de conservation ([ADR-010 §10.3](adr/ADR-010-abonnements-sans-porte-monnaie.md), décisions G9 et G10, plan P1 à P8). Voir aussi le README, §16, risque 14.
+
+| Règle | Détail |
+|---|---|
+| Fin du but | La plus tardive de ces journées : création du porteur ; chaque vente reçue qui le cite ou cite une de ses cartes ; la dernière journée de chaque contrat de ces ventes ; la fin de profil de chaque attribution ; la fin de chaque justificatif, ou sa journée de retrait si elle est plus tôt. La fin de vie de la carte (5 ans) ne compte pas. |
+| Durée de conservation | 365 journées après la fin du but (réglable de 30 à 3650 par `Holders__RetentionDays` ; une valeur hors bornes empêche l'API de démarrer). Le porteur est gardé jusqu'à la dernière de ces journées incluse et purgé le lendemain. La fiche du porteur affiche cette dernière journée (`retentionEndsOn`), qui recule à chaque nouvelle vente ou nouveau justificatif. |
+| Purge | Automatique, une fois par jour (et au démarrage), par l'acteur `SYSTEM` avec le motif `PURPOSE_ENDED` : c'est l'effacement du §8.9, avec son audit sans valeur. Au plus 200 porteurs par passage ; le reste au passage suivant. Ventes, recettes et lien carte-porteur restent : le lien ne relie plus la carte qu'à un identifiant sans identité. |
+| Voir avant de purger | L'administrateur lit le nombre de porteurs dus et leurs identifiants (jamais leurs noms) : `GET /api/organizations/{code}/holders/purge-preview`. |
+| Effacement manuel bloqué | Refusé (`holder_has_running_contracts`) tant qu'une carte du porteur a un contrat en cours (dernière journée aujourd'hui ou plus tard), quel que soit le motif. Une carte déclarée perdue ou volée ne compte plus : ses contrats passent sur la carte de remplacement, qui compte. Un porteur mal saisi qui a un contrat en cours se corrige par rectification. |
+| Vente pendant une purge | Une purge attend une vente en cours qui cite le porteur, puis la voit et garde le porteur. Une vente qui arrive pendant une purge attend, voit le porteur effacé et reste enregistrée avec l'anomalie `SALE_PROOF_MISSING` : l'argent a été encaissé. |
+| Limites | Les sauvegardes et les journaux de la base gardent les anciennes valeurs jusqu'à leur rotation. Remplacer la carte d'un porteur purgé demande un nouveau porteur. |
+
 ## 9. Hors périmètre actuel
 
 - Produits et titres (carnet de 10 trajets), tarifs par ligne, zone ou heure.

@@ -81,6 +81,9 @@ public static class StartupConfigurationValidator
             // LOT-7.0b : journée de service des passages remontés (ADR-010 §2.3). Sans les données du fuseau, l'API
             // refuse de démarrer plutôt que de calculer de fausses journées.
             ServiceDayConfiguration.Read(configuration);
+
+            // LOT-7.2c : durée de conservation des porteurs (G10), bornée et jamais corrigée en silence.
+            HolderRetentionConfiguration.Read(configuration);
         }
 
         return new StartupMode(migrateOnly, skipMigration);

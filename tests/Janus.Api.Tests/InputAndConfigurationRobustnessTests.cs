@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Janus.Api.Tests;
 
@@ -62,7 +63,9 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
             ["TerminalAuth:Terminal2Token"] = "prod-t2-" + Guid.NewGuid().ToString("N"),
             ["AdminAuth:DemoToken"] = "prod-adm-" + Guid.NewGuid().ToString("N"),
             ["MetricsAuth:ScrapeToken"] = "prod-scr-" + Guid.NewGuid().ToString("N"),
-            ["Fare:AmountMillimes"] = fare
+            ["Fare:AmountMillimes"] = fare,
+            // Lot 7.2c : pas de passage de purge au démarrage (aucune base derrière ces fabriques).
+            ["Holders:PurgeIntervalHours"] = "0"
         };
         foreach (var (key, value) in extra ?? new Dictionary<string, string?>())
             values[key] = value;
@@ -137,6 +140,42 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
         using var client = factory.CreateClient();
 
         Assert.NotNull(client);
+    }
+
+    [Theory]
+    [InlineData("29", null, "Holders:RetentionDays")]
+    [InlineData("3651", null, "Holders:RetentionDays")]
+    [InlineData("-365", null, "Holders:RetentionDays")]
+    [InlineData("un an", null, "Holders:RetentionDays")]
+    [InlineData(null, "169", "Holders:PurgeIntervalHours")]
+    [InlineData(null, "-1", "Holders:PurgeIntervalHours")]
+    [InlineData(null, "1.5", "Holders:PurgeIntervalHours")]
+    public void RET01_Startup_RejectsARetentionOrAPurgeIntervalOutOfBounds(string? days, string? hours, string expectedKey)
+    {
+        using var factory = ProductionFactoryWithFare("1500", new Dictionary<string, string?>
+        {
+            ["Holders:RetentionDays"] = days,
+            ["Holders:PurgeIntervalHours"] = hours ?? "0",
+        });
+
+        var ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains(expectedKey, ex.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, 365)]
+    [InlineData("30", 30)]
+    [InlineData("3650", 3650)]
+    public void RET01_Startup_AcceptsTheDefaultOrABoundedRetention(string? days, int expected)
+    {
+        using var factory = ProductionFactoryWithFare("1500", new Dictionary<string, string?> { ["Holders:RetentionDays"] = days });
+
+        using var client = factory.CreateClient();
+
+        Assert.Equal(expected, factory.Services.GetRequiredService<Janus.Api.Configuration.HolderRetentionSettings>().RetentionDays);
+        Assert.Equal(365, Janus.Api.Configuration.HolderRetentionConfiguration.Read(new ConfigurationBuilder().Build()).RetentionDays);
+        Assert.Equal(24, Janus.Api.Configuration.HolderRetentionConfiguration.Read(new ConfigurationBuilder().Build()).PurgeIntervalHours);
     }
 
     [Fact]
