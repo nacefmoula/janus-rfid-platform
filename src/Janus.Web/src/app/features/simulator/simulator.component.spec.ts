@@ -203,4 +203,48 @@ describe('SimulatorComponent', () => {
     delayed$.next(journal('04EEEEEEEEEEEE'));
     expect(component.demoCards()).toEqual([]);
   });
+  it('prévient si le guichet refuse l\'émission, sans devis ni envoi', () => {
+    apiSpy.issueDemoCard.and.returnValue(of({ cardUid: '04CCCCCCCCCCCC', outcome: { succeeded: false, refusal: 'card_present', equipmentFault: false } }));
+
+    component.issueDemoCard(true);
+
+    expect(apiSpy.quoteDemoSubscription).not.toHaveBeenCalled();
+    expect(apiSpy.syncDemoCounter).not.toHaveBeenCalled();
+    expect(notificationSpy.warning).toHaveBeenCalledWith('Guichet de démonstration', 'Émission refusée : card_present');
+    expect(component.isIssuing()).toBeFalse();
+  });
+
+  it('prévient si la vente échoue après le devis, sans envoi', () => {
+    apiSpy.issueDemoCard.and.returnValue(of({ cardUid: '04CCCCCCCCCCCC', outcome: { succeeded: true, refusal: null, equipmentFault: false } }));
+    apiSpy.quoteDemoSubscription.and.returnValue(of({ isAllowed: true, refusal: null, amountMillimes: 60000, firstServiceDay: '2026-12-12', lastServiceDay: '2027-01-10' }));
+    apiSpy.sellDemoSubscription.and.returnValue(of({ succeeded: false, refusal: null, equipmentFault: true }));
+
+    component.issueDemoCard(true);
+
+    expect(apiSpy.syncDemoCounter).not.toHaveBeenCalled();
+    expect(notificationSpy.warning).toHaveBeenCalledWith('Guichet de démonstration', 'Vente refusée : motif inconnu');
+  });
+
+  it('demande une carte avant de présenter quoi que ce soit à la borne', () => {
+    component.selectedUid = '';
+
+    component.presentCard();
+
+    expect(apiSpy.simulatePassage).not.toHaveBeenCalled();
+    expect(notificationSpy.warning).toHaveBeenCalledWith('Carte requise', jasmine.stringContaining('carte de démonstration'));
+  });
+
+  it('recharge les cartes du guichet quand une session administrateur revient', () => {
+    sessionService.configureSession({ terminalToken: 'borne', adminToken: null, role: 'TERMINAL' });
+    fixture.detectChanges();
+    expect(component.demoCards()).toEqual([]);
+    apiSpy.getDemoCounterJournal.calls.reset();
+    apiSpy.getDemoCounterJournal.and.returnValue(of(journal('04FFFFFFFFFFFF')));
+
+    sessionService.configureSession({ terminalToken: null, adminToken: 'admin-token', role: 'ADMIN' });
+    fixture.detectChanges();
+
+    expect(apiSpy.getDemoCounterJournal).toHaveBeenCalled();
+    expect(component.demoCards()).toEqual(['04FFFFFFFFFFFF']);
+  });
 });

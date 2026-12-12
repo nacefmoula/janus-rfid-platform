@@ -3,6 +3,7 @@ import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { JanusApiService } from './api.service';
 import { ValidationRequest } from '../models/validation.model';
+import { SKIP_ERROR_TOAST_CONTEXT, SKIP_GLOBAL_ERROR_TOAST_HEADER } from '../interceptors/error.interceptor';
 
 describe('JanusApiService', () => {
   let service: JanusApiService;
@@ -211,5 +212,52 @@ describe('JanusApiService', () => {
       uid: '04A1B2C3D4E5F6',
       status: 'Active'
     });
+  });
+  it('LOT-7.3a : présente une carte à la borne de démonstration via POST /api/simulator/terminal/passages, UID dans le corps, sans toast global', () => {
+    const request = { cardUid: '04A1B2C3D4E5F6', lineId: '3', sectionId: 'S01', sectionSource: 'GPS' as const };
+    service.simulatePassage(request).subscribe(res => expect(res.decision).toBe('ACCEPTED'));
+
+    const req = httpMock.expectOne('/api/simulator/terminal/passages');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(request);
+    expect(req.request.url).not.toContain('04A1B2C3D4E5F6');
+    expect(req.request.context.get(SKIP_ERROR_TOAST_CONTEXT)).toBeTrue();
+    expect(req.request.headers.get(SKIP_GLOBAL_ERROR_TOAST_HEADER)).toBe('true');
+    req.flush({ decision: 'ACCEPTED' });
+  });
+
+  it('LOT-7.3a : pilote le guichet de démonstration (journal, émission, devis, vente, envoi), UID toujours dans le corps', () => {
+    service.getDemoCounterJournal().subscribe(res => expect(res.counterCode).toBe('COUNTER-DEMO-01'));
+    const journal = httpMock.expectOne('/api/simulator/counter/journal');
+    expect(journal.request.method).toBe('GET');
+    journal.flush({ counterCode: 'COUNTER-DEMO-01', entries: [] });
+
+    service.issueDemoCard('CIVIL').subscribe(res => expect(res.cardUid).toBe('04A1B2C3D4E5F6'));
+    const issue = httpMock.expectOne('/api/simulator/counter/cards');
+    expect(issue.request.method).toBe('POST');
+    expect(issue.request.body).toEqual({ profileCode: 'CIVIL' });
+    issue.flush({ cardUid: '04A1B2C3D4E5F6' });
+
+    service.quoteDemoSubscription('04A1B2C3D4E5F6', 'RESEAU-30').subscribe(res => expect(res.amountMillimes).toBe(60000));
+    const quote = httpMock.expectOne('/api/simulator/counter/quotes');
+    expect(quote.request.method).toBe('POST');
+    expect(quote.request.body).toEqual({ cardUid: '04A1B2C3D4E5F6', productCode: 'RESEAU-30' });
+    quote.flush({ amountMillimes: 60000 });
+
+    service.sellDemoSubscription('04A1B2C3D4E5F6', 'RESEAU-30', 60000, '2027-01-10').subscribe(res => expect(res.succeeded).toBeTrue());
+    const sale = httpMock.expectOne('/api/simulator/counter/sales');
+    expect(sale.request.method).toBe('POST');
+    expect(sale.request.body).toEqual({ cardUid: '04A1B2C3D4E5F6', productCode: 'RESEAU-30', expectedAmountMillimes: 60000, expectedLastServiceDay: '2027-01-10' });
+    sale.flush({ succeeded: true });
+
+    service.syncDemoCounter().subscribe(res => expect(res.status).toBe('UpToDate'));
+    const sync = httpMock.expectOne('/api/simulator/counter/sync');
+    expect(sync.request.method).toBe('POST');
+    expect(sync.request.body).toEqual({});
+    sync.flush({ status: 'UpToDate' });
+
+    for (const r of [journal, issue, quote, sale, sync]) {
+      expect(r.request.url).not.toContain('04A1B2C3D4E5F6');
+    }
   });
 });

@@ -40,8 +40,14 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
     {
         public bool Offline { get; set; }
 
-        public Task<IReadOnlyList<EdgeUploadResult>> SendBatchAsync(Guid batchId, long listVersion, IReadOnlyList<EdgeBatchEventBody> events, CancellationToken cancellationToken) =>
-            Offline ? throw new EdgePlatformUnavailableException() : inner.SendBatchAsync(batchId, listVersion, events, cancellationToken);
+        public bool Refusing { get; set; }
+
+        public Task<IReadOnlyList<EdgeUploadResult>> SendBatchAsync(Guid batchId, long listVersion, IReadOnlyList<EdgeBatchEventBody> events, CancellationToken cancellationToken)
+        {
+            if (Offline) throw new EdgePlatformUnavailableException();
+            if (Refusing) throw new EdgePlatformException(401, "invalid_token");
+            return inner.SendBatchAsync(batchId, listVersion, events, cancellationToken);
+        }
     }
 
     /// <summary>Plateforme de la borne, créée par l'API au premier passage.</summary>
@@ -279,6 +285,57 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
         Assert.Equal(expected, resp.StatusCode);
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
         Assert.Equal(error, doc.RootElement.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task TermSim07b_ANullBody_IsAnInvalidCardUid()
+    {
+        var (_, client, _) = Start();
+        using var req = new HttpRequestMessage(HttpMethod.Post, PassagesUrl) { Content = new StringContent("null", System.Text.Encoding.UTF8, "application/json") };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", JanusApiFactory.AdminToken);
+        using var resp = await client.SendAsync(req);
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        Assert.Equal("invalid_card_uid", doc.RootElement.GetProperty("error").GetString());
+    }
+
+    [Theory]
+    [InlineData("TerminalAuth:DemoToken", "terminal_simulator_unavailable")]
+    [InlineData("CounterAuth:DemoToken", "counter_simulator_unavailable")]
+    public async Task TermSim07c_AnUnenrolledDemoTerminalOrCounter_IsUnavailable(string missingToken, string error)
+    {
+        var (_, client, _) = Start(f => f.ExtraSettings[missingToken] = null);
+        using var resp = await SendAsync(client, HttpMethod.Post, PassagesUrl, body: new { cardUid = "04A1B2C3D4E5F6", lineId = "L1", sectionId = "S1" });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, resp.StatusCode);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        Assert.Equal(error, doc.RootElement.GetProperty("error").GetString());
+        Assert.Contains("DemoToken", doc.RootElement.GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TermSim07d_ABatchRefusedByThePlatform_IsReportedAs502_WithItsStatusAndCode()
+    {
+        var (_, client, holder) = Start();
+        var uid = await IssueAsync(client);
+        await TapAsync(client, uid);
+        holder.Platform!.Refusing = true;
+
+        using var resp = await SendAsync(client, HttpMethod.Post, PassagesUrl, body: new { cardUid = uid, lineId = "L1", sectionId = "S1" });
+
+        Assert.Equal(HttpStatusCode.BadGateway, resp.StatusCode);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        Assert.Equal("platform_refused", doc.RootElement.GetProperty("error").GetString());
+        Assert.Equal(401, doc.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal("invalid_token", doc.RootElement.GetProperty("platformError").GetString());
+    }
+
+    [Fact]
+    public void TermSim07e_TheUnavailableException_KeepsItsMessageAndCause()
+    {
+        var cause = new InvalidOperationException("cause");
+        Assert.NotNull(new TerminalSimulatorUnavailableException().Message);
+        Assert.Equal("m", new TerminalSimulatorUnavailableException("m").Message);
+        Assert.Same(cause, new TerminalSimulatorUnavailableException("m", cause).InnerException);
     }
 
     [Fact]
