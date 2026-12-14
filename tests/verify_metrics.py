@@ -5,12 +5,11 @@ tests/verify_metrics.py — Contrôle de validation des métriques Prometheus po
 Interroge l'API HTTP de Prometheus (par défaut http://localhost:9090), analyse la structure
 JSON et vérifie formellement :
 1. La disponibilité et la validité de l'API HTTP de Prometheus (status == 'success').
-2. La présence effective des séries de métriques métiers 'janus_validations_total'.
-3. La distinction stricte entre requête réussie et résultat contenant 0 série.
-4. La couverture des décisions métier (ACCEPTED, REJECTED, CONFLICT).
-5. La présence des motifs de décision attendus (ex: ACTIVE_CARD, INSUFFICIENT_FUNDS).
-6. La présence et la cohérence de l'histogramme de latence (janus_validation_duration_seconds_count > 0).
-7. La présence du cumul financier (janus_fare_amount_millimes_total > 0).
+2. La présence effective des séries métier exigées après test_api.py et demo_scenario.py : ventes au guichet
+   (janus_sales_total, janus_sale_amount_millimes_total) et règlements des passages (janus_edge_settlements_total).
+3. La distinction stricte entre requête réussie et résultat contenant 0 série, et un total strictement positif.
+4. Des labels à cardinalité bornée et des valeurs connues sur toutes les séries métier.
+5. Lot 7.3b (ADR-010, R7) : l'absence des séries du porte-monnaie retiré (validation en ligne, latence, recettes du débit).
 
 Supporte un mode d'auto-test reproductible avec simulation de scénarios de réussite et d'échec :
     python3 tests/verify_metrics.py --self-test
@@ -33,6 +32,7 @@ RETRY_DELAY_SEC = float(os.environ.get("PROMETHEUS_CHECK_DELAY", "2.0"))
 # Labels interdits : leur nombre de valeurs n'est pas borné (une série par borne, carte ou événement).
 UNBOUNDED_LABELS = ("terminal_id", "card_uid", "cardUid", "event_id", "eventId", "operation_id", "counter_code", "sale_number")
 
+
 def query_prometheus(query: str, base_url: str = PROMETHEUS_URL) -> dict:
     """Interroge l'endpoint /api/v1/query de Prometheus et retourne le JSON décodé."""
     url = f"{base_url}/api/v1/query?{urllib.parse.urlencode({'query': query})}"
@@ -49,92 +49,8 @@ def query_prometheus(query: str, base_url: str = PROMETHEUS_URL) -> dict:
         raise RuntimeError(f"Réponse JSON invalide reçue de Prometheus: {e}") from e
 
 
-def validate_validations_payload(payload: dict) -> dict:
-    """Valide la structure et le contenu des séries 'janus_validations_total'."""
-    status = payload.get("status")
-    if status != "success":
-        raise ValueError(f"Statut Prometheus invalide : '{status}' (attendu: 'success')")
-
-    data = payload.get("data", {})
-    results = data.get("result", [])
-    if not results:
-        raise ValueError("Aucune série temporelle trouvée pour 'janus_validations_total' (result est vide)")
-
-    decisions = set()
-    reasons = set()
-    total_validations = 0.0
-
-    for item in results:
-        metric = item.get("metric", {})
-        decision = metric.get("decision")
-        reason = metric.get("reason")
-
-        # LOT-5A : labels à cardinalité bornée uniquement (jamais de code de borne, d'UID de carte ni d'identifiant d'événement)
-        forbidden = sorted(label for label in UNBOUNDED_LABELS if label in metric)
-        if forbidden:
-            raise ValueError(f"Label(s) à cardinalité non bornée présent(s) sur janus_validations_total : {forbidden}")
-
-        if decision:
-            decisions.add(decision)
-        if reason:
-            reasons.add(reason)
-
-        val = item.get("value", [0, "0"])
-        try:
-            total_validations += float(val[1])
-        except (ValueError, TypeError, IndexError):
-            pass
-
-    expected_decisions = {"ACCEPTED", "REJECTED"}
-    missing = expected_decisions - decisions
-    if missing:
-        raise ValueError(f"Décisions attendues manquantes dans Prometheus : {missing}")
-
-    if total_validations <= 0:
-        raise ValueError(f"Le total des validations collectées est nul ({total_validations})")
-
-    return {
-        "series_count": len(results),
-        "total_validations": total_validations,
-        "decisions": decisions,
-        "reasons": reasons,
-    }
-
-
-def validate_latency_payload(payload: dict) -> float:
-    """Valide l'histogramme de latence."""
-    if payload.get("status") != "success":
-        raise ValueError("Statut Prometheus non-success pour l'histogramme de latence")
-
-    results = payload.get("data", {}).get("result", [])
-    if not results:
-        raise ValueError("L'histogramme de latence 'janus_validation_duration_seconds_count' est introuvable")
-
-    total_count = sum(float(r.get("value", [0, "0"])[1]) for r in results)
-    if total_count <= 0:
-        raise ValueError("Le compteur d'échantillons de latence est nul")
-
-    return total_count
-
-
-def validate_fare_payload(payload: dict) -> float:
-    """Valide le cumul financier des recettes."""
-    if payload.get("status") != "success":
-        raise ValueError("Statut Prometheus non-success pour les recettes")
-
-    results = payload.get("data", {}).get("result", [])
-    if not results:
-        raise ValueError("La métrique de recettes 'janus_fare_amount_millimes_total' est introuvable")
-
-    total_fare = sum(float(r.get("value", [0, "0"])[1]) for r in results)
-    if total_fare <= 0:
-        raise ValueError("Le montant cumulé des débits billettiques est nul")
-
-    return total_fare
-
-
-# Lot 6A.2 : séries des bornes, absentes tant qu'aucun lot n'a été réglé ; si elles existent, labels bornés.
-# Lot 7.2a (G17) : séries des ventes au guichet, mêmes règles ; aucun label de guichet, de carte ni de numéro de vente.
+# Lot 6A.2 : séries des bornes ; lot 7.2a (G17) : séries des ventes au guichet. Labels toujours bornés : aucun label de
+# borne, de guichet, de carte ni de numéro de vente.
 SALE_TYPES = {"SUBSCRIPTION", "CARD_ISSUE", "PROFILE_RENEWAL", "RECONSTITUTION", "NEW_CARD_FEE", "UNKNOWN"}
 EDGE_LABEL_SETS = {
     "janus_edge_settlements_total": {"outcome": {"POSTED", "REWIND_NOT_POSTED", "GAP_CLOSED", "LATE_AFTER_GAP"}},
@@ -177,16 +93,45 @@ def validate_edge_payload(metric: str, payload: dict) -> int:
     return len(results)
 
 
+# Séries exigées non vides après test_api.py et demo_scenario.py (ventes et passages réglés).
+REQUIRED_METRICS = ("janus_sales_total", "janus_sale_amount_millimes_total", "janus_edge_settlements_total")
+# Lot 7.3b (R7) : séries du porte-monnaie retiré, qui ne doivent plus jamais réapparaître.
+REMOVED_METRICS = ("janus_validations_total", "janus_validation_duration_seconds_count", "janus_fare_amount_millimes_total")
+
+
+def validate_required_payload(metric: str, payload: dict) -> float:
+    """Série exigée : au moins une série, labels bornés et connus, total strictement positif."""
+    count = validate_edge_payload(metric, payload)
+    if count == 0:
+        raise ValueError(f"Aucune série temporelle trouvée pour '{metric}' (result est vide)")
+    total = 0.0
+    for r in payload["data"]["result"]:
+        val = r.get("value")
+        if not isinstance(val, list) or len(val) != 2:
+            raise ValueError(f"Valeur mal formée sur {metric} : {val}")
+        total += float(val[1])
+    if total <= 0:
+        raise ValueError(f"Le total de '{metric}' est nul ({total})")
+    return total
+
+
+def validate_removed_payload(metric: str, payload: dict) -> None:
+    """Série retirée : la requête réussit et ne renvoie aucune série."""
+    if payload.get("status") != "success":
+        raise ValueError(f"Statut Prometheus non-success pour {metric}")
+    if payload.get("data", {}).get("result", []):
+        raise ValueError(f"La série retirée '{metric}' est encore exposée")
+
+
 def verify_observability():
     print(f"🔍 Vérification des métriques Janus RFID dans Prometheus ({PROMETHEUS_URL})...")
 
-    # 1. Vérification des séries janus_validations_total avec boucle d'attente (scrape interval)
-    summary = None
+    # 1. Séries exigées, avec boucle d'attente (intervalle de scraping)
+    totals = None
     last_error = None
     for attempt in range(1, MAX_RETRIES + 1):
         try:
-            payload = query_prometheus("janus_validations_total")
-            summary = validate_validations_payload(payload)
+            totals = {metric: validate_required_payload(metric, query_prometheus(metric)) for metric in REQUIRED_METRICS}
             print(f"✔ Métriques détectées après {attempt} tentative(s).")
             break
         except Exception as ex:
@@ -195,33 +140,23 @@ def verify_observability():
         print(f"  [Tentative {attempt}/{MAX_RETRIES}] En attente du cycle de scraping Prometheus... ({last_error})")
         time.sleep(RETRY_DELAY_SEC)
 
-    if summary is None:
+    if totals is None:
         print(f"❌ Échec de la vérification : {last_error}", file=sys.stderr)
         sys.exit(1)
 
-    print(f"✔ Total validations collectées : {int(summary['total_validations'])}")
-    print(f"✔ Séries actives ({summary['series_count']}) | Décisions : {sorted(list(summary['decisions']))} | Aucun label à cardinalité non bornée")
-    print(f"✔ Motifs observés : {sorted(list(summary['reasons']))}")
+    print(f"✔ Ventes reçues : {int(totals['janus_sales_total'])} ; montant encaissé : {int(totals['janus_sale_amount_millimes_total'])} millimes")
+    print(f"✔ Règlements des passages : {int(totals['janus_edge_settlements_total'])}")
 
-    # 2. Vérification de l'histogramme de latence
-    try:
-        hist_payload = query_prometheus("janus_validation_duration_seconds_count")
-        total_hist_count = validate_latency_payload(hist_payload)
-        print(f"✔ Histogramme de latence validé : {int(total_hist_count)} échantillons enregistrés.")
-    except Exception as ex:
-        print(f"❌ Échec histogramme de latence : {ex}", file=sys.stderr)
-        sys.exit(1)
+    # 2. Séries du porte-monnaie retiré (lot 7.3b) : absentes
+    for metric in REMOVED_METRICS:
+        try:
+            validate_removed_payload(metric, query_prometheus(metric))
+            print(f"✔ {metric} : absente (porte-monnaie retiré).")
+        except Exception as ex:
+            print(f"❌ Échec {metric} : {ex}", file=sys.stderr)
+            sys.exit(1)
 
-    # 3. Vérification du cumul financier
-    try:
-        fare_payload = query_prometheus("janus_fare_amount_millimes_total")
-        total_fare = validate_fare_payload(fare_payload)
-        print(f"✔ Recettes billettiques auditées : {int(total_fare)} millimes ({total_fare / 1000:.3f} DT).")
-    except Exception as ex:
-        print(f"❌ Échec recettes billettiques : {ex}", file=sys.stderr)
-        sys.exit(1)
-
-    # 4. Séries des bornes (lot 6A.2) : optionnelles, mais toujours à labels bornés
+    # 3. Toutes les séries métier : labels bornés
     for metric in EDGE_LABEL_SETS:
         try:
             count = validate_edge_payload(metric, query_prometheus(metric))
@@ -237,135 +172,48 @@ def run_self_tests():
     """Exécute une suite de tests unitaires simulant des réponses Prometheus réelles et dégradées."""
     print("🧪 Exécution des auto-tests de 'verify_metrics.py' (scénarios de succès et d'échec)...")
 
-    # Scénario 1 : Payload nominal complet (Succès attendu)
-    nominal_payload = {
-        "status": "success",
-        "data": {
-            "resultType": "vector",
-            "result": [
-                {
-                    "metric": {"__name__": "janus_validations_total", "decision": "ACCEPTED", "reason": "ACTIVE_CARD", "duplicate": "false"},
-                    "value": [1700000000, "10"]
-                },
-                {
-                    "metric": {"__name__": "janus_validations_total", "decision": "REJECTED", "reason": "INSUFFICIENT_FUNDS", "duplicate": "false"},
-                    "value": [1700000000, "3"]
-                },
-                {
-                    "metric": {"__name__": "janus_validations_total", "decision": "CONFLICT", "reason": "IDEMPOTENCY_CONFLICT", "duplicate": "false"},
-                    "value": [1700000000, "1"]
-                }
-            ]
-        }
+    def sale_series(labels, value):
+        return {"metric": {"__name__": "janus_sales_total", **labels}, "value": [1700000000, value]}
+
+    # Scénario 1 : série exigée nominale (deux séries bornées, total 14)
+    nominal = {"status": "success", "data": {"result": [sale_series({"type": "CARD_ISSUE", "outcome": "RECORDED"}, "10"),
+                                                        sale_series({"type": "SUBSCRIPTION", "outcome": "ANOMALY"}, "4")]}}
+    assert math.isclose(validate_required_payload("janus_sales_total", nominal), 14.0, rel_tol=1e-9, abs_tol=1e-9)
+    print("  [PASS] Scénario 1 : Série exigée nominale validée (total 14).")
+
+    # Scénarios 2 à 5 : résultat vide, statut d'erreur, total nul, valeur mal formée
+    failures = {
+        "vide": {"status": "success", "data": {"result": []}},
+        "statut error": {"status": "error", "errorType": "bad_data", "error": "parse error"},
+        "total nul": {"status": "success", "data": {"result": [sale_series({"type": "CARD_ISSUE", "outcome": "RECORDED"}, "0")]}},
+        "valeur mal formée": {"status": "success", "data": {"result": [{"metric": {"type": "CARD_ISSUE", "outcome": "RECORDED"}, "value": "3"}]}},
     }
-    res = validate_validations_payload(nominal_payload)
-    assert math.isclose(res["total_validations"], 14.0, rel_tol=1e-9, abs_tol=1e-9)
-    assert "ACCEPTED" in res["decisions"] and "REJECTED" in res["decisions"]
-    print("  [PASS] Scénario 1 : Payload nominal validé avec succès.")
+    for name, payload in failures.items():
+        try:
+            validate_required_payload("janus_sales_total", payload)
+            assert False, f"Le cas {name} aurait dû échouer !"
+        except ValueError as ex:
+            print(f"  [PASS] Scénario {name} correctement rejeté ({ex}).")
 
-    # Scénario 2 : Requête HTTP réussie mais tableau de séries vide (Échec attendu)
-    empty_result_payload = {"status": "success", "data": {"resultType": "vector", "result": []}}
+    # Scénario 6 : série exigée avec un label non borné
+    unbounded = {"status": "success", "data": {"result": [sale_series({"type": "CARD_ISSUE", "outcome": "RECORDED", "card_uid": "04A1B2C3D4E5F6"}, "1")]}}
     try:
-        validate_validations_payload(empty_result_payload)
-        assert False, "Le cas result vide aurait dû échouer !"
-    except ValueError as ex:
-        assert "result est vide" in str(ex)
-        print(f"  [PASS] Scénario 2 : Résultat avec 0 série correctement rejeté ({ex}).")
-
-    # Scénario 3 : Statut HTTP Prometheus en erreur (Échec attendu)
-    error_status_payload = {"status": "error", "errorType": "bad_data", "error": "parse error"}
-    try:
-        validate_validations_payload(error_status_payload)
-        assert False, "Le cas status error aurait dû échouer !"
-    except ValueError as ex:
-        assert "Statut Prometheus invalide" in str(ex)
-        print(f"  [PASS] Scénario 3 : Statut 'error' correctement rejeté ({ex}).")
-
-    # Scénario 4 : Décisions requises manquantes (Échec attendu)
-    missing_decision_payload = {
-        "status": "success",
-        "data": {
-            "resultType": "vector",
-            "result": [
-                {
-                    "metric": {"__name__": "janus_validations_total", "decision": "ACCEPTED", "reason": "ACTIVE_CARD", "duplicate": "false"},
-                    "value": [1700000000, "5"]
-                }
-            ]
-        }
-    }
-    try:
-        validate_validations_payload(missing_decision_payload)
-        assert False, "Le cas décision manquante aurait dû échouer !"
-    except ValueError as ex:
-        assert "Décisions attendues manquantes" in str(ex)
-        print(f"  [PASS] Scénario 4 : Décision REJECTED manquante correctement détectée ({ex}).")
-
-    # Scénario 5 : Compteur total à zéro (Échec attendu)
-    zero_count_payload = {
-        "status": "success",
-        "data": {
-            "resultType": "vector",
-            "result": [
-                {
-                    "metric": {"__name__": "janus_validations_total", "decision": "ACCEPTED", "reason": "ACTIVE_CARD", "duplicate": "false"},
-                    "value": [1700000000, "0"]
-                },
-                {
-                    "metric": {"__name__": "janus_validations_total", "decision": "REJECTED", "reason": "INSUFFICIENT_FUNDS", "duplicate": "false"},
-                    "value": [1700000000, "0"]
-                }
-            ]
-        }
-    }
-    try:
-        validate_validations_payload(zero_count_payload)
-        assert False, "Le cas total zéro aurait dû échouer !"
-    except ValueError as ex:
-        assert "collectées est nul" in str(ex)
-        print(f"  [PASS] Scénario 5 : Total de validations nul correctement rejeté ({ex}).")
-
-    # Scénario 5bis : label à cardinalité non bornée (Échec attendu, LOT-5A)
-    unbounded_label_payload = {
-        "status": "success",
-        "data": {
-            "resultType": "vector",
-            "result": [
-                {
-                    "metric": {"__name__": "janus_validations_total", "decision": "ACCEPTED", "reason": "ACTIVE_CARD", "terminal_id": "TERMINAL-01", "duplicate": "false"},
-                    "value": [1700000000, "4"]
-                }
-            ]
-        }
-    }
-    try:
-        validate_validations_payload(unbounded_label_payload)
-        assert False, "Le cas label terminal_id aurait dû échouer !"
+        validate_required_payload("janus_sales_total", unbounded)
+        assert False, "Le cas label card_uid aurait dû échouer !"
     except ValueError as ex:
         assert "cardinalité non bornée" in str(ex)
-        print(f"  [PASS] Scénario 5bis : label terminal_id correctement rejeté ({ex}).")
+        print(f"  [PASS] Scénario 6 : label card_uid correctement rejeté ({ex}).")
 
-    # Scénario 6 : Validation de l'histogramme de latence (succès et échec)
-    valid_hist = {"status": "success", "data": {"result": [{"value": [1700000000, "42"]}]}}
-    assert math.isclose(validate_latency_payload(valid_hist), 42.0, rel_tol=1e-9, abs_tol=1e-9)
-    zero_hist = {"status": "success", "data": {"result": [{"value": [1700000000, "0"]}]}}
-    try:
-        validate_latency_payload(zero_hist)
-        assert False, "Histogramme nul aurait dû échouer !"
-    except ValueError:
-        pass
-    print("  [PASS] Scénario 6 : Histogramme de latence testé (nominal & count=0).")
-
-    # Scénario 7 : Validation des recettes financières (succès et échec)
-    valid_fare = {"status": "success", "data": {"result": [{"value": [1700000000, "3000"]}]}}
-    assert math.isclose(validate_fare_payload(valid_fare), 3000.0, rel_tol=1e-9, abs_tol=1e-9)
-    zero_fare = {"status": "success", "data": {"result": [{"value": [1700000000, "0"]}]}}
-    try:
-        validate_fare_payload(zero_fare)
-        assert False, "Recettes nulles auraient dû échouer !"
-    except ValueError:
-        pass
-    print("  [PASS] Scénario 7 : Recettes financières testées (nominal & amount=0).")
+    # Scénario 7 : séries retirées (lot 7.3b) : absentes acceptées, présentes ou statut d'erreur rejetés
+    validate_removed_payload("janus_validations_total", {"status": "success", "data": {"result": []}})
+    for payload in ({"status": "success", "data": {"result": [{"metric": {"decision": "ACCEPTED"}, "value": [1700000000, "1"]}]}},
+                    {"status": "error", "error": "timeout"}):
+        try:
+            validate_removed_payload("janus_validations_total", payload)
+            assert False, f"Série retirée {payload} aurait dû échouer !"
+        except ValueError:
+            pass
+    print("  [PASS] Scénario 7 : Séries du porte-monnaie retiré testées (absente, présente, statut d'erreur).")
 
     # Scénario 8 : séries des bornes (lot 6A.2) : absentes, bornées, puis label non borné ou valeur inconnue
     assert validate_edge_payload("janus_edge_settlements_total", {"status": "success", "data": {"result": []}}) == 0

@@ -9,7 +9,6 @@ using Janus.Api.Features.Organizations;
 using Janus.Api.Features.Sales;
 using Janus.Api.Features.Simulator;
 using Janus.Api.Features.Terminals;
-using Janus.Api.Features.Validations;
 using Janus.Api.Features.Wallet;
 
 namespace Janus.Api.Features;
@@ -28,7 +27,6 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapTerminalSimulatorEndpoints(environment, configuration);
         endpoints.MapDashboardEndpoints();
         endpoints.MapWalletEndpoints();
-        endpoints.MapValidationEndpoints();
         endpoints.MapOrganizationEndpoints();
         endpoints.MapTerminalEndpoints();
         endpoints.MapEdgeBatchEndpoints();

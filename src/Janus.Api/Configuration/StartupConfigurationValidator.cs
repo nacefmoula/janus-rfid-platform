@@ -34,9 +34,8 @@ public static class StartupConfigurationValidator
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(args);
 
-        var startupApbWindow = configuration["AntiPassback:WindowSeconds"];
-        if (!string.IsNullOrEmpty(startupApbWindow) && (!int.TryParse(startupApbWindow, out var startupWindow) || startupWindow <= 0))
-            throw new InvalidOperationException($"Invalid AntiPassback:WindowSeconds '{startupApbWindow}'. Must be a strictly positive integer.");
+        // LOT-7.3b (ADR-010, R6) : Fare:* et AntiPassback:* ne sont plus lues (débit en ligne retiré). Présentes dans un ancien
+        // .env, elles sont ignorées sans refus au démarrage ; l'anti-retour de 60 s est celui de la borne.
 
         // LOT-5A : durée de validité des jetons de borne, bornée et validée au démarrage (jamais de valeur silencieusement corrigée).
         if (!TerminalTokenLifetime.TryParse(configuration["Terminals:TokenLifetimeDays"], out _))
@@ -69,15 +68,8 @@ public static class StartupConfigurationValidator
                 skipMigration && !migrateOnly);
         }
 
-        // LOT-3A / FIN-05 : le tarif est une donnée financière obligatoire pour servir des validations.
-        // Fail-fast au démarrage plutôt qu'une API "vivante" qui renverrait 500 sur chaque validation.
-        // Aucune valeur par défaut implicite dans le code : le montant facturé doit toujours être un choix explicite d'exploitation.
         if (!migrateOnly)
         {
-            var startupFareConfig = configuration["Fare:AmountMillimes"];
-            if (!int.TryParse(startupFareConfig, out var startupFare) || startupFare <= 0)
-                throw new InvalidOperationException("Configuration error: 'Fare:AmountMillimes' must be configured with a strictly positive integer amount in millimes.");
-
             // LOT-7.0b : journée de service des passages remontés (ADR-010 §2.3). Sans les données du fuseau, l'API
             // refuse de démarrer plutôt que de calculer de fausses journées.
             ServiceDayConfiguration.Read(configuration);

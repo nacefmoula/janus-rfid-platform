@@ -146,11 +146,14 @@ run_psql <<-'EOSQL'
         -- les colonnes d'identité (Uid, OrganizationId, TokenHash...) restent immuables pour le runtime.
         -- Aucun DELETE / TRUNCATE / DDL n'est jamais accordé. Toute modification : ici ET dans l'autre fichier, avec un test.
         v_column_updates text[] := ARRAY[
-            ['Cards', 'Status'], ['Cards', 'Label'], ['Cards', 'BalanceMillimes'],
+            ['Cards', 'Status'], ['Cards', 'Label'],
             ['Terminals', 'Status'], ['Terminals', 'RevokedAt'], ['Terminals', 'RevokedBy'], ['Terminals', 'RevocationReason'],
             ['Holders', 'LastName'], ['Holders', 'FirstName'], ['Holders', 'BirthDate'], ['Holders', 'IdentityRevision'],
             ['Holders', 'ErasedAt'], ['Holders', 'ErasedBy'], ['HolderProofs', 'DocumentReference'], ['HolderProofs', 'Issuer']
         ];
+        -- Lot 7.3b (ADR-010, R4) : tables figées du porte-monnaie retiré, en lecture seule pour le runtime (SELECT seul,
+        -- ni INSERT ni colonne modifiable). Exception unique à la règle append-only ci-dessus ; mêmes listes dans l'autre fichier.
+        v_read_only_tables text[] := ARRAY['WalletLedgerEntries', 'FareTransactions'];
     BEGIN
         PERFORM pg_advisory_xact_lock(20261019, 2);
 
@@ -201,7 +204,11 @@ run_psql <<-'EOSQL'
         LOOP
             EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC', v_table);
             EXECUTE format('REVOKE ALL ON TABLE public.%I FROM %I', v_table, v_runtime_user);
-            EXECUTE format('GRANT SELECT, INSERT ON TABLE public.%I TO %I', v_table, v_runtime_user);
+            IF v_table = ANY(v_read_only_tables) THEN
+                EXECUTE format('GRANT SELECT ON TABLE public.%I TO %I', v_table, v_runtime_user);
+            ELSE
+                EXECUTE format('GRANT SELECT, INSERT ON TABLE public.%I TO %I', v_table, v_runtime_user);
+            END IF;
         END LOOP;
 
         FOREACH v_pair SLICE 1 IN ARRAY v_column_updates

@@ -1,16 +1,15 @@
 export type CardStatus = 'Active' | 'Revoked';
 
+/** Lot 7.3b (ADR-010, R1) : l'inventaire n'expose plus aucun solde (porte-monnaie retiré). */
 export interface SimulatorCard {
   uid: string;
   status: CardStatus | string;
   label: string;
-  balanceMillimes?: number;
 }
 
-export interface TransitCard extends SimulatorCard {
-  balanceMillimes?: number;
-}
+export type TransitCard = SimulatorCard;
 
+/** Débit historique du porte-monnaie retiré (FareTransactions, figée depuis le lot 7.3b). */
 export interface FareTransaction {
   id: number;
   terminalId: string;
@@ -24,6 +23,7 @@ export interface CardDetail {
   uid: string;
   status: CardStatus | string;
   label: string;
+  /** Solde historique du porte-monnaie retiré : figé en base depuis le lot 7.3b, en lecture seule. */
   balanceMillimes: number;
   transactionsCount: number;
   limit: number;
@@ -31,36 +31,39 @@ export interface CardDetail {
   transactions: FareTransaction[];
 }
 
-export interface CardUpsertRequest {
-  /**
-   * Solde absolu : à fournir à la création. Sur une carte existante, omis = solde inchangé ;
-   * une correction absolue exige `expectedBalanceMillimes` (428 sinon). Les recharges passent par `creditCard`.
-   */
-  balanceMillimes?: number;
+/**
+ * Lot 7.3b (ADR-010, R1) : le PUT ne change que le statut et le libellé d'une carte existante ; tout solde est refusé
+ * (400 `wallet_removed`) et une carte inconnue répond 404 (une carte ne naît que d'une vente CARD_ISSUE au guichet).
+ */
+export interface CardUpdateRequest {
   status?: CardStatus | string;
   label?: string;
   reason?: string;
-  /**
-   * Garde de concurrence optimiste (LOT-3B) : solde sur lequel l'administrateur s'est basé.
-   * Le serveur répond 409 `stale_balance` si le solde a changé depuis (ex. débit d'un terminal).
-   */
-  expectedBalanceMillimes?: number;
 }
 
-/** Crédit idempotent (LOT-3B/3D) : l'operationId est réutilisé tel quel en cas de nouvel essai. */
-export interface CardCreditRequest {
-  operationId: string;
-  amountMillimes: number;
-  reason: string;
-}
-
-export interface CardCreditResult {
+/** Réponse du PUT : jamais de solde. */
+export interface CardUpdateResult {
   uid: string;
-  operationId: string;
+  status: CardStatus | string;
+  label: string;
+}
+
+/** Écriture historique du journal comptable (WalletLedgerEntries, en lecture seule depuis le lot 7.3b). */
+export interface CardLedgerEntry {
+  id: number;
+  entryType: string;
   amountMillimes: number;
   balanceAfterMillimes: number;
-  duplicate: boolean;
+  actor: string;
+  reason: string | null;
   createdAt: string;
+}
+
+export interface CardLedgerResponse extends PagedResult<CardLedgerEntry> {
+  cardUid: string;
+  balanceMillimes: number;
+  ledgerSumMillimes: number;
+  isBalanced: boolean;
 }
 
 export interface CardAuditLog {

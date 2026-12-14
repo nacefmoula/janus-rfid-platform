@@ -53,7 +53,7 @@
             (ngModelChange)="onCardSelected($event)">
             @for (c of demoCards(); track c.uid) {
               <option [value]="c.uid">
-                {{ c.uid }} — {{ c.label }} ({{ c.balanceMillimes | millimes }})
+                {{ c.uid }} — {{ c.label }}
               </option>
             }
           </select>
@@ -102,7 +102,7 @@
                 <tr>
                   <th scope="col">Date & Heure (UTC)</th>
                   <th scope="col">Action effectuée</th>
-                  <th scope="col">Évolution du solde</th>
+                  <th scope="col" title="Porte-monnaie retiré au lot 7.3b : le solde est figé, seules les lignes antérieures le font varier">Évolution du solde (historique)</th>
                   <th scope="col">Évolution du statut</th>
                   <th scope="col">Motif administratif déclaré</th>
                   <th scope="col">Acteur</th>

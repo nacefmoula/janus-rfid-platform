@@ -17,21 +17,20 @@ namespace Janus.Api.Tests;
 /// LOT-5A — Organisations et bornes en base :
 /// migration sans UPDATE (triggers append-only intacts), jetons de borne hachés révocables et expirants, organisation suspendue,
 /// audit append-only des bornes, droits PostgreSQL par colonne, isolation des cartes entre organisations, cohérence d'organisation
-/// garantie par la base, organisation obligatoire hors Development, labels Prometheus bornés.
+/// garantie par la base, aucune carte créée par PUT (lot 7.3b), labels Prometheus bornés.
 /// </summary>
 public class OrganizationsAndTerminalsTests : IAsyncLifetime
 {
-    private readonly JanusApiFactory _factory = new() { AntiPassbackEnabledOverride = false };
+    private readonly JanusApiFactory _factory = new();
     private WebApplicationFactory<Program> _app = null!;
     private HttpClient _client = null!;
 
     public Task InitializeAsync()
     {
-        // Limiteurs relevés : ces tests enchaînent des appels administrateur et des rafales de validations (CON01) ;
+        // Limiteurs relevés : ces tests enchaînent des appels administrateur et des rafales d'appels de borne (CON01) ;
         // le rate limiting lui-même est couvert par SecurityHardeningTests. Même SimulatedTime que _factory.
         _app = _factory.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["RateLimiting:ValidationsPermitLimit"] = "10000",
             ["RateLimiting:AdminPermitLimit"] = "10000",
             ["RateLimiting:CardsReadPermitLimit"] = "10000",
             ["RateLimiting:AnonymousPermitLimit"] = "10000"
@@ -50,7 +49,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
     // ---------------------------------------------------------------- helpers
 
     private static string Suffix() => Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-    private static string NewUid() => "04OR" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
+    private static string NewUid() => EdgeBench.NewUid(); // UID hexadécimal : la carte peut être émise par le banc de test.
 
     private static HttpRequestMessage Authed(HttpMethod method, string url, string? token, object? body = null)
     {
@@ -97,18 +96,36 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
     private Task<HttpResponseMessage> RevokeAsync(string terminalCode, string reason = "Borne volée")
         => _client.SendAsync(Authed(HttpMethod.Post, $"/api/terminals/{terminalCode}/revocation", JanusApiFactory.AdminToken, new { reason }));
 
-    private async Task<string> CreateCardAsync(string? organizationCode, int balance = 5000, HttpClient? client = null, string? adminToken = null)
+    /// <summary>
+    /// Carte sans solde dans une organisation (lot 7.3b : une carte ne naît plus d'un PUT, mais d'une vente CARD_ISSUE ;
+    /// ces tests d'organisation l'insèrent directement, comme le ferait la vente).
+    /// </summary>
+    private async Task<string> CreateCardAsync(string? organizationCode)
     {
         var uid = NewUid();
-        using var resp = await (client ?? _client).SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uid}", adminToken ?? JanusApiFactory.AdminToken,
-            new { balanceMillimes = balance, status = "Active", reason = "lot 5A provisioning", organizationCode }));
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var organizationId = await OrganizationIdAsync(organizationCode ?? OrganizationDefaults.DemoOrganizationCode);
+        using var db = _factory.CreateDbContext();
+        db.Cards.Add(new TransitCard { OrganizationId = organizationId, Uid = uid, Status = CardStatus.Active, Label = "Carte " + uid });
+        await db.SaveChangesAsync();
         return uid;
     }
 
-    private Task<HttpResponseMessage> ValidateAsync(string token, string uid, Guid? eventId = null)
-        => _client.SendAsync(Authed(HttpMethod.Post, "/api/validations", token,
-            new { eventId = eventId ?? Guid.NewGuid(), cardUid = uid, occurredAt = DateTimeOffset.UtcNow, eventType = "TRANSPORT_VALIDATION" }));
+    /// <summary>Appel authentifié d'une borne (présence d'une carte, limitée à l'organisation de la borne).</summary>
+    private Task<HttpResponseMessage> TerminalCallAsync(string token, string uid)
+        => _client.SendAsync(Authed(HttpMethod.Get, $"/api/simulator/cards/{uid}/presence", token));
+
+    /// <summary>Un passage accepté sur une carte émise par le banc de test, envoyé par la route des lots de la borne.</summary>
+    private async Task<JsonElement> SendPassageAsync(string terminalCode, string token, string uid)
+    {
+        var bench = new EdgeBench(terminalCode, _factory.SimulatedTime.GetUtcNow() + TimeSpan.FromMinutes(-30));
+        var entry = bench.Tap(bench.Issue(uid));
+        using var resp = await _client.SendAsync(Authed(HttpMethod.Post, "/api/terminals/me/validation-batches", token,
+            EdgeBench.Batch([EdgeBench.ToEvent(entry)])));
+        var body = await resp.Content.ReadAsStringAsync();
+        Assert.True(resp.StatusCode == HttpStatusCode.OK, $"{(int)resp.StatusCode}: {body}");
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.Clone();
+    }
 
     private async Task<int> OrganizationIdAsync(string code)
     {
@@ -238,25 +255,22 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TRM02_EnrolledToken_ValidatesCardOfItsOrganization_WithOrganizationOnEveryRow()
+    public async Task TRM02_EnrolledToken_SendsPassagesOfItsOrganization_WithOrganizationOnEveryRow()
     {
         var org = await CreateOrganizationAsync();
         var (code, token) = await EnrollAsync(org);
-        var uid = await CreateCardAsync(org, 5000);
-        var eventId = Guid.NewGuid();
+        var uid = await CreateCardAsync(org);
 
-        using var resp = await ValidateAsync(token, uid, eventId);
-
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var body = await JsonAsync(resp);
-        Assert.Equal("ACCEPTED", body.GetProperty("decision").GetString());
-        Assert.Equal(code, body.GetProperty("terminalId").GetString());
+        using (var presence = await TerminalCallAsync(token, uid))
+            Assert.Equal(HttpStatusCode.OK, presence.StatusCode);
+        var body = await SendPassageAsync(code, token, uid);
+        Assert.Equal("RECORDED", body.GetProperty("results")[0].GetProperty("result").GetString());
 
         var orgId = await OrganizationIdAsync(org);
         using var db = _factory.CreateDbContext();
-        Assert.Equal(orgId, (await db.Validations.AsNoTracking().SingleAsync(v => v.TerminalId == code && v.EventId == eventId)).OrganizationId);
-        Assert.Equal(orgId, (await db.FareTransactions.AsNoTracking().SingleAsync(f => f.TerminalId == code && f.EventId == eventId)).OrganizationId);
-        Assert.Equal(orgId, (await db.WalletLedgerEntries.AsNoTracking().SingleAsync(e => e.IdempotencyKey == LedgerIdempotencyKeys.FareDebit(code, eventId))).OrganizationId);
+        Assert.Equal(orgId, (await db.Validations.AsNoTracking().SingleAsync(v => v.TerminalId == code)).OrganizationId);
+        Assert.Equal(orgId, (await db.EdgePassages.AsNoTracking().SingleAsync(p => p.TerminalId == code)).OrganizationId);
+        Assert.Equal(orgId, (await db.EdgeBatches.AsNoTracking().SingleAsync(b => b.TerminalId == code)).OrganizationId);
     }
 
     [Fact]
@@ -265,11 +279,11 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         var org = await CreateOrganizationAsync();
         var (code, token) = await EnrollAsync(org);
         var uid = await CreateCardAsync(org);
-        using (var before = await ValidateAsync(token, uid)) Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        using (var before = await TerminalCallAsync(token, uid)) Assert.Equal(HttpStatusCode.OK, before.StatusCode);
 
         using (var revoke = await RevokeAsync(code)) Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
 
-        using var after = await ValidateAsync(token, uid);
+        using var after = await TerminalCallAsync(token, uid);
         Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
         Assert.Equal("revoked_token", await ErrorAsync(after));
     }
@@ -283,7 +297,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
 
         _factory.SimulatedTime.Advance(TimeSpan.FromDays(TerminalTokenLifetime.DefaultDays));
 
-        using var resp = await ValidateAsync(token, uid);
+        using var resp = await TerminalCallAsync(token, uid);
         Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
         Assert.Equal("expired_token", await ErrorAsync(resp));
     }
@@ -298,7 +312,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         // Pas d'endpoint de suspension en 5A (décision B) : suspension par le rôle propriétaire.
         await ScalarAsync(_factory.MigrationConnectionString, $"UPDATE \"Organizations\" SET \"Status\" = 1 WHERE \"Code\" = '{org}'");
 
-        using var resp = await ValidateAsync(token, uid);
+        using var resp = await TerminalCallAsync(token, uid);
         Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
         Assert.Equal("organization_suspended", await ErrorAsync(resp));
 
@@ -428,7 +442,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.Forbidden, terminalEnroll.StatusCode);
         using (var terminalRevoke = await _client.SendAsync(Authed(HttpMethod.Post, "/api/terminals/TERMINAL-DEMO-02/revocation", JanusApiFactory.TerminalToken, new { reason = "x" })))
             Assert.Equal(HttpStatusCode.Forbidden, terminalRevoke.StatusCode);
-        using (var unknownToken = await _client.SendAsync(Authed(HttpMethod.Post, "/api/validations", "jt_unknown-" + Suffix(), new { eventId = Guid.NewGuid(), cardUid = "04X", eventType = "TRANSPORT_VALIDATION" })))
+        using (var unknownToken = await _client.SendAsync(Authed(HttpMethod.Get, "/api/simulator/cards", "jt_unknown-" + Suffix())))
         {
             Assert.Equal(HttpStatusCode.Unauthorized, unknownToken.StatusCode);
             Assert.Equal("unauthorized", await ErrorAsync(unknownToken));
@@ -512,8 +526,10 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         var mig = _factory.MigrationConnectionString;
         var rt = _factory.RuntimeConnectionString;
 
-        foreach (var column in new[] { "Status", "Label", "BalanceMillimes" })
+        foreach (var column in new[] { "Status", "Label" })
             Assert.True((bool)(await ScalarAsync(mig, $"SELECT has_column_privilege('janus_runtime', 'public.\"Cards\"', '{column}', 'UPDATE')"))!, column);
+        // Lot 7.3b : le solde historique est figé (retiré de v_column_updates).
+        Assert.False((bool)(await ScalarAsync(mig, "SELECT has_column_privilege('janus_runtime', 'public.\"Cards\"', 'BalanceMillimes', 'UPDATE')"))!);
         Assert.False((bool)(await ScalarAsync(mig, "SELECT has_table_privilege('janus_runtime', 'public.\"Cards\"', 'UPDATE')"))!);
 
         var otherOrg = await CreateOrganizationAsync();
@@ -532,26 +548,16 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
     // ---------------------------------------------------------------- isolation and consistency
 
     [Fact]
-    public async Task ISO01_TerminalOfAnotherOrganization_SeesForeignCardAsUnknown_WithoutDebit()
+    public async Task ISO01_TerminalOfAnotherOrganization_SeesForeignCardAsUnknown()
     {
-        var foreignUid = await CreateCardAsync(null, 5000);
+        var foreignUid = await CreateCardAsync(null);
         var orgB = await CreateOrganizationAsync();
-        var (code, token) = await EnrollAsync(orgB);
-        var eventId = Guid.NewGuid();
+        var (_, token) = await EnrollAsync(orgB);
 
-        using var resp = await ValidateAsync(token, foreignUid, eventId);
+        using var resp = await TerminalCallAsync(token, foreignUid);
 
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var body = await JsonAsync(resp);
-        Assert.Equal("REJECTED", body.GetProperty("decision").GetString());
-        Assert.Equal("UNKNOWN_CARD", body.GetProperty("reason").GetString());
-
-        using var db = _factory.CreateDbContext();
-        var card = await db.Cards.AsNoTracking().SingleAsync(c => c.Uid == foreignUid);
-        Assert.Equal(5000, card.BalanceMillimes);
-        Assert.False(await db.FareTransactions.AnyAsync(f => f.TerminalId == code));
-        Assert.False(await db.WalletLedgerEntries.AnyAsync(e => e.IdempotencyKey == LedgerIdempotencyKeys.FareDebit(code, eventId)));
-        Assert.Equal(await OrganizationIdAsync(orgB), (await db.Validations.AsNoTracking().SingleAsync(v => v.TerminalId == code)).OrganizationId);
+        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
+        Assert.Equal("card_not_found", await ErrorAsync(resp));
     }
 
     [Fact]
@@ -580,16 +586,16 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
     [Fact]
     public async Task ISO03_EveryRow_HasTheOrganizationOfItsCardAndTerminal()
     {
-        // Scénario mixte sur deux organisations : débits, rejet inter-organisation, crédit, correction, révocation.
+        // Scénario mixte sur deux organisations : passages remontés, passage d'une carte d'une autre organisation,
+        // opposition administrative, révocation de la borne.
         var orgB = await CreateOrganizationAsync();
         var (codeB, tokenB) = await EnrollAsync(orgB);
-        var uidA = await CreateCardAsync(null, 4000);
-        var uidB = await CreateCardAsync(orgB, 4000);
-        await SendAndDisposeAsync(ValidateAsync(tokenB, uidB));
-        await SendAndDisposeAsync(ValidateAsync(tokenB, uidA));
-        await SendAndDisposeAsync(ValidateAsync(JanusApiFactory.TerminalToken, uidA));
-        await SendAndDisposeAsync(_client.SendAsync(Authed(HttpMethod.Post, $"/api/cards/{uidB}/credits", JanusApiFactory.AdminToken, new { operationId = Guid.NewGuid(), amountMillimes = 1000, reason = "Recharge" })));
-        await SendAndDisposeAsync(_client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uidB}", JanusApiFactory.AdminToken, new { balanceMillimes = 100, expectedBalanceMillimes = 3500, reason = "Correction" })));
+        var (codeB2, tokenB2) = await EnrollAsync(orgB);
+        var uidA = await CreateCardAsync(null);
+        var uidB = await CreateCardAsync(orgB);
+        await SendPassageAsync(codeB, tokenB, uidB);
+        await SendPassageAsync(codeB2, tokenB2, uidA);
+        await SendAndDisposeAsync(_client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uidB}", JanusApiFactory.AdminToken, new { status = "Revoked", reason = "Opposition" })));
         await SendAndDisposeAsync(RevokeAsync(codeB));
 
         var mig = _factory.MigrationConnectionString;
@@ -618,22 +624,20 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
 
         // Et le scénario a bien produit des lignes dans l'organisation B pour chaque table contrôlée.
         var orgBId = await OrganizationIdAsync(orgB);
-        foreach (var table in new[] { "Validations", "FareTransactions", "WalletLedgerEntries", "CardAuditLogs", "TerminalAuditLogs" })
+        // Les tables figées du porte-monnaie (FareTransactions, WalletLedgerEntries) ne reçoivent plus rien depuis le lot 7.3b.
+        foreach (var table in new[] { "Validations", "EdgePassages", "EdgeBatches", "CardAuditLogs", "TerminalAuditLogs" })
             Assert.True(Convert.ToInt64(await ScalarAsync(mig, $"SELECT count(*) FROM \"{table}\" WHERE \"OrganizationId\" = {orgBId}")) > 0, table);
     }
 
     [Fact]
-    public async Task ISO04_CompositeForeignKey_RejectsLedgerRowInAnotherOrganizationThanItsCard()
+    public async Task ISO04_CompositeForeignKey_StillGuardsTheFrozenLedger()
     {
-        var uid = await CreateCardAsync(null);
-        var otherOrgId = await OrganizationIdAsync(await CreateOrganizationAsync());
-
-        var ex = await SqlFailsAsync(_factory.RuntimeConnectionString, $@"
-            INSERT INTO ""WalletLedgerEntries"" (""OrganizationId"", ""CardId"", ""CardUid"", ""EntryType"", ""AmountMillimes"", ""BalanceAfterMillimes"", ""IdempotencyKey"", ""Actor"", ""CreatedAt"")
-            SELECT {otherOrgId}, ""Id"", ""Uid"", 'ADMIN_CREDIT', 100, 100, 'iso04:{Guid.NewGuid():N}', 'TEST', now() FROM ""Cards"" WHERE ""Uid"" = '{uid}'");
-
-        Assert.Equal("23503", ex.SqlState);
-        Assert.Equal("FK_WalletLedgerEntries_Cards_CardId_OrganizationId", ex.ConstraintName);
+        // Lot 7.3b : plus aucune insertion possible dans le journal (droits du runtime, déclencheur pour le propriétaire) ;
+        // la clé étrangère composite qui le rattache à l'organisation de sa carte reste en place pour l'historique.
+        var definition = (string?)await ScalarAsync(_factory.MigrationConnectionString,
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'FK_WalletLedgerEntries_Cards_CardId_OrganizationId'");
+        Assert.NotNull(definition);
+        Assert.Contains("FOREIGN KEY (\"CardId\", \"OrganizationId\")", definition);
     }
 
     // ---------------------------------------------------------------- cards and organization
@@ -653,17 +657,17 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         }
         using (var same = await _client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uid}", JanusApiFactory.AdminToken, new { label = "y", organizationCode = "demo-transit" })))
             Assert.Equal(HttpStatusCode.OK, same.StatusCode);
-        using (var unknown = await _client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{NewUid()}", JanusApiFactory.AdminToken, new { balanceMillimes = 0, organizationCode = "NOPE-" + Suffix() })))
+        using (var unknown = await _client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uid}", JanusApiFactory.AdminToken, new { label = "z", organizationCode = "NOPE-" + Suffix() })))
         {
             Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
             Assert.Equal("organization_not_found", await ErrorAsync(unknown));
         }
-        using (var invalid = await _client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{NewUid()}", JanusApiFactory.AdminToken, new { balanceMillimes = 0, organizationCode = "bad code" })))
+        using (var invalid = await _client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uid}", JanusApiFactory.AdminToken, new { label = "z", organizationCode = "bad code" })))
             Assert.Equal("invalid_organization_code", await ErrorAsync(invalid));
     }
 
     [Fact]
-    public async Task CRD02_TRM12_Production_RequiresOrganizationAtCardCreation_AndIgnoresStaticTerminalTokens()
+    public async Task CRD02_TRM12_Production_NeverCreatesCardsByPut_AndIgnoresStaticTerminalTokens()
     {
         var role = "janus_prodtest_" + Guid.NewGuid().ToString("N")[..8];
         var secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
@@ -699,30 +703,24 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
                     ["ConnectionStrings:MigrationDb"] = "",
                     ["AdminAuth:DemoToken"] = adminToken,
                     ["MetricsAuth:ScrapeToken"] = "prod-scrape-" + Guid.NewGuid().ToString("N"),
-                    ["TerminalAuth:DemoToken"] = staticTerminalToken,
-                    ["Fare:AmountMillimes"] = "1500"
+                    ["TerminalAuth:DemoToken"] = staticTerminalToken
                 }));
             });
             using var client = factory.CreateClient();
 
-            // CRD02 : organizationCode obligatoire à la création hors Development.
+            // CRD02 (lot 7.3b) : le PUT ne crée plus de carte, avec ou sans organisation ; une carte naît d'une vente CARD_ISSUE.
+            var org = await CreateOrganizationAsync(client, adminToken);
             var uid = NewUid();
-            using (var missing = await client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uid}", adminToken, new { balanceMillimes = 1000, reason = "prod" })))
+            using (var missing = await client.SendAsync(Authed(HttpMethod.Put, $"/api/cards/{uid}", adminToken, new { status = "Active", reason = "prod", organizationCode = org })))
             {
-                Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
-                Assert.Equal("organization_required", await ErrorAsync(missing));
+                Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+                Assert.Equal("card_not_found", await ErrorAsync(missing));
             }
             using (var db = _factory.CreateDbContext())
                 Assert.False(await db.Cards.AnyAsync(c => c.Uid == uid));
 
-            var org = await CreateOrganizationAsync(client, adminToken);
-            var created = await CreateCardAsync(org, 1000, client, adminToken);
-            using (var db = _factory.CreateDbContext())
-                Assert.Equal(await OrganizationIdAsync(org), (await db.Cards.AsNoTracking().SingleAsync(c => c.Uid == created)).OrganizationId);
-
             // TRM12 : un jeton TerminalAuth:* non enrôlé n'authentifie rien en Production, et n'est pas enrôlé au démarrage.
-            using (var resp = await client.SendAsync(Authed(HttpMethod.Post, "/api/validations", staticTerminalToken,
-                       new { eventId = Guid.NewGuid(), cardUid = created, eventType = "TRANSPORT_VALIDATION" })))
+            using (var resp = await client.SendAsync(Authed(HttpMethod.Get, "/api/simulator/cards", staticTerminalToken)))
             {
                 Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
             }
@@ -759,16 +757,19 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         var org = await CreateOrganizationAsync();
         var (code, token) = await EnrollAsync(org);
         var uid = await CreateCardAsync(org);
-        await SendAndDisposeAsync(ValidateAsync(token, uid));
-        await SendAndDisposeAsync(ValidateAsync(JanusApiFactory.TerminalToken, uid));
+        await SendPassageAsync(code, token, uid);
+        await SendAndDisposeAsync(TerminalCallAsync(JanusApiFactory.TerminalToken, uid));
         await SendAndDisposeAsync(RevokeAsync(code));
-        await SendAndDisposeAsync(ValidateAsync(token, uid));
+        await SendAndDisposeAsync(TerminalCallAsync(token, uid));
 
         using var resp = await _client.SendAsync(Authed(HttpMethod.Get, "/metrics", JanusApiFactory.AdminToken));
         var metrics = await resp.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        Assert.Contains("janus_validations_total", metrics);
+        Assert.Contains("janus_edge_settlements_total", metrics);
+        // Lot 7.3b (R7) : métriques du débit en ligne retirées.
+        Assert.DoesNotContain("janus_validations_total", metrics);
+        Assert.DoesNotContain("janus_fare_amount_millimes_total", metrics);
         Assert.DoesNotContain("terminal_id", metrics);
         Assert.DoesNotContain(code, metrics);
         Assert.DoesNotContain("TERMINAL-DEMO-01", metrics);
@@ -781,7 +782,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
     {
         var org = await CreateOrganizationAsync();
         var (code, token) = await EnrollAsync(org);
-        var uid = await CreateCardAsync(org, 1_000_000);
+        var uid = await CreateCardAsync(org);
 
         long revocationCommittedAt = long.MaxValue;
         var outcomes = new System.Collections.Concurrent.ConcurrentBag<(long StartedAt, HttpStatusCode Status, string? Error)>();
@@ -791,7 +792,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
             for (var i = 0; i < 15; i++)
             {
                 var startedAt = Stopwatch.GetTimestamp();
-                using var resp = await ValidateAsync(token, uid);
+                using var resp = await TerminalCallAsync(token, uid);
                 outcomes.Add((startedAt, resp.StatusCode, resp.StatusCode == HttpStatusCode.OK ? null : await ErrorAsync(resp)));
             }
         }
@@ -812,11 +813,11 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.Unauthorized, o.Status);
             Assert.Equal("revoked_token", o.Error);
         });
-        // Les requêtes authentifiées avant la révocation peuvent avoir abouti (authentification avant la transaction financière).
+        // Les requêtes authentifiées avant la révocation peuvent avoir abouti.
         Assert.All(outcomes.Where(o => o.StartedAt <= revocationCommittedAt), o => Assert.Contains(o.Status, new[] { HttpStatusCode.OK, HttpStatusCode.Unauthorized }));
 
         // Après la charge : contrôle déterministe en parallèle.
-        var final = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => ValidateAsync(token, uid)));
+        var final = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => TerminalCallAsync(token, uid)));
         Assert.All(final, r => Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode));
         foreach (var r in final) r.Dispose();
     }

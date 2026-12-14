@@ -39,8 +39,7 @@ public class PaginationTests : IAsyncLifetime
                 OrganizationId = OrganizationDefaults.DemoOrganizationId,
                 Uid = uid,
                 Label = $"Batch User {prefix} {i}",
-                Status = status,
-                BalanceMillimes = i * 1000
+                Status = status
             });
         }
         await db.SaveChangesAsync();
@@ -56,8 +55,7 @@ public class PaginationTests : IAsyncLifetime
             OrganizationId = OrganizationDefaults.DemoOrganizationId,
             Uid = uid,
             Label = $"Card for Audit {prefix}",
-            Status = CardStatus.Active,
-            BalanceMillimes = 10000
+            Status = CardStatus.Active
         };
         db.Cards.Add(card);
 
@@ -102,7 +100,8 @@ public class PaginationTests : IAsyncLifetime
         var items1 = doc1.GetProperty("items");
         Assert.Equal(10, items1.GetArrayLength());
         Assert.Equal($"{prefix}0001", items1[0].GetProperty("uid").GetString());
-        Assert.Equal(1000, items1[0].GetProperty("balanceMillimes").GetInt32());
+        // Lot 7.3b (R3) : l'inventaire n'expose plus aucun montant.
+        Assert.False(items1[0].TryGetProperty("balanceMillimes", out _));
 
         // 2. Page intermédiaire (page=2, pageSize=10)
         using var req2 = new HttpRequestMessage(HttpMethod.Get, $"/api/cards?page=2&pageSize=10&q={prefix}");
@@ -298,8 +297,7 @@ public class PaginationTests : IAsyncLifetime
             OrganizationId = OrganizationDefaults.DemoOrganizationId,
             Uid = cardUid,
             Label = "Test Identical Timestamp",
-            Status = CardStatus.Active,
-            BalanceMillimes = 5000
+            Status = CardStatus.Active
         });
 
         // 3 événements à la même seconde exacte

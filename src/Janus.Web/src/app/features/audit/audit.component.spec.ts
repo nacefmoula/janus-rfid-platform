@@ -15,7 +15,7 @@ describe('AuditComponent', () => {
   let notification: NotificationService;
 
   const mockCards = [
-    { uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Carte 1', balanceMillimes: 10000 }
+    { uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Carte 1' }
   ];
 
   const mockAuditResponse: CardAuditResponse = {

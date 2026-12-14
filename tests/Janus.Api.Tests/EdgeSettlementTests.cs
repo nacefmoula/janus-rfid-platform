@@ -64,27 +64,17 @@ public class EdgeSettlementTests : IAsyncLifetime
         return (code, (await JsonAsync(resp)).GetProperty("token").GetString()!);
     }
 
-    /// <summary>Carte connue de la plateforme, avec son écriture d'ouverture : le journal et le solde partent égaux.</summary>
-    private static async Task<int> CreateCardAsync(JanusApiFactory factory, string uid, int balance)
+    /// <summary>Carte connue de la plateforme, sans solde (lot 7.3b : le porte-monnaie est figé, une carte naît à solde nul).</summary>
+    private static async Task<int> CreateCardAsync(JanusApiFactory factory, string uid)
     {
         using var db = factory.CreateDbContext();
-        var card = new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Carte " + uid, BalanceMillimes = balance };
+        var card = new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Carte " + uid };
         db.Cards.Add(card);
         await db.SaveChangesAsync();
-        if (balance > 0)
-        {
-            db.WalletLedgerEntries.Add(new WalletLedgerEntry
-            {
-                OrganizationId = card.OrganizationId, CardId = card.Id, CardUid = uid, EntryType = LedgerEntryTypes.OpeningBalance,
-                AmountMillimes = balance, BalanceAfterMillimes = balance, IdempotencyKey = LedgerIdempotencyKeys.AdminSet(Guid.NewGuid()),
-                Actor = "TEST", CreatedAt = factory.SimulatedTime.GetUtcNow(),
-            });
-            await db.SaveChangesAsync();
-        }
         return card.Id;
     }
 
-    private Task<int> CreateCardAsync(string uid, int balance) => CreateCardAsync(_factory, uid, balance);
+    private Task<int> CreateCardAsync(string uid) => CreateCardAsync(_factory, uid);
 
     private EdgeBench NewBench(string terminalCode) => new(terminalCode, _factory.SimulatedTime.GetUtcNow() + TimeSpan.FromMinutes(-30));
 
@@ -116,14 +106,6 @@ public class EdgeSettlementTests : IAsyncLifetime
         return [.. ids.Select(id => events[id])];
     }
 
-    private async Task<List<WalletLedgerEntry>> LedgerAsync(int cardId)
-    {
-        using var db = _factory.CreateDbContext();
-        return await db.WalletLedgerEntries.AsNoTracking()
-            .Where(l => l.CardId == cardId && l.EntryType != LedgerEntryTypes.OpeningBalance)
-            .OrderBy(l => l.Id).ToListAsync();
-    }
-
     private async Task<List<EdgeAnomaly>> AnomaliesAsync(string uid, params string[] types)
     {
         using var db = _factory.CreateDbContext();
@@ -134,19 +116,14 @@ public class EdgeSettlementTests : IAsyncLifetime
         [EdgeAnomalyTypes.MirrorMismatch, EdgeAnomalyTypes.CardCounterGap, EdgeAnomalyTypes.CardCounterRewind];
 
     /// <summary>
-    /// Aucun argent (lot 7.0b) : solde inchangé, invariant du journal (somme = solde, dernier solde après = solde),
-    /// aucune écriture hors ouverture, aucune transaction tarifaire, et des règlements sans montant ni motif d'ajustement.
+    /// Aucun argent (lots 7.0b et 7.3b) : solde nul et inchangé, aucune écriture de journal, aucune transaction tarifaire,
+    /// et des règlements sans montant ni motif d'ajustement.
     /// </summary>
-    private static async Task AssertNoMoneyAsync(JanusApiFactory factory, int cardId, int expectedBalance, int ledgerEntries = 0)
+    private static async Task AssertNoMoneyAsync(JanusApiFactory factory, int cardId)
     {
         using var db = factory.CreateDbContext();
-        var balance = await db.Cards.Where(c => c.Id == cardId).Select(c => c.BalanceMillimes).SingleAsync();
-        var sum = await db.WalletLedgerEntries.Where(l => l.CardId == cardId).SumAsync(l => (long?)l.AmountMillimes) ?? 0;
-        var last = await db.WalletLedgerEntries.Where(l => l.CardId == cardId).OrderByDescending(l => l.Id).Select(l => (int?)l.BalanceAfterMillimes).FirstOrDefaultAsync() ?? 0;
-        Assert.Equal(expectedBalance, balance);
-        Assert.Equal(balance, sum);
-        Assert.Equal(balance, last);
-        Assert.Equal(ledgerEntries, await db.WalletLedgerEntries.CountAsync(l => l.CardId == cardId && l.EntryType != LedgerEntryTypes.OpeningBalance));
+        Assert.Equal(0, await db.Cards.Where(c => c.Id == cardId).Select(c => c.BalanceMillimes).SingleAsync());
+        Assert.False(await db.WalletLedgerEntries.AnyAsync(l => l.CardId == cardId));
         Assert.False(await db.FareTransactions.AnyAsync(f => f.CardId == cardId));
         var settlements = await db.EdgeSettlements.AsNoTracking().Where(s => s.CardId == cardId).ToListAsync();
         Assert.All(settlements, s => Assert.Equal((0, 0, 0, (string?)null, 0L),
@@ -154,7 +131,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         Assert.All(settlements, s => Assert.Equal(s.MirrorBeforeMillimes, s.MirrorAfterMillimes));
     }
 
-    private Task AssertNoMoneyAsync(int cardId, int expectedBalance, int ledgerEntries = 0) => AssertNoMoneyAsync(_factory, cardId, expectedBalance, ledgerEntries);
+    private Task AssertNoMoneyAsync(int cardId) => AssertNoMoneyAsync(_factory, cardId);
 
     private Task<EdgeCardSettlement> SettleAsync(int cardId) =>
         _factory.Services.GetRequiredService<EdgeSettlementService>().SettleCardAsync(cardId);
@@ -181,7 +158,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        var cardId = await CreateCardAsync(uid, 10_000);
+        var cardId = await CreateCardAsync(uid);
         var card = bench.Issue(uid);
         var entries = new[] { bench.Tap(card), bench.Tap(card) };
 
@@ -193,9 +170,9 @@ public class EdgeSettlementTests : IAsyncLifetime
         var settlements = await SettlementsAsync(cardId);
         Assert.Equal([1L, 2L], settlements.Select(s => s.Counter));
         Assert.All(settlements, s => Assert.Equal(EdgeSettlementOutcomes.Posted, s.Outcome));
-        Assert.All(settlements, s => Assert.Equal(10_000, s.MirrorBeforeMillimes));
+        Assert.All(settlements, s => Assert.Equal(0, s.MirrorBeforeMillimes));
         Assert.Empty(await AnomaliesAsync(uid, SettlementAnomalies));
-        await AssertNoMoneyAsync(cardId, 10_000);
+        await AssertNoMoneyAsync(cardId);
     }
 
     [Fact]
@@ -204,10 +181,10 @@ public class EdgeSettlementTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var emptyUid = EdgeBench.NewUid();
-        var emptyId = await CreateCardAsync(emptyUid, 0);
+        var emptyId = await CreateCardAsync(emptyUid);
         var refused = bench.Tap(bench.Issue(emptyUid, contracts: []));
         var sealedUid = EdgeBench.NewUid();
-        var sealedId = await CreateCardAsync(sealedUid, 10_000);
+        var sealedId = await CreateCardAsync(sealedUid);
         var genuine = bench.Tap(bench.Issue(sealedUid));
         var unknown = bench.Tap(bench.Issue(EdgeBench.NewUid()));
         Assert.Equal(EdgeJournalStatus.Final, refused.Status);
@@ -220,7 +197,7 @@ public class EdgeSettlementTests : IAsyncLifetime
 
         Assert.Empty(await SettlementsAsync(emptyId));
         Assert.Empty(await SettlementsAsync(sealedId));
-        await AssertNoMoneyAsync(sealedId, 10_000);
+        await AssertNoMoneyAsync(sealedId);
         using var db = _factory.CreateDbContext();
         Assert.False(await db.EdgeSettlements.AnyAsync(s => s.CardUid == unknown.CardUid));
     }
@@ -238,7 +215,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         for (var round = 0; round < 10; round++)
         {
             var uid = EdgeBench.NewUid();
-            var cardId = await CreateCardAsync(uid, 10_000);
+            var cardId = await CreateCardAsync(uid);
             var card = benchA.Issue(uid);
             var clock = new SharedClock(_factory.SimulatedTime.GetUtcNow() - TimeSpan.FromMinutes(30));
             // Compteurs entremêlés : A écrit 1 et 3, B écrit 2 et 4.
@@ -254,7 +231,7 @@ public class EdgeSettlementTests : IAsyncLifetime
             Assert.All(settlements, s => Assert.Equal(EdgeSettlementOutcomes.Posted, s.Outcome));
             Assert.Equal([a1.EventId, b2.EventId, a3.EventId, b4.EventId], await PassageEventIdsAsync(settlements.OrderBy(s => s.Counter)));
             Assert.Empty(await AnomaliesAsync(uid, SettlementAnomalies));
-            await AssertNoMoneyAsync(cardId, 10_000);
+            await AssertNoMoneyAsync(cardId);
         }
     }
 
@@ -269,7 +246,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         for (var round = 0; round < 5; round++)
         {
             var uid = EdgeBench.NewUid();
-            var cardId = await CreateCardAsync(uid, 10_000);
+            var cardId = await CreateCardAsync(uid);
             var card = benchA.Issue(uid);
             var clone = VirtualCardIssuer.CaptureState(card);
             var clock = new SharedClock(_factory.SimulatedTime.GetUtcNow() - TimeSpan.FromMinutes(30));
@@ -283,7 +260,7 @@ public class EdgeSettlementTests : IAsyncLifetime
             Assert.Equal([EdgeSettlementOutcomes.Posted, EdgeSettlementOutcomes.RewindNotPosted], settlements.Select(s => s.Outcome).Order(StringComparer.Ordinal));
             var rewind = Assert.Single(await AnomaliesAsync(uid, EdgeAnomalyTypes.CardCounterRewind));
             Assert.Equal("detectedBy=platform, counter=1", rewind.Detail);
-            await AssertNoMoneyAsync(cardId, 10_000);
+            await AssertNoMoneyAsync(cardId);
         }
     }
 
@@ -293,7 +270,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        var cardId = await CreateCardAsync(uid, 10_000);
+        var cardId = await CreateCardAsync(uid);
         var card = bench.Issue(uid);
         var entries = new[] { bench.Tap(card), bench.Tap(card) };
         var batch = EdgeBench.Batch(entries.Select(EdgeBench.ToEvent));
@@ -303,7 +280,7 @@ public class EdgeSettlementTests : IAsyncLifetime
 
         Assert.All(answers, a => Assert.Equal(HttpStatusCode.OK, a.StatusCode));
         Assert.Equal([1L, 2L], (await SettlementsAsync(cardId)).Select(s => s.Counter));
-        await AssertNoMoneyAsync(cardId, 10_000);
+        await AssertNoMoneyAsync(cardId);
     }
 
     // ---------------------------------------------------------------- trou de compteur, puis passage en retard
@@ -314,7 +291,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        var cardId = await CreateCardAsync(uid, 10_000);
+        var cardId = await CreateCardAsync(uid);
         var card = bench.Issue(uid);
         var (first, missing, third) = (bench.Tap(card), bench.Tap(card), bench.Tap(card));
 
@@ -334,7 +311,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         var gap = (await SettlementsAsync(cardId)).Single(s => s.Outcome == EdgeSettlementOutcomes.GapClosed);
         Assert.Equal((2L, (long?)2L), (gap.Counter, gap.GapFromCounter));
         Assert.Equal("counters=2-2", Assert.Single(await AnomaliesAsync(uid, EdgeAnomalyTypes.CardCounterGap)).Detail);
-        await AssertNoMoneyAsync(cardId, 10_000);
+        await AssertNoMoneyAsync(cardId);
 
         // Relancer ne change rien.
         Assert.Empty((await SettleAsync(cardId)).Outcomes);
@@ -344,13 +321,13 @@ public class EdgeSettlementTests : IAsyncLifetime
         var late = (await SettlementsAsync(cardId)).Single(s => s.Counter == 2 && s.Outcome != EdgeSettlementOutcomes.GapClosed);
         Assert.Equal(EdgeSettlementOutcomes.LateAfterGap, late.Outcome);
         Assert.Empty(await AnomaliesAsync(uid, EdgeAnomalyTypes.CardCounterRewind, EdgeAnomalyTypes.MirrorMismatch));
-        await AssertNoMoneyAsync(cardId, 10_000);
+        await AssertNoMoneyAsync(cardId);
 
         // Le même lot rejoué : rien de plus.
         var count = (await SettlementsAsync(cardId)).Count;
         await PostOkAsync(token, missing);
         Assert.Equal(count, (await SettlementsAsync(cardId)).Count);
-        await AssertNoMoneyAsync(cardId, 10_000);
+        await AssertNoMoneyAsync(cardId);
     }
 
     [Fact]
@@ -359,7 +336,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        var cardId = await CreateCardAsync(uid, 10_000);
+        var cardId = await CreateCardAsync(uid);
         var card = bench.Issue(uid);
         var (first, missing, third) = (bench.Tap(card), bench.Tap(card), bench.Tap(card));
         await PostOkAsync(token, first, third);
@@ -369,50 +346,43 @@ public class EdgeSettlementTests : IAsyncLifetime
 
         Assert.Equal([1L, 2L, 3L], (await SettlementsAsync(cardId)).Select(s => s.Counter));
         Assert.Empty(await AnomaliesAsync(uid, SettlementAnomalies));
-        await AssertNoMoneyAsync(cardId, 10_000);
+        await AssertNoMoneyAsync(cardId);
     }
 
     [Fact]
-    public async Task Settle14_DuringAConcurrentOnlineCredit_TheSettlementNeverTouchesTheBalanceOrTheLedger()
+    public async Task Settle14_DuringAConcurrentAdminUpdate_TheSettlementWaitsAndNeverTouchesTheBalanceOrTheLedger()
     {
+        // Lot 7.3b : plus de crédit en ligne. Une mise à jour administrative tient le verrou de la carte pendant l'arrivée du lot.
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        var cardId = await CreateCardAsync(uid, 10_000);
+        var cardId = await CreateCardAsync(uid);
         var entry = bench.Tap(bench.Issue(uid));
 
-        // Un crédit en ligne de 5 000 est en cours : carte verrouillée, solde et journal écrits, pas encore engagés.
         Task<JsonElement> post;
-        await using (var online = new NpgsqlConnection(_factory.MigrationConnectionString))
+        await using (var admin = new NpgsqlConnection(_factory.MigrationConnectionString))
         {
-            await online.OpenAsync();
-            await using var tx = await online.BeginTransactionAsync();
-            await using (var credit = new NpgsqlCommand(
+            await admin.OpenAsync();
+            await using var tx = await admin.BeginTransactionAsync();
+            await using (var update = new NpgsqlCommand(
                 "SELECT 1 FROM \"Cards\" WHERE \"Id\" = @id FOR NO KEY UPDATE; "
-                + "UPDATE \"Cards\" SET \"BalanceMillimes\" = 15000 WHERE \"Id\" = @id; "
-                + "INSERT INTO \"WalletLedgerEntries\" (\"OrganizationId\", \"CardId\", \"CardUid\", \"EntryType\", \"AmountMillimes\", \"BalanceAfterMillimes\", \"IdempotencyKey\", \"Actor\", \"CreatedAt\") "
-                + "VALUES (@org, @id, @uid, 'ADMIN_CREDIT', 5000, 15000, @key, 'ADMIN', now())", online, tx))
+                + "UPDATE \"Cards\" SET \"Label\" = 'Renommée pendant le lot' WHERE \"Id\" = @id;", admin, tx))
             {
-                credit.Parameters.AddWithValue("id", cardId);
-                credit.Parameters.AddWithValue("org", OrganizationDefaults.DemoOrganizationId);
-                credit.Parameters.AddWithValue("uid", uid);
-                credit.Parameters.AddWithValue("key", LedgerIdempotencyKeys.AdminCredit(Guid.NewGuid()));
-                await credit.ExecuteNonQueryAsync();
+                update.Parameters.AddWithValue("id", cardId);
+                await update.ExecuteNonQueryAsync();
             }
 
-            // Le lot arrive pendant le crédit : son passage est enregistré, son règlement attend le verrou de la carte.
+            // Le lot arrive pendant la mise à jour : son passage est enregistré, son règlement attend le verrou de la carte.
             post = PostOkAsync(token, entry);
             await Task.Delay(TimeSpan.FromSeconds(1));
             await tx.CommitAsync();
         }
         await post;
 
-        // Le règlement a attendu le verrou, puis lu le solde après le crédit : il le recopie sans le modifier.
         var settlement = Assert.Single(await SettlementsAsync(cardId));
-        Assert.Equal((EdgeSettlementOutcomes.Posted, 15_000, 15_000), (settlement.Outcome, settlement.MirrorBeforeMillimes, settlement.MirrorAfterMillimes));
-        Assert.Equal([LedgerEntryTypes.AdminCredit], (await LedgerAsync(cardId)).Select(l => l.EntryType));
+        Assert.Equal((EdgeSettlementOutcomes.Posted, 0, 0), (settlement.Outcome, settlement.MirrorBeforeMillimes, settlement.MirrorAfterMillimes));
         Assert.Empty(await AnomaliesAsync(uid, SettlementAnomalies));
-        await AssertNoMoneyAsync(cardId, 15_000, ledgerEntries: 1);
+        await AssertNoMoneyAsync(cardId);
     }
 
     // ---------------------------------------------------------------- reprise par la tâche périodique (S1, S7)
@@ -426,7 +396,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         var (code, token) = await EnrollAsync(client);
         var bench = new EdgeBench(code, factory.SimulatedTime.GetUtcNow() - TimeSpan.FromMinutes(30));
         var uid = EdgeBench.NewUid();
-        var cardId = await CreateCardAsync(factory, uid, 10_000);
+        var cardId = await CreateCardAsync(factory, uid);
         var entry = bench.Tap(bench.Issue(uid));
 
         await using (var locker = new NpgsqlConnection(factory.MigrationConnectionString))
@@ -448,7 +418,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         await factory.Services.GetRequiredService<EdgeSettlementService>().SweepAsync(CancellationToken.None);
 
         Assert.Equal(EdgeSettlementOutcomes.Posted, Assert.Single(await SettlementsAsync(factory, cardId)).Outcome);
-        await AssertNoMoneyAsync(factory, cardId, 10_000);
+        await AssertNoMoneyAsync(factory, cardId);
     }
 
     // ---------------------------------------------------------------- GET /api/edge-anomalies (S10)
@@ -459,7 +429,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        await CreateCardAsync(uid, 10_000);
+        await CreateCardAsync(uid);
         var card = bench.Issue(uid);
         var (first, _, third) = (bench.Tap(card), bench.Tap(card), bench.Tap(card));
         await PostOkAsync(token, first, third);
@@ -516,7 +486,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         var (code, tokenOwn) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        var cardId = await CreateCardAsync(uid, 10_000);
+        var cardId = await CreateCardAsync(uid);
         await PostOkAsync(tokenOwn, bench.Tap(bench.Issue(uid)));
         Assert.Single(await SettlementsAsync(cardId));
 
@@ -542,7 +512,7 @@ public class EdgeSettlementTests : IAsyncLifetime
         var benchA = NewBench(codeA);
         var benchB = NewBench(codeB);
         var uid = EdgeBench.NewUid();
-        var cardId = await CreateCardAsync(uid, 10_000);
+        var cardId = await CreateCardAsync(uid);
         var today = EdgeBench.ServiceDayOf(benchA.Clock.GetUtcNow());
         var card = benchA.Issue(uid,
             [benchA.NetworkContract(0),
@@ -575,6 +545,6 @@ public class EdgeSettlementTests : IAsyncLifetime
         await _factory.Services.GetRequiredService<EdgeSettlementService>().SweepAsync(CancellationToken.None);
         Assert.Equal(3, (await SettlementsAsync(cardId)).Count);
         Assert.Empty(await AnomaliesAsync(uid, SettlementAnomalies));
-        await AssertNoMoneyAsync(cardId, 10_000);
+        await AssertNoMoneyAsync(cardId);
     }
 }

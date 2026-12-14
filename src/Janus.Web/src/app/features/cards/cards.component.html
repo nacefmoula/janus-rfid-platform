@@ -93,7 +93,6 @@
               <tr>
                 <th scope="col">Identifiant UID</th>
                 <th scope="col">Libellé usager</th>
-                <th scope="col">Solde disponible</th>
                 <th scope="col">Statut</th>
                 <th scope="col" class="text-right">Actions</th>
               </tr>
@@ -108,29 +107,22 @@
                     <strong class="card-label-text">{{ card.label }}</strong>
                   </td>
                   <td>
-                    @if (card.balanceMillimes !== undefined && card.balanceMillimes !== null) {
-                      <span class="balance-amount">{{ card.balanceMillimes | millimes }}</span>
-                    } @else {
-                      <span class="text-dim">Voir fiche détaillée</span>
-                    }
-                  </td>
-                  <td>
                     <app-badge [value]="card.status"></app-badge>
                   </td>
                   <td class="text-right">
                     <div class="row-actions">
                       <button type="button" class="btn btn-secondary btn-sm" (click)="openCardDetail(card)">
-                        <span>Historique débits</span>
+                        <span>Fiche détaillée</span>
                       </button>
                       @if (session.activeRole() === 'ADMIN') {
                         <button
                           type="button"
                           class="btn btn-primary btn-sm"
                           (click)="openEditModal(card, $any($event.currentTarget))">
-                          <span>Gérer / Recharger</span>
+                          <span>Gérer</span>
                         </button>
                       } @else {
-                        <button type="button" class="btn btn-secondary btn-sm btn-disabled-role" disabled title="Rôle Administrateur requis pour modifier ou recharger une carte">
+                        <button type="button" class="btn btn-secondary btn-sm btn-disabled-role" disabled title="Rôle Administrateur requis pour modifier une carte">
                           <span>Gérer (Admin requis)</span>
                         </button>
                       }
@@ -210,27 +202,38 @@
               <strong class="sum-val">{{ selectedCardDetail()!.label }}</strong>
             </div>
             <div class="summary-box">
-              <span class="sum-label">Solde actuel</span>
-              <strong class="sum-val text-primary">{{ selectedCardDetail()!.balanceMillimes | millimes }}</strong>
-            </div>
-            <div class="summary-box">
               <span class="sum-label">Statut</span>
               <div class="mt-1"><app-badge [value]="selectedCardDetail()!.status"></app-badge></div>
             </div>
-            <div class="summary-box">
-              <span class="sum-label">Transactions billettiques</span>
-              <strong class="sum-val">{{ selectedCardDetail()!.transactionsCount }}</strong>
-            </div>
           </div>
 
-          <!-- Historique des débits -->
-          <div class="transactions-section">
-            <h4>Historique des débits de transport (Table <code>FareTransactions</code>)</h4>
+          <!-- Lot 7.3b (ADR-010, R3) : porte-monnaie retiré, historique figé en lecture seule -->
+          <div class="transactions-section legacy-wallet" data-testid="legacy-wallet">
+            <h4>Porte-monnaie historique (retiré, figé en lecture seule)</h4>
             @if (isLoadingDetail()) {
-              <div class="loading-state"><p>Chargement des transactions...</p></div>
-            } @else if (selectedCardDetail()!.transactions.length === 0) {
-              <p class="text-muted text-center py-4">Aucune transaction de débit enregistrée pour cette carte.</p>
+              <div class="loading-state"><p>Chargement de l'historique...</p></div>
+            } @else if (!hasLegacyWallet) {
+              <p class="text-muted text-center py-4" data-testid="no-legacy-wallet">Aucun historique de porte-monnaie : les droits de cette carte sont ses abonnements.</p>
             } @else {
+              <div class="detail-summary-grid">
+                <div class="summary-box">
+                  <span class="sum-label">Solde historique figé</span>
+                  <strong class="sum-val" data-testid="frozen-balance">{{ selectedCardDetail()!.balanceMillimes | millimes }}</strong>
+                </div>
+                <div class="summary-box">
+                  <span class="sum-label">Débits historiques</span>
+                  <strong class="sum-val">{{ selectedCardDetail()!.transactionsCount }}</strong>
+                </div>
+                @if (selectedCardLedger(); as ledger) {
+                  <div class="summary-box">
+                    <span class="sum-label">Journal comptable</span>
+                    <strong class="sum-val" data-testid="ledger-balanced">{{ ledger.isBalanced ? 'Équilibré' : 'Écart détecté' }} ({{ ledger.totalCount }} écriture(s))</strong>
+                  </div>
+                }
+              </div>
+              <p class="field-hint">Le débit en ligne et la recharge ont été retirés : ce solde ne change plus et n'ouvre aucun droit.</p>
+            }
+            @if (selectedCardDetail()!.transactions.length > 0) {
               <div class="table-container max-h-300">
                 <table class="data-table">
                   <thead>
@@ -256,6 +259,34 @@
                 </table>
               </div>
             }
+            @if (selectedCardLedger(); as ledger) {
+              @if (ledger.items.length > 0) {
+                <div class="table-container max-h-300" data-testid="ledger-table">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Horodatage</th>
+                        <th>Type</th>
+                        <th>Montant</th>
+                        <th>Solde après</th>
+                        <th>Acteur</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (entry of ledger.items; track entry.id) {
+                        <tr>
+                          <td>{{ entry.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
+                          <td><code>{{ entry.entryType }}</code></td>
+                          <td>{{ entry.amountMillimes | millimes }}</td>
+                          <td>{{ entry.balanceAfterMillimes | millimes }}</td>
+                          <td>{{ entry.actor }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            }
           </div>
         </div>
 
@@ -263,11 +294,11 @@
           <button type="button" class="btn btn-secondary" (click)="closeCardDetail()">Fermer</button>
           @if (session.activeRole() === 'ADMIN') {
             <button type="button" class="btn btn-primary" (click)="openEditModal(selectedCardDetail()!); closeCardDetail()">
-              Modifier / Recharger cette carte
+              Modifier cette carte
             </button>
           } @else {
-            <button type="button" class="btn btn-secondary btn-disabled-role" disabled title="Rôle Administrateur requis pour modifier ou recharger une carte">
-              Modifier / Recharger (Admin requis)
+            <button type="button" class="btn btn-secondary btn-disabled-role" disabled title="Rôle Administrateur requis pour modifier une carte">
+              Modifier (Admin requis)
             </button>
           }
         </div>
@@ -275,7 +306,7 @@
     </div>
   }
 
-  <!-- MODALE D'ADMINISTRATION (RECHARGE / CHANGEMENT DE STATUT) -->
+  <!-- MODALE D'ADMINISTRATION (STATUT ET LIBELLÉ) -->
   @if (showEditModal()) {
     <div class="modal-backdrop" (click)="onBackdropClick($event)">
       <div
@@ -286,7 +317,7 @@
         (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>
-            <h3 id="editModalTitle">Administration de carte (Mise à jour / Recharge)</h3>
+            <h3 id="editModalTitle">Administration de carte (statut et libellé)</h3>
             <span class="modal-sub">UID cible : <code>{{ targetCardUid }}</code></span>
           </div>
           <button
@@ -305,10 +336,6 @@
               <code class="card-summary-val uid-tag">{{ targetCardUid }}</code>
             </div>
             <div class="card-summary-item">
-              <span class="card-summary-label">Solde actuel</span>
-              <span class="card-summary-val text-primary">{{ (selectedCardForEdit()?.balanceMillimes ?? 0) | millimes }}</span>
-            </div>
-            <div class="card-summary-item">
               <span class="card-summary-label">Statut actuel</span>
               <div class="mt-1">
                 <app-badge [value]="selectedCardForEdit()?.status || editStatus"></app-badge>
@@ -323,7 +350,7 @@
             </svg>
             <div>
               <strong>Règle de gouvernance &amp; Traçabilité :</strong>
-              <span> Chaque recharge est un crédit idempotent inscrit au journal comptable (<code>WalletLedgerEntries</code>) et au journal d'audit (<code>CardAuditLogs</code>) ; le solde n'est jamais écrasé par l'interface.</span>
+              <span> Chaque changement de statut ou de libellé est inscrit au journal d'audit (<code>CardAuditLogs</code>). Le porte-monnaie est retiré : aucun solde ne se modifie, et une carte ne naît que d'une vente d'émission au guichet.</span>
             </div>
           </div>
 
@@ -352,36 +379,6 @@
           </div>
 
           <div class="form-group">
-            <span class="form-label">Solde actuel (lecture seule)</span>
-            <div class="balance-input-row">
-              <strong class="balance-preview current-balance">{{ editCurrentBalanceMillimes | millimes }}</strong>
-            </div>
-            <span class="field-hint">Le solde n'est jamais saisi directement : une recharge est un crédit idempotent inscrit au journal comptable.</span>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="cardCreditInput">Montant à créditer (en millimes) :</label>
-            <div class="balance-input-row">
-              <input
-                id="cardCreditInput"
-                type="number"
-                class="form-input"
-                min="0"
-                step="500"
-                [(ngModel)]="editCreditMillimes"
-              />
-              <span class="balance-preview">Nouveau solde estimé : {{ projectedBalanceMillimes | millimes }}</span>
-            </div>
-            <!-- Raccourcis de recharge rapide (incrémentent le montant à créditer) -->
-            <div class="quick-recharge-btns">
-              <span class="quick-title">Recharge rapide :</span>
-              <button type="button" class="quick-btn" (click)="addAmountMillimes(5000)" [disabled]="isSubmitting()">+ 5,000 TND</button>
-              <button type="button" class="quick-btn" (click)="addAmountMillimes(10000)" [disabled]="isSubmitting()">+ 10,000 TND</button>
-              <button type="button" class="quick-btn" (click)="addAmountMillimes(20000)" [disabled]="isSubmitting()">+ 20,000 TND</button>
-            </div>
-          </div>
-
-          <div class="form-group">
             <label class="form-label" for="cardStatusSelect">Statut d'exploitation</label>
             <select id="cardStatusSelect" class="form-select" [(ngModel)]="editStatus">
               <option value="Active">Active (Autorisée pour transport)</option>
@@ -397,7 +394,7 @@
               id="cardReasonInput"
               type="text"
               class="form-input"
-              placeholder="Ex: Recharge guichet 10 TND, Mise en opposition suite perte usager..."
+              placeholder="Ex: Mise en opposition suite fraude, correction du libellé..."
               [(ngModel)]="editReason"
               required
               maxlength="256"
@@ -414,7 +411,7 @@
             type="button"
             class="btn btn-primary"
             (click)="submitCardUpdate()"
-            [disabled]="isSubmitting() || !editReason.trim() || editCreditMillimes < 0">
+            [disabled]="isSubmitting() || !editReason.trim()">
             @if (isSubmitting()) {
               <span>Enregistrement...</span>
             } @else {

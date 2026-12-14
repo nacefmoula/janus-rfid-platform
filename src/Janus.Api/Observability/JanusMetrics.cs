@@ -10,33 +10,6 @@ public static class JanusMetrics
     public static readonly Meter Meter = new(MeterName, "1.0.0");
 
     /// <summary>
-    /// Total number of RFID transport validation attempts by decision, reason, terminal and replay status.
-    /// Labels: decision, reason, duplicate (NO card UID, eventId or terminal code: unbounded cardinality).
-    /// </summary>
-    public static readonly Counter<long> ValidationsTotal = Meter.CreateCounter<long>(
-        "janus_validations_total",
-        unit: "{validation}",
-        description: "Nombre total de tentatives de validation billettique");
-
-    /// <summary>
-    /// Duration of RFID validation processing in seconds (p50, p95, p99).
-    /// Labels: decision.
-    /// </summary>
-    public static readonly Histogram<double> ValidationDurationSeconds = Meter.CreateHistogram<double>(
-        "janus_validation_duration_seconds",
-        unit: "s",
-        description: "Durée d'exécution du traitement de validation billettique");
-
-    /// <summary>
-    /// Cumulative fare revenue debited in millimes.
-    /// No labels (LOT-5A: terminal codes are unbounded).
-    /// </summary>
-    public static readonly Counter<long> FareAmountDebitedMillimesTotal = Meter.CreateCounter<long>(
-        "janus_fare_amount_millimes_total",
-        unit: "millimes",
-        description: "Montant cumulé des débits billettiques en millimes");
-
-    /// <summary>
     /// Total number of failed authentication attempts.
     /// Labels: endpoint, reason (bounded cardinality, NO secrets, tokens, or UIDs).
     /// </summary>
@@ -56,7 +29,7 @@ public static class JanusMetrics
 
     /// <summary>
     /// Total number of non-nominal database transactional resilience events.
-    /// Labels: operation (validation | card_upsert), outcome (conflict_recovered | ambiguous_commit_recovered | transient_retry | lock_timeout).
+    /// Labels: operation (card_update | card_loss_declaration | counter_sale | edge_event | edge_settlement), outcome (conflict_recovered | ambiguous_commit_recovered | transient_retry | lock_timeout).
     /// Strictly bounded cardinality — NO card UIDs, event IDs, or SQL messages.
     /// </summary>
     public static readonly Counter<long> DbTransactionEventsTotal = Meter.CreateCounter<long>(
@@ -76,12 +49,7 @@ public static class JanusMetrics
             new KeyValuePair<string, object?>("outcome", outcome));
     }
 
-    private static long _conflictValidationsCount;
     private static long _ambiguousCommitRecoveredCount;
-
-    public static void RecordConflictValidation() => Interlocked.Increment(ref _conflictValidationsCount);
-
-    public static long GetConflictValidationsCount() => Interlocked.Read(ref _conflictValidationsCount);
 
     public static long GetAmbiguousCommitRecoveredCount() => Interlocked.Read(ref _ambiguousCommitRecoveredCount);
 }

@@ -291,41 +291,6 @@
   letter-spacing: 0.02em;
 }
 
-.circulating-balance-bar {
-  background-color: #F8FAFC;
-  border: 1px solid #CBD5E1;
-  border-left: 3px solid var(--color-primary, #0369A1);
-  border-radius: var(--radius-md, 6px);
-  padding: 12px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-.circulating-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.circulating-title {
-  color: var(--color-text-main, #0F172A);
-  font-weight: 700;
-  font-size: 0.8125rem;
-}
-.circulating-hint {
-  color: var(--color-text-muted, #64748B);
-  font-size: 0.7rem;
-}
-.circulating-val {
-  color: var(--color-primary, #0369A1);
-  font-size: 1.25rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-  white-space: nowrap;
-}
-
 /* Lignes de statut système */
 .system-rows {
   display: flex;
@@ -384,12 +349,6 @@
   background-color: #0284C7;
 }
 .status-label {
-  font-variant-numeric: tabular-nums;
-}
-.conflict-counter {
-  font-size: 0.8125rem;
-  font-weight: 700;
-  color: #D97706;
   font-variant-numeric: tabular-nums;
 }
 .link-grafana {

@@ -3,7 +3,7 @@ namespace Janus.Api.Security;
 /// <summary>Noms des politiques d'autorisation (évite les chaînes magiques dans les endpoints).</summary>
 public static class JanusPolicies
 {
-    /// <summary>Rôle Terminal + permission validations:create.</summary>
+    /// <summary>Rôle Terminal + permission validations:create (envoi des lots de passages de la borne).</summary>
     public const string TerminalOnly = "TerminalOnly";
     /// <summary>Guichet de vente authentifié (lot 7.2a) : envoi des ventes et catalogue en vigueur.</summary>
     public const string CounterOnly = "CounterOnly";
@@ -22,8 +22,6 @@ public static class JanusPolicies
 /// <summary>Noms des politiques de limitation de débit.</summary>
 public static class JanusRateLimitPolicies
 {
-    /// <summary>Token bucket par terminal authentifié.</summary>
-    public const string Validations = "ValidationsPolicy";
     /// <summary>Fenêtre glissante par administrateur.</summary>
     public const string Admin = "AdminPolicy";
     /// <summary>Fenêtre glissante par identité en lecture.</summary>

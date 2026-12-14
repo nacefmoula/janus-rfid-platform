@@ -74,7 +74,6 @@ services:
       TerminalAuth__DemoToken: ${TERMINAL_DEMO_TOKEN:-dev-terminal-token-change-me}
       AdminAuth__DemoToken: ${ADMIN_DEMO_TOKEN:-dev-admin-token-change-me}
       MetricsAuth__ScrapeToken: ${METRICS_SCRAPE_TOKEN:-dev-metrics-scrape-token-change-me}
-      Fare__AmountMillimes: ${FARE_AMOUNT_MILLIMES:-1500}
       # LOT-6A.1 : clés de sceau des cartes. « Simulation » = clés de test publiques, refusées hors Development
       # (l'API ne démarre pas) ; vide = aucune clé, la réception des lots de bornes répond 503.
       CardSecurity__Mode: ${CARD_SECURITY_MODE-Simulation}
@@ -85,14 +84,11 @@ services:
       # en heures (0 à 168, 0 la désactive) ; une valeur hors bornes arrête le démarrage.
       Holders__RetentionDays: ${HOLDERS_RETENTION_DAYS:-365}
       Holders__PurgeIntervalHours: ${HOLDERS_PURGE_INTERVAL_HOURS:-24}
-      AntiPassback__Enabled: ${ANTIPASSBACK_ENABLED:-true}
-      AntiPassback__WindowSeconds: ${ANTIPASSBACK_WINDOW_SECONDS:-30}
       TerminalAuth__Terminal2Token: ${TERMINAL_02_TOKEN:-dev-terminal-02-token-change-me}
       # LOT-5A : en Development, TerminalAuth__* sert uniquement à enrôler TERMINAL-DEMO-01/02 (empreinte en base) ; ignoré ailleurs.
       # Lot 7.2b-2 : en Development, enrôle le guichet de démonstration COUNTER-DEMO-01 (clé de journal de test publique) ; ignoré ailleurs.
       CounterAuth__DemoToken: ${COUNTER_DEMO_TOKEN:-dev-counter-token-change-me}
       Terminals__TokenLifetimeDays: ${TERMINAL_TOKEN_LIFETIME_DAYS:-365}
-      RateLimiting__ValidationsPermitLimit: ${VALIDATIONS_PERMIT_LIMIT:-30}
       RateLimiting__AdminPermitLimit: ${ADMIN_PERMIT_LIMIT:-15}
       RateLimiting__CardsReadPermitLimit: ${CARDS_READ_PERMIT_LIMIT:-60}
       RateLimiting__AnonymousPermitLimit: ${ANONYMOUS_PERMIT_LIMIT:-30}

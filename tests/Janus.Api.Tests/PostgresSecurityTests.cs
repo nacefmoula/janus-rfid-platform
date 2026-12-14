@@ -84,8 +84,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
             OrganizationId = OrganizationDefaults.DemoOrganizationId,
             Uid = uid,
             Status = CardStatus.Active,
-            Label = "Test Runtime Role",
-            BalanceMillimes = 5000
+            Label = "Test Runtime Role"
         };
 
         // Insertion TransitCard
@@ -94,10 +93,10 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
 
         // Lecture TransitCard
         var fetchedCard = await db.Cards.SingleAsync(c => c.Uid == uid);
-        Assert.Equal(5000, fetchedCard.BalanceMillimes);
+        Assert.Equal(0, fetchedCard.BalanceMillimes);
 
-        // Mise à jour TransitCard
-        fetchedCard.BalanceMillimes = 3500;
+        // Mise à jour TransitCard (statut et libellé : le solde est figé depuis le lot 7.3b)
+        fetchedCard.Status = CardStatus.Revoked;
         fetchedCard.Label = "Updated by Runtime";
         await db.SaveChangesAsync();
 
@@ -118,31 +117,16 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         db.Validations.Add(valEvent);
         await db.SaveChangesAsync();
 
-        // Insertion FareTransaction
-        var tx = new FareTransaction
-        {
-            OrganizationId = OrganizationDefaults.DemoOrganizationId,
-            CardId = fetchedCard.Id,
-            CardUid = uid,
-            TerminalId = "TERM-TEST-01",
-            EventId = eventId,
-            AmountMillimes = 1500,
-            BalanceAfterMillimes = 3500,
-            CreatedAt = DateTimeOffset.UtcNow
-        };
-        db.FareTransactions.Add(tx);
-        await db.SaveChangesAsync();
-
         // Insertion CardAuditLog
         var audit = new CardAuditLog
         {
             OrganizationId = OrganizationDefaults.DemoOrganizationId,
             CardUid = uid,
             Action = "TEST_AUDIT",
-            PreviousBalanceMillimes = 5000,
-            NewBalanceMillimes = 3500,
+            PreviousBalanceMillimes = 0,
+            NewBalanceMillimes = 0,
             PreviousStatus = "Active",
-            NewStatus = "Active",
+            NewStatus = "Revoked",
             Reason = "Legitimate Audit Test",
             Actor = "TEST_RUNNER",
             CreatedAt = DateTimeOffset.UtcNow
@@ -409,143 +393,177 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
     [Fact]
     public async Task SEC_LOT2B_05_RuntimeRole_CannotDeleteOrMutateFinancialLedgerTables()
     {
-        // Vérifie que le rôle runtime ne peut supprimer aucune ligne de Cards, Validations ou FareTransactions,
-        // ni modifier (UPDATE) les tables append-only Validations et FareTransactions
+        // Vérifie que le rôle runtime ne peut supprimer aucune ligne de Cards, Validations, FareTransactions ou WalletLedgerEntries,
+        // ni modifier (UPDATE) Validations et les tables figées du porte-monnaie (lot 7.3b).
         using var db = _factory.CreateDbContext();
 
         var uid = $"04DEL{Guid.NewGuid():N}"[..14].ToUpperInvariant();
-        var card = new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Immutable Card", BalanceMillimes = 1000 };
+        var card = new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Immutable Card" };
         db.Cards.Add(card);
         await db.SaveChangesAsync();
 
-        // Tentative de DELETE sur Cards
+        foreach (var sql in new[]
+        {
+            "DELETE FROM \"Validations\";",
+            "UPDATE \"Validations\" SET \"Reason\" = 'TAMPERED';",
+            "DELETE FROM \"FareTransactions\";",
+            "UPDATE \"FareTransactions\" SET \"AmountMillimes\" = 0;",
+            "DELETE FROM \"WalletLedgerEntries\";",
+            "UPDATE \"WalletLedgerEntries\" SET \"AmountMillimes\" = 0;",
+        })
+        {
+            var ex = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(sql));
+            Assert.Equal("42501", ex.SqlState);
+        }
+
         var deleteCardsEx = await Assert.ThrowsAsync<PostgresException>(async () =>
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"Cards\" WHERE \"Uid\" = {uid}");
         });
         Assert.Equal("42501", deleteCardsEx.SqlState);
-
-        // Tentative de DELETE sur Validations
-        var deleteValEx = await Assert.ThrowsAsync<PostgresException>(async () =>
-        {
-            await db.Database.ExecuteSqlRawAsync("DELETE FROM \"Validations\";");
-        });
-        Assert.Equal("42501", deleteValEx.SqlState);
-
-        // Tentative d'UPDATE sur Validations
-        var updateValEx = await Assert.ThrowsAsync<PostgresException>(async () =>
-        {
-            await db.Database.ExecuteSqlRawAsync("UPDATE \"Validations\" SET \"Reason\" = 'TAMPERED';");
-        });
-        Assert.Equal("42501", updateValEx.SqlState);
-
-        // Tentative de DELETE sur FareTransactions
-        var deleteTxEx = await Assert.ThrowsAsync<PostgresException>(async () =>
-        {
-            await db.Database.ExecuteSqlRawAsync("DELETE FROM \"FareTransactions\";");
-        });
-        Assert.Equal("42501", deleteTxEx.SqlState);
-
-        // Tentative d'UPDATE sur FareTransactions
-        var updateTxEx = await Assert.ThrowsAsync<PostgresException>(async () =>
-        {
-            await db.Database.ExecuteSqlRawAsync("UPDATE \"FareTransactions\" SET \"AmountMillimes\" = 0;");
-        });
-        Assert.Equal("42501", updateTxEx.SqlState);
     }
 
-    [Fact]
-    public async Task SEC_LOT2B_06_FinancialTransactions_PessimisticLock_And_NonNegativeConstraint_PreservedUnderRuntime()
+    /// <summary>Insertions directes dans les deux tables figées (SQL fixe, identifiants de carte existants).</summary>
+    private static string[] LegacyWalletInserts(int cardId, string uid) =>
+    [
+        "INSERT INTO \"WalletLedgerEntries\" (\"OrganizationId\", \"CardId\", \"CardUid\", \"EntryType\", \"AmountMillimes\", \"BalanceAfterMillimes\", \"IdempotencyKey\", \"Actor\", \"CreatedAt\") "
+            + $"VALUES (1, {cardId}, '{uid}', 'ADMIN_CREDIT', 1000, 1000, 'credit:{Guid.NewGuid()}', 'TEST', now())",
+        "INSERT INTO \"FareTransactions\" (\"OrganizationId\", \"CardId\", \"CardUid\", \"TerminalId\", \"EventId\", \"AmountMillimes\", \"BalanceAfterMillimes\", \"CreatedAt\") "
+            + $"VALUES (1, {cardId}, '{uid}', 'TERM-TEST-01', '{Guid.NewGuid()}', 1500, 0, now())",
+    ];
+
+    private async Task<(int Id, string Uid)> CreateZeroBalanceCardAsync(string prefix)
     {
-        // Vérifie que les validations financières fonctionnent avec transactions, verrous pessimistes FOR UPDATE et contrainte CK_Cards
-        var uid = $"04FIN{Guid.NewGuid():N}"[..14].ToUpperInvariant();
+        var uid = $"{prefix}{Guid.NewGuid():N}"[..14].ToUpperInvariant();
+        using var db = _factory.CreateDbContext();
+        var card = new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Carte " + uid };
+        db.Cards.Add(card);
+        await db.SaveChangesAsync();
+        return (card.Id, uid);
+    }
 
-        using (var seedDb = _factory.CreateDbContext())
+    /// <summary>Droits de janus_runtime sur le porte-monnaie figé : lecture seule, solde non modifiable.</summary>
+    private async Task AssertLegacyWalletReadOnlyForRuntimeAsync()
+    {
+        var runtimeUser = new NpgsqlConnectionStringBuilder(_factory.RuntimeConnectionString).Username!;
+        await using var conn = new NpgsqlConnection(_factory.MigrationConnectionString);
+        await conn.OpenAsync();
+        foreach (var table in new[] { "WalletLedgerEntries", "FareTransactions" })
         {
-            seedDb.Cards.Add(new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Financial Card", BalanceMillimes = 2000 });
-            await seedDb.SaveChangesAsync();
-        }
-
-        // 1. Débit valide via l'API (1500 millimes)
-        var request = new ValidationRequest(Guid.NewGuid(), uid, DateTimeOffset.UtcNow, "TRANSPORT_VALIDATION");
-        var httpReq = new HttpRequestMessage(HttpMethod.Post, "/api/validations")
-        {
-            Content = JsonContent.Create(request)
-        };
-        httpReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", TerminalToken);
-        var resp = await _client.SendAsync(httpReq);
-
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("ACCEPTED", body.GetProperty("decision").GetString());
-        Assert.Equal(500, body.GetProperty("balanceMillimes").GetInt32());
-
-        // 2. Deuxième tentative de débit : après expiration de la fenêtre anti-passback (30s)
-        _factory.SimulatedTime.Advance(TimeSpan.FromSeconds(35));
-        var request2 = new ValidationRequest(Guid.NewGuid(), uid, DateTimeOffset.UtcNow, "TRANSPORT_VALIDATION");
-        var httpReq2 = new HttpRequestMessage(HttpMethod.Post, "/api/validations")
-        {
-            Content = JsonContent.Create(request2)
-        };
-        httpReq2.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", TerminalToken);
-        var resp2 = await _client.SendAsync(httpReq2);
-
-        Assert.Equal(HttpStatusCode.OK, resp2.StatusCode);
-        var body2 = await resp2.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("REJECTED", body2.GetProperty("decision").GetString());
-        Assert.Equal("INSUFFICIENT_FUNDS", body2.GetProperty("reason").GetString());
-
-        // 3. Contrainte SQL de non-négativité rejetée si tentative directe
-        using (var db = _factory.CreateDbContext())
-        {
-            var ckEx = await Assert.ThrowsAsync<PostgresException>(async () =>
+            Assert.True(await HasTablePrivilegeAsync(conn, runtimeUser, table, "SELECT"), table);
+            foreach (var privilege in new[] { "INSERT", "UPDATE", "DELETE", "TRUNCATE" })
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Cards\" SET \"BalanceMillimes\" = -100 WHERE \"Uid\" = {uid}");
-            });
-            Assert.Equal("23514", ckEx.SqlState);
-            Assert.Equal("CK_Cards_BalanceMillimes_NonNegative", ckEx.ConstraintName);
+                Assert.False(await HasTablePrivilegeAsync(conn, runtimeUser, table, privilege), $"{table} {privilege}");
+            }
         }
+        await using (var column = new NpgsqlCommand("SELECT has_column_privilege(@role, 'public.\"Cards\"', 'BalanceMillimes', 'UPDATE')", conn))
+        {
+            column.Parameters.AddWithValue("role", runtimeUser);
+            Assert.False((bool)(await column.ExecuteScalarAsync())!, "Cards.BalanceMillimes UPDATE");
+        }
+
+        // Et en pratique : le runtime ne peut ni écrire dans les tables figées ni changer un solde (42501 avant tout déclencheur).
+        var (cardId, uid) = await CreateZeroBalanceCardAsync("04RO");
+        using var db = _factory.CreateDbContext();
+        foreach (var sql in LegacyWalletInserts(cardId, uid))
+        {
+            var ex = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(sql));
+            Assert.Equal("42501", ex.SqlState);
+        }
+        var balanceEx = await Assert.ThrowsAsync<PostgresException>(() =>
+            db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Cards\" SET \"BalanceMillimes\" = 1000 WHERE \"Id\" = {cardId}"));
+        Assert.Equal("42501", balanceEx.SqlState);
+    }
+
+    private static async Task<bool> HasTablePrivilegeAsync(NpgsqlConnection conn, string role, string table, string privilege)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT has_table_privilege(@role, format('public.%I', @table::text), @privilege)", conn);
+        cmd.Parameters.AddWithValue("role", role);
+        cmd.Parameters.AddWithValue("table", table);
+        cmd.Parameters.AddWithValue("privilege", privilege);
+        return (bool)(await cmd.ExecuteScalarAsync())!;
     }
 
     [Fact]
-    public async Task SEC_LOT2B_07_Idempotence_PreservedUnderRuntime()
+    public async Task SEC_LOT7_3B_06_LegacyWallet_IsReadOnlyForTheRuntimeRole()
     {
-        // Vérifie que l'idempotence (TerminalId, EventId) fonctionne parfaitement sous le rôle runtime
-        var uid = $"04IDEM{Guid.NewGuid():N}"[..14].ToUpperInvariant();
+        await AssertLegacyWalletReadOnlyForRuntimeAsync();
+    }
 
-        using (var seedDb = _factory.CreateDbContext())
+    [Fact]
+    public async Task SEC_LOT7_3B_07_LegacyWallet_RemainsReadOnly_AfterTheProvisionerRunsAgainAtRestart()
+    {
+        // Dérive volontaire des droits (un GRANT manuel, une ancienne version du provisionneur...), puis redémarrage de l'API :
+        // le provisionneur, rejoué à chaque démarrage, doit rendre les deux tables figées de nouveau en lecture seule et
+        // retirer l'UPDATE du solde. Sans la liste v_read_only_tables, sa boucle redonnerait SELECT, INSERT à toutes les tables.
+        var runtimeUser = new NpgsqlConnectionStringBuilder(_factory.RuntimeConnectionString).Username!;
+        await using (var conn = new NpgsqlConnection(_factory.MigrationConnectionString))
         {
-            seedDb.Cards.Add(new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Idempotence Card", BalanceMillimes = 5000 });
-            await seedDb.SaveChangesAsync();
+            await conn.OpenAsync();
+            // Texte SQL constant : le rôle passe en paramètre et n'est cité qu'en SQL (format %I).
+            await using (var role = new NpgsqlCommand("SELECT set_config('janus.test_runtime_role', @role, false)", conn))
+            {
+                role.Parameters.AddWithValue("role", runtimeUser);
+                await role.ExecuteScalarAsync();
+            }
+            await using var grant = new NpgsqlCommand(
+                """
+                DO $$
+                DECLARE r text := current_setting('janus.test_runtime_role');
+                BEGIN
+                    EXECUTE format('GRANT INSERT ON TABLE public."WalletLedgerEntries", public."FareTransactions" TO %I', r);
+                    EXECUTE format('GRANT UPDATE ("BalanceMillimes") ON TABLE public."Cards" TO %I', r);
+                END $$;
+                """, conn);
+            await grant.ExecuteNonQueryAsync();
         }
 
-        var fixedEventId = Guid.NewGuid();
-        var request = new ValidationRequest(fixedEventId, uid, DateTimeOffset.UtcNow, "TRANSPORT_VALIDATION");
+        await using (var restarted = new JanusApiFactory())
+        {
+            // Démarrage complet : migrations puis provisionnement des droits (DatabaseMigrationRunner).
+            using var client = restarted.CreateClient();
+            using var health = await client.GetAsync("/health/live");
+            Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        }
 
-        // Requête initiale
-        var req1 = new HttpRequestMessage(HttpMethod.Post, "/api/validations") { Content = JsonContent.Create(request) };
-        req1.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", TerminalToken);
-        var resp1 = await _client.SendAsync(req1);
-        Assert.Equal(HttpStatusCode.OK, resp1.StatusCode);
-        var body1 = await resp1.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("ACCEPTED", body1.GetProperty("decision").GetString());
-        Assert.Equal(3500, body1.GetProperty("balanceMillimes").GetInt32());
+        await AssertLegacyWalletReadOnlyForRuntimeAsync();
+    }
 
-        // Rejeu identique
-        var req2 = new HttpRequestMessage(HttpMethod.Post, "/api/validations") { Content = JsonContent.Create(request) };
-        req2.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", TerminalToken);
-        var resp2 = await _client.SendAsync(req2);
-        Assert.Equal(HttpStatusCode.OK, resp2.StatusCode);
-        var body2 = await resp2.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(body2.GetProperty("duplicate").GetBoolean());
-        Assert.Equal("ACCEPTED", body2.GetProperty("decision").GetString());
+    [Fact]
+    public async Task SEC_LOT7_3B_08_FreezeTriggers_BlockTheOwnerToo()
+    {
+        // Les déclencheurs de FreezeLegacyWallet protègent contre l'erreur et l'accident, y compris via janus_app (propriétaire).
+        // La base de test n'a aucune ligne historique : UPDATE et DELETE ligne à ligne sur les tables figées sont vérifiés par
+        // FreezeLegacyWalletMigrationTests, sur une base qui en contient.
+        var (cardId, uid) = await CreateZeroBalanceCardAsync("04FZ");
+        using var owner = _factory.CreateMigrationDbContext();
 
-        // Vérification en base : une seule transaction financière persistée
-        using var verifyDb = _factory.CreateDbContext();
-        var txCount = await verifyDb.FareTransactions.CountAsync(t => t.EventId == fixedEventId);
-        Assert.Equal(1, txCount);
-        var card = await verifyDb.Cards.SingleAsync(c => c.Uid == uid);
-        Assert.Equal(3500, card.BalanceMillimes);
+        var statements = new List<string>(LegacyWalletInserts(cardId, uid))
+        {
+            $"UPDATE \"Cards\" SET \"BalanceMillimes\" = 1000 WHERE \"Id\" = {cardId};",
+            $"UPDATE \"Cards\" SET \"BalanceMillimes\" = -100 WHERE \"Id\" = {cardId};",
+            $"INSERT INTO \"Cards\" (\"OrganizationId\", \"Uid\", \"Status\", \"Label\", \"BalanceMillimes\") VALUES (1, '{uid}X', 0, 'Carte à solde', 500);",
+        };
+
+        foreach (var sql in statements)
+        {
+            var ex = await Assert.ThrowsAsync<PostgresException>(() => owner.Database.ExecuteSqlRawAsync(sql));
+            Assert.True(ex.SqlState == "23000", $"{sql} -> {ex.SqlState} {ex.MessageText}");
+        }
+
+        // TRUNCATE (déclencheur d'instruction) : sous le verrou du provisionnement, comme tout TRUNCATE du propriétaire (ProvisioningLock).
+        await using (var tx = await owner.Database.BeginTransactionAsync())
+        {
+            await ProvisioningLock.AcquireAsync(owner.Database);
+            var truncateEx = await Assert.ThrowsAsync<PostgresException>(() => owner.Database.ExecuteSqlRawAsync("TRUNCATE \"FareTransactions\";"));
+            Assert.Equal("23000", truncateEx.SqlState);
+        }
+
+        // Une carte sans solde se crée et son statut ou son libellé changent toujours.
+        var zeroUid = uid + "Z";
+        await owner.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO \"Cards\" (\"OrganizationId\", \"Uid\", \"Status\", \"Label\", \"BalanceMillimes\") VALUES (1, {zeroUid}, 0, 'Carte sans solde', 0);");
+        Assert.Equal(1, await owner.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Cards\" SET \"Label\" = 'Renommée', \"Status\" = 1 WHERE \"Id\" = {cardId};"));
     }
 
     [Fact]
@@ -646,14 +664,14 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
             var tempRtOptions = new DbContextOptionsBuilder<JanusDbContext>().UseNpgsql(tempRtConn).Options;
             await using (var tempRtDb = new JanusDbContext(tempRtOptions))
             {
-                var card = new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = "04FRESH001", Status = CardStatus.Active, Label = "Fresh DB Card", BalanceMillimes = 3000 };
+                var card = new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = "04FRESH001", Status = CardStatus.Active, Label = "Fresh DB Card" };
                 tempRtDb.Cards.Add(card);
                 tempRtDb.CardAuditLogs.Add(new CardAuditLog
                 {
                     OrganizationId = OrganizationDefaults.DemoOrganizationId,
                     CardUid = "04FRESH001",
                     Action = "FRESH_INIT",
-                    NewBalanceMillimes = 3000,
+                    NewBalanceMillimes = 0,
                     NewStatus = "Active",
                     Actor = "SYSTEM",
                     CreatedAt = DateTimeOffset.UtcNow
@@ -665,6 +683,16 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                     await tempRtDb.Database.ExecuteSqlRawAsync("DELETE FROM \"CardAuditLogs\";");
                 });
                 Assert.Equal("42501", delEx.SqlState);
+
+                // Lot 7.3b : après le script d'initialisation rejoué sur la base migrée, le porte-monnaie reste figé pour le runtime.
+                foreach (var sql in LegacyWalletInserts(card.Id, card.Uid))
+                {
+                    var roEx = await Assert.ThrowsAsync<PostgresException>(() => tempRtDb.Database.ExecuteSqlRawAsync(sql));
+                    Assert.Equal("42501", roEx.SqlState);
+                }
+                var balanceEx = await Assert.ThrowsAsync<PostgresException>(() =>
+                    tempRtDb.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Cards\" SET \"BalanceMillimes\" = 1 WHERE \"Id\" = {card.Id}"));
+                Assert.Equal("42501", balanceEx.SqlState);
             }
         }
         finally
@@ -902,9 +930,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                     ["TerminalAuth:DemoToken"] = strongTerm1,
                     ["TerminalAuth:Terminal2Token"] = strongTerm2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
-                    ["MetricsAuth:ScrapeToken"] = strongScrape,
-                    // LOT-3A / FIN-05 : le tarif est désormais obligatoire au démarrage de l'API (hors MigrateOnly)
-                    ["Fare:AmountMillimes"] = "1500"
+                    ["MetricsAuth:ScrapeToken"] = strongScrape
                 });
             });
         });

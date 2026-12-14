@@ -28,12 +28,6 @@ public static class ObservabilityExtensions
                     .AddRuntimeInstrumentation()
                     .AddMeter(JanusMetrics.MeterName)
                     .AddMeter("Npgsql")
-                    .AddView(
-                        instrumentName: "janus_validation_duration_seconds",
-                        new ExplicitBucketHistogramConfiguration
-                        {
-                            Boundaries = [0.001, 0.002, 0.005, 0.010, 0.025, 0.050, 0.075, 0.100, 0.250, 0.500, 1.0, 2.5, 5.0]
-                        })
                     .AddPrometheusExporter();
             });
         return services;

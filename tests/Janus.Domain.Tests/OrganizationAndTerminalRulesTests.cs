@@ -190,22 +190,6 @@ public class OrganizationCodesTests
 public class CardOrganizationPolicyTests
 {
     [Fact]
-    public void Creation_WithoutCode_UsesDemoOrganization_OnlyWhenAllowed()
-    {
-        Assert.Equal((OrganizationDefaults.DemoOrganizationCode, CardOrganizationRejection.None),
-            CardOrganizationPolicy.ResolveForCreation(null, allowDemoOrganizationDefault: true));
-        Assert.Equal((null, CardOrganizationRejection.OrganizationRequired),
-            CardOrganizationPolicy.ResolveForCreation(null, allowDemoOrganizationDefault: false));
-    }
-
-    [Fact]
-    public void Creation_WithCode_UsesIt_AndRejectsInvalidFormat()
-    {
-        Assert.Equal(("ACME", CardOrganizationRejection.None), CardOrganizationPolicy.ResolveForCreation("ACME", false));
-        Assert.Equal((null, CardOrganizationRejection.InvalidOrganizationCode), CardOrganizationPolicy.ResolveForCreation("a b", false));
-    }
-
-    [Fact]
     public void ExistingCard_NeverChangesOrganization()
     {
         Assert.Equal(CardOrganizationRejection.None, CardOrganizationPolicy.ValidateForExistingCard(null, 1));

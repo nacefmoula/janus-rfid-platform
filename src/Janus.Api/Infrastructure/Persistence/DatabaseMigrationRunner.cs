@@ -79,10 +79,10 @@ public static class DatabaseMigrationRunner
                     await using var migrationDb = new JanusDbContext(migrationOptions);
                     await migrationDb.Database.MigrateAsync();
                     await PostgresLeastPrivilegeProvisioner.EnsureProvisionedAsync(migrationDb, runtimeConn, migrationConn);
-                    // REV-07: Le provisionnement automatique des cartes de démonstration est strictement limité à Development
+                    // REV-07 : données de démonstration (réseau, jours fériés, catalogue) en Development seulement. Depuis le lot 7.3b
+                    // (ADR-010, R9), plus aucune carte à solde : les cartes de démonstration sont émises au guichet.
                     if (app.Environment.IsDevelopment())
                     {
-                        await DemoDataSeeder.SeedDemoCardsIfEmptyAsync(migrationDb);
                         await SeedDemoNetworkAsync(app, migrationDb);
                     }
                 }
@@ -149,10 +149,10 @@ public static class DatabaseMigrationRunner
             try
             {
                 await db.Database.MigrateAsync();
-                // REV-07: Le provisionnement automatique des cartes de démonstration est strictement limité à Development
+                // REV-07 : données de démonstration (réseau, jours fériés, catalogue) en Development seulement. Depuis le lot 7.3b
+                // (ADR-010, R9), plus aucune carte à solde : les cartes de démonstration sont émises au guichet.
                 if (app.Environment.IsDevelopment())
                 {
-                    await DemoDataSeeder.SeedDemoCardsIfEmptyAsync(db);
                     await SeedDemoNetworkAsync(app, db);
                 }
 
