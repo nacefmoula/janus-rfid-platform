@@ -6,7 +6,7 @@ import { CardsComponent } from './cards.component';
 import { JanusApiService } from '../../core/services/api.service';
 import { SessionService } from '../../core/services/session.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { CardDetail, TransitCard, PagedResult } from '../../core/models/card.model';
+import { CardDetail, CardLedgerResponse, TransitCard, PagedResult } from '../../core/models/card.model';
 
 describe('CardsComponent', () => {
   let component: CardsComponent;
@@ -15,9 +15,14 @@ describe('CardsComponent', () => {
   let notification: NotificationService;
 
   const mockCards: TransitCard[] = [
-    { uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Carte Usager Régulier', balanceMillimes: 10000 },
-    { uid: '04DEAD00000001', status: 'Revoked', label: 'Carte Opposition', balanceMillimes: 0 }
+    { uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Carte Usager Régulier' },
+    { uid: '04DEAD00000001', status: 'Revoked', label: 'Carte Opposition' }
   ];
+
+  const emptyLedger: CardLedgerResponse = {
+    cardUid: '04A1B2C3D4E5F6', balanceMillimes: 0, ledgerSumMillimes: 0, isBalanced: true,
+    items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 0
+  };
 
   const mockSimulatorCards = [
     { uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Carte Usager Régulier' },
@@ -47,14 +52,15 @@ describe('CardsComponent', () => {
   };
 
   beforeEach(async () => {
-    apiSpy = jasmine.createSpyObj('JanusApiService', ['getCards', 'getSimulatorCards', 'getCard', 'upsertCard', 'creditCard']);
+    apiSpy = jasmine.createSpyObj('JanusApiService', ['getCards', 'getSimulatorCards', 'getCard', 'getCardLedger', 'updateCard']);
     apiSpy.getCards.and.callFake(fakeGetCards);
+    apiSpy.getCardLedger.and.returnValue(of(emptyLedger));
     apiSpy.getSimulatorCards.and.returnValue(of(mockSimulatorCards));
     apiSpy.getCard.and.returnValue(of({
       uid: '04A1B2C3D4E5F6',
       status: 'Active',
       label: 'Carte Usager Régulier',
-      balanceMillimes: 10000,
+      balanceMillimes: 0,
       transactionsCount: 0,
       limit: 50,
       offset: 0,
@@ -93,7 +99,7 @@ describe('CardsComponent', () => {
     expect(apiSpy.getSimulatorCards).toHaveBeenCalledTimes(1);
     expect(apiSpy.getCards).not.toHaveBeenCalled();
     expect(component.cards().length).toBe(2);
-    expect(component.cards()[0].balanceMillimes).toBeUndefined();
+    expect('balanceMillimes' in component.cards()[0]).toBeFalse();
   });
 
   it('7. devrait rafraîchir automatiquement via getCards lorsque la session passe à ADMIN', () => {
@@ -104,7 +110,18 @@ describe('CardsComponent', () => {
 
     expect(apiSpy.getCards).toHaveBeenCalledTimes(1);
     expect(apiSpy.getSimulatorCards).not.toHaveBeenCalled();
-    expect(component.cards()[0].balanceMillimes).toBe(10000);
+    expect('balanceMillimes' in component.cards()[0]).toBeFalse();
+  });
+
+  it('LOT-7.3b (F01) : l\'inventaire n\'affiche plus aucune colonne ni valeur de solde', () => {
+    component.session.setAdminToken('valid-admin-token');
+    fixture.detectChanges();
+
+    const headers = Array.from(fixture.nativeElement.querySelectorAll('.data-table thead th')).map(th => (th as HTMLElement).textContent ?? '');
+    expect(headers.length).toBe(4);
+    expect(headers.some(h => /solde/i.test(h))).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.balance-amount')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('TND');
   });
 
   it('ne devrait pas déclencher la route terminale getSimulatorCards en rôle ANONYMOUS même si un jeton terminal réside encore en mémoire', () => {
@@ -172,6 +189,68 @@ describe('CardsComponent', () => {
 
     expect(apiSpy.getCard).toHaveBeenCalledWith('04A1B2C3D4E5F6');
     expect(component.selectedCardDetail()).toEqual(mockDetail);
+    expect(component.hasLegacyWallet).toBeTrue();
+  });
+
+  it('LOT-7.3b : la fiche affiche le solde historique figé et le journal comptable en lecture seule (administrateur)', () => {
+    component.session.setAdminToken('valid-admin-token');
+    apiSpy.getCard.and.returnValue(of({
+      uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Historique', balanceMillimes: 8500, transactionsCount: 1, limit: 50, offset: 0,
+      transactions: [{ id: 1, terminalId: 'BORNE-HIST', eventId: 'uuid-1', amountMillimes: 1500, balanceAfterMillimes: 8500, createdAt: '2026-12-01T08:00:01Z' }]
+    }));
+    apiSpy.getCardLedger.and.returnValue(of({
+      cardUid: '04A1B2C3D4E5F6', balanceMillimes: 8500, ledgerSumMillimes: 8500, isBalanced: true, page: 1, pageSize: 25, totalCount: 2, totalPages: 1,
+      items: [
+        { id: 2, entryType: 'FARE_DEBIT', amountMillimes: -1500, balanceAfterMillimes: 8500, actor: 'BORNE-HIST', reason: null, createdAt: '2026-12-01T08:00:01Z' },
+        { id: 1, entryType: 'OPENING_BALANCE', amountMillimes: 10000, balanceAfterMillimes: 10000, actor: 'ADMIN', reason: null, createdAt: '2026-12-01T07:00:00Z' }
+      ]
+    }));
+
+    component.openCardDetail(mockCards[0]);
+    fixture.detectChanges();
+
+    expect(apiSpy.getCardLedger).toHaveBeenCalledWith('04A1B2C3D4E5F6');
+    const legacy: HTMLElement = fixture.nativeElement.querySelector('[data-testid="legacy-wallet"]');
+    expect(legacy.textContent).toContain('figé');
+    expect(legacy.querySelector('[data-testid="frozen-balance"]')?.textContent).toContain('8,500 TND');
+    expect(legacy.querySelector('[data-testid="ledger-balanced"]')?.textContent).toContain('Équilibré (2 écriture(s))');
+    expect(legacy.querySelectorAll('[data-testid="ledger-table"] tbody tr').length).toBe(2);
+  });
+
+  it('LOT-7.3b : une carte sans historique de porte-monnaie n\'affiche aucun solde, et un journal illisible est ignoré', () => {
+    component.session.setAdminToken('valid-admin-token');
+    apiSpy.getCardLedger.and.returnValue(throwError(() => ({ status: 500 })));
+
+    component.openCardDetail(mockCards[0]);
+    fixture.detectChanges();
+
+    expect(component.hasLegacyWallet).toBeFalse();
+    expect(component.selectedCardLedger()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="no-legacy-wallet"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="frozen-balance"]')).toBeNull();
+  });
+
+  it('LOT-7.3b : seul un journal non vide suffit à montrer l\'historique, et un écart du journal est signalé', () => {
+    component.session.setAdminToken('valid-admin-token');
+    apiSpy.getCardLedger.and.returnValue(of({ ...emptyLedger, ledgerSumMillimes: 100, isBalanced: false, totalCount: 1,
+      items: [{ id: 9, entryType: 'ADMIN_CREDIT', amountMillimes: 100, balanceAfterMillimes: 100, actor: 'ADMIN', reason: 'x', createdAt: '2026-12-01T07:00:00Z' }] }));
+
+    component.openCardDetail(mockCards[0]);
+    fixture.detectChanges();
+
+    expect(component.hasLegacyWallet).toBeTrue();
+    expect(fixture.nativeElement.querySelector('[data-testid="ledger-balanced"]')?.textContent).toContain('Écart détecté');
+  });
+
+  it('LOT-7.3b : une réponse tardive du journal issue d\'une ancienne session est ignorée', () => {
+    component.session.setAdminToken('valid-admin-token');
+    const delayedLedger$ = new Subject<CardLedgerResponse>();
+    apiSpy.getCardLedger.and.returnValue(delayedLedger$.asObservable());
+    component.openCardDetail(mockCards[0]);
+
+    component.session.setAdminToken('another-admin-token');
+    delayedLedger$.next({ ...emptyLedger, totalCount: 3 });
+    expect(component.selectedCardLedger()).toBeNull();
   });
 
   it('désactive les boutons d\'administration des cartes et affiche l\'infobulle requise pour un rôle non Admin', () => {
@@ -191,7 +270,8 @@ describe('CardsComponent', () => {
     expect(modalBtn).toBeTruthy();
     expect(modalBtn?.disabled).toBeTrue();
     expect(modalBtn?.title).toContain('Rôle Administrateur requis');
-    expect(modalBtn?.textContent).toContain('Modifier / Recharger (Admin requis)');
+    expect(modalBtn?.textContent).toContain('Modifier (Admin requis)');
+    expect(apiSpy.getCardLedger).not.toHaveBeenCalled();
   });
 
   it('rejette l\'appel programmatique à openEditModal par un non-Admin et affiche une notification d\'avertissement', () => {
@@ -212,7 +292,7 @@ describe('CardsComponent', () => {
 
     component.submitCardUpdate();
 
-    expect(apiSpy.upsertCard).not.toHaveBeenCalled();
+    expect(apiSpy.updateCard).not.toHaveBeenCalled();
     const toasts = notification.toasts();
     expect(toasts.some(t => t.type === 'warning' && t.message.toLowerCase().includes('administrateur'))).toBeTrue();
   });
@@ -224,86 +304,37 @@ describe('CardsComponent', () => {
     const manageBtn: HTMLButtonElement | null = fixture.nativeElement.querySelector('.row-actions .btn-primary');
     expect(manageBtn).toBeTruthy();
     expect(manageBtn?.disabled).toBeFalse();
-    expect(manageBtn?.textContent).toContain('Gérer / Recharger');
+    expect(manageBtn?.textContent?.trim()).toBe('Gérer');
 
     component.openEditModal(mockCards[0]);
     expect(component.showEditModal()).toBeTrue();
     expect(component.targetCardUid).toBe('04A1B2C3D4E5F6');
   });
 
-  it('LOT-3D : une recharge passe par creditCard (delta idempotent) sans jamais réécrire le solde par PUT', () => {
+  it('LOT-7.3b (F02) : la modale n\'offre ni recharge ni solde, et le PUT ne porte que statut, libellé et motif', () => {
     component.session.setAdminToken('valid-admin-token');
-    apiSpy.creditCard.and.returnValue(of({
-      uid: '04A1B2C3D4E5F6',
-      operationId: 'op-1',
-      amountMillimes: 5000,
-      balanceAfterMillimes: 15000,
-      duplicate: false,
-      createdAt: '2026-11-27T10:00:00Z'
-    }));
+    apiSpy.updateCard.and.returnValue(of({ uid: '04A1B2C3D4E5F6', status: 'Revoked', label: 'Abonné Ligne 1' }));
 
     component.openEditModal(mockCards[0]);
-    component.addAmountMillimes(5000);
-    component.editReason = 'Recharge guichet centrale 5 TND';
-    expect(component.projectedBalanceMillimes).toBe(15000);
+    fixture.detectChanges();
+    const dialog: HTMLElement = fixture.nativeElement.querySelector('.modal-dialog[role="dialog"]');
+    expect(dialog.querySelector('#cardCreditInput')).toBeNull();
+    expect(dialog.querySelector('.quick-recharge-btns')).toBeNull();
+    expect(dialog.textContent).not.toMatch(/solde actuel|recharge rapide|montant à créditer/i);
 
-    component.submitCardUpdate();
-
-    expect(apiSpy.upsertCard).not.toHaveBeenCalled();
-    expect(apiSpy.creditCard).toHaveBeenCalledWith('04A1B2C3D4E5F6', {
-      operationId: jasmine.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
-      amountMillimes: 5000,
-      reason: 'Recharge guichet centrale 5 TND'
-    });
-    expect(component.showEditModal()).toBeFalse();
-  });
-
-  it('LOT-3D : un changement de libellé/statut envoie un PUT sans solde, puis le crédit', () => {
-    component.session.setAdminToken('valid-admin-token');
-    apiSpy.upsertCard.and.returnValue(of({ uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Abonné Ligne 1', balanceMillimes: 10000 }));
-    apiSpy.creditCard.and.returnValue(of({
-      uid: '04A1B2C3D4E5F6', operationId: 'op-2', amountMillimes: 2000, balanceAfterMillimes: 12000, duplicate: false, createdAt: '2026-11-27T10:00:00Z'
-    }));
-
-    component.openEditModal(mockCards[0]);
     component.editLabel = 'Abonné Ligne 1';
-    component.editCreditMillimes = 2000;
-    component.editReason = 'Changement abonnement';
+    component.editStatus = 'Revoked';
+    component.editReason = 'Fraude';
     component.submitCardUpdate();
 
-    expect(apiSpy.upsertCard).toHaveBeenCalledWith('04A1B2C3D4E5F6', {
-      label: 'Abonné Ligne 1',
-      status: 'Active',
-      reason: 'Changement abonnement'
-    });
-    const putBody = apiSpy.upsertCard.calls.mostRecent().args[1];
-    expect(putBody.balanceMillimes).toBeUndefined();
-    expect(apiSpy.creditCard).toHaveBeenCalledTimes(1);
+    expect(apiSpy.updateCard).toHaveBeenCalledOnceWith('04A1B2C3D4E5F6', { label: 'Abonné Ligne 1', status: 'Revoked', reason: 'Fraude' });
+    const body = apiSpy.updateCard.calls.mostRecent().args[1] as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(['label', 'reason', 'status']);
     expect(component.showEditModal()).toBeFalse();
+    expect(notification.toasts().some(t => t.type === 'success')).toBeTrue();
   });
 
-  it('LOT-3D : un nouvel essai après erreur réseau réutilise le même operationId (aucun double crédit)', () => {
-    component.session.setAdminToken('valid-admin-token');
-    apiSpy.creditCard.and.returnValue(throwError(() => ({ status: 0 })));
-
-    component.openEditModal(mockCards[0]);
-    component.editCreditMillimes = 3000;
-    component.editReason = 'Recharge';
-    component.submitCardUpdate();
-    component.submitCardUpdate();
-
-    const firstId = apiSpy.creditCard.calls.argsFor(0)[1].operationId;
-    const secondId = apiSpy.creditCard.calls.argsFor(1)[1].operationId;
-    expect(secondId).toBe(firstId);
-
-    // Un montant différent est une nouvelle opération
-    component.editCreditMillimes = 4000;
-    component.submitCardUpdate();
-    expect(apiSpy.creditCard.calls.argsFor(2)[1].operationId).not.toBe(firstId);
-    expect(component.showEditModal()).toBeTrue();
-  });
-
-  it('LOT-3D : refuse côté interface de créditer une carte que l\'on révoque, et sans aucune modification', () => {
+  it('LOT-7.3b : refuse une soumission sans modification ou sans motif, sans appel API', () => {
     component.session.setAdminToken('valid-admin-token');
     component.openEditModal(mockCards[0]);
 
@@ -312,29 +343,33 @@ describe('CardsComponent', () => {
     expect(component.modalErrorMessage()).toContain('Aucune modification');
 
     component.editStatus = 'Revoked';
-    component.editCreditMillimes = 5000;
+    component.editReason = '   ';
     component.submitCardUpdate();
-    expect(component.modalErrorMessage()).toContain('révoquée ne peut pas être créditée');
+    expect(component.modalErrorMessage()).toContain('motif explicite');
 
-    expect(apiSpy.upsertCard).not.toHaveBeenCalled();
-    expect(apiSpy.creditCard).not.toHaveBeenCalled();
+    expect(apiSpy.updateCard).not.toHaveBeenCalled();
   });
 
-  it('LOT-3D : signale un échec partiel (statut enregistré, crédit refusé card_revoked) sans fermer la modale', () => {
+  it('LOT-7.3b : explique les refus du serveur (opposition définitive, carte inconnue, requête invalide) sans fermer la modale', () => {
     component.session.setAdminToken('valid-admin-token');
-    apiSpy.upsertCard.and.returnValue(of({ uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Nouveau libellé', balanceMillimes: 10000 }));
-    apiSpy.creditCard.and.returnValue(throwError(() => ({ status: 409, error: { error: 'card_revoked' } })));
+    component.openEditModal(mockCards[1]);
+    component.editStatus = 'Active';
+    component.editReason = 'Retrouvée';
 
-    component.openEditModal(mockCards[0]);
-    component.editLabel = 'Nouveau libellé';
-    component.editCreditMillimes = 1000;
-    component.editReason = 'Recharge';
+    apiSpy.updateCard.and.returnValue(throwError(() => ({ status: 409, error: { error: 'card_declared_lost' } })));
     component.submitCardUpdate();
+    expect(component.modalErrorMessage()).toContain('ne peut pas être réactivée');
+
+    apiSpy.updateCard.and.returnValue(throwError(() => ({ status: 404, error: { error: 'card_not_found' } })));
+    component.submitCardUpdate();
+    expect(component.modalErrorMessage()).toContain('vente d\'émission au guichet');
+
+    apiSpy.updateCard.and.returnValue(throwError(() => ({ status: 400, error: { error: 'invalid_label', message: 'Label too long.' } })));
+    component.submitCardUpdate();
+    expect(component.modalErrorMessage()).toBe('Label too long.');
 
     expect(component.isSubmitting()).toBeFalse();
     expect(component.showEditModal()).toBeTrue();
-    expect(component.modalErrorMessage()).toContain('Libellé / statut enregistrés, mais le crédit a échoué');
-    expect(component.modalErrorMessage()).toContain('révoquée');
   });
 
   it('6. clearTokens() vide les cartes chargées et ferme les modales de détail et d\'édition', () => {
@@ -343,7 +378,7 @@ describe('CardsComponent', () => {
       uid: '04A1B2C3D4E5F6',
       status: 'Active',
       label: 'Carte Usager Régulier',
-      balanceMillimes: 10000,
+      balanceMillimes: 0,
       transactionsCount: 0,
       limit: 50,
       offset: 0,
@@ -361,6 +396,7 @@ describe('CardsComponent', () => {
 
     expect(component.cards()).toEqual([]);
     expect(component.selectedCardDetail()).toBeNull();
+    expect(component.selectedCardLedger()).toBeNull();
     expect(component.showEditModal()).toBeFalse();
     expect(component.targetCardUid).toBe('');
   });
@@ -389,9 +425,9 @@ describe('CardsComponent', () => {
     expect(component.cards()).toEqual([]);
   });
 
-  it('10. n\'émet pas de toast d\'erreur en doublon depuis le composant lors d\'un échec upsertCard', () => {
+  it('10. n\'émet pas de toast d\'erreur en doublon depuis le composant lors d\'un échec updateCard', () => {
     component.session.setAdminToken('valid-admin-token');
-    apiSpy.upsertCard.and.returnValue(throwError(() => ({
+    apiSpy.updateCard.and.returnValue(throwError(() => ({
       status: 403,
       error: { error: 'Accès refusé' }
     })));
@@ -422,8 +458,6 @@ describe('CardsComponent', () => {
       expect(component.targetCardUid).toBe('04A1B2C3D4E5F6');
       expect(component.selectedCardForEdit()).toEqual(mockCards[0]);
       expect(component.editLabel).toBe('Carte Usager Régulier');
-      expect(component.editCurrentBalanceMillimes).toBe(10000);
-      expect(component.editCreditMillimes).toBe(0);
       expect(component.editStatus).toBe('Active');
 
       const dialog: HTMLElement | null = fixture.nativeElement.querySelector('.modal-dialog[role="dialog"]');
@@ -433,7 +467,7 @@ describe('CardsComponent', () => {
 
       const cardSummary: HTMLElement | null = dialog?.querySelector('.card-summary-card') || null;
       expect(cardSummary?.textContent).toContain('04A1B2C3D4E5F6');
-      expect(cardSummary?.textContent).toContain('10,000 TND');
+      expect(cardSummary?.textContent).not.toContain('TND');
     });
 
     it('devrait mémoriser l\'élément déclencheur et lui restituer le focus à la fermeture', () => {
@@ -489,31 +523,21 @@ describe('CardsComponent', () => {
       expect(component.showEditModal()).toBeFalse();
     });
 
-    it('refuse la soumission avec un montant négatif ou un motif vide et consigne l\'erreur dans la modale', () => {
+    it('refuse la soumission avec un motif vide et consigne l\'erreur dans la modale', () => {
       component.openEditModal(mockCards[0]);
-
-      // Montant à créditer négatif
-      component.editCreditMillimes = -100;
-      component.editReason = 'Motif valide';
-      component.submitCardUpdate();
-      expect(apiSpy.upsertCard).not.toHaveBeenCalled();
-      expect(component.modalErrorMessage()).toContain('négatif');
-      expect(apiSpy.creditCard).not.toHaveBeenCalled();
-
-      // Motif vide
-      component.editCreditMillimes = 5000;
+      component.editLabel = 'Libellé modifié';
       component.editReason = '   ';
       component.submitCardUpdate();
-      expect(apiSpy.upsertCard).not.toHaveBeenCalled();
+      expect(apiSpy.updateCard).not.toHaveBeenCalled();
       expect(component.modalErrorMessage()).toContain('motif explicite est obligatoire');
     });
 
     it('affiche le message d\'erreur dans la modale et réactive les boutons en cas d\'échec API lors de la mise à jour', () => {
-      apiSpy.upsertCard.and.returnValue(throwError(() => new Error('Erreur réseau')));
+      apiSpy.updateCard.and.returnValue(throwError(() => new Error('Erreur réseau')));
 
       component.openEditModal(mockCards[0]);
       component.editLabel = 'Libellé modifié';
-      component.editReason = 'Recharge 5 TND';
+      component.editReason = 'Correction du libellé';
       component.submitCardUpdate();
 
       expect(component.isSubmitting()).toBeFalse();
@@ -522,21 +546,16 @@ describe('CardsComponent', () => {
     });
 
     it('ferme la modale, rafraîchit les cartes et notifie le succès lors d\'une mise à jour réussie', () => {
-      apiSpy.upsertCard.and.returnValue(of({
+      apiSpy.updateCard.and.returnValue(of({
         uid: '04A1B2C3D4E5F6',
         status: 'Active',
-        label: 'Nouveau Libellé',
-        balanceMillimes: 20000
-      }));
-      apiSpy.creditCard.and.returnValue(of({
-        uid: '04A1B2C3D4E5F6', operationId: 'op-3', amountMillimes: 10000, balanceAfterMillimes: 20000, duplicate: false, createdAt: '2026-11-27T10:00:00Z'
+        label: 'Nouveau Libellé'
       }));
       spyOn(component, 'loadCards').and.callThrough();
 
       component.openEditModal(mockCards[0]);
       component.editLabel = 'Nouveau Libellé';
-      component.editCreditMillimes = 10000;
-      component.editReason = 'Recharge 10 TND';
+      component.editReason = 'Correction du libellé';
       component.submitCardUpdate();
 
       expect(component.isSubmitting()).toBeFalse();
@@ -551,8 +570,7 @@ describe('CardsComponent', () => {
     const manyCards = Array.from({ length: 35 }, (_, i) => ({
       uid: `04UID${String(i + 1).padStart(4, '0')}`,
       status: i % 3 === 0 ? 'Revoked' : 'Active',
-      label: `Usager ${i + 1}`,
-      balanceMillimes: (i + 1) * 1000
+      label: `Usager ${i + 1}`
     }));
 
     beforeEach(() => {
@@ -705,37 +723,6 @@ describe('CardsComponent', () => {
   });
 
   describe('Couverture avancée des méthodes et branches conditionnelles', () => {
-    it('gère le rechargement rapide avec addAmountMillimes et refuse les montants négatifs ou motifs vides', () => {
-      component.session.setAdminToken('valid-admin-token');
-      component.openEditModal(mockCards[0]);
-      expect(component.editCurrentBalanceMillimes).toBe(10000);
-      expect(component.editCreditMillimes).toBe(0);
-
-      component.addAmountMillimes(5000);
-      expect(component.editCreditMillimes).toBe(5000);
-      expect(component.projectedBalanceMillimes).toBe(15000);
-
-      component.addAmountMillimes(10000);
-      expect(component.editCreditMillimes).toBe(15000);
-      expect(component.projectedBalanceMillimes).toBe(25000);
-      // Le solde courant affiché n'est jamais modifié localement
-      expect(component.editCurrentBalanceMillimes).toBe(10000);
-
-      // Rejet montant négatif
-      component.editCreditMillimes = -500;
-      component.editReason = 'Test montant négatif';
-      component.submitCardUpdate();
-      expect(component.modalErrorMessage()).toContain('jamais négatif');
-      expect(apiSpy.creditCard).not.toHaveBeenCalled();
-
-      // Rejet motif vide
-      component.editCreditMillimes = 10000;
-      component.editReason = '   ';
-      component.submitCardUpdate();
-      expect(component.modalErrorMessage()).toContain('Un motif explicite est obligatoire');
-      expect(apiSpy.upsertCard).not.toHaveBeenCalled();
-    });
-
     it('navigue entre les pages serveur en mode ADMIN et vérifie les bornes', () => {
       component.session.setAdminToken('valid-admin-token');
       apiSpy.getCards.and.returnValue(of({
@@ -916,17 +903,16 @@ describe('CardsComponent', () => {
 
     it('actualise la fiche détaillée ouverte après une mise à jour réussie de carte', () => {
       component.session.setAdminToken('valid-admin-token');
-      apiSpy.upsertCard.and.returnValue(of({
+      apiSpy.updateCard.and.returnValue(of({
         uid: '04A1B2C3D4E5F6',
         status: 'Active',
-        label: 'Carte Renommée',
-        balanceMillimes: 20000
+        label: 'Carte Renommée'
       }));
       apiSpy.getCard.and.returnValue(of({
         uid: '04A1B2C3D4E5F6',
         status: 'Active',
         label: 'Carte Renommée',
-        balanceMillimes: 20000,
+        balanceMillimes: 0,
         transactionsCount: 0,
         limit: 50,
         offset: 0,
@@ -943,7 +929,7 @@ describe('CardsComponent', () => {
       component.editReason = 'Mise à jour motif';
       component.submitCardUpdate();
 
-      expect(apiSpy.upsertCard).toHaveBeenCalled();
+      expect(apiSpy.updateCard).toHaveBeenCalled();
       expect(apiSpy.getCard).toHaveBeenCalled();
       expect(component.selectedCardDetail()?.label).toBe('Carte Renommée');
     });

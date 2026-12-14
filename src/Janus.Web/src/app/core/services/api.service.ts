@@ -2,19 +2,14 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpContext, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { ApiHealth, PrometheusMetricsSummary } from '../models/health.model';
-import { TransitCard, SimulatorCard, CardDetail, CardUpsertRequest, CardAuditResponse, PagedResult, CardCreditRequest, CardCreditResult } from '../models/card.model';
-import { ValidationRequest, ValidationResult } from '../models/validation.model';
+import {
+  TransitCard, SimulatorCard, CardDetail, CardUpdateRequest, CardUpdateResult, CardAuditResponse, CardLedgerResponse, PagedResult
+} from '../models/card.model';
 import {
   DemoCardIssueResult, DemoCounterJournal, DemoCounterOutcome, DemoCounterSyncResult, DemoSubscriptionQuote,
   SimulatorPassageRequest, SimulatorPassageResult
 } from '../models/terminal-simulator.model';
-import { SKIP_AUTH_CONTEXT, SKIP_AUTH_HEADER } from '../interceptors/auth.interceptor';
 import { SKIP_ERROR_TOAST_CONTEXT, SKIP_GLOBAL_ERROR_TOAST_HEADER } from '../interceptors/error.interceptor';
-
-export interface ValidationRequestOptions {
-  skipAuth?: boolean;
-  skipErrorToast?: boolean;
-}
 
 @Injectable({
   providedIn: 'root'
@@ -33,7 +28,7 @@ export class JanusApiService {
   }
 
   /**
-   * Récupère l'inventaire paginé des cartes pour l'administration (avec solde financier et filtres serveur).
+   * Récupère l'inventaire paginé des cartes pour l'administration (filtres serveur ; aucun solde depuis le lot 7.3b).
    * Requiert STRICTEMENT les droits Admin : GET /api/cards?page={page}&pageSize={pageSize}&q={q}&status={status}
    */
   getCards(page = 1, pageSize = 25, q?: string, status?: string): Observable<PagedResult<TransitCard>> {
@@ -75,7 +70,7 @@ export class JanusApiService {
   }
 
   /**
-   * Consulte le solde, le statut et l'historique de débit d'une carte spécifique.
+   * Consulte le statut, le solde historique figé et les débits historiques d'une carte (lot 7.3b : lecture seule).
    * JANUS-SEC-002: Requiert STRICTEMENT les droits Admin.
    * GET /api/cards/{uid}?limit={limit}&offset={offset}
    */
@@ -101,46 +96,23 @@ export class JanusApiService {
   }
 
   /**
-   * Met à jour le solde (en millimes), le statut et/ou le libellé d'une carte avec motif d'audit.
-   * Requiert STRICTEMENT les droits Admin (HTTP 403 si token terminal).
-   * PUT /api/cards/{uid}
+   * Journal comptable historique d'une carte (porte-monnaie retiré au lot 7.3b, en lecture seule), paginé.
+   * Requiert STRICTEMENT les droits Admin. GET /api/cards/{uid}/ledger?page={page}&pageSize={pageSize}
    */
-  upsertCard(uid: string, request: CardUpsertRequest): Observable<TransitCard> {
-    return this.http.put<TransitCard>(`${this.basePath}/api/cards/${encodeURIComponent(uid.trim())}`, request);
+  getCardLedger(uid: string, page = 1, pageSize = 25): Observable<CardLedgerResponse> {
+    const params = new HttpParams()
+      .set('page', page.toString())
+      .set('pageSize', pageSize.toString());
+
+    return this.http.get<CardLedgerResponse>(`${this.basePath}/api/cards/${encodeURIComponent(uid.trim())}/ledger`, { params });
   }
 
   /**
-   * Crédite une carte d'un montant (delta) de façon idempotente : rejouer le même operationId ne crédite qu'une fois.
-   * Requiert STRICTEMENT les droits Admin (HTTP 403 si token terminal).
-   * POST /api/cards/{uid}/credits
+   * Change le statut et/ou le libellé d'une carte existante, avec motif d'audit (lot 7.3b : jamais de solde, jamais de
+   * création). Requiert STRICTEMENT les droits Admin (HTTP 403 si token terminal). PUT /api/cards/{uid}
    */
-  creditCard(uid: string, request: CardCreditRequest): Observable<CardCreditResult> {
-    return this.http.post<CardCreditResult>(`${this.basePath}/api/cards/${encodeURIComponent(uid.trim())}/credits`, request);
-  }
-
-  /**
-   * Soumet une transaction de validation de transport au validateur RFID.
-   * Requiert le token Terminal.
-   * POST /api/validations
-   */
-  validate(request: ValidationRequest, options?: ValidationRequestOptions): Observable<ValidationResult> {
-    if (!options?.skipAuth && !options?.skipErrorToast) {
-      return this.http.post<ValidationResult>(`${this.basePath}/api/validations`, request);
-    }
-
-    let context = new HttpContext();
-    let headers = new HttpHeaders();
-
-    if (options.skipAuth) {
-      context = context.set(SKIP_AUTH_CONTEXT, true);
-      headers = headers.set(SKIP_AUTH_HEADER, 'true');
-    }
-    if (options.skipErrorToast) {
-      context = context.set(SKIP_ERROR_TOAST_CONTEXT, true);
-      headers = headers.set(SKIP_GLOBAL_ERROR_TOAST_HEADER, 'true');
-    }
-
-    return this.http.post<ValidationResult>(`${this.basePath}/api/validations`, request, { context, headers });
+  updateCard(uid: string, request: CardUpdateRequest): Observable<CardUpdateResult> {
+    return this.http.put<CardUpdateResult>(`${this.basePath}/api/cards/${encodeURIComponent(uid.trim())}`, request);
   }
 
   /**

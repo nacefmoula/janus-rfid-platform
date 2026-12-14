@@ -34,7 +34,7 @@ public class SecurityHardeningTests : IAsyncLifetime
     private static string AdminToken => JanusApiFactory.AdminToken;
     private static string ScrapeToken => JanusApiFactory.ScrapeToken;
 
-    private async Task<string> PrepareCardAsync(int balanceMillimes, CardStatus status = CardStatus.Active)
+    private async Task<string> PrepareCardAsync(CardStatus status = CardStatus.Active)
     {
         var uid = "04SEC" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         using var db = _factory.CreateDbContext();
@@ -43,29 +43,20 @@ public class SecurityHardeningTests : IAsyncLifetime
             OrganizationId = OrganizationDefaults.DemoOrganizationId,
             Uid = uid,
             Status = status,
-            Label = $"Test Sec Card {uid}",
-            BalanceMillimes = balanceMillimes
+            Label = $"Test Sec Card {uid}"
         };
         db.Cards.Add(card);
         await db.SaveChangesAsync();
         return uid;
     }
 
-    private async Task RecordValidationSampleAsync(string cardUid)
+    /// <summary>Échantillon de métrique métier et de sécurité : un appel avec un jeton inconnu (janus_security_auth_failures_total).</summary>
+    private async Task RecordMetricSampleAsync()
     {
-        using var validationReq = new HttpRequestMessage(HttpMethod.Post, "/api/validations")
-        {
-            Content = JsonContent.Create(new
-            {
-                eventId = Guid.NewGuid(),
-                cardUid,
-                occurredAt = DateTimeOffset.UtcNow,
-                eventType = "TRANSPORT_VALIDATION"
-            })
-        };
-        validationReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TerminalToken);
-        var validationResp = await _client.SendAsync(validationReq);
-        Assert.Equal(HttpStatusCode.OK, validationResp.StatusCode);
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/simulator/cards");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "unknown-sample-token");
+        using var resp = await _client.SendAsync(req);
+        Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
     }
 
     [Fact]
@@ -106,7 +97,7 @@ public class SecurityHardeningTests : IAsyncLifetime
     public async Task SEC01_CardInventory_AdminCaller_Returns200WithCardRegistry()
     {
         // Arrange
-        await PrepareCardAsync(5000);
+        await PrepareCardAsync();
 
         // Act
         using var req = new HttpRequestMessage(HttpMethod.Get, "/api/cards");
@@ -122,10 +113,10 @@ public class SecurityHardeningTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SEC02_Terminal02_CanReadCard_AndValidateWithServerDeterminedIdentity()
+    public async Task SEC02_Terminal02_CanCheckCardPresence_ButNeverReadsCardDetails()
     {
         // Arrange: Prepare test card
-        var cardUid = await PrepareCardAsync(10000);
+        var cardUid = await PrepareCardAsync();
 
         // Act 1a: JANUS-SEC-002 BOLA Fix: Terminal 2 attempting to read full card details via /api/cards/{uid} is rejected with 403 Forbidden
         using var bolaReq = new HttpRequestMessage(HttpMethod.Get, $"/api/cards/{cardUid}");
@@ -152,45 +143,22 @@ public class SecurityHardeningTests : IAsyncLifetime
         var adminBody = await adminResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(cardUid, adminBody.GetProperty("uid").GetString());
         Assert.True(adminBody.TryGetProperty("balanceMillimes", out _));
-
-        // Act 2: Terminal 2 submits a validation
-        var eventId = Guid.NewGuid();
-        using var valReq = new HttpRequestMessage(HttpMethod.Post, "/api/validations")
-        {
-            Content = JsonContent.Create(new
-            {
-                eventId,
-                cardUid,
-                occurredAt = DateTimeOffset.UtcNow,
-                eventType = "TRANSPORT_VALIDATION",
-                terminalId = "CLIENT_ATTACKER_OVERRIDE" // Client tries to spoof terminal
-            })
-        };
-        valReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Terminal02Token);
-        var valResp = await _client.SendAsync(valReq);
-
-        // Assert 2: TerminalId is determined strictly by the server token
-        Assert.Equal(HttpStatusCode.OK, valResp.StatusCode);
-        var valBody = await valResp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("ACCEPTED", valBody.GetProperty("decision").GetString());
-        Assert.Equal("TERMINAL-DEMO-02", valBody.GetProperty("terminalId").GetString());
     }
 
     [Fact]
     public async Task SEC02_Terminal_CannotPerformAdministrativeCardUpsert_Returns403()
     {
         // Arrange
-        var cardUid = await PrepareCardAsync(2000);
+        var cardUid = await PrepareCardAsync();
 
         // Act
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/cards/{cardUid}")
         {
             Content = JsonContent.Create(new
             {
-                balanceMillimes = 50000,
                 status = "Active",
                 label = "Hacked Card",
-                reason = "Attacker attempted balance inflation"
+                reason = "Attacker attempted reactivation"
             })
         };
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TerminalToken);
@@ -206,17 +174,16 @@ public class SecurityHardeningTests : IAsyncLifetime
     public async Task SEC06_Admin_CardUpsert_RecordsAuthenticatedActorInAuditTrail()
     {
         // Arrange
-        var cardUid = "04ACTOR" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var cardUid = await PrepareCardAsync();
 
-        // Act: Admin performs card creation/upsert
+        // Act: Admin updates the card status and label (lot 7.3b : plus de création ni de solde par PUT)
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/cards/{cardUid}")
         {
             Content = JsonContent.Create(new
             {
-                balanceMillimes = 7500,
-                status = "Active",
+                status = "Revoked",
                 label = "Card with Verified Actor",
-                reason = "Initial issuance"
+                reason = "Opposition"
             })
         };
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
@@ -230,14 +197,15 @@ public class SecurityHardeningTests : IAsyncLifetime
         var audit = await db.CardAuditLogs.SingleOrDefaultAsync(a => a.CardUid == cardUid);
         Assert.NotNull(audit);
         Assert.Equal("ADMIN", audit.Actor);
-        Assert.Equal(7500, audit.NewBalanceMillimes);
+        Assert.Equal(("ADMIN_CARD_UPDATED", "Active", "Revoked"), (audit.Action, audit.PreviousStatus, audit.NewStatus));
+        Assert.Equal((0, 0), (audit.PreviousBalanceMillimes!.Value, audit.NewBalanceMillimes));
     }
 
     [Fact]
     public async Task SEC05_Metrics_Anonymous_Returns401_Terminal_Returns403_Admin_Returns200()
     {
-        var cardUid = await PrepareCardAsync(5000);
-        await RecordValidationSampleAsync(cardUid);
+        var cardUid = await PrepareCardAsync();
+        await RecordMetricSampleAsync();
 
         // 1. Anonymous request to /metrics -> 401 Unauthorized
         var anonResp = await _client.GetAsync("/metrics");
@@ -255,14 +223,14 @@ public class SecurityHardeningTests : IAsyncLifetime
         var adminResp = await _client.SendAsync(adminReq);
         Assert.Equal(HttpStatusCode.OK, adminResp.StatusCode);
         var rawMetrics = await adminResp.Content.ReadAsStringAsync();
-        Assert.Contains("janus_validations_total", rawMetrics);
+        Assert.Contains("janus_security_auth_failures_total", rawMetrics);
     }
 
     [Fact]
     public async Task REV01_ScraperRole_CanAccessMetrics_ButCannotAccessCardsAuditAdminValidationOrDashboard()
     {
-        var cardUid = await PrepareCardAsync(4000);
-        await RecordValidationSampleAsync(cardUid);
+        var cardUid = await PrepareCardAsync();
+        await RecordMetricSampleAsync();
 
         // 1. Scraper token to /metrics -> 200 OK
         using var metricsReq = new HttpRequestMessage(HttpMethod.Get, "/metrics");
@@ -270,7 +238,7 @@ public class SecurityHardeningTests : IAsyncLifetime
         var metricsResp = await _client.SendAsync(metricsReq);
         Assert.Equal(HttpStatusCode.OK, metricsResp.StatusCode);
         var rawMetrics = await metricsResp.Content.ReadAsStringAsync();
-        Assert.Contains("janus_validations_total", rawMetrics);
+        Assert.Contains("janus_security_auth_failures_total", rawMetrics);
 
         // 2. Scraper cannot read cards -> 403 Forbidden
         using var cardReadReq = new HttpRequestMessage(HttpMethod.Get, $"/api/cards/{cardUid}");
@@ -280,7 +248,7 @@ public class SecurityHardeningTests : IAsyncLifetime
         // 3. Scraper cannot upsert/modify cards -> 403 Forbidden
         using var cardUpsertReq = new HttpRequestMessage(HttpMethod.Put, $"/api/cards/{cardUid}")
         {
-            Content = JsonContent.Create(new { balanceMillimes = 99999, status = "Active", label = "Scraper Attempt" })
+            Content = JsonContent.Create(new { status = "Active", label = "Scraper Attempt" })
         };
         cardUpsertReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ScrapeToken);
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(cardUpsertReq)).StatusCode);
@@ -304,16 +272,10 @@ public class SecurityHardeningTests : IAsyncLifetime
         dashReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ScrapeToken);
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(dashReq)).StatusCode);
 
-        // 7. Scraper cannot submit validations -> 403 Forbidden
-        using var valReq = new HttpRequestMessage(HttpMethod.Post, "/api/validations")
+        // 7. Scraper cannot submit terminal passage batches -> 403 Forbidden
+        using var valReq = new HttpRequestMessage(HttpMethod.Post, "/api/terminals/me/validation-batches")
         {
-            Content = JsonContent.Create(new
-            {
-                eventId = Guid.NewGuid(),
-                cardUid,
-                occurredAt = DateTimeOffset.UtcNow,
-                eventType = "TRANSPORT_VALIDATION"
-            })
+            Content = JsonContent.Create(new { batchId = Guid.NewGuid(), events = Array.Empty<object>() })
         };
         valReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ScrapeToken);
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(valReq)).StatusCode);
@@ -322,7 +284,7 @@ public class SecurityHardeningTests : IAsyncLifetime
     [Fact]
     public async Task REV02_DashboardSummary_And_SimulatorCards_EnforceLeastPrivilegeAndReturnSafePayloads()
     {
-        await PrepareCardAsync(6000);
+        await PrepareCardAsync();
 
         // 1. Anonymous calls -> 401 Unauthorized
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/dashboard/summary")).StatusCode);
@@ -349,9 +311,11 @@ public class SecurityHardeningTests : IAsyncLifetime
         Assert.True(dashJson.TryGetProperty("totalValidations", out _));
         Assert.True(dashJson.TryGetProperty("acceptedValidations", out _));
         Assert.True(dashJson.TryGetProperty("rejectedValidations", out _));
-        Assert.True(dashJson.TryGetProperty("conflictValidations", out _));
-        Assert.True(dashJson.TryGetProperty("totalDebitedMillimes", out _));
-        Assert.True(dashJson.TryGetProperty("totalCirculatingBalanceMillimes", out _));
+        // Lot 7.3b (R3) : plus aucun montant ni compteur de conflits du débit en ligne.
+        Assert.True(dashJson.TryGetProperty("totalCardsCount", out _));
+        foreach (var removed in new[] { "conflictValidations", "totalDebitedMillimes", "totalCirculatingBalanceMillimes" })
+            Assert.False(dashJson.TryGetProperty(removed, out _), removed);
+        Assert.DoesNotContain("Millimes", dashJson.GetRawText());
 
         // 3. Terminal 1 and Terminal 2 can read /api/simulator/cards with minimal fields only (no balanceMillimes)
         using var simReq = new HttpRequestMessage(HttpMethod.Get, "/api/simulator/cards?limit=1&offset=0");
@@ -460,7 +424,7 @@ public class SecurityHardeningTests : IAsyncLifetime
             });
         }).CreateClient();
 
-        var cardUid = await PrepareCardAsync(1000);
+        var cardUid = await PrepareCardAsync();
         var statuses = new List<HttpStatusCode>();
 
         for (int i = 0; i < 10; i++)
@@ -478,8 +442,9 @@ public class SecurityHardeningTests : IAsyncLifetime
     [Fact]
     public async Task REV03_RateLimiting_IsolatesTerminals_And_PreventsAnonymousExhaustion()
     {
+        // Lot 7.3b : la politique de débit en ligne est retirée avec POST /api/validations ; l'isolation par identité est
+        // vérifiée sur la politique de lecture des bornes (CardsRead, fenêtre glissante par identité authentifiée).
         using var isolatedFactory = new JanusApiFactory();
-        isolatedFactory.AntiPassbackEnabledOverride = false;
         using var client = isolatedFactory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) =>
@@ -487,69 +452,39 @@ public class SecurityHardeningTests : IAsyncLifetime
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["RateLimiting:AnonymousPermitLimit"] = "2",
-                    ["RateLimiting:ValidationsPermitLimit"] = "2",
-                    ["RateLimiting:ValidationsBurstLimit"] = "2"
+                    ["RateLimiting:CardsReadPermitLimit"] = "2"
                 });
             });
         }).CreateClient();
-
-        var cardUid = await PrepareCardAsync(20000);
 
         // Step 1: Flood with anonymous requests trying to spoof X-Forwarded-For
         var anonStatuses = new List<HttpStatusCode>();
         for (int i = 0; i < 6; i++)
         {
-            using var anonReq = new HttpRequestMessage(HttpMethod.Post, "/api/validations")
-            {
-                Content = JsonContent.Create(new
-                {
-                    eventId = Guid.NewGuid(),
-                    cardUid,
-                    occurredAt = DateTimeOffset.UtcNow,
-                    eventType = "TRANSPORT_VALIDATION"
-                })
-            };
+            using var anonReq = new HttpRequestMessage(HttpMethod.Get, "/api/simulator/cards");
             anonReq.Headers.TryAddWithoutValidation("X-Forwarded-For", $"203.0.113.{i + 10}");
-            var anonResp = await client.SendAsync(anonReq);
+            using var anonResp = await client.SendAsync(anonReq);
             anonStatuses.Add(anonResp.StatusCode);
         }
         // Anonymous flood is throttled by the pre-auth GlobalLimiter (429) or rejected by auth (401)
         Assert.Contains(HttpStatusCode.TooManyRequests, anonStatuses);
 
-        // Step 2: Terminal 1 is unaffected by the anonymous flood and can validate up to its own burst limit (2)
+        // Step 2: Terminal 1 is unaffected by the anonymous flood and reads up to its own limit (2)
         var term1Statuses = new List<HttpStatusCode>();
         for (int i = 0; i < 6; i++)
         {
-            using var term1Req = new HttpRequestMessage(HttpMethod.Post, "/api/validations")
-            {
-                Content = JsonContent.Create(new
-                {
-                    eventId = Guid.NewGuid(),
-                    cardUid,
-                    occurredAt = DateTimeOffset.UtcNow,
-                    eventType = "TRANSPORT_VALIDATION"
-                })
-            };
+            using var term1Req = new HttpRequestMessage(HttpMethod.Get, "/api/simulator/cards");
             term1Req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TerminalToken);
-            var term1Resp = await client.SendAsync(term1Req);
+            using var term1Resp = await client.SendAsync(term1Req);
             term1Statuses.Add(term1Resp.StatusCode);
         }
         Assert.Contains(HttpStatusCode.OK, term1Statuses);
         Assert.Contains(HttpStatusCode.TooManyRequests, term1Statuses);
 
         // Step 3: Even while Terminal 1 is rate-limited (429), Terminal 2 has an independent partition and succeeds (200 OK)
-        using var term2Req = new HttpRequestMessage(HttpMethod.Post, "/api/validations")
-        {
-            Content = JsonContent.Create(new
-            {
-                eventId = Guid.NewGuid(),
-                cardUid,
-                occurredAt = DateTimeOffset.UtcNow,
-                eventType = "TRANSPORT_VALIDATION"
-            })
-        };
+        using var term2Req = new HttpRequestMessage(HttpMethod.Get, "/api/simulator/cards");
         term2Req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Terminal02Token);
-        var term2Resp = await client.SendAsync(term2Req);
+        using var term2Resp = await client.SendAsync(term2Req);
         Assert.Equal(HttpStatusCode.OK, term2Resp.StatusCode);
     }
 
@@ -649,8 +584,7 @@ public class SecurityHardeningTests : IAsyncLifetime
                     ["TerminalAuth:DemoToken"] = strongTerminal1,
                     ["TerminalAuth:Terminal2Token"] = strongTerminal2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
-                    ["MetricsAuth:ScrapeToken"] = strongScrape,
-                    ["Fare:AmountMillimes"] = "1500"
+                    ["MetricsAuth:ScrapeToken"] = strongScrape
                 });
             });
         });
@@ -687,9 +621,8 @@ public class SecurityHardeningTests : IAsyncLifetime
                         ["TerminalAuth:DemoToken"] = "",
                         ["TerminalAuth:Terminal2Token"] = "dev-terminal-02-token-change-me",
                         ["AdminAuth:DemoToken"] = strongAdmin,
-                        ["MetricsAuth:ScrapeToken"] = strongScrape,
-                        ["Fare:AmountMillimes"] = "1500"
-                    });
+                        ["MetricsAuth:ScrapeToken"] = strongScrape
+                        });
                 });
             });
 

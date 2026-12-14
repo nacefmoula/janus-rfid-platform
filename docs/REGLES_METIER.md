@@ -12,7 +12,7 @@
 |---|---|---|---|
 | **Porteur** | Usager qui présente sa carte | Passer sur une borne | N'interagit pas avec JANUS directement. |
 | **Borne** (terminal) | Valideur d'une organisation | Envoyer des passages ; consulter la présence et le statut des cartes **de son organisation** | Voir un solde, un agrégat financier, ou une carte d'une autre organisation. |
-| **Administrateur de plateforme** | Exploitant JANUS (un seul compte pour l'instant) | Créer des organisations, enrôler et révoquer des bornes, créer des cartes, recharger, corriger, révoquer, consulter l'audit et le ledger | Modifier ou supprimer une écriture de ledger ou d'audit. |
+| **Administrateur de plateforme** | Exploitant JANUS (un seul compte pour l'instant) | Créer des organisations, enrôler et révoquer des bornes et des guichets, changer le statut et le libellé d'une carte, déclarer une perte, consulter l'audit, les ventes et le journal historique du porte-monnaie figé (lot 7.3b : plus de création de carte hors vente, ni de recharge, ni de correction de solde) | Modifier ou supprimer une écriture de ledger ou d'audit. |
 | **Collecteur de métriques** | Prometheus | Lire `/metrics` | Rien d'autre. |
 | **Organisation** | Client (réseau de transport, campus…) | Possède ses cartes et ses bornes | — Les opérateurs par organisation sont prévus au lot 5B. |
 
@@ -23,10 +23,12 @@
 - Identifiée par son **UID** (au plus 64 caractères), normalisé en majuscules sans espaces de bord ; `04a1b2…` et `04A1B2…` désignent la même carte.
 - **Appartient à une organisation, définitivement** : elle ne change jamais d'organisation (règle de domaine et trigger de base de données). *Raison :* un transfert effacerait la responsabilité comptable et l'historique de l'organisation émettrice.
 - **Deux statuts :** `Active` (utilisable) et `Revoked` (opposition). La révocation est **réversible** par un administrateur (réactivation), contrairement à celle d'une borne.
-- **Un solde courant** en millimes, jamais négatif, toujours égal à la somme des écritures du journal comptable (§4).
-- **Création :** par l'administrateur, avec l'organisation émettrice obligatoire. En développement seulement, l'organisation de démonstration `DEMO-TRANSIT` est utilisée par défaut. *Raison :* en production, une carte créée sans organisation serait un risque de rattachement silencieux au mauvais client.
+- **Un solde historique figé** en millimes (lot 7.3b) : il ne change plus, reste égal à la somme des écritures du journal comptable (§4) et vaut 0 pour toute nouvelle carte. *Raison :* le porte-monnaie est retiré (ADR-010 §10.4) ; on garde la preuve de ce qui a été payé, sans pouvoir la modifier.
+- **Création :** uniquement par une vente `CARD_ISSUE` reçue d'un guichet (§8.10), dans l'organisation du guichet. `PUT /api/cards/{uid}` ne change que le statut et le libellé d'une carte existante (`404 card_not_found` sinon ; tout champ de solde est refusé par `400 wallet_removed`).
 
 ## 3. Valider un passage
+
+> **Retiré au lot 7.3b** (ADR-010 §10.4) : la validation en ligne `POST /api/validations` et le tarif unique n'existent plus (`404`). La borne décide hors ligne à partir des abonnements inscrits sur la carte (§8.6), avec un anti-retour de 60 s, puis envoie ses passages par lots. Cette section reste comme historique de conception ; les passages déjà enregistrés restent lisibles dans `Validations`.
 
 ### 3.1 Ce que fait une borne
 
@@ -70,6 +72,8 @@ Les réseaux perdent des réponses : une borne **renvoie** donc le même événe
 La décision d'origine est rejouée telle quelle : un refus `INSUFFICIENT_FUNDS` reste un refus même si la carte a été rechargée entre-temps. *Raison :* la réponse doit être déterministe pour que la borne et le serveur ne divergent jamais sur ce qui s'est passé à l'instant du passage.
 
 ## 4. Le porte-monnaie et le journal comptable
+
+> **Retiré et figé au lot 7.3b** (ADR-010 §10.4) : plus de débit, de recharge ni de correction de solde (`POST /api/cards/{uid}/credits` en `404`). Le journal `WalletLedgerEntries` et les débits `FareTransactions` restent lisibles (`GET /api/cards/{uid}/ledger`, administrateur) mais ne reçoivent plus aucune écriture : lecture seule pour `janus_runtime` et déclencheurs de gel pour tous les rôles (migration `FreezeLegacyWallet`). L'invariant « solde = somme du journal » reste vrai. Les règles ci-dessous décrivent l'historique.
 
 ### 4.1 Principe
 
@@ -130,8 +134,8 @@ Révoquée, puis expirée, puis organisation suspendue. Chaque cas a un code d'e
 | Journal | Contenu | Qui l'alimente |
 |---|---|---|
 | `Validations` | Chaque passage, avec décision, raison, empreinte, heure serveur | Le serveur |
-| `FareTransactions` | Chaque débit effectif (registre billettique) | Le serveur |
-| `WalletLedgerEntries` | Chaque mouvement de solde (journal comptable) | Le serveur |
+| `FareTransactions` | Chaque débit effectif (registre billettique) ; figé, plus aucune écriture depuis le lot 7.3b | Le serveur, jusqu'au lot 7.3b |
+| `WalletLedgerEntries` | Chaque mouvement de solde (journal comptable) ; figé, plus aucune écriture depuis le lot 7.3b | Le serveur, jusqu'au lot 7.3b |
 | `CardAuditLogs` | Création, correction, recharge, révocation d'une carte, avec solde et statut avant/après, motif et acteur | Le serveur à l'occasion d'une action admin |
 | `TerminalAuditLogs` | Enrôlement et révocation d'une borne (sans jeton ni empreinte) | Le serveur |
 
@@ -348,7 +352,7 @@ Le guichet est un équipement enrôlé comme une borne, avec un type distinct et
 | Emplacements | Quatre par carte ; un emplacement n'est réutilisé qu'une fois son contrat terminé. |
 | Profil | Un profil scolaire, universitaire ou de gratuité demande un justificatif du porteur qui couvre le jour de la vente ; sa fin suit `ProfileEndRule`. Un profil civil n'a ni justificatif ni fin. |
 | Lien carte-porteur | Posé une fois, jamais changé. Obligatoire pour un profil non civil ; une carte civile peut rester anonyme. Une carte de remplacement reçoit le porteur de la carte remplacée. Une vente qui cite un autre porteur lève `SALE_HOLDER_MISMATCH`, sans changer le lien. |
-| Carte émise | Créée à solde 0, sans écriture au journal du porte-monnaie (retiré au lot 7.3). |
+| Carte émise | Créée à solde 0, sans écriture au journal du porte-monnaie (retiré au lot 7.3b ; un déclencheur refuse toute nouvelle carte à solde non nul). |
 | Suite des compteurs | Une vente qui écrit la carte porte le compteur et le sceau de cette écriture ; elle est réglée avec les passages, dans l'ordre du compteur. Un sceau faux lève `SALE_CARD_SEAL_INVALID` et n'entre pas dans la suite. |
 | Contrat sans vente | Un passage qui cite une vente encore inconnue 7 jours après sa réception lève `CONTRACT_WITHOUT_SALE` (guichet perdu, vente non envoyée ou carte falsifiée). |
 | Confidentialité | Le guichet ne lit que le catalogue en vigueur ; les ventes et la recette sont réservées à l'administrateur ; un porteur n'apparaît dans une vente que par son identifiant. |

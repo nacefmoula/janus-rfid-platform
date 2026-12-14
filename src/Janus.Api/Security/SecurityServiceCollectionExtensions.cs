@@ -86,7 +86,6 @@ public static class SecurityServiceCollectionExtensions
 
     // SEC-07 / REV-03 / REV-04: Rate Limiting à deux niveaux (pré-auth par source réseau fiable pour anonymes + post-auth par identité authentifiée)
     // Paramètres initiaux calibrés vis-à-vis du pool Npgsql par défaut (MaxPoolSize=100) :
-    // - Validations : 30 req/s soutenu par borne (burst de 60 jetons pour reprise de buffer hors-ligne)
     // - Admin : 15 req/s par identité administrative
     // - Lectures / observation : 60 req/s par identité authentifiée
     private static void AddJanusRateLimiting(this IServiceCollection services)
@@ -115,30 +114,6 @@ public static class SecurityServiceCollectionExtensions
                     SlidingWindowPerSecond(ConfigurationReader.GetPositiveInt(
                         httpContext.RequestServices.GetRequiredService<IConfiguration>(),
                         "RateLimiting:AnonymousPermitLimit", "ANONYMOUS_PERMIT_LIMIT", 30)));
-            });
-
-            options.AddPolicy(JanusRateLimitPolicies.Validations, httpContext =>
-            {
-                if (httpContext.User.Identity?.IsAuthenticated != true)
-                {
-                    return RateLimitPartition.GetNoLimiter("unauth_pass_to_authz");
-                }
-
-                var partitionKey = $"terminal:{httpContext.User.Identity.Name ?? "unknown_terminal"}";
-                return RateLimitPartition.GetTokenBucketLimiter(partitionKey, _ =>
-                {
-                    var cfg = httpContext.RequestServices.GetRequiredService<IConfiguration>();
-                    var valLimit = ConfigurationReader.GetPositiveInt(cfg, "RateLimiting:ValidationsPermitLimit", "VALIDATIONS_PERMIT_LIMIT", 30);
-                    var valBurst = ConfigurationReader.GetPositiveInt(cfg, "RateLimiting:ValidationsBurstLimit", "VALIDATIONS_BURST_LIMIT", valLimit * 2);
-                    return new TokenBucketRateLimiterOptions
-                    {
-                        TokenLimit = Math.Max(valLimit, valBurst),
-                        TokensPerPeriod = valLimit,
-                        ReplenishmentPeriod = TimeSpan.FromSeconds(1),
-                        QueueLimit = 0,
-                        AutoReplenishment = true
-                    };
-                });
             });
 
             options.AddPolicy(JanusRateLimitPolicies.Admin, httpContext =>

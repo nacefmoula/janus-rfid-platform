@@ -73,10 +73,10 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
         return (code, (await JsonAsync(resp)).GetProperty("token").GetString()!);
     }
 
-    private async Task CreateCardAsync(string uid, int balance, int organizationId = OrganizationDefaults.DemoOrganizationId)
+    private async Task CreateCardAsync(string uid, int organizationId = OrganizationDefaults.DemoOrganizationId)
     {
         using var db = _factory.CreateDbContext();
-        db.Cards.Add(new TransitCard { OrganizationId = organizationId, Uid = uid, Status = CardStatus.Active, Label = "Carte " + uid, BalanceMillimes = balance });
+        db.Cards.Add(new TransitCard { OrganizationId = organizationId, Uid = uid, Status = CardStatus.Active, Label = "Carte " + uid });
         await db.SaveChangesAsync();
     }
 
@@ -110,15 +110,15 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
         return await db.EdgePassages.AsNoTracking().Where(p => p.TerminalId == terminalCode).OrderBy(p => p.Sequence).ToListAsync();
     }
 
-    /// <summary>Une borne, une carte abonnée connue de la plateforme (solde 10 TND), deux passages acceptés puis un refus sur une carte sans abonnement.</summary>
+    /// <summary>Une borne, une carte abonnée connue de la plateforme, deux passages acceptés puis un refus sur une carte sans abonnement.</summary>
     private async Task<(string Code, string Token, EdgeBench Bench, string Uid, List<EdgeJournalEntry> Entries)> ThreePassagesAsync()
     {
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
         var emptyUid = EdgeBench.NewUid();
-        await CreateCardAsync(uid, 10_000);
-        await CreateCardAsync(emptyUid, 0);
+        await CreateCardAsync(uid);
+        await CreateCardAsync(emptyUid);
         var card = bench.Issue(uid);
         var empty = bench.Issue(emptyUid, contracts: []);
         var entries = new List<EdgeJournalEntry> { bench.Tap(card), bench.Tap(card), bench.Tap(empty) };
@@ -156,8 +156,8 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
         Assert.All(passages, p => Assert.Equal(EdgeBench.ServiceDayOf(p.OccurredAt), p.ServiceDay));
         Assert.All(passages, p => Assert.Equal(p.ServiceDay, p.ReportedServiceDay));
         // Lot 7.0b : les deux écritures confirmées sont réglées dans la suite des compteurs, sans argent (EdgeSettlementTests).
-        Assert.Equal(10_000, await db.Cards.Where(c => c.Uid == uid).Select(c => c.BalanceMillimes).SingleAsync());
-        Assert.Equal(0, await db.WalletLedgerEntries.CountAsync(l => l.CardUid == uid && l.EntryType != LedgerEntryTypes.OpeningBalance));
+        Assert.Equal(0, await db.Cards.Where(c => c.Uid == uid).Select(c => c.BalanceMillimes).SingleAsync());
+        Assert.Equal(0, await db.WalletLedgerEntries.CountAsync(l => l.CardUid == uid));
         Assert.Equal(0, await db.FareTransactions.CountAsync(f => f.TerminalId == code));
         Assert.Equal(2, await db.EdgeSettlements.CountAsync(s => s.CardUid == uid && s.Outcome == EdgeSettlementOutcomes.Posted));
     }
@@ -226,11 +226,18 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
     [Fact]
     public async Task Edge06_AnEventIdAlreadyUsedOnline_IsAConflict()
     {
-        var (_, token, _, uid, entries) = await ThreePassagesAsync();
-        using (var online = await SendAsync(_client, HttpMethod.Post, "/api/validations", token,
-            new { eventId = entries[0].EventId, cardUid = uid, occurredAt = entries[0].OccurredAt, eventType = "TRANSPORT_VALIDATION" }))
+        // Lot 7.3b : le débit en ligne est retiré, mais ses lignes Validations historiques restent ; un lot qui réutilise un
+        // eventId déjà employé en ligne par la même borne reste un conflit.
+        var (code, token, _, uid, entries) = await ThreePassagesAsync();
+        using (var db = _factory.CreateDbContext())
         {
-            Assert.Equal(HttpStatusCode.OK, online.StatusCode);
+            db.Validations.Add(new ValidationEvent
+            {
+                OrganizationId = OrganizationDefaults.DemoOrganizationId, TerminalId = code, EventId = entries[0].EventId, CardUid = uid,
+                PayloadHash = "historical-online", EventType = ValidationEventTypes.TransportValidation,
+                Decision = ValidationDecision.Accepted, Reason = ValidationReasons.ActiveCard, ReceivedAt = entries[0].OccurredAt,
+            });
+            await db.SaveChangesAsync();
         }
 
         var body = await PostOkAsync(token, EdgeBench.Batch([EdgeBench.ToEvent(entries[0])]));
@@ -366,7 +373,7 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
         int foreignOrganizationId;
         using (var db = _factory.CreateDbContext())
             foreignOrganizationId = await db.Organizations.Where(o => o.Code == orgCode).Select(o => o.Id).SingleAsync();
-        await CreateCardAsync(foreignUid, 10_000, foreignOrganizationId);
+        await CreateCardAsync(foreignUid, foreignOrganizationId);
 
         var body = await PostOkAsync(token, EdgeBench.Batch([
             EdgeBench.ToEvent(bench.Tap(bench.Issue(unknownUid))),
@@ -383,7 +390,7 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
     {
         var (code, token) = await EnrollAsync();
         var uid = EdgeBench.NewUid();
-        await CreateCardAsync(uid, 50_000);
+        await CreateCardAsync(uid);
         var ahead = NewBench(code, TimeSpan.FromMinutes(10));
         var old = NewBench(code, TimeSpan.FromDays(-8));
         var card = ahead.Issue(uid);
@@ -436,7 +443,7 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        await CreateCardAsync(uid, 10_000);
+        await CreateCardAsync(uid);
         var card = bench.Issue(uid);
         var restored = VirtualCardIssuer.CaptureState(card);
         var genuine = bench.Tap(card);
@@ -460,7 +467,7 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        await CreateCardAsync(uid, 0);
+        await CreateCardAsync(uid);
         var card = bench.Issue(uid);
         var genuine = bench.NetworkContract();
         // Abonnement prolongé d'un an sans repasser par le guichet : le sceau du contrat ne correspond plus.
@@ -487,7 +494,7 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        await CreateCardAsync(uid, 0);
+        await CreateCardAsync(uid);
         var entry = bench.Tap(bench.Issue(uid), section: "S0", source: SectionSource.LineDefault);
         Assert.Equal(SubscriptionValidationReasons.SubscriptionValid, entry.Reason);
 
@@ -594,7 +601,7 @@ public class EdgeBatchReceptionTests : IAsyncLifetime
         var (code, token) = await EnrollAsync();
         var bench = NewBench(code);
         var uid = EdgeBench.NewUid();
-        await CreateCardAsync(uid, 10_000);
+        await CreateCardAsync(uid);
         var card = bench.Issue(uid);
         card.TearOnNextCommit = true;
         var entry = bench.Tap(card);

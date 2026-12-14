@@ -17,12 +17,9 @@ describe('DashboardComponent', () => {
     totalValidations: 20,
     acceptedValidations: 16,
     rejectedValidations: 4,
-    conflictValidations: 1,
-    totalDebitedMillimes: 24000,
     activeCardsCount: 1,
     revokedCardsCount: 1,
     totalCardsCount: 2,
-    totalCirculatingBalanceMillimes: 15000,
     scrapedAt: new Date()
   };
 
@@ -60,7 +57,6 @@ describe('DashboardComponent', () => {
     expect(component.activeCardsCount).toBe(0);
     expect(component.revokedCardsCount).toBe(0);
     expect(component.totalCardsCount).toBe(0);
-    expect(component.totalCirculatingBalanceMillimes).toBe(0);
 
     const banner: HTMLElement | null = fixture.nativeElement.querySelector('.anonymous-session-banner');
     expect(banner).toBeTruthy();
@@ -102,18 +98,23 @@ describe('DashboardComponent', () => {
     expect(component.activeCardsCount).toBe(1);
     expect(component.revokedCardsCount).toBe(1);
     expect(component.totalCardsCount).toBe(2);
-    expect(component.totalCirculatingBalanceMillimes).toBe(15000);
   });
 
-  it('affiche le libellé exact TOTAL DES DÉBITS ENREGISTRÉS et la base PostgreSQL 18 dans l\'infrastructure', () => {
+  it('LOT-7.3b : remplace le total des débits par les cartes actives, sans aucun montant ni conflit, et garde PostgreSQL 18', () => {
+    component.session.setAdminToken('token-admin-123');
     fixture.detectChanges();
 
-    const revenueTitle: HTMLElement | null = fixture.nativeElement.querySelector('.kpi-card.border-primary .kpi-title');
-    expect(revenueTitle?.textContent).toContain('TOTAL DES DÉBITS ENREGISTRÉS');
+    const cardsTitle: HTMLElement | null = fixture.nativeElement.querySelector('.kpi-card.border-primary .kpi-title');
+    expect(cardsTitle?.textContent).toContain('CARTES ACTIVES');
+    const cardsValue: HTMLElement | null = fixture.nativeElement.querySelector('.kpi-card.border-primary .kpi-value');
+    expect(cardsValue?.textContent?.trim()).toBe('1');
 
-    const revenueFooter: HTMLElement | null = fixture.nativeElement.querySelector('.kpi-card.border-primary .kpi-footer');
-    expect(revenueFooter?.textContent).toContain('Consolidé depuis PostgreSQL');
-    expect(revenueFooter?.textContent).toContain('FareTransactions');
+    const text: string = fixture.nativeElement.textContent;
+    expect(text).not.toContain('TND');
+    expect(text).not.toContain('DÉBITS ENREGISTRÉS');
+    expect(text).not.toContain('soldes en circulation');
+    expect(text).not.toContain('Conflits d\'idempotence');
+    expect(fixture.nativeElement.querySelector('.circulating-balance-bar')).toBeNull();
 
     const systemRows = fixture.nativeElement.querySelectorAll('.system-item');
     const systemTexts = Array.from(systemRows).map((el: any) => el.textContent);

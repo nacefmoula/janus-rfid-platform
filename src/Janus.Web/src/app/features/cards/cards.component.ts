@@ -1,12 +1,11 @@
 import { Component, inject, OnInit, OnDestroy, signal, HostListener, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Observable, Subscription, Subject, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
+import { Subscription, Subject, debounceTime, distinctUntilChanged } from 'rxjs';
 import { JanusApiService } from '../../core/services/api.service';
 import { SessionService } from '../../core/services/session.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { TransitCard, CardDetail, CardUpsertRequest, CardStatus } from '../../core/models/card.model';
-import { newOperationId } from '../../core/utils/operation-id';
+import { TransitCard, CardDetail, CardUpdateRequest, CardStatus, CardLedgerResponse } from '../../core/models/card.model';
 import { BadgeComponent } from '../../shared/components/badge/badge.component';
 import { MillimesPipe } from '../../shared/pipes/millimes.pipe';
 
@@ -37,8 +36,10 @@ export class CardsComponent implements OnInit, OnDestroy {
   // Fiche détaillée de la carte sélectionnée
   readonly selectedCardDetail = signal<CardDetail | null>(null);
   readonly isLoadingDetail = signal(false);
+  /** Journal comptable historique de la carte affichée (lecture seule ; null tant qu'il n'est pas chargé). */
+  readonly selectedCardLedger = signal<CardLedgerResponse | null>(null);
 
-  // Modale d'administration (Recharge / Statut)
+  // Modale d'administration (statut et libellé ; lot 7.3b : plus de recharge)
   readonly showEditModal = signal(false);
   readonly isSubmitting = signal(false);
   readonly modalErrorMessage = signal<string | null>(null);
@@ -50,15 +51,9 @@ export class CardsComponent implements OnInit, OnDestroy {
   // Formulaire d'édition
   targetCardUid = '';
   editLabel = '';
-  /** Solde lu à l'ouverture de la modale (lecture seule : le solde n'est jamais saisi en valeur absolue). */
-  editCurrentBalanceMillimes = 0;
-  /** Montant à créditer (delta, en millimes) via POST /api/cards/{uid}/credits. */
-  editCreditMillimes = 0;
   editStatus: CardStatus = 'Active';
   private originalLabel = '';
   private originalStatus: CardStatus = 'Active';
-  /** Identifiant d'idempotence du crédit : conservé tant que le montant ne change pas (nouvel essai sûr). */
-  private creditOperation: { id: string; amount: number } | null = null;
   editReason = '';
 
   private readonly searchSubject = new Subject<string>();
@@ -66,6 +61,7 @@ export class CardsComponent implements OnInit, OnDestroy {
   private sessionSub?: Subscription;
   private cardsSub?: Subscription;
   private detailSub?: Subscription;
+  private ledgerSub?: Subscription;
   private updateSub?: Subscription;
 
   ngOnInit(): void {
@@ -89,12 +85,14 @@ export class CardsComponent implements OnInit, OnDestroy {
     this.sessionSub?.unsubscribe();
     this.cardsSub?.unsubscribe();
     this.detailSub?.unsubscribe();
+    this.ledgerSub?.unsubscribe();
     this.updateSub?.unsubscribe();
   }
 
   private onSessionChanged(role: string): void {
     this.cardsSub?.unsubscribe();
     this.detailSub?.unsubscribe();
+    this.ledgerSub?.unsubscribe();
     this.updateSub?.unsubscribe();
 
     // Purge immédiate des données et fermeture des modales
@@ -102,6 +100,7 @@ export class CardsComponent implements OnInit, OnDestroy {
     this.totalCardsCount.set(0);
     this.totalPagesCount.set(1);
     this.selectedCardDetail.set(null);
+    this.selectedCardLedger.set(null);
     this.selectedCardForEdit.set(null);
     this.isLoadingDetail.set(false);
     this.showEditModal.set(false);
@@ -331,8 +330,10 @@ export class CardsComponent implements OnInit, OnDestroy {
   // --- Fiche détaillée ---
   openCardDetail(card: TransitCard): void {
     this.detailSub?.unsubscribe();
+    this.ledgerSub?.unsubscribe();
     const expectedVersion = this.session.sessionVersion();
     this.isLoadingDetail.set(true);
+    this.selectedCardLedger.set(null);
 
     this.detailSub = this.api.getCard(card.uid).subscribe({
       next: (detail) => {
@@ -347,7 +348,7 @@ export class CardsComponent implements OnInit, OnDestroy {
           uid: card.uid,
           status: card.status,
           label: card.label,
-          balanceMillimes: card.balanceMillimes ?? 0,
+          balanceMillimes: 0,
           transactionsCount: 0,
           limit: 50,
           offset: 0,
@@ -355,18 +356,40 @@ export class CardsComponent implements OnInit, OnDestroy {
         });
       }
     });
+
+    // Journal comptable historique : réservé à l'administrateur (403 pour une borne), jamais réécrit.
+    if (this.session.activeRole() === 'ADMIN') {
+      this.ledgerSub = this.api.getCardLedger(card.uid).subscribe({
+        next: (ledger) => {
+          if (this.session.sessionVersion() !== expectedVersion) return;
+          this.selectedCardLedger.set(ledger);
+        },
+        error: () => {
+          if (this.session.sessionVersion() !== expectedVersion) return;
+          this.selectedCardLedger.set(null);
+        }
+      });
+    }
+  }
+
+  /** Vrai si la carte a un historique du porte-monnaie retiré (solde figé non nul, débits ou écritures). */
+  get hasLegacyWallet(): boolean {
+    const detail = this.selectedCardDetail();
+    return !!detail && (detail.balanceMillimes !== 0 || detail.transactionsCount > 0 || (this.selectedCardLedger()?.totalCount ?? 0) > 0);
   }
 
   closeCardDetail(): void {
     this.detailSub?.unsubscribe();
+    this.ledgerSub?.unsubscribe();
     this.isLoadingDetail.set(false);
     this.selectedCardDetail.set(null);
+    this.selectedCardLedger.set(null);
   }
 
-  // --- Modale d'administration (Recharge / Statut) ---
+  // --- Modale d'administration (statut et libellé) ---
   openEditModal(card: TransitCard, triggerElement?: HTMLElement): void {
     if (this.session.activeRole() !== 'ADMIN') {
-      this.notification.warning('Accès restreint', 'Le rôle Administrateur est requis pour modifier ou recharger une carte.');
+      this.notification.warning('Accès restreint', 'Le rôle Administrateur est requis pour modifier une carte.');
       return;
     }
 
@@ -375,12 +398,9 @@ export class CardsComponent implements OnInit, OnDestroy {
     this.selectedCardForEdit.set(card);
     this.editLabel = card.label || '';
     this.originalLabel = this.editLabel;
-    this.editCurrentBalanceMillimes = card.balanceMillimes ?? 0;
-    this.editCreditMillimes = 0;
     this.editStatus = (card.status as CardStatus) || 'Active';
     this.originalStatus = this.editStatus;
     this.editReason = '';
-    this.creditOperation = null;
     this.modalErrorMessage.set(null);
     this.showEditModal.set(true);
 
@@ -398,7 +418,6 @@ export class CardsComponent implements OnInit, OnDestroy {
     this.modalErrorMessage.set(null);
     this.showEditModal.set(false);
     this.selectedCardForEdit.set(null);
-    this.creditOperation = null;
 
     if (this.lastFocusedElement) {
       try {
@@ -408,26 +427,8 @@ export class CardsComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** Raccourci de recharge rapide : augmente le montant à créditer (jamais le solde directement). */
-  addAmountMillimes(millimesToAdd: number): void {
-    this.editCreditMillimes += millimesToAdd;
-  }
-
-  /** Solde estimé après crédit, affiché à titre indicatif (le serveur fait foi). */
-  get projectedBalanceMillimes(): number {
-    return this.editCurrentBalanceMillimes + (this.editCreditMillimes > 0 ? this.editCreditMillimes : 0);
-  }
-
   private get hasMetadataChange(): boolean {
     return this.editLabel.trim() !== this.originalLabel.trim() || this.editStatus !== this.originalStatus;
-  }
-
-  /** Réutilise l'operationId tant que le montant est identique : un nouvel essai après erreur réseau ne crédite qu'une fois. */
-  private creditOperationIdFor(amount: number): string {
-    if (!this.creditOperation || this.creditOperation.amount !== amount) {
-      this.creditOperation = { id: newOperationId(), amount };
-    }
-    return this.creditOperation.id;
   }
 
   private rejectSubmission(title: string, message: string): void {
@@ -443,27 +444,14 @@ export class CardsComponent implements OnInit, OnDestroy {
     }
     if (!this.targetCardUid) return;
 
-    const credit = Number(this.editCreditMillimes);
-    if (!Number.isInteger(credit) || credit < 0) {
-      this.rejectSubmission('Montant invalide', 'Le montant à créditer doit être un nombre entier de millimes, jamais négatif.');
-      return;
-    }
-
     const reason = this.editReason.trim();
     if (!reason) {
       this.rejectSubmission('Motif requis', 'Un motif explicite est obligatoire pour alimenter le journal d\'audit.');
       return;
     }
 
-    const metadataChange = this.hasMetadataChange;
-    if (!metadataChange && credit === 0) {
-      this.rejectSubmission('Aucune modification', 'Aucune modification à enregistrer : saisissez un montant à créditer ou modifiez le libellé / statut.');
-      return;
-    }
-
-    // Règle métier serveur : aucune valeur n'est créditée sur une carte en opposition.
-    if (credit > 0 && this.editStatus === 'Revoked') {
-      this.rejectSubmission('Crédit impossible', 'Une carte révoquée ne peut pas être créditée. Laissez-la active pour la recharger.');
+    if (!this.hasMetadataChange) {
+      this.rejectSubmission('Aucune modification', 'Aucune modification à enregistrer : modifiez le libellé ou le statut.');
       return;
     }
 
@@ -473,37 +461,22 @@ export class CardsComponent implements OnInit, OnDestroy {
     const uid = this.targetCardUid;
     this.isSubmitting.set(true);
 
-    // 1. Libellé / statut : PUT sans solde (le solde n'est jamais réécrit par l'interface).
-    // 2. Recharge : crédit delta idempotent. Ordre choisi pour permettre "réactiver puis créditer".
-    const metadataBody: CardUpsertRequest = {
+    // Lot 7.3b (ADR-010, R1) : le PUT ne porte que le statut, le libellé et le motif ; jamais de solde.
+    const body: CardUpdateRequest = {
       label: this.editLabel.trim() || undefined,
       status: this.editStatus,
       reason
     };
-    let metadataSaved = false;
-    const metadata$: Observable<unknown> = metadataChange ? this.api.upsertCard(uid, metadataBody) : of(null);
-    const operationId = credit > 0 ? this.creditOperationIdFor(credit) : null;
 
-    this.updateSub = metadata$.pipe(
-      switchMap(() => {
-        metadataSaved = metadataChange;
-        if (metadataChange) {
-          this.originalLabel = this.editLabel.trim();
-          this.originalStatus = this.editStatus;
-        }
-        return operationId ? this.api.creditCard(uid, { operationId, amountMillimes: credit, reason }) : of(null);
-      })
-    ).subscribe({
-      next: (creditResult) => {
+    this.updateSub = this.api.updateCard(uid, body).subscribe({
+      next: (result) => {
         if (this.session.sessionVersion() !== expectedVersion) return;
         this.isSubmitting.set(false);
         this.showEditModal.set(false);
         this.selectedCardForEdit.set(null);
-        this.creditOperation = null;
-        const detail = creditResult
-          ? `Crédit de ${(creditResult.amountMillimes / 1000).toFixed(3)} TND enregistré${creditResult.duplicate ? ' (déjà appliqué, aucun double crédit)' : ''}.`
-          : 'Libellé / statut mis à jour.';
-        this.notification.success('Carte mise à jour', `Carte ${uid} : ${detail}`);
+        this.originalLabel = result.label ?? this.editLabel.trim();
+        this.originalStatus = result.status as CardStatus;
+        this.notification.success('Carte mise à jour', `Carte ${uid} : libellé / statut mis à jour.`);
         this.loadCards();
 
         if (this.lastFocusedElement) {
@@ -514,31 +487,24 @@ export class CardsComponent implements OnInit, OnDestroy {
         }
 
         if (this.selectedCardDetail()?.uid === uid) {
-          this.openCardDetail({ uid, status: this.editStatus, label: this.editLabel.trim(), balanceMillimes: creditResult?.balanceAfterMillimes });
+          this.openCardDetail({ uid, status: result.status, label: result.label });
         }
       },
       error: (err: { status?: number; error?: { error?: string; message?: string } }) => {
         if (this.session.sessionVersion() !== expectedVersion) return;
         this.isSubmitting.set(false);
         const code = err?.error?.error;
-        const prefix = metadataSaved ? 'Libellé / statut enregistrés, mais le crédit a échoué : ' : '';
 
-        if (err?.status === 409 && code === 'card_revoked') {
-          this.modalErrorMessage.set(prefix + 'la carte est révoquée et ne peut pas être créditée.');
+        if (err?.status === 409 && code === 'card_declared_lost') {
+          this.modalErrorMessage.set('Carte déclarée perdue ou volée : l\'opposition est définitive, la carte ne peut pas être réactivée.');
           return;
         }
-        if (err?.status === 409 && code === 'idempotency_conflict') {
-          // L'identifiant a déjà servi pour un autre crédit : on en génère un nouveau pour le prochain essai.
-          this.creditOperation = null;
-          this.modalErrorMessage.set(prefix + 'conflit d\'identifiant d\'opération. Vérifiez l\'historique de la carte avant de réessayer.');
+        if (err?.status === 404 && code === 'card_not_found') {
+          this.modalErrorMessage.set('Carte inconnue : une carte ne naît que d\'une vente d\'émission au guichet.');
           return;
         }
-        if (err?.status === 400 && (code === 'invalid_amount' || code === 'invalid_reason')) {
-          this.modalErrorMessage.set(prefix + (err.error?.message ?? 'Données de crédit invalides.'));
-          return;
-        }
-        if (metadataSaved) {
-          this.modalErrorMessage.set(prefix + 'réessayez : le même identifiant d\'opération sera réutilisé, sans risque de double crédit.');
+        if (err?.status === 400 && err.error?.message) {
+          this.modalErrorMessage.set(err.error.message);
           return;
         }
         this.modalErrorMessage.set('Échec de la mise à jour de la carte. Vérifiez vos droits administrateur ou la validité des données.');

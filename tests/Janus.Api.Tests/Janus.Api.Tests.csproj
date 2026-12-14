@@ -23,7 +23,6 @@
     <Using Include="Janus.Domain.Terminals" />
     <Using Include="Janus.Api.Infrastructure.Persistence" />
     <Using Include="Janus.Api.Observability" />
-    <Using Include="Janus.Api.Features.Validations" />
   </ItemGroup>
 
   <ItemGroup>

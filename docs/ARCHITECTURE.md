@@ -57,9 +57,9 @@ flowchart LR
 ```text
 src/
 ├── Janus.Domain/            # Règles métier pures, aucune dépendance d'infrastructure
-│   ├── Cards/               # TransitCard (Debit/Credit), CardStatus, CardOrganizationPolicy, CardAuditLog
-│   ├── Wallet/              # CreditPolicy, WalletLedgerEntry, LedgerEntryTypes, LedgerIdempotencyKeys, FareTransaction
-│   ├── Validations/         # ValidationPolicy, ValidationPayloadFingerprint, ValidationEvent, ValidationReasons
+│   ├── Cards/               # TransitCard (statut, libellé, solde historique figé), CardStatus, CardOrganizationPolicy, CardAuditLog
+│   ├── Wallet/              # Historique figé du porte-monnaie retiré (lot 7.3b) : WalletLedgerEntry, LedgerEntryTypes, LedgerIdempotencyKeys, FareTransaction
+│   ├── Validations/         # ValidationPayloadFingerprint (format figé), ValidationEvent, NormalizeCardUid ; décision en ligne retirée au lot 7.3b
 │   ├── Organizations/       # Organization, OrganizationCodes, OrganizationDefaults (DEMO-TRANSIT, Id 1)
 │   ├── Terminals/           # Terminal, TerminalToken, TerminalAccessPolicy, TerminalTokenLifetime, audit
 │   ├── Subscriptions/       # Abonnements (ADR-010, lot 7.0a, branché au 7.0b) : ServiceDayClock, HolidayCalendar, contrats, profils, SubscriptionValidationPolicy (6 étapes)
@@ -76,7 +76,7 @@ src/
 │   ├── Security/            # Auth des jetons, politiques, limitation de débit, provisionneur PostgreSQL
 │   ├── Configuration/       # Lecture bornée de la configuration, validation fail-fast au démarrage
 │   ├── Observability/       # JanusMetrics, export Prometheus authentifié
-│   └── Migrations/          # 13 migrations EF Core
+│   └── Migrations/          # 17 migrations EF Core
 ├── Janus.CardSecurity/      # Cryptographie de carte partagée : AES-CMAC (RFC 4493), diversification AN10922, clés et sceau JANUS
 ├── Janus.Edge.Core/         # Borne (lots 6.0b-6.0c) : ports matériels, PassageProcessor, carte DESFire virtuelle, SAM logiciel
 │   ├── Hardware/            # ICardReader, ISecureModule, IPassengerSignal, IEventJournal
@@ -84,7 +84,7 @@ src/
 │   └── Simulated/           # VirtualDesfireCard, SoftwareSam, SimulatedCardReader, InMemoryEventJournal (+ pannes injectables)
 └── Janus.Web/               # SPA Angular : dashboard, cartes, audit, simulateur de borne
 tests/                       # Janus.Domain.Tests, Janus.Edge.Conformance (kit), Janus.Edge.Tests, Janus.Api.Tests (PostgreSQL réel), test_api.py, verify_metrics.py
-simulator/                   # janus_simulator.py, demo_scenario.py (scénario de bout en bout)
+simulator/                   # demo_scenario.py (scénario de bout en bout, guichet et borne de démonstration)
 monitoring/                  # Prometheus, Grafana (dashboard provisionné)
 scripts/                     # init-postgres-least-privilege.sh
 ```
@@ -218,11 +218,13 @@ erDiagram
 
 Détails et raisons : [ADR-004](adr/ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md).
 
-**Les 14 migrations** : `InitialCreate`, `AddFareTransactionsAndBalance`, `AddCardAuditLogs`, `AddAntiPassbackIndexOnValidations`, `AddCheckConstraintBalanceNonNegative`, `AddCardAuditLogsProtectionTrigger`, `AddWalletLedger` (reprise des soldes en `OPENING_BALANCE`), `AddOrganizationsAndTerminals` (organisation de reprise, `OrganizationId` partout sans `UPDATE`, FK composites, triggers), `AddEdgeBatchReception` (lot 6A.1), `AddEdgeSettlement` (lot 6A.2), `EdgePassagesContractV2` (lot 7.0b, historique v1 conservé), `AddNetworkReferential` (lot 7.1a), `AddCatalogAndPrices` (lot 7.1b) et `AddHoldersAndProofs` (lot 7.1c). Détail de chacune : README §7.3.
+**Les 17 migrations** : `InitialCreate`, `AddFareTransactionsAndBalance`, `AddCardAuditLogs`, `AddAntiPassbackIndexOnValidations`, `AddCheckConstraintBalanceNonNegative`, `AddCardAuditLogsProtectionTrigger`, `AddWalletLedger` (reprise des soldes en `OPENING_BALANCE`), `AddOrganizationsAndTerminals` (organisation de reprise, `OrganizationId` partout sans `UPDATE`, FK composites, triggers), `AddEdgeBatchReception` (lot 6A.1), `AddEdgeSettlement` (lot 6A.2), `EdgePassagesContractV2` (lot 7.0b, historique v1 conservé), `AddNetworkReferential` (lot 7.1a), `AddCatalogAndPrices` (lot 7.1b), `AddHoldersAndProofs` (lot 7.1c), `AddCountersAndSales` (lot 7.2a), `AddCardLossDeclarations` (lot 7.2b-2) et `FreezeLegacyWallet` (lot 7.3b : journal et débits historiques en lecture seule, solde figé). Détail de chacune : README §7.3.
 
 ## 8. Flux principaux
 
-### 8.1 Validation d'un passage
+### 8.1 Validation d'un passage (retirée au lot 7.3b)
+
+> **Historique.** `POST /api/validations` est retirée au lot 7.3b (ADR-010 §10.4) : la borne décide hors ligne (§8.1 bis) et envoie ses passages par lots. Le diagramme ci-dessous décrit le flux tel qu'il existait jusqu'au lot 7.3a.
 
 ```mermaid
 sequenceDiagram
@@ -302,9 +304,9 @@ Une erreur de transaction non récupérable (`503`) interrompt le lot entier ; l
 
 Les index uniques de `EdgeSettlements` (passage, compteur, trou) servent de second filet. `EdgeSettlementSweeper` (`BackgroundService`, toutes les `EdgeSettlement__SweepIntervalMinutes` minutes) appelle `SweepAsync`, qui règle au plus 1 000 cartes en attente par passage.
 
-### 8.2 Recharge
+### 8.2 Recharge (retirée au lot 7.3b)
 
-`POST /api/cards/{uid}/credits` : crédit delta idempotent par `operationId`, écrit carte + ledger + audit dans une transaction ([ADR-003](adr/ADR-003-journal-comptable-append-only.md)).
+`POST /api/cards/{uid}/credits` (crédit delta idempotent par `operationId`, [ADR-003](adr/ADR-003-journal-comptable-append-only.md)) est retirée au lot 7.3b. Le journal `WalletLedgerEntries` et `FareTransactions` restent lisibles (`GET /api/cards/{uid}/ledger`, administrateur) et sont gelés : lecture seule pour `janus_runtime` (`v_read_only_tables` du provisionneur et du script d'initialisation) et déclencheurs `trg_freeze_*` pour tous les rôles.
 
 ### 8.3 Publication du référentiel et du catalogue (lots 7.1a et 7.1b)
 

@@ -53,7 +53,7 @@ describe('SimulatorComponent', () => {
   beforeEach(async () => {
     apiSpy = jasmine.createSpyObj('JanusApiService', [
       'getDemoCounterJournal', 'issueDemoCard', 'quoteDemoSubscription', 'sellDemoSubscription', 'syncDemoCounter',
-      'simulatePassage', 'validate', 'getSimulatorCards'
+      'simulatePassage', 'getSimulatorCards'
     ]);
     notificationSpy = jasmine.createSpyObj('NotificationService', ['success', 'warning', 'error', 'info']);
     apiSpy.getDemoCounterJournal.and.returnValue(of(journal('04AAAAAAAAAAAA', '04BBBBBBBBBBBB')));
@@ -78,11 +78,10 @@ describe('SimulatorComponent', () => {
     fixture.detectChanges();
   });
 
-  it('charge les cartes émises par le guichet de démonstration, la plus récente d\'abord, sans jamais appeler l\'ancienne route de débit', () => {
+  it('charge les cartes émises par le guichet de démonstration, la plus récente d\'abord, sans lire l\'inventaire des bornes', () => {
     expect(apiSpy.getDemoCounterJournal).toHaveBeenCalled();
     expect(component.demoCards()).toEqual(['04BBBBBBBBBBBB', '04AAAAAAAAAAAA']);
     expect(component.selectedUid).toBe('04BBBBBBBBBBBB');
-    expect(apiSpy.validate).not.toHaveBeenCalled();
     expect(apiSpy.getSimulatorCards).not.toHaveBeenCalled();
   });
 

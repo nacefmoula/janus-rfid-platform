@@ -80,38 +80,10 @@ def get_audit(uid, token=ADMIN_TOKEN, page=None, page_size=None, query=""):
     q = f"?{'&'.join(params)}" if params else ""
     return call(f"/api/cards/{uid}/audit{q}", token=token)
 
-def prepare_card(uid, balance_millimes, status="Active", label=None, reason=None, token=ADMIN_TOKEN):
-    payload = {
-        "balanceMillimes": balance_millimes,
-        "label": label or f"Card {uid}"
-    }
-    if status is not None:
-        payload["status"] = status
-    if reason is not None:
-        payload["reason"] = reason
-    # LOT-3D : toute correction absolue du solde d'une carte existante exige la garde optimiste
-    # expectedBalanceMillimes (428 sinon). On lit donc le solde courant avant de le réinitialiser.
-    s_current, b_current = call(f"/api/cards/{uid}", token=ADMIN_TOKEN)
-    if s_current == 200 and isinstance(b_current, dict):
-        payload["expectedBalanceMillimes"] = b_current["balanceMillimes"]
+def update_card(uid, status=None, label=None, reason=None, token=ADMIN_TOKEN):
+    """Lot 7.3b (ADR-010, R1) : le PUT ne change que le statut et le libellé ; tout solde est refusé (400 wallet_removed)."""
+    payload = {k: v for k, v in {"status": status, "label": label, "reason": reason}.items() if v is not None}
     return call(f"/api/cards/{uid}", method="PUT", payload=payload, token=token)
-
-def fresh_active_card(prefix, balance_millimes=10000):
-    """Carte active propre au test : aucune validation antérieure, donc aucun effet de l'anti-passback
-    d'une exécution précédente (relancer le script moins de 30 s après reste déterministe)."""
-    uid = f"{prefix}{uuid.uuid4().hex[:8].upper()}"
-    s, _ = prepare_card(uid, balance_millimes=balance_millimes, status="Active")
-    if s != 200:
-        raise AssertionError(f"card preparation failed for {uid}: HTTP {s}")
-    return uid
-
-def event(uid="04A1B2C3D4E5F6", event_id=None):
-    return {
-        "eventId": event_id or str(uuid.uuid4()),
-        "cardUid": uid,
-        "occurredAt": datetime.now(timezone.utc).isoformat(),
-        "eventType": "TRANSPORT_VALIDATION"
-    }
 
 # ---- Lot 7.2a : journal signé du guichet (ECDSA P-256 / SHA-256, sans dépendance : la CI n'installe aucun paquet) ----
 _P256_P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
@@ -208,12 +180,47 @@ def demo_counter_public_key():
     return base64.b64encode(_P256_SPKI_PREFIX + b"\x04" + x.to_bytes(32, "big") + y.to_bytes(32, "big")).decode()
 
 
-class ApiTests(unittest.TestCase):
-    def setUp(self):
-        # Garantit l'état nominal des cartes communes de démo avant chaque test via le rôle admin
-        prepare_card("04A1B2C3D4E5F6", balance_millimes=10000, status="Active", label="Carte démo active")
-        prepare_card("04DEAD00000001", balance_millimes=5000, status="Revoked", label="Carte démo révoquée")
+class CardIssuer:
+    """Lot 7.3b (ADR-010, R2) : une carte ne naît que d'une vente CARD_ISSUE. Le script enrôle son propre guichet (clé de
+    journal générée ici) et lui fait émettre chaque carte de test, avec des numéros de vente consécutifs et chaînés."""
+    _instance = None
 
+    def __init__(self):
+        self.signer = CounterSigner()
+        self.code = "GUICHET-" + uuid.uuid4().hex[:8].upper()
+        s, b = call("/api/organizations/DEMO-TRANSIT/terminals", "POST", {"code": self.code, "label": "Guichet émetteur test_api",
+                    "type": "COUNTER", "journalPublicKey": self.signer.public_key}, token=ADMIN_TOKEN)
+        if s != 201:
+            raise AssertionError(f"counter enrolment failed: HTTP {s} {b}")
+        self.token = b["token"]
+        self.number, self.previous = 0, SALE_GENESIS
+
+    @classmethod
+    def issue(cls):
+        if cls._instance is None:
+            cls._instance = CardIssuer()
+        return cls._instance._issue()
+
+    def _issue(self):
+        now = datetime.now(timezone.utc)
+        now = now.replace(microsecond=(now.microsecond // 1000) * 1000)
+        day = tunis_service_day(now)
+        sale = {"saleNumber": self.number + 1, "previousHash": self.previous, "soldAt": now.isoformat(timespec="milliseconds"),
+                "type": "CARD_ISSUE", "cardUid": "04" + uuid.uuid4().hex[:12].upper(), "profileCode": "CIVIL",
+                "cardLastServiceDay": day.replace(year=day.year + 5).isoformat(), "amountMillimes": 0}
+        sale["signature"] = self.signer.sign(sale_canonical(self.code, sale))
+        s, b = call("/api/counters/me/sale-batches", "POST", {"batchId": str(uuid.uuid4()), "sales": [sale]}, token=self.token)
+        if s != 200 or b["results"][0]["result"] != "RECORDED":
+            raise AssertionError(f"card issue failed: HTTP {s} {b}")
+        self.number, self.previous = sale["saleNumber"], sale_hash(self.code, sale)
+        return sale["cardUid"]
+
+
+def issue_card():
+    return CardIssuer.issue()
+
+
+class ApiTests(unittest.TestCase):
     # --- 8 Tests de référence initiaux conservés ---
     def test_health(self):
         s, b = call("/health")
@@ -234,262 +241,39 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(b["status"], "live")
         self.assertEqual(b["service"], "janus-api")
 
-    def test_active_card(self):
-        s, b = call("/api/validations", "POST", event(fresh_active_card("04ACT")))
-        self.assertEqual(s, 200)
-        self.assertEqual(b["decision"], "ACCEPTED")
-        self.assertFalse(b["duplicate"])
+    # --- Lot 7.3b (ADR-010 §10.4) : porte-monnaie retiré ---
 
-    def test_exact_replay(self):
-        p = event(fresh_active_card("04RPL"))
-        s1, _ = call("/api/validations", "POST", p)
-        s2, b2 = call("/api/validations", "POST", p)
-        self.assertEqual((s1, s2), (200, 200))
-        self.assertTrue(b2["duplicate"])
+    def test_01_online_wallet_routes_are_gone(self):
+        """1. Lot 7.3b (R1) : la validation en ligne (débit) et la recharge n'existent plus (404), pour tout jeton."""
+        uid = issue_card()
+        online = {"eventId": str(uuid.uuid4()), "cardUid": uid, "occurredAt": datetime.now(timezone.utc).isoformat(),
+                  "eventType": "TRANSPORT_VALIDATION"}
+        for token in (TERMINAL_TOKEN, TERMINAL_02_TOKEN, ADMIN_TOKEN):
+            self.assertEqual(call("/api/validations", "POST", online, token=token)[0], 404)
+        credit = {"amountMillimes": 5000, "operationId": str(uuid.uuid4()), "reason": "Recharge"}
+        self.assertEqual(call(f"/api/cards/{uid}/credits", "POST", credit, token=ADMIN_TOKEN)[0], 404)
+        s_card, b_card = get_card(uid)
+        self.assertEqual((s_card, b_card["balanceMillimes"], b_card["transactionsCount"]), (200, 0, 0), b_card)
+        s_led, b_led = call(f"/api/cards/{uid}/ledger", token=ADMIN_TOKEN)
+        self.assertEqual((s_led, b_led["totalCount"], b_led["isBalanced"]), (200, 0, True), b_led)
 
-    def test_changed_payload_conflicts(self):
-        p = event(fresh_active_card("04CHP"))
-        s1, _ = call("/api/validations", "POST", p)
-        p2 = dict(p)
-        p2["cardUid"] = "04DEAD00000001"
-        s2, b2 = call("/api/validations", "POST", p2)
-        self.assertEqual(s1, 200)
-        self.assertEqual(s2, 409)
-        self.assertEqual(b2["error"], "idempotency_conflict")
+    def test_02_put_refuses_any_balance_and_never_creates_a_card(self):
+        """2. Lot 7.3b (R1, R2) : le PUT refuse tout solde (400 wallet_removed, rien d'écrit) et ne crée jamais de carte (404)."""
+        uid = issue_card()
+        for payload in ({"balanceMillimes": 5000}, {"balanceMillimes": 0, "label": "x"}, {"expectedBalanceMillimes": 0, "status": "Revoked"}):
+            s, b = call(f"/api/cards/{uid}", "PUT", payload, token=ADMIN_TOKEN)
+            self.assertEqual((s, b.get("error")), (400, "wallet_removed"), payload)
+        s_card, b_card = get_card(uid)
+        self.assertEqual((b_card["status"], b_card["balanceMillimes"]), ("Active", 0))
+        self.assertEqual(get_audit(uid)[1]["totalCount"], 0)
 
-    def test_revoked_card(self):
-        s, b = call("/api/validations", "POST", event("04DEAD00000001"))
-        self.assertEqual(s, 200)
-        self.assertEqual(b["decision"], "REJECTED")
-        self.assertEqual(b["reason"], "CARD_REVOKED")
+        unknown = "04" + uuid.uuid4().hex[:12].upper()
+        s_new, b_new = update_card(unknown, status="Active", label="Jamais créée")
+        self.assertEqual((s_new, b_new.get("error")), (404, "card_not_found"))
+        self.assertEqual(get_card(unknown)[0], 404)
 
-    def test_unknown_card(self):
-        s, b = call("/api/validations", "POST", event("04FFFFFFFFFFFF"))
-        self.assertEqual(s, 200)
-        self.assertEqual(b["reason"], "UNKNOWN_CARD")
-
-    def test_bad_token(self):
-        s, _ = call("/api/validations", "POST", event(), token="wrong")
-        self.assertEqual(s, 401)
-
-    def test_client_cannot_choose_terminal_identity(self):
-        p = event(fresh_active_card("04TID"))
-        p["terminalId"] = "ATTACKER"
-        s, b = call("/api/validations", "POST", p)
-        self.assertEqual(s, 200)
-        self.assertEqual(b["terminalId"], "TERMINAL-DEMO-01")
-
-    # --- Tests pour le débit billettique atomique ---
-
-    def test_1_debit_accepted_with_sufficient_balance(self):
-        """1. Débit accepté avec solde suffisant : vérifie le solde et la transaction créée."""
-        uid = f"04DEBIT{uuid.uuid4().hex[:8].upper()}"
-        s_prep, _ = prepare_card(uid, balance_millimes=10000, status="Active")
-        self.assertEqual(s_prep, 200)
-
-        s0, c0 = get_card(uid)
-        self.assertEqual(s0, 200)
-        init_balance = c0["balanceMillimes"]
-        init_tx_count = c0["transactionsCount"]
-        self.assertEqual(init_balance, 10000)
-
-        p = event(uid)
-        s, b = call("/api/validations", "POST", p)
-        self.assertEqual(s, 200)
-        self.assertEqual(b["decision"], "ACCEPTED")
-        self.assertEqual(b["amountDebited"], 1500)
-        self.assertEqual(b["balanceMillimes"], init_balance - 1500)
-
-        s1, c1 = get_card(uid)
-        self.assertEqual(s1, 200)
-        self.assertEqual(c1["balanceMillimes"], init_balance - 1500)
-        self.assertEqual(c1["transactionsCount"], init_tx_count + 1)
-        last_tx = c1["transactions"][0]
-        self.assertEqual(last_tx["amountMillimes"], 1500)
-        self.assertEqual(last_tx["balanceAfterMillimes"], init_balance - 1500)
-        self.assertEqual(last_tx["eventId"], p["eventId"])
-
-    def test_2_insufficient_funds_rejected_balance_unchanged(self):
-        """2. Solde insuffisant : rejet INSUFFICIENT_FUNDS, solde inchangé, aucune transaction."""
-        uid = f"04LOW{uuid.uuid4().hex[:9].upper()}"
-        s_prep, _ = prepare_card(uid, balance_millimes=500, status="Active")
-        self.assertEqual(s_prep, 200)
-
-        s0, c0 = get_card(uid)
-        self.assertEqual(s0, 200)
-        init_balance = c0["balanceMillimes"]
-        init_tx_count = c0["transactionsCount"]
-        self.assertLess(init_balance, 1500)
-
-        s, b = call("/api/validations", "POST", event(uid))
-        self.assertEqual(s, 200)
-        self.assertEqual(b["decision"], "REJECTED")
-        self.assertEqual(b["reason"], "INSUFFICIENT_FUNDS")
-        self.assertEqual(b.get("amountDebited", 0), 0)
-
-        s1, c1 = get_card(uid)
-        self.assertEqual(s1, 200)
-        self.assertEqual(c1["balanceMillimes"], init_balance)
-        self.assertEqual(c1["transactionsCount"], init_tx_count)
-
-    def test_3_revoked_card_no_debit(self):
-        """3. Carte révoquée : aucun débit, solde inchangé, aucune transaction financière."""
-        uid = f"04REV{uuid.uuid4().hex[:9].upper()}"
-        s_prep, _ = prepare_card(uid, balance_millimes=5000, status="Revoked")
-        self.assertEqual(s_prep, 200)
-
-        s0, c0 = get_card(uid)
-        self.assertEqual(s0, 200)
-        init_balance = c0["balanceMillimes"]
-        init_tx_count = c0["transactionsCount"]
-
-        s, b = call("/api/validations", "POST", event(uid))
-        self.assertEqual(s, 200)
-        self.assertEqual(b["decision"], "REJECTED")
-        self.assertEqual(b["reason"], "CARD_REVOKED")
-
-        s1, c1 = get_card(uid)
-        self.assertEqual(s1, 200)
-        self.assertEqual(c1["balanceMillimes"], init_balance)
-        self.assertEqual(c1["transactionsCount"], init_tx_count)
-
-    def test_4_unknown_card_no_debit(self):
-        """4. Carte inconnue : aucun débit, carte introuvable."""
-        s, b = call("/api/validations", "POST", event("04FFFFFFFFFFFF"))
-        self.assertEqual(s, 200)
-        self.assertEqual(b["decision"], "REJECTED")
-        self.assertEqual(b["reason"], "UNKNOWN_CARD")
-
-        s_card, _ = get_card("04FFFFFFFFFFFF")
-        self.assertEqual(s_card, 404)
-
-    def test_5_exact_replay_single_debit(self):
-        """5. Rejeu exact : un seul débit financier même avec plusieurs transmissions."""
-        uid = f"04REP{uuid.uuid4().hex[:9].upper()}"
-        s_prep, _ = prepare_card(uid, balance_millimes=10000, status="Active")
-        self.assertEqual(s_prep, 200)
-
-        s0, c0 = get_card(uid)
-        init_balance = c0["balanceMillimes"]
-        init_tx_count = c0["transactionsCount"]
-
-        p = event(uid)
-        s1, b1 = call("/api/validations", "POST", p)
-        self.assertEqual(s1, 200)
-        self.assertFalse(b1["duplicate"])
-
-        s2, b2 = call("/api/validations", "POST", p)
-        self.assertEqual(s2, 200)
-        self.assertTrue(b2["duplicate"])
-
-        s1, c1 = get_card(uid)
-        self.assertEqual(c1["balanceMillimes"], init_balance - 1500)
-        self.assertEqual(c1["transactionsCount"], init_tx_count + 1)
-
-    def test_6_changed_payload_conflict_single_debit(self):
-        """6. Même eventId avec payload différent : conflit 409 et un seul débit pour la première carte."""
-        eid = str(uuid.uuid4())
-        card_a = f"04CNFA{uuid.uuid4().hex[:8].upper()}"
-        card_b = f"04CNFB{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(card_a, balance_millimes=10000, status="Active")
-        prepare_card(card_b, balance_millimes=5000, status="Revoked")
-
-        s0_a, c0_a = get_card(card_a)
-        s0_r, c0_r = get_card(card_b)
-
-        p1 = event(card_a, event_id=eid)
-        s1, b1 = call("/api/validations", "POST", p1)
-        self.assertEqual(s1, 200)
-
-        p2 = dict(p1)
-        p2["cardUid"] = card_b
-        s2, b2 = call("/api/validations", "POST", p2)
-        self.assertEqual(s2, 409)
-        self.assertEqual(b2["error"], "idempotency_conflict")
-
-        _, c1_a = get_card(card_a)
-        _, c1_r = get_card(card_b)
-        self.assertEqual(c1_a["balanceMillimes"], c0_a["balanceMillimes"] - 1500)
-        self.assertEqual(c1_r["balanceMillimes"], c0_r["balanceMillimes"])
-        self.assertEqual(c1_r["transactionsCount"], c0_r["transactionsCount"])
-
-    def test_7_concurrent_exact_replay_single_debit(self):
-        """7. Deux requêtes concurrentes utilisant le même événement : exactement un seul débit."""
-        uid = f"04CREP{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=10000, status="Active")
-
-        s0, c0 = get_card(uid)
-        init_balance = c0["balanceMillimes"]
-        init_tx_count = c0["transactionsCount"]
-
-        p = event(uid)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(call, "/api/validations", "POST", p)
-            f2 = executor.submit(call, "/api/validations", "POST", p)
-            r1 = f1.result()
-            r2 = f2.result()
-
-        self.assertEqual(r1[0], 200)
-        self.assertEqual(r2[0], 200)
-        duplicates = [r1[1]["duplicate"], r2[1]["duplicate"]]
-        self.assertIn(True, duplicates)
-        self.assertIn(False, duplicates)
-
-        _, c1 = get_card(uid)
-        self.assertEqual(c1["balanceMillimes"], init_balance - 1500)
-        self.assertEqual(c1["transactionsCount"], init_tx_count + 1)
-
-    def test_8_concurrent_distinct_events_exceeding_balance(self):
-        """8. Deux événements distincts concurrents dont le cumul dépasse le solde :
-           Solde initial 2000 millimes, tarif 1500. Au plus un débit accepté, solde final 500, JAMAIS négatif."""
-        uid = f"04RACE{uuid.uuid4().hex[:8].upper()}"
-        s_prep, _ = prepare_card(uid, balance_millimes=2000, status="Active", label="Carte test concurrence")
-        self.assertEqual(s_prep, 200)
-
-        s0, c0 = get_card(uid)
-        self.assertEqual(s0, 200)
-        self.assertEqual(c0["balanceMillimes"], 2000)
-        self.assertEqual(c0["transactionsCount"], 0)
-
-        p1 = event(uid)
-        p2 = event(uid)
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(call, "/api/validations", "POST", p1)
-            f2 = executor.submit(call, "/api/validations", "POST", p2)
-            r1 = f1.result()
-            r2 = f2.result()
-
-        self.assertEqual(r1[0], 200)
-        self.assertEqual(r2[0], 200)
-        decisions = [r1[1]["decision"], r2[1]["decision"]]
-        self.assertIn("ACCEPTED", decisions)
-        self.assertIn("REJECTED", decisions)
-
-        _, c1 = get_card(uid)
-        self.assertEqual(c1["balanceMillimes"], 500)
-        self.assertGreaterEqual(c1["balanceMillimes"], 0)
-        self.assertEqual(c1["transactionsCount"], 1)
-
-    def test_9_failed_operation_no_partial_financial_write(self):
-        """9. Échec de validation d'entrée : aucune écriture financière partielle."""
-        uid = f"04FAIL{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=10000, status="Active")
-        s0, c0 = get_card(uid)
-
-        # EventId vide
-        p_bad = {"eventId": "00000000-0000-0000-0000-000000000000", "cardUid": uid, "eventType": "TRANSPORT_VALIDATION"}
-        s, b = call("/api/validations", "POST", p_bad)
-        self.assertEqual(s, 400)
-
-        # Type d'événement non supporté
-        p_unsupported = {"eventId": str(uuid.uuid4()), "cardUid": uid, "eventType": "PARKING_ACCESS"}
-        s2, b2 = call("/api/validations", "POST", p_unsupported)
-        self.assertEqual(s2, 400)
-
-        s1, c1 = get_card(uid)
-        self.assertEqual(c1["balanceMillimes"], c0["balanceMillimes"])
-        self.assertEqual(c1["transactionsCount"], c0["transactionsCount"])
+        s_ok, b_ok = update_card(uid.lower(), status="revoked", label="Carte bloquée", reason="Fraude")
+        self.assertEqual((s_ok, b_ok), (200, {"uid": uid, "status": "Revoked", "label": "Carte bloquée"}))
 
     def test_10_missing_or_invalid_card_endpoint_protection(self):
         """10. Séparation stricte des rôles : le terminal ne peut pas administrer les cartes."""
@@ -501,12 +285,12 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(s_no_tok, 401)
 
         # PUT avec token terminal -> 403 Forbidden (Terminal credential rejeté)
-        s_put_terminal, b_put_terminal = call("/api/cards/04A1B2C3D4E5F6", method="PUT", payload={"balanceMillimes": 10000}, token=TERMINAL_TOKEN)
+        s_put_terminal, b_put_terminal = call("/api/cards/04A1B2C3D4E5F6", method="PUT", payload={"status": "Revoked"}, token=TERMINAL_TOKEN)
         self.assertEqual(s_put_terminal, 403)
         self.assertEqual(b_put_terminal.get("error"), "forbidden")
 
         # PUT sans token -> 401 Unauthorized
-        s_put_bad, _ = call("/api/cards/04A1B2C3D4E5F6", method="PUT", payload={"balanceMillimes": 10000}, token="bad")
+        s_put_bad, _ = call("/api/cards/04A1B2C3D4E5F6", method="PUT", payload={"status": "Revoked"}, token="bad")
         self.assertEqual(s_put_bad, 401)
 
         # GET /api/cards/{uid}/audit avec token terminal -> 403 Forbidden
@@ -518,174 +302,54 @@ class ApiTests(unittest.TestCase):
         s_audit_bad, _ = call("/api/cards/04A1B2C3D4E5F6/audit", token="bad")
         self.assertEqual(s_audit_bad, 401)
 
-        # POST /api/validations avec token Admin -> 403 Forbidden ou 401 Unauthorized
-        s_post_admin, _ = call("/api/validations", method="POST", payload=event(), token=ADMIN_TOKEN)
-        self.assertIn(s_post_admin, (401, 403))
-
-    def test_11_concurrent_different_payloads_conflict_single_debit(self):
-        """11. Deux requêtes concurrentes avec le MÊME eventId mais des payloads DIFFÉRENTS :
-           Exactement une gagne (200), l'autre reçoit un conflit (409), exactement un seul débit."""
-        eid = str(uuid.uuid4())
-        card_a = f"04RACA{uuid.uuid4().hex[:8].upper()}"
-        card_b = f"04RACB{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(card_a, balance_millimes=10000, status="Active")
-        prepare_card(card_b, balance_millimes=10000, status="Active")
-
-        s0_a, c0_a = get_card(card_a)
-        s0_b, c0_b = get_card(card_b)
-        self.assertEqual((s0_a, s0_b), (200, 200))
-        self.assertEqual((c0_a["balanceMillimes"], c0_b["balanceMillimes"]), (10000, 10000))
-        self.assertEqual((c0_a["transactionsCount"], c0_b["transactionsCount"]), (0, 0))
-
-        p1 = event(card_a, event_id=eid)
-        p2 = event(card_b, event_id=eid)
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(call, "/api/validations", "POST", p1)
-            f2 = executor.submit(call, "/api/validations", "POST", p2)
-            r1 = f1.result()
-            r2 = f2.result()
-
-        status_codes = [r1[0], r2[0]]
-        self.assertIn(200, status_codes)
-        self.assertIn(409, status_codes)
-
-        # Identifier la carte gagnante et la carte perdante
-        if r1[0] == 200:
-            win_card, lose_card = card_a, card_b
-            err_body = r2[1]
-        else:
-            win_card, lose_card = card_b, card_a
-            err_body = r1[1]
-
-        self.assertEqual(err_body.get("error"), "idempotency_conflict")
-
-        # Vérifier les soldes et transactions finales
-        _, c1_win = get_card(win_card)
-        _, c1_lose = get_card(lose_card)
-
-        # La carte gagnante est débitée de 1500 millimes et a 1 transaction financière
-        self.assertEqual(c1_win["balanceMillimes"], 8500)
-        self.assertEqual(c1_win["transactionsCount"], 1)
-        self.assertEqual(c1_win["transactions"][0]["eventId"], eid)
-        self.assertEqual(c1_win["transactions"][0]["amountMillimes"], 1500)
-
-        # La carte perdante n'est JAMAIS débitée et n'a aucune transaction
-        self.assertEqual(c1_lose["balanceMillimes"], 10000)
-        self.assertEqual(c1_lose["transactionsCount"], 0)
-
-    def test_12_transactions_pagination(self):
-        """12. Pagination de l'historique des transactions sur GET /api/cards/{uid}."""
-        uid = f"04PAGE{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=10000, status="Active")
-
-        # Effectuer deux débits sur deux bornes distinctes pour respecter l'anti-passback
-        s_v1, b_v1 = call("/api/validations", "POST", event(uid), token=TERMINAL_TOKEN)
-        self.assertEqual(s_v1, 200)
-        self.assertEqual(b_v1["decision"], "ACCEPTED")
-        s_v2, b_v2 = call("/api/validations", "POST", event(uid), token=TERMINAL_02_TOKEN)
-        self.assertEqual(s_v2, 200)
-        self.assertEqual(b_v2["decision"], "ACCEPTED")
-
-        # Requête avec limit=1, offset=0
-        s, b = get_card(uid, query="limit=1&offset=0")
-        self.assertEqual(s, 200)
-        self.assertEqual(b["transactionsCount"], 2)
-        self.assertEqual(b["limit"], 1)
-        self.assertEqual(b["offset"], 0)
-        self.assertEqual(len(b["transactions"]), 1)
-
-        # Requête avec limit=1, offset=1
-        s2, b2 = get_card(uid, query="limit=1&offset=1")
-        self.assertEqual(s2, 200)
-        self.assertEqual(len(b2["transactions"]), 1)
-        self.assertNotEqual(b["transactions"][0]["id"], b2["transactions"][0]["id"])
+        # Lot 7.3b : un passage n'entre que par la route des lots de bornes, refusée à l'administrateur (403)
+        s_post_admin, _ = call("/api/terminals/me/validation-batches", method="POST", payload={"batchId": str(uuid.uuid4()), "events": []}, token=ADMIN_TOKEN)
+        self.assertEqual(s_post_admin, 403)
 
     # --- Nouveaux tests pour l'intégrité des statuts et l'audit administratif ---
 
-    def test_13_audit_revocation_preserved_on_balance_update(self):
-        """Test A — Conservation d'une révocation :
-           Modifier uniquement le solde d'une carte révoquée ne la réactive pas, et l'audit indique Revoked -> Revoked."""
-        uid = f"04REVA{uuid.uuid4().hex[:8].upper()}"
-        s0, _ = prepare_card(uid, balance_millimes=5000, status="Revoked", label="Carte révoquée initiale")
-        self.assertEqual(s0, 200)
+    def test_13_audit_revocation_preserved_on_label_update(self):
+        """Test A — Conservation d'une révocation : changer seulement le libellé d'une carte révoquée ne la réactive pas,
+        l'audit indique Revoked -> Revoked et le solde historique (nul) ne bouge pas."""
+        uid = issue_card()
+        self.assertEqual(update_card(uid, status="Revoked", label="Carte révoquée initiale")[0], 200)
 
-        # Mise à jour du solde SANS fournir status
-        s_up, b_up = prepare_card(uid, balance_millimes=8000, status=None, label="Carte révoquée solde maj")
-        self.assertEqual(s_up, 200)
-        self.assertEqual(b_up["status"], "Revoked")
-        self.assertEqual(b_up["balanceMillimes"], 8000)
+        s_up, b_up = update_card(uid, label="Carte révoquée libellé maj")
+        self.assertEqual((s_up, b_up["status"], b_up["label"]), (200, "Revoked", "Carte révoquée libellé maj"))
+        self.assertNotIn("balanceMillimes", b_up)
 
-        # Vérification de l'état de la carte (GET /api/cards/{uid} sans auditLogs)
         _, card = get_card(uid)
-        self.assertEqual(card["status"], "Revoked")
-        self.assertEqual(card["balanceMillimes"], 8000)
+        self.assertEqual((card["status"], card["balanceMillimes"]), ("Revoked", 0))
         self.assertNotIn("auditLogs", card)
 
-        # Vérification du journal d'audit via GET /api/cards/{uid}/audit (réservé admin)
         s_aud, aud_body = get_audit(uid)
-        self.assertEqual(s_aud, 200)
-        self.assertGreaterEqual(aud_body["totalCount"], 2)
+        self.assertEqual((s_aud, aud_body["totalCount"]), (200, 2))
         latest_audit = aud_body["items"][0]
         self.assertEqual(latest_audit["action"], "ADMIN_CARD_UPDATED")
-        self.assertEqual(latest_audit["previousStatus"], "Revoked")
-        self.assertEqual(latest_audit["newStatus"], "Revoked")
-        self.assertEqual(latest_audit["previousBalanceMillimes"], 5000)
-        self.assertEqual(latest_audit["newBalanceMillimes"], 8000)
+        self.assertEqual((latest_audit["previousStatus"], latest_audit["newStatus"]), ("Revoked", "Revoked"))
+        self.assertEqual((latest_audit["previousBalanceMillimes"], latest_audit["newBalanceMillimes"]), (0, 0))
 
-    def test_14_audit_active_status_preserved_on_balance_update(self):
-        """Test B — Conservation d'un statut actif :
-           Modifier uniquement le solde d'une carte active conserve son statut Active et trace Active -> Active."""
-        uid = f"04ACTB{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=6000, status="Active")
-
-        # Mise à jour du solde sans spécifier de statut
-        s_up, b_up = prepare_card(uid, balance_millimes=9000, status=None)
-        self.assertEqual(s_up, 200)
-        self.assertEqual(b_up["status"], "Active")
+    def test_14_audit_active_status_preserved_on_label_update(self):
+        """Test B — Conservation d'un statut actif : changer seulement le libellé garde Active et trace Active -> Active."""
+        uid = issue_card()
+        s_up, b_up = update_card(uid, label="Nouveau libellé")
+        self.assertEqual((s_up, b_up["status"]), (200, "Active"))
 
         _, card = get_card(uid)
         self.assertEqual(card["status"], "Active")
         self.assertNotIn("auditLogs", card)
 
-        s_aud, aud_body = get_audit(uid)
-        self.assertEqual(s_aud, 200)
-        latest_audit = aud_body["items"][0]
-        self.assertEqual(latest_audit["previousStatus"], "Active")
-        self.assertEqual(latest_audit["newStatus"], "Active")
-        self.assertEqual(latest_audit["previousBalanceMillimes"], 6000)
-        self.assertEqual(latest_audit["newBalanceMillimes"], 9000)
-
-    def test_15_audit_creation_defaults_to_active(self):
-        """Test C — Création sans statut explicite :
-           Créer une carte sans fournir Status l'initialise à Active et trace NewStatus=Active sans PreviousStatus."""
-        uid = f"04NEWC{uuid.uuid4().hex[:8].upper()}"
-        s, b = prepare_card(uid, balance_millimes=3500, status=None)
-        self.assertEqual(s, 200)
-        self.assertEqual(b["status"], "Active")
-        self.assertEqual(b["balanceMillimes"], 3500)
-
-        _, card = get_card(uid)
-        self.assertEqual(card["status"], "Active")
-        self.assertNotIn("auditLogs", card)
-
-        s_aud, aud_body = get_audit(uid)
-        self.assertEqual(s_aud, 200)
-        latest_audit = aud_body["items"][0]
-        self.assertEqual(latest_audit["action"], "ADMIN_CARD_CREATED")
-        self.assertIsNone(latest_audit["previousStatus"])
-        self.assertIsNone(latest_audit["previousBalanceMillimes"])
-        self.assertEqual(latest_audit["newStatus"], "Active")
-        self.assertEqual(latest_audit["newBalanceMillimes"], 3500)
+        latest_audit = get_audit(uid)[1]["items"][0]
+        self.assertEqual((latest_audit["previousStatus"], latest_audit["newStatus"]), ("Active", "Active"))
+        self.assertEqual(latest_audit["reason"], "Admin status/label update")
 
     def test_16_audit_explicit_status_transitions(self):
         """Test D — Changement explicite de statut :
            Vérifie le passage explicite de Active à Revoked, puis de Revoked à Active."""
-        uid = f"04CHGD{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=4000, status="Active")
+        uid = issue_card()
 
         # 1. Révocation explicite
-        s_rev, b_rev = prepare_card(uid, balance_millimes=4000, status="Revoked")
+        s_rev, b_rev = update_card(uid, status="Revoked")
         self.assertEqual(s_rev, 200)
         self.assertEqual(b_rev["status"], "Revoked")
 
@@ -700,7 +364,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(audit_rev["newStatus"], "Revoked")
 
         # 2. Réactivation explicite (insensible à la casse 'active')
-        s_act, b_act = prepare_card(uid, balance_millimes=4000, status="active")
+        s_act, b_act = update_card(uid, status="active")
         self.assertEqual(s_act, 200)
         self.assertEqual(b_act["status"], "Active")
 
@@ -717,8 +381,7 @@ class ApiTests(unittest.TestCase):
     def test_17_invalid_status_rejected_with_400(self):
         """Test E — Statut invalide :
            Envoyer un statut non reconnu renvoie HTTP 400 et ne modifie ni la carte ni son journal d'audit."""
-        uid = f"04INVE{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=5000, status="Active")
+        uid = issue_card()
         _, card_before = get_card(uid)
         self.assertNotIn("auditLogs", card_before)
 
@@ -727,7 +390,7 @@ class ApiTests(unittest.TestCase):
         audits_count_before = aud_before["totalCount"]
 
         # Requête avec statut inconnu
-        payload = {"balanceMillimes": 7000, "status": "SUSPENDED_UNKNOWN"}
+        payload = {"status": "SUSPENDED_UNKNOWN", "label": "Jamais appliqué"}
         s, b = call(f"/api/cards/{uid}", method="PUT", payload=payload, token=ADMIN_TOKEN)
         self.assertEqual(s, 400)
         self.assertEqual(b.get("error"), "invalid_status")
@@ -735,7 +398,7 @@ class ApiTests(unittest.TestCase):
         # Vérification qu'aucune modification n'a eu lieu
         _, card_after = get_card(uid)
         self.assertEqual(card_after["status"], "Active")
-        self.assertEqual(card_after["balanceMillimes"], 5000)
+        self.assertEqual(card_after["label"], card_before["label"])
         self.assertNotIn("auditLogs", card_after)
 
         s_aud_a, aud_after = get_audit(uid)
@@ -745,15 +408,13 @@ class ApiTests(unittest.TestCase):
     def test_18_audit_reason_independent_of_label(self):
         """Test F — Motif d'audit indépendant du libellé :
            Envoyer Reason explicite est tracé dans CardAuditLogs sans affecter le Label commercial de la carte."""
-        uid = f"04RSNF{uuid.uuid4().hex[:8].upper()}"
-        s, b = prepare_card(uid, balance_millimes=7500, status="Active",
-                            label="Pass Navigo Démo #99",
-                            reason="Remboursement suite réclamation voyageur #1042")
+        uid = issue_card()
+        s, b = update_card(uid, status="Active", label="Pass Démo #99", reason="Correction suite réclamation voyageur #1042")
         self.assertEqual(s, 200)
-        self.assertEqual(b["label"], "Pass Navigo Démo #99")
+        self.assertEqual(b["label"], "Pass Démo #99")
 
         _, card = get_card(uid)
-        self.assertEqual(card["label"], "Pass Navigo Démo #99")
+        self.assertEqual(card["label"], "Pass Démo #99")
         self.assertNotIn("auditLogs", card)
 
         # Test endpoint dédié GET /api/cards/{uid}/audit avec token administrateur
@@ -762,7 +423,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(audit_body["cardUid"], uid)
         self.assertGreaterEqual(audit_body["totalCount"], 1)
         latest_audit = audit_body["items"][0]
-        self.assertEqual(latest_audit["reason"], "Remboursement suite réclamation voyageur #1042")
+        self.assertEqual(latest_audit["reason"], "Correction suite réclamation voyageur #1042")
         self.assertNotEqual(latest_audit["reason"], card["label"])
 
     def test_19_audit_endpoint_permissions_and_pagination(self):
@@ -771,11 +432,11 @@ class ApiTests(unittest.TestCase):
            - Mauvais token ou absence de token -> 401 Unauthorized sur /audit.
            - Terminal credentials sur GET /api/cards/{uid} -> 200 sans auditLogs.
            - Admin credentials -> 200 OK sur /audit avec pagination (limit, offset, totalCount, auditLogs)."""
-        uid = f"04SECG{uuid.uuid4().hex[:8].upper()}"
-        # 1. Création puis 2 modifications pour accumuler 3 traces d'audit
-        prepare_card(uid, balance_millimes=1000, status="Active", reason="Création carte")
-        prepare_card(uid, balance_millimes=2000, reason="Recharge 1")
-        prepare_card(uid, balance_millimes=3000, reason="Recharge 2")
+        uid = issue_card()
+        # 1. Trois modifications administratives pour accumuler 3 traces d'audit
+        update_card(uid, label="Libellé 0", reason="Mise en service")
+        update_card(uid, label="Libellé 1", reason="Correction 1")
+        update_card(uid, label="Libellé 2", reason="Correction 2")
 
         # 2. Terminal token sur GET /api/cards/{uid}/audit -> 403 Forbidden
         s_term, b_term = get_audit(uid, token=TERMINAL_TOKEN)
@@ -821,7 +482,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(b_p1["totalPages"], 3)
         self.assertEqual(b_p1["totalCount"], 3)
         self.assertEqual(len(b_p1["items"]), 1)
-        self.assertEqual(b_p1["items"][0]["reason"], "Recharge 2")
+        self.assertEqual(b_p1["items"][0]["reason"], "Correction 2")
         first_id = b_p1["items"][0]["id"]
 
         # Test pagination page=2, pageSize=1
@@ -830,117 +491,12 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(b_p2["page"], 2)
         self.assertEqual(b_p2["pageSize"], 1)
         self.assertEqual(len(b_p2["items"]), 1)
-        self.assertEqual(b_p2["items"][0]["reason"], "Recharge 1")
+        self.assertEqual(b_p2["items"][0]["reason"], "Correction 1")
         self.assertNotEqual(first_id, b_p2["items"][0]["id"])
-
-    # --- Tests Anti-Passback ---
-
-    def test_20_anti_passback_same_terminal_rejected(self):
-        """20. Anti-passback : Deux validations successives sur la même borne sont refusées (PASSBACK_VIOLATION), aucun débit supplémentaire."""
-        uid = f"04APB{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=10000, status="Active")
-
-        # 1er passage : Accepté
-        s1, b1 = call("/api/validations", "POST", event(uid), token=TERMINAL_TOKEN)
-        self.assertEqual(s1, 200)
-        self.assertEqual(b1["decision"], "ACCEPTED")
-        self.assertEqual(b1.get("amountDebited"), 1500)
-        self.assertFalse(b1["duplicate"])
-
-        # 2ème passage immédiat sur la même borne : Refusé pour PASSBACK_VIOLATION
-        s2, b2 = call("/api/validations", "POST", event(uid), token=TERMINAL_TOKEN)
-        self.assertEqual(s2, 200)
-        self.assertEqual(b2["decision"], "REJECTED")
-        self.assertEqual(b2["reason"], "PASSBACK_VIOLATION")
-        self.assertEqual(b2.get("amountDebited", 0), 0)
-        self.assertFalse(b2["duplicate"])
-
-        # Contrôle solde et transactions : exactement 1 débit de 1500 millimes
-        s_card, card = get_card(uid)
-        self.assertEqual(s_card, 200)
-        self.assertEqual(card["balanceMillimes"], 8500)
-        self.assertEqual(card["transactionsCount"], 1)
-
-    def test_21_anti_passback_different_terminal_accepted(self):
-        """21. Anti-passback : Deux validations sur deux bornes distinctes sont autorisées sans blocage local."""
-        uid = f"04APBD{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=10000, status="Active")
-
-        # 1er passage sur Borne 1 (TERMINAL-DEMO-01)
-        s1, b1 = call("/api/validations", "POST", event(uid), token=TERMINAL_TOKEN)
-        self.assertEqual(s1, 200)
-        self.assertEqual(b1["decision"], "ACCEPTED")
-        self.assertEqual(b1["terminalId"], "TERMINAL-DEMO-01")
-
-        # 2ème passage immédiat sur Borne 2 (TERMINAL-DEMO-02)
-        s2, b2 = call("/api/validations", "POST", event(uid), token=TERMINAL_02_TOKEN)
-        self.assertEqual(s2, 200)
-        self.assertEqual(b2["decision"], "ACCEPTED")
-        self.assertEqual(b2["terminalId"], "TERMINAL-DEMO-02")
-
-        # Contrôle solde et transactions : 2 débits légitimes
-        s_card, card = get_card(uid)
-        self.assertEqual(s_card, 200)
-        self.assertEqual(card["balanceMillimes"], 7000)
-        self.assertEqual(card["transactionsCount"], 2)
-
-    def test_22_anti_passback_idempotent_replay_prevails(self):
-        """22. Priorité de l'idempotence : Un rejeu exact du même événement retourne le résultat idempotent et n'est pas bloqué par l'anti-passback."""
-        uid = f"04APBR{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=10000, status="Active")
-
-        p = event(uid)
-        # 1er envoi
-        s1, b1 = call("/api/validations", "POST", p, token=TERMINAL_TOKEN)
-        self.assertEqual(s1, 200)
-        self.assertEqual(b1["decision"], "ACCEPTED")
-        self.assertFalse(b1["duplicate"])
-
-        # Rejeu exact du même événement
-        s2, b2 = call("/api/validations", "POST", p, token=TERMINAL_TOKEN)
-        self.assertEqual(s2, 200)
-        self.assertEqual(b2["decision"], "ACCEPTED")
-        self.assertTrue(b2["duplicate"])
-        self.assertEqual(b2["reason"], "ACTIVE_CARD")
-
-        # Contrôle solde et transactions : 1 seul débit
-        s_card, card = get_card(uid)
-        self.assertEqual(s_card, 200)
-        self.assertEqual(card["balanceMillimes"], 8500)
-        self.assertEqual(card["transactionsCount"], 1)
-
-    def test_23_anti_passback_concurrent_requests_single_debit(self):
-        """23. Anti-passback sous concurrence réelle : Deux requêtes distinctes pour la même carte sur la même borne mènent à 1 seul débit et 1 refus PASSBACK_VIOLATION."""
-        uid = f"04APBC{uuid.uuid4().hex[:8].upper()}"
-        prepare_card(uid, balance_millimes=10000, status="Active")
-
-        p1 = event(uid)
-        p2 = event(uid)
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(call, "/api/validations", "POST", p1, token=TERMINAL_TOKEN)
-            f2 = executor.submit(call, "/api/validations", "POST", p2, token=TERMINAL_TOKEN)
-            r1 = f1.result()
-            r2 = f2.result()
-
-        decisions = [r1[1]["decision"], r2[1]["decision"]]
-        self.assertIn("ACCEPTED", decisions)
-        self.assertIn("REJECTED", decisions)
-
-        rejected_body = r1[1] if r1[1]["decision"] == "REJECTED" else r2[1]
-        self.assertEqual(rejected_body["reason"], "PASSBACK_VIOLATION")
-
-        # Vérification finale du solde et du nombre de transactions
-        s_card, card = get_card(uid)
-        self.assertEqual(s_card, 200)
-        self.assertEqual(card["balanceMillimes"], 8500)
-        self.assertEqual(card["transactionsCount"], 1)
-
-    # --- Nouveaux tests Lot 2 : Sécurité applicative, authentification et autorisations ---
 
     def test_24_terminal_02_can_read_card_details(self):
         """24. JANUS-SEC-002 : TERMINAL-DEMO-02 est rejeté avec 403 sur /api/cards/{uid} (anti-BOLA) mais peut vérifier la présence via /api/simulator/cards/{uid}/presence."""
-        uid = "04A1B2C3D4E5F6"
+        uid = issue_card()
         s_bola, b_bola = get_card(uid, token=TERMINAL_02_TOKEN)
         self.assertEqual(s_bola, 403)
         self.assertEqual(b_bola.get("error"), "forbidden")
@@ -992,8 +548,8 @@ class ApiTests(unittest.TestCase):
 
     def test_27_admin_audit_actor_logged_from_principal(self):
         """27. SEC-06 : La modification administrative d'une carte renseigne l'acteur dans l'audit trail."""
-        uid = f"04SEC6{uuid.uuid4().hex[:8].upper()}"
-        s_prep, _ = prepare_card(uid, balance_millimes=4000, label="Actor Audit Test", reason="Vérification imputabilité", token=ADMIN_TOKEN)
+        uid = issue_card()
+        s_prep, _ = update_card(uid, label="Actor Audit Test", reason="Vérification imputabilité")
         self.assertEqual(s_prep, 200)
 
         s_aud, b_aud = get_audit(uid, token=ADMIN_TOKEN)
@@ -1005,15 +561,16 @@ class ApiTests(unittest.TestCase):
         """28. REV-01 : Le jeton de scraping Prometheus accède uniquement à /metrics et reçoit 403 sur tous les autres endpoints."""
         s_met, b_met = call("/metrics", token=SCRAPE_TOKEN)
         self.assertEqual(s_met, 200)
-        self.assertIn("janus_validations_total", b_met)
+        self.assertIn("janus_security_auth_failures_total", b_met)
+        self.assertNotIn("janus_validations_total", b_met)
 
         self.assertEqual(call("/api/cards/04A1B2C3D4E5F6", token=SCRAPE_TOKEN)[0], 403)
-        self.assertEqual(call("/api/cards/04A1B2C3D4E5F6", method="PUT", payload={"balanceMillimes": 5000}, token=SCRAPE_TOKEN)[0], 403)
+        self.assertEqual(call("/api/cards/04A1B2C3D4E5F6", method="PUT", payload={"status": "Revoked"}, token=SCRAPE_TOKEN)[0], 403)
         self.assertEqual(call("/api/cards/04A1B2C3D4E5F6/audit", token=SCRAPE_TOKEN)[0], 403)
         self.assertEqual(call("/api/cards", token=SCRAPE_TOKEN)[0], 403)
         self.assertEqual(call("/api/simulator/cards", token=SCRAPE_TOKEN)[0], 403)
         self.assertEqual(call("/api/dashboard/summary", token=SCRAPE_TOKEN)[0], 403)
-        self.assertEqual(call("/api/validations", method="POST", payload=event(), token=SCRAPE_TOKEN)[0], 403)
+        self.assertEqual(call("/api/terminals/me/validation-batches", method="POST", payload={"batchId": str(uuid.uuid4()), "events": []}, token=SCRAPE_TOKEN)[0], 403)
 
     def test_29_dashboard_summary_and_simulator_cards_endpoints(self):
         """29. REV-02 / LOT-3C : /api/dashboard/summary est réservé à l'Admin (403 pour les bornes) ; /api/simulator/cards reste accessible aux bornes."""
@@ -1021,7 +578,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(call("/api/dashboard/summary", token=None)[0], 401)
         self.assertEqual(call("/api/simulator/cards", token=None)[0], 401)
 
-        # Terminal 1 & 2 -> 403 (agrégats financiers réservés à l'administration)
+        # Terminal 1 & 2 -> 403 (synthèse réservée à l'administration)
         self.assertEqual(call("/api/dashboard/summary", token=TERMINAL_TOKEN)[0], 403)
         self.assertEqual(call("/api/dashboard/summary", token=TERMINAL_02_TOKEN)[0], 403)
 
@@ -1031,9 +588,12 @@ class ApiTests(unittest.TestCase):
         self.assertIn("totalValidations", b_dash)
         self.assertIn("acceptedValidations", b_dash)
         self.assertIn("rejectedValidations", b_dash)
-        self.assertIn("conflictValidations", b_dash)
-        self.assertIn("totalDebitedMillimes", b_dash)
         self.assertIn("activeCardsCount", b_dash)
+        self.assertIn("totalCardsCount", b_dash)
+        # Lot 7.3b : plus aucun montant ni conflit de validation en ligne dans la synthèse
+        for removed in ("conflictValidations", "totalDebitedMillimes", "totalCirculatingBalanceMillimes"):
+            self.assertNotIn(removed, b_dash)
+        self.assertNotIn("Millimes", json.dumps(b_dash))
 
         # Terminal 2 -> 200 sur /api/simulator/cards avec champs strictement minimaux (sans balanceMillimes) et pagination
         s_sim, b_sim = call("/api/simulator/cards?limit=1&offset=0", token=TERMINAL_02_TOKEN)
@@ -1468,7 +1028,7 @@ class ApiTests(unittest.TestCase):
     def test_44_loss_declaration_and_replacement_plan(self):
         """44. Lot 7.2b-2 : l'administrateur déclare une carte perdue ou volée (opposition, audit, porte-monnaie intact) ;
         la déclaration est idempotente par requestId, irréversible, et ouvre le plan de reconstitution."""
-        uid = fresh_active_card("04D7", balance_millimes=4200)
+        uid = issue_card()
         request_id = str(uuid.uuid4())
         url = f"/api/cards/{uid}/loss-declarations"
         self.assertEqual(call(url, "POST", {"reason": "LOST", "requestId": request_id}, token=TERMINAL_TOKEN)[0], 403)
@@ -1483,7 +1043,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((s_again, b_again.get("error")), (409, "card_already_declared"))
 
         s_card, b_card = get_card(uid)
-        self.assertEqual((s_card, b_card["status"], b_card["balanceMillimes"]), (200, "Revoked", 4200), b_card)
+        self.assertEqual((s_card, b_card["status"], b_card["balanceMillimes"]), (200, "Revoked", 0), b_card)
         s_led, b_led = call(f"/api/cards/{uid}/ledger", token=ADMIN_TOKEN)
         self.assertEqual((s_led, b_led["isBalanced"]), (200, True), b_led)
         s_aud, b_aud = get_audit(uid)

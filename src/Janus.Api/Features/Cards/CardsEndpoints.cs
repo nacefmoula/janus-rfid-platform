@@ -11,7 +11,7 @@ using Janus.Domain.Wallet;
 
 namespace Janus.Api.Features.Cards;
 
-/// <summary>Administration des cartes : inventaire, détail, audit et création / mise à jour (PUT).</summary>
+/// <summary>Administration des cartes : inventaire, détail, audit et mise à jour du statut et du libellé (PUT).</summary>
 public static class CardsEndpoints
 {
     /// <summary>Enregistre les routes de la fonctionnalité.</summary>
@@ -47,8 +47,7 @@ public static class CardsEndpoints
                 .Select(c => new AdminTransitCardDto(
                     c.Uid,
                     c.Status.ToString(),
-                    c.Label,
-                    c.BalanceMillimes
+                    c.Label
                 ))
                 .ToListAsync();
 
@@ -132,25 +131,28 @@ public static class CardsEndpoints
             });
         }).RequireAuthorization(JanusPolicies.AuditRead).RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
-        endpoints.MapPut("/api/cards/{uid}", UpsertCardAsync)
+        endpoints.MapPut("/api/cards/{uid}", UpdateCardAsync)
             .RequireAuthorization(JanusPolicies.AdminOnly)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         return endpoints;
     }
 
-    private static readonly FinancialOperationMessages UpsertMessages = new(
+    private static readonly FinancialOperationMessages UpdateMessages = new(
         Busy: "The card record is temporarily locked by a concurrent operation. Please retry.",
         TransientConflictPersisted: "Temporary transactional conflict persisted after retries. Please retry.",
         RetriesExhausted: "Unable to complete card update after bounded retries.");
 
-    private static async Task<IResult> UpsertCardAsync(
+    /// <summary>
+    /// Lot 7.3b (ADR-010, R2) : statut, libellé et motif d'une carte existante. Plus de solde (400 wallet_removed) ni de
+    /// création (404 card_not_found) : une carte ne naît que d'une vente CARD_ISSUE au guichet.
+    /// </summary>
+    private static async Task<IResult> UpdateCardAsync(
         string uid,
-        CardUpsertRequest request,
+        CardUpdateRequest request,
         ClaimsPrincipal user,
         FinancialTransactionRunner runner,
         TimeProvider timeProvider,
-        IHostEnvironment environment,
         ILoggerFactory loggerFactory)
     {
         var logger = loggerFactory.CreateLogger(typeof(CardsEndpoints));
@@ -158,8 +160,13 @@ public static class CardsEndpoints
         if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
             return Results.BadRequest(new { error = "invalid_uid", message = "Valid card UID is required." });
 
-        if (request.BalanceMillimes is < 0)
-            return Results.BadRequest(new { error = "invalid_balance", message = "Balance cannot be negative." });
+        if (request.BalanceMillimes is not null || request.ExpectedBalanceMillimes is not null)
+        {
+            return Results.BadRequest(new {
+                error = "wallet_removed",
+                message = "Cards no longer carry money: balanceMillimes and expectedBalanceMillimes are not accepted. Only status, label and reason can change."
+            });
+        }
 
         // LOT-3A / INP-01 : bornes alignées sur le schéma (Cards.Label varchar(120), CardAuditLogs.Reason varchar(256)).
         // Sans ce contrôle, PostgreSQL lève 22001 (string_data_right_truncation) et l'API répond 500 au lieu de 400.
@@ -192,50 +199,36 @@ public static class CardsEndpoints
 
         return await runner.ExecuteAsync(new FinancialOperation
         {
-            Name = "card_upsert",
+            Name = "card_update",
             CorrelationKey = $"card={normalized}",
-            Messages = UpsertMessages,
-            ExecuteAsync = async (db, attempt) =>
+            Messages = UpdateMessages,
+            ExecuteAsync = async (db, _) =>
             {
                 var card = await db.Cards.FromSqlInterpolated($"SELECT * FROM \"Cards\" WHERE \"Uid\" = {normalized} FOR UPDATE").SingleOrDefaultAsync();
-
-                // P1-3 / Lot 2C : si deux PUT concurrents créent la même nouvelle carte (23505 sur IX_Cards_Uid), rejouer une unique fois
-                // la transaction complète afin de verrouiller (SELECT ... FOR UPDATE) la carte créée par le concurrent et d'enregistrer
-                // la seconde opération comme ADMIN_CARD_UPDATED avec PreviousBalance exact.
-                attempt.RetryOnceOnUniqueViolation = card is null;
-
-                // LOT-5A : résolution de l'organisation. Une carte existante ne change jamais d'organisation.
-                int organizationId;
                 if (card is null)
                 {
-                    var (creationCode, rejection) = CardOrganizationPolicy.ResolveForCreation(requestedOrganizationCode, environment.IsDevelopment());
-                    if (rejection == CardOrganizationRejection.OrganizationRequired)
-                        return FinancialStep.Abort(Results.BadRequest(new { error = "organization_required", message = "organizationCode is required to create a card." }));
-
-                    var resolvedId = await db.Organizations.AsNoTracking().Where(o => o.Code == creationCode).Select(o => (int?)o.Id).SingleOrDefaultAsync();
-                    if (resolvedId is not int createdIn)
-                        return FinancialStep.Abort(Results.NotFound(new { error = "organization_not_found" }));
-                    organizationId = createdIn;
+                    return FinancialStep.Abort(Results.NotFound(new {
+                        error = "card_not_found",
+                        message = "Unknown card. A card is issued only by a CARD_ISSUE sale at a counter."
+                    }));
                 }
-                else
+
+                // LOT-5A : une carte existante ne change jamais d'organisation.
+                int? requestedOrganizationId = null;
+                if (requestedOrganizationCode is not null)
                 {
-                    int? requestedOrganizationId = null;
-                    if (requestedOrganizationCode is not null)
-                    {
-                        requestedOrganizationId = await db.Organizations.AsNoTracking().Where(o => o.Code == requestedOrganizationCode).Select(o => (int?)o.Id).SingleOrDefaultAsync();
-                        if (requestedOrganizationId is null)
-                            return FinancialStep.Abort(Results.NotFound(new { error = "organization_not_found" }));
-                    }
-
-                    // Note 5B : avec des opérateurs par organisation, cette réponse ne devra pas révéler l'existence de la carte ailleurs.
-                    if (CardOrganizationPolicy.ValidateForExistingCard(requestedOrganizationId, card.OrganizationId) == CardOrganizationRejection.OrganizationMismatch)
-                        return FinancialStep.Abort(Results.Conflict(new { error = "organization_mismatch", message = "A card never changes organization." }));
-                    organizationId = card.OrganizationId;
+                    requestedOrganizationId = await db.Organizations.AsNoTracking().Where(o => o.Code == requestedOrganizationCode).Select(o => (int?)o.Id).SingleOrDefaultAsync();
+                    if (requestedOrganizationId is null)
+                        return FinancialStep.Abort(Results.NotFound(new { error = "organization_not_found" }));
                 }
+
+                // Note 5B : avec des opérateurs par organisation, cette réponse ne devra pas révéler l'existence de la carte ailleurs.
+                if (CardOrganizationPolicy.ValidateForExistingCard(requestedOrganizationId, card.OrganizationId) == CardOrganizationRejection.OrganizationMismatch)
+                    return FinancialStep.Abort(Results.Conflict(new { error = "organization_mismatch", message = "A card never changes organization." }));
 
                 // LOT-7.2b-2 (H9) : une carte déclarée perdue ou volée reste en opposition (trigger en base) ; sans ce contrôle,
                 // le trigger lèverait 23000 et l'API répondrait 500.
-                if (card is not null && requestedStatus == CardStatus.Active && await db.CardLossDeclarations.AsNoTracking().AnyAsync(d => d.CardId == card.Id))
+                if (requestedStatus == CardStatus.Active && await db.CardLossDeclarations.AsNoTracking().AnyAsync(d => d.CardId == card.Id))
                 {
                     return FinancialStep.Abort(Results.Conflict(new {
                         error = "card_declared_lost",
@@ -243,118 +236,42 @@ public static class CardsEndpoints
                     }));
                 }
 
-                // LOT-3D / FIN-10 : une modification absolue du solde d'une carte existante exige la garde optimiste.
-                // Sans elle, le serveur ne peut pas distinguer une correction volontaire d'un écrasement accidentel (lecture périmée).
-                if (card is not null && request.BalanceMillimes is int requestedBalance && requestedBalance != card.BalanceMillimes && request.ExpectedBalanceMillimes is null)
-                {
-                    JanusMetrics.RecordDbTransactionEvent("card_upsert", "expected_balance_missing");
-                    return FinancialStep.Abort(Results.Json(new {
-                        error = "expected_balance_required",
-                        message = "Changing the balance of an existing card requires expectedBalanceMillimes. Use POST /api/cards/{uid}/credits for top-ups.",
-                        currentBalanceMillimes = card.BalanceMillimes
-                    }, statusCode: StatusCodes.Status428PreconditionRequired));
-                }
+                var prevStatus = card.Status.ToString();
+                card.Status = requestedStatus ?? card.Status;
+                if (!string.IsNullOrEmpty(request.Label))
+                    card.Label = request.Label;
 
-                // LOT-3B / FIN-08 : garde de concurrence optimiste. Le client déclare le solde sur lequel il s'est basé ;
-                // s'il a changé depuis (débit d'un terminal, autre admin), on refuse au lieu d'écraser silencieusement le mouvement.
-                if (card is not null && request.ExpectedBalanceMillimes is int expectedBalance && expectedBalance != card.BalanceMillimes)
-                {
-                    JanusMetrics.RecordDbTransactionEvent("card_upsert", "stale_balance_rejected");
-                    return FinancialStep.Abort(Results.Json(new {
-                        error = "stale_balance",
-                        message = "The card balance changed since it was read. Reload the card and retry.",
-                        currentBalanceMillimes = card.BalanceMillimes
-                    }, statusCode: StatusCodes.Status409Conflict));
-                }
+                var auditReason = string.IsNullOrWhiteSpace(request.Reason) ? "Admin status/label update" : request.Reason.Trim();
 
-                var prevBalance = card?.BalanceMillimes;
-                var prevStatus = card?.Status.ToString();
-                var action = card is null ? "ADMIN_CARD_CREATED" : "ADMIN_CARD_UPDATED";
-
-                // Statut effectif : Active par défaut à la création, inchangé sur une carte existante si non fourni.
-                CardStatus targetStatus = card is null
-                    ? (requestedStatus ?? CardStatus.Active)
-                    : (requestedStatus ?? card.Status);
-
-                // Motif d'audit distinct du libellé de la carte
-                var defaultReason = card is null ? "Initial card provisioning" : "Admin balance/status update";
-                var auditReason = string.IsNullOrWhiteSpace(request.Reason) ? defaultReason : request.Reason.Trim();
-
-                var movementAt = timeProvider.GetUtcNow();
-                int balanceDelta;
-                string ledgerEntryType;
-
-                if (card is null)
-                {
-                    var openingBalance = request.BalanceMillimes ?? 0;
-                    card = new TransitCard {
-                        OrganizationId = organizationId,
-                        Uid = normalized,
-                        Status = targetStatus,
-                        Label = request.Label ?? $"Card {normalized}",
-                        BalanceMillimes = openingBalance
-                    };
-                    db.Cards.Add(card);
-                    balanceDelta = openingBalance;
-                    ledgerEntryType = LedgerEntryTypes.OpeningBalance;
-                }
-                else
-                {
-                    var newBalance = request.BalanceMillimes ?? card.BalanceMillimes;
-                    balanceDelta = newBalance - card.BalanceMillimes;
-                    ledgerEntryType = LedgerEntryTypes.AdminAdjustment;
-                    card.BalanceMillimes = newBalance;
-                    card.Status = targetStatus;
-                    if (!string.IsNullOrEmpty(request.Label))
-                        card.Label = request.Label;
-                }
-
-                // LOT-3B / FIN-06 : tout mouvement de solde est inscrit au journal comptable (append-only).
-                if (balanceDelta != 0)
-                {
-                    db.WalletLedgerEntries.Add(new WalletLedgerEntry {
-                        OrganizationId = organizationId,
-                        Card = card,
-                        CardUid = normalized,
-                        EntryType = ledgerEntryType,
-                        AmountMillimes = balanceDelta,
-                        BalanceAfterMillimes = card.BalanceMillimes,
-                        IdempotencyKey = LedgerIdempotencyKeys.AdminSet(Guid.NewGuid()),
-                        Actor = actor,
-                        Reason = auditReason,
-                        CreatedAt = movementAt
-                    });
-                }
-
-                // Traçabilité d'audit avec identité réelle persistée (SEC-06)
+                // Traçabilité d'audit avec identité réelle persistée (SEC-06). Les colonnes de solde de l'audit sont obligatoires :
+                // elles recopient le solde historique figé (lot 7.3b), jamais modifié.
                 db.CardAuditLogs.Add(new CardAuditLog {
-                    OrganizationId = organizationId,
+                    OrganizationId = card.OrganizationId,
                     CardUid = normalized,
-                    Action = action,
-                    PreviousBalanceMillimes = prevBalance,
+                    Action = "ADMIN_CARD_UPDATED",
+                    PreviousBalanceMillimes = card.BalanceMillimes,
                     NewBalanceMillimes = card.BalanceMillimes,
                     PreviousStatus = prevStatus,
                     NewStatus = card.Status.ToString(),
                     Reason = auditReason,
                     Actor = actor,
-                    CreatedAt = movementAt
+                    CreatedAt = timeProvider.GetUtcNow()
                 });
 
                 return FinancialStep.Commit(() =>
                 {
                     // Journalisation sans secrets ni UID de carte (donnée pseudonyme depuis le lien carte-porteur, README §16,
-                    // risque 14) : la carte se retrouve par CardAuditLogs et WalletLedgerEntries, écrits dans la même transaction.
+                    // risque 14) : la carte se retrouve par CardAuditLogs, écrit dans la même transaction.
                     if (logger.IsEnabled(LogLevel.Information))
                     {
-                        logger.LogInformation("Admin card update: action={Action}, balance={OldBal}->{NewBal}, status={OldStat}->{NewStat}, reason={Reason}, actor={Actor}",
-                            action, prevBalance, card.BalanceMillimes, prevStatus, card.Status, auditReason, actor);
+                        logger.LogInformation("Admin card update: status={OldStat}->{NewStat}, reason={Reason}, actor={Actor}",
+                            prevStatus, card.Status, auditReason, actor);
                     }
 
                     return Results.Ok(new {
                         card.Uid,
                         status = card.Status.ToString(),
-                        card.Label,
-                        card.BalanceMillimes
+                        card.Label
                     });
                 });
             }

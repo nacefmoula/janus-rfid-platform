@@ -7,7 +7,6 @@ import { JanusApiService } from '../../core/services/api.service';
 import { SessionService, UserRole } from '../../core/services/session.service';
 import { ValidationSessionService } from '../../core/services/validation-session.service';
 import { PrometheusMetricsSummary, ApiHealth } from '../../core/models/health.model';
-import { MillimesPipe } from '../../shared/pipes/millimes.pipe';
 
 export type DatabaseStatusState = 'OPERATIONAL' | 'UNAVAILABLE' | 'UNVERIFIED' | 'CHECKING';
 
@@ -21,7 +20,7 @@ export interface DatabaseStatusInfo {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterModule, MillimesPipe],
+  imports: [CommonModule, RouterModule],
   templateUrl: './dashboard.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./dashboard.component.css']
@@ -195,9 +194,5 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   get totalCardsCount(): number {
     return this.metrics()?.totalCardsCount ?? 0;
-  }
-
-  get totalCirculatingBalanceMillimes(): number {
-    return this.metrics()?.totalCirculatingBalanceMillimes ?? 0;
   }
 }

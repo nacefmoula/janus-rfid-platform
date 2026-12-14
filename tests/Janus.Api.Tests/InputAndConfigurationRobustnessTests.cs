@@ -49,10 +49,18 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
         return doc.RootElement.TryGetProperty("error", out var e) ? e.GetString() : null;
     }
 
-    /// <summary>
-    /// Configuration de production valide en tout point SAUF le tarif, afin d'isoler la règle FIN-05.
-    /// </summary>
-    private static WebApplicationFactory<Program> ProductionFactoryWithFare(string? fare, IReadOnlyDictionary<string, string?>? extra = null)
+    /// <summary>Carte sans solde (lot 7.3b : une carte naît d'une vente au guichet, plus d'un PUT).</summary>
+    private async Task<string> CreateCardAsync()
+    {
+        var uid = NewUid();
+        using var db = _factory.CreateDbContext();
+        db.Cards.Add(new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Carte " + uid });
+        await db.SaveChangesAsync();
+        return uid;
+    }
+
+    /// <summary>Configuration de production valide en tout point, complétée ou modifiée par <paramref name="extra"/>.</summary>
+    private static WebApplicationFactory<Program> ProductionFactory(IReadOnlyDictionary<string, string?>? extra = null)
     {
         var values = new Dictionary<string, string?>
         {
@@ -63,7 +71,6 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
             ["TerminalAuth:Terminal2Token"] = "prod-t2-" + Guid.NewGuid().ToString("N"),
             ["AdminAuth:DemoToken"] = "prod-adm-" + Guid.NewGuid().ToString("N"),
             ["MetricsAuth:ScrapeToken"] = "prod-scr-" + Guid.NewGuid().ToString("N"),
-            ["Fare:AmountMillimes"] = fare,
             // Lot 7.2c : pas de passage de purge au démarrage (aucune base derrière ces fabriques).
             ["Holders:PurgeIntervalHours"] = "0"
         };
@@ -78,25 +85,20 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("0")]
-    [InlineData("-1500")]
-    [InlineData("abc")]
-    [InlineData("1500.5")]
-    public void FIN05_Startup_RejectsMissingOrInvalidFare(string? fare)
+    [InlineData(null, null, null)]
+    [InlineData("1500", "true", "30")]
+    [InlineData("abc", "maybe", "-1")]
+    [InlineData("0", "false", "0")]
+    public void R6_Startup_IgnoresTheRemovedFareAndAntiPassbackSettings(string? fare, string? apbEnabled, string? apbWindow)
     {
-        using var factory = ProductionFactoryWithFare(fare);
-
-        var ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
-
-        Assert.Contains("Fare:AmountMillimes", ex.ToString());
-    }
-
-    [Fact]
-    public void FIN05_Startup_AcceptsStrictlyPositiveFare()
-    {
-        using var factory = ProductionFactoryWithFare("1500");
+        // Lot 7.3b (ADR-010, R6) : le débit en ligne est retiré ; Fare:* et AntiPassback:* ne sont plus lues, ni exigées ni
+        // validées, pour ne pas casser un ancien .env.
+        using var factory = ProductionFactory(new Dictionary<string, string?>
+        {
+            ["Fare:AmountMillimes"] = fare,
+            ["AntiPassback:Enabled"] = apbEnabled,
+            ["AntiPassback:WindowSeconds"] = apbWindow,
+        });
 
         using var client = factory.CreateClient();
 
@@ -112,7 +114,7 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
     [InlineData(null, "03:00:00", "ServiceDay:EndTime")]
     public void SDAY01_Startup_RejectsAnUnknownTimeZoneOrAnInvalidEndTime(string? zone, string? endTime, string expectedKey)
     {
-        using var factory = ProductionFactoryWithFare("1500", new Dictionary<string, string?>
+        using var factory = ProductionFactory(new Dictionary<string, string?>
         {
             ["ServiceDay:TimeZone"] = zone,
             ["ServiceDay:EndTime"] = endTime,
@@ -131,7 +133,7 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
     [InlineData("UTC", "06:00")]
     public void SDAY01_Startup_AcceptsTheDefaultsOrAValidZoneAndEndTime(string? zone, string? endTime)
     {
-        using var factory = ProductionFactoryWithFare("1500", new Dictionary<string, string?>
+        using var factory = ProductionFactory(new Dictionary<string, string?>
         {
             ["ServiceDay:TimeZone"] = zone,
             ["ServiceDay:EndTime"] = endTime,
@@ -152,7 +154,7 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
     [InlineData(null, "1.5", "Holders:PurgeIntervalHours")]
     public void RET01_Startup_RejectsARetentionOrAPurgeIntervalOutOfBounds(string? days, string? hours, string expectedKey)
     {
-        using var factory = ProductionFactoryWithFare("1500", new Dictionary<string, string?>
+        using var factory = ProductionFactory(new Dictionary<string, string?>
         {
             ["Holders:RetentionDays"] = days,
             ["Holders:PurgeIntervalHours"] = hours ?? "0",
@@ -169,7 +171,7 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
     [InlineData("3650", 3650)]
     public void RET01_Startup_AcceptsTheDefaultOrABoundedRetention(string? days, int expected)
     {
-        using var factory = ProductionFactoryWithFare("1500", new Dictionary<string, string?> { ["Holders:RetentionDays"] = days });
+        using var factory = ProductionFactory(new Dictionary<string, string?> { ["Holders:RetentionDays"] = days });
 
         using var client = factory.CreateClient();
 
@@ -190,48 +192,44 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task INP01_Upsert_LabelTooLong_Returns400_AndPersistsNothing()
+    public async Task INP01_Update_LabelTooLong_Returns400_AndChangesNothing()
     {
-        var uid = NewUid();
+        var uid = await CreateCardAsync();
 
-        using var resp = await _client.SendAsync(Upsert(uid, new { balanceMillimes = 1000, label = new string('L', 121), reason = "robustness" }));
+        using var resp = await _client.SendAsync(Upsert(uid, new { label = new string('L', 121), reason = "robustness" }));
 
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
         Assert.Equal("invalid_label", await ReadErrorCodeAsync(resp));
 
         using var db = _factory.CreateDbContext();
-        Assert.False(await db.Cards.AnyAsync(c => c.Uid == uid));
+        Assert.Equal("Carte " + uid, (await db.Cards.AsNoTracking().SingleAsync(c => c.Uid == uid)).Label);
         Assert.False(await db.CardAuditLogs.AnyAsync(a => a.CardUid == uid));
     }
 
     [Fact]
-    public async Task INP01_Upsert_LabelAtMaxLength_IsAccepted()
+    public async Task INP01_Update_LabelAtMaxLength_IsAccepted()
     {
-        var uid = NewUid();
+        var uid = await CreateCardAsync();
 
-        using var resp = await _client.SendAsync(Upsert(uid, new { balanceMillimes = 1000, label = new string('L', 120), reason = "robustness" }));
+        using var resp = await _client.SendAsync(Upsert(uid, new { label = new string('L', 120), reason = "robustness" }));
 
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
     }
 
     [Fact]
-    public async Task INP01_Upsert_ReasonTooLong_Returns400_AndLeavesExistingCardUntouched()
+    public async Task INP01_Update_ReasonTooLong_Returns400_AndLeavesTheCardUntouched()
     {
-        var uid = NewUid();
-        using (var created = await _client.SendAsync(Upsert(uid, new { balanceMillimes = 4000, reason = "initial" })))
-        {
-            Assert.Equal(HttpStatusCode.OK, created.StatusCode);
-        }
+        var uid = await CreateCardAsync();
 
-        using var resp = await _client.SendAsync(Upsert(uid, new { balanceMillimes = 9000, reason = new string('R', 257) }));
+        using var resp = await _client.SendAsync(Upsert(uid, new { status = "Revoked", reason = new string('R', 257) }));
 
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
         Assert.Equal("invalid_reason", await ReadErrorCodeAsync(resp));
 
         using var db = _factory.CreateDbContext();
         var card = await db.Cards.AsNoTracking().SingleAsync(c => c.Uid == uid);
-        Assert.Equal(4000, card.BalanceMillimes);
-        Assert.Equal(1, await db.CardAuditLogs.CountAsync(a => a.CardUid == uid));
+        Assert.Equal(CardStatus.Active, card.Status);
+        Assert.False(await db.CardAuditLogs.AnyAsync(a => a.CardUid == uid));
     }
 
     [Fact]
@@ -251,9 +249,9 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
     {
         var fixedInstant = new DateTimeOffset(2030, 1, 15, 8, 30, 0, TimeSpan.Zero);
         _factory.SimulatedTime.SetUtcNow(fixedInstant);
-        var uid = NewUid();
+        var uid = await CreateCardAsync();
 
-        using var resp = await _client.SendAsync(Upsert(uid, new { balanceMillimes = 2500, reason = "clock" }));
+        using var resp = await _client.SendAsync(Upsert(uid, new { label = "Horloge", reason = "clock" }));
 
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         using var db = _factory.CreateDbContext();

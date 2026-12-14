@@ -11,9 +11,6 @@ public class JanusApiFactory : WebApplicationFactory<Program>
 {
     public SimulatedTimeProvider SimulatedTime { get; } = new(DateTimeOffset.UtcNow);
 
-    public bool AntiPassbackEnabledOverride { get; set; } = true;
-    public int AntiPassbackWindowSecondsOverride { get; set; } = 30;
-
     /// <summary>Réglages propres à un test (écrasent les valeurs par défaut ci-dessous ; une valeur null retire le réglage).</summary>
     public Dictionary<string, string?> ExtraSettings { get; } = new();
 
@@ -55,9 +52,6 @@ public class JanusApiFactory : WebApplicationFactory<Program>
                 ["TerminalAuth:Terminal2Token"] = term2Token,
                 ["AdminAuth:DemoToken"] = adminToken,
                 ["MetricsAuth:ScrapeToken"] = scrapeToken,
-                ["Fare:AmountMillimes"] = "1500",
-                ["AntiPassback:Enabled"] = AntiPassbackEnabledOverride ? "true" : "false",
-                ["AntiPassback:WindowSeconds"] = AntiPassbackWindowSecondsOverride.ToString(),
                 // Clés de sceau de test : acceptées en Development seulement (les tests en Production les retirent d'office).
                 ["CardSecurity:Mode"] = context.HostingEnvironment.IsDevelopment() ? "Simulation" : null,
                 // Lot 7.2c : pas de purge automatique dans les tests (base partagée) ; les tests de la purge l'appellent

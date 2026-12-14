@@ -25,7 +25,7 @@
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
       "id": 100,
-      "title": "Indicateurs Clés de Billettique & Santé Système (KPIs)",
+      "title": "Indicateurs Clés : passages réglés, ventes au guichet & santé système (KPIs)",
       "type": "row"
     },
     {
@@ -59,8 +59,8 @@
       "gridPos": { "h": 4, "w": 5, "x": 4, "y": 1 },
       "id": 2,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum(janus_validations_total) or vector(0)", "refId": "A" }],
-      "title": "Total Validations RFID",
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum(janus_edge_settlements_total) or vector(0)", "refId": "A" }],
+      "title": "Passages réglés",
       "type": "stat"
     },
     {
@@ -74,8 +74,8 @@
       "gridPos": { "h": 4, "w": 5, "x": 9, "y": 1 },
       "id": 3,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum(janus_validations_total{decision=\"ACCEPTED\"}) or vector(0)", "refId": "A" }],
-      "title": "Passages Acceptés",
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum(janus_edge_settlements_total{outcome=\"POSTED\"}) or vector(0)", "refId": "A" }],
+      "title": "Règlements comptabilisés",
       "type": "stat"
     },
     {
@@ -89,8 +89,8 @@
       "gridPos": { "h": 4, "w": 5, "x": 14, "y": 1 },
       "id": 4,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum(janus_validations_total{decision=~\"REJECTED|CONFLICT\"}) or vector(0)", "refId": "A" }],
-      "title": "Rejets & Conflits",
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum(janus_edge_anomalies_total) or vector(0)", "refId": "A" }],
+      "title": "Anomalies des bornes",
       "type": "stat"
     },
     {
@@ -105,15 +105,15 @@
       "gridPos": { "h": 4, "w": 5, "x": 19, "y": 1 },
       "id": 5,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "(sum(janus_fare_amount_millimes_total) or vector(0)) / 1000", "refId": "A" }],
-      "title": "Recettes Débitées (DT)",
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "(sum(janus_sale_amount_millimes_total) or vector(0)) / 1000", "refId": "A" }],
+      "title": "Ventes encaissées au guichet (DT)",
       "type": "stat"
     },
     {
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
       "id": 101,
-      "title": "Activité Billettique & Motifs de Décision",
+      "title": "Activité : règlements, anomalies & ventes",
       "type": "row"
     },
     {
@@ -129,9 +129,10 @@
       "id": 6,
       "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum by (decision, reason, duplicate) (rate(janus_validations_total[1m]))", "legendFormat": "{{decision}} - {{reason}} (duplicate: {{duplicate}})", "refId": "A" }
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum by (outcome) (rate(janus_edge_settlements_total[1m]))", "legendFormat": "règlement {{outcome}}", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum by (type) (rate(janus_edge_anomalies_total[1m]))", "legendFormat": "anomalie {{type}}", "refId": "B" }
       ],
-      "title": "Débit des Validations par Motif & Rejeu (op/sec)",
+      "title": "Règlements et anomalies des bornes (op/sec)",
       "type": "timeseries"
     },
     {
@@ -150,9 +151,9 @@
         "reduceOptions": { "calcs": ["lastNotNull"] }
       },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum by (reason) (janus_validations_total)", "legendFormat": "{{reason}}", "refId": "A" }
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum by (type) (janus_sales_total{outcome=\"RECORDED\"})", "legendFormat": "{{type}}", "refId": "A" }
       ],
-      "title": "Répartition des Motifs de Validation",
+      "title": "Répartition des ventes au guichet par type",
       "type": "piechart"
     },
     {
@@ -175,11 +176,11 @@
       "id": 8,
       "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "histogram_quantile(0.99, sum(rate(janus_validation_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p99 Latence Validation", "refId": "A" },
-        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "histogram_quantile(0.95, sum(rate(janus_validation_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95 Latence Validation", "refId": "B" },
-        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "histogram_quantile(0.50, sum(rate(janus_validation_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p50 (Médiane) Validation", "refId": "C" }
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "histogram_quantile(0.99, sum(rate(http_server_request_duration_seconds_bucket{http_route=\"/api/terminals/me/validation-batches\"}[5m])) by (le))", "legendFormat": "p99 réception des lots", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "histogram_quantile(0.95, sum(rate(http_server_request_duration_seconds_bucket{http_route=\"/api/terminals/me/validation-batches\"}[5m])) by (le))", "legendFormat": "p95 réception des lots", "refId": "B" },
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "histogram_quantile(0.50, sum(rate(http_server_request_duration_seconds_bucket{http_route=\"/api/terminals/me/validation-batches\"}[5m])) by (le))", "legendFormat": "p50 (médiane) réception des lots", "refId": "C" }
       ],
-      "title": "Latence du Traitement Billettique (OpenTelemetry)",
+      "title": "Latence de réception des lots de bornes (HTTP)",
       "type": "timeseries"
     },
     {

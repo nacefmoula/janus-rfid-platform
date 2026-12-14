@@ -83,12 +83,6 @@
   color: var(--color-text-main, #0F172A);
   font-size: 0.875rem;
 }
-.balance-amount {
-  font-weight: 700;
-  color: var(--color-text-main, #0F172A);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-}
 .text-right {
   text-align: right;
 }
@@ -353,52 +347,10 @@
   color: #991B1B;
 }
 
-.balance-input-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.balance-preview {
-  font-size: 1.125rem;
-  font-weight: 700;
-  color: var(--color-primary, #0369A1);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-}
-
-.quick-recharge-btns {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-}
-.quick-title {
-  font-size: 0.75rem;
-  color: var(--color-text-muted, #64748B);
-}
-.quick-btn {
-  background-color: #FFFFFF;
-  border: 1px solid var(--border-light, #E2E8F0);
-  border-radius: var(--radius-sm, 4px);
-  padding: 4px 8px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--color-text-main, #0F172A);
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-.quick-btn:hover:not(:disabled) {
-  background-color: #F0F9FF;
-  border-color: #BAE6FD;
-  color: var(--color-primary, #0369A1);
-}
-
 /* Modale Fiche Détail */
 .detail-summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin-bottom: 20px;
 }

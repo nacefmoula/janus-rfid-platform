@@ -71,12 +71,13 @@ public sealed class CardLossTests : IAsyncLifetime
     private static async Task<string?> ErrorAsync(HttpResponseMessage resp) =>
         (await JsonAsync(resp)).TryGetProperty("error", out var e) ? e.GetString() : null;
 
-    /// <summary>Carte de l'organisation de démonstration, avec un solde de porte-monnaie (historique) de 3 500.</summary>
+    /// <summary>Carte active de l'organisation de démonstration, sans solde (lot 7.3b : une carte ne naît plus d'un PUT).</summary>
     private async Task<string> CardAsync()
     {
         var uid = EdgeBench.NewUid();
-        using var resp = await AdminAsync(HttpMethod.Put, $"/api/cards/{uid}", new { balanceMillimes = 3_500, label = "Carte perte" });
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        await using var db = _factory.CreateDbContext();
+        db.Cards.Add(new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Carte perte" });
+        await db.SaveChangesAsync();
         return uid;
     }
 
@@ -127,12 +128,12 @@ public sealed class CardLossTests : IAsyncLifetime
         await using var db = _factory.CreateDbContext();
         var card = await db.Cards.AsNoTracking().SingleAsync(c => c.Uid == uid);
         Assert.Equal(CardStatus.Revoked, card.Status);
-        Assert.Equal(3_500, card.BalanceMillimes);
-        Assert.Equal(1, await db.WalletLedgerEntries.CountAsync(e => e.CardId == card.Id)); // le seul solde d'ouverture
+        Assert.Equal(0, card.BalanceMillimes);
+        Assert.Equal(0, await db.WalletLedgerEntries.CountAsync(e => e.CardId == card.Id));
         var declaration = await db.CardLossDeclarations.AsNoTracking().SingleAsync(d => d.CardId == card.Id);
         Assert.Equal((CardLossReasons.Stolen, requestId, card.OrganizationId), (declaration.Reason, declaration.RequestId, declaration.OrganizationId));
         var audit = await db.CardAuditLogs.AsNoTracking().Where(a => a.CardUid == uid).OrderBy(a => a.Id).LastAsync();
-        Assert.Equal((CardLossAuditActions.Declared, "Active", "Revoked", 3_500, 3_500),
+        Assert.Equal((CardLossAuditActions.Declared, "Active", "Revoked", 0, 0),
             (audit.Action, audit.PreviousStatus, audit.NewStatus, audit.PreviousBalanceMillimes!.Value, audit.NewBalanceMillimes));
 
         using var planResp = await AdminAsync(HttpMethod.Get, $"/api/cards/{uid}/replacement-plan");
