@@ -54,4 +54,9 @@ describe('SidebarComponent', () => {
     const link: HTMLAnchorElement | null = fixture.nativeElement.querySelector('a[href="/referential"]');
     expect(link?.textContent).toContain('Référentiel');
   });
+
+  it('devrait proposer l\'écran du guichet', () => {
+    const link: HTMLAnchorElement | null = fixture.nativeElement.querySelector('a[href="/counter"]');
+    expect(link?.textContent).toContain('Guichet');
+  });
 });

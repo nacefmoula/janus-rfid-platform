@@ -1,0 +1,116 @@
+<section class="card-panel" id="holderPanel" aria-labelledby="holderTitle">
+  <div class="card-panel-header">
+    <h3 id="holderTitle">Porteur</h3>
+    @if (store.holder() || store.holderError()) {
+      <button type="button" class="btn btn-secondary btn-sm" id="holderClose" [disabled]="busy()" (click)="close()">Fermer le dossier</button>
+    } @else if (!newHolder()) {
+      <button type="button" class="btn btn-primary btn-sm" id="holderNew" [disabled]="busy()" (click)="startHolder()">Nouveau porteur</button>
+    }
+  </div>
+  <div class="card-panel-body">
+    @if (error() || store.holderError()) {
+      <p class="form-error" role="alert">{{ error() || store.holderError() }}</p>
+    }
+
+    @if (store.holder(); as h) {
+      <p id="holderIdentity"><strong>{{ h.lastName }} {{ h.firstName }}</strong>, porteur n° {{ h.id }}, {{ h.birthDate ? 'naissance : ' + formatDay(h.birthDate) : 'identité effacée' }}</p>
+      @if (h.retentionEndsOn) {
+        <p class="form-hint">Données conservées au moins jusqu'au {{ formatDay(h.retentionEndsOn) }}.</p>
+      }
+      <p class="form-hint" id="holderCards">Cartes liées : {{ store.holderCards().length ? '' : 'aucune vente reçue par la plateforme' }}
+        @for (c of store.holderCards(); track c.cardUid) { <span class="code-tag">{{ c.cardUid }}</span>&ngsp; }
+      </p>
+      @if (h.proofs.length) {
+        <div class="table-container">
+          <table class="data-table" id="proofsTable">
+            <thead><tr><th>Profil</th><th>Référence</th><th>Émetteur</th><th>Valable jusqu'au</th><th>État</th></tr></thead>
+            <tbody>
+              @for (p of h.proofs; track p.id) {
+                <tr>
+                  <td>{{ p.profileCode }}</td><td>{{ p.documentReference }}</td><td>{{ p.issuer }}</td>
+                  <td>{{ formatDay(p.lastValidDay) }}</td>
+                  <td><span class="status-badge" [class.inactive]="p.status !== 'VALID'">{{ proofStatus(p.status) }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      @if (newProof(); as d) {
+        <form id="proofForm" (ngSubmit)="saveProof(h.id)">
+          <div class="form-grid">
+            <div>
+              <label class="form-label" for="proofProfile">Profil justifié</label>
+              <select id="proofProfile" name="proofProfile" class="form-select" [(ngModel)]="d.profileCode">
+                @for (p of proofProfiles(); track p.profileCode) { <option [value]="p.profileCode">{{ p.name }}</option> }
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="proofReference">Référence du document</label>
+              <input id="proofReference" name="proofReference" class="form-input" maxlength="32" autocomplete="off" [(ngModel)]="d.documentReference" />
+            </div>
+            <div>
+              <label class="form-label" for="proofIssuer">Émetteur (facultatif)</label>
+              <input id="proofIssuer" name="proofIssuer" class="form-input" maxlength="80" autocomplete="off" [(ngModel)]="d.issuer" />
+            </div>
+            @if (needsEnd(d.profileCode)) {
+              <div>
+                <label class="form-label" for="proofEnd">Fin du document</label>
+                <input id="proofEnd" name="proofEnd" type="date" class="form-input" [(ngModel)]="d.validUntil" />
+              </div>
+            }
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="cancel()">Annuler</button>
+            <button type="submit" class="btn btn-primary" id="proofSave" [disabled]="busy()">Enregistrer le justificatif</button>
+          </div>
+        </form>
+      } @else if (!h.erased && proofProfiles().length) {
+        <button type="button" class="btn btn-secondary btn-sm" id="proofNew" (click)="startProof()">Ajouter un justificatif</button>
+      }
+    } @else if (newHolder(); as d) {
+      <form id="holderForm" (ngSubmit)="saveHolder()">
+        <div class="form-grid">
+          <div>
+            <label class="form-label" for="holderLastName">Nom</label>
+            <input id="holderLastName" name="holderLastName" class="form-input" maxlength="64" autocomplete="off" [(ngModel)]="d.lastName" />
+          </div>
+          <div>
+            <label class="form-label" for="holderFirstName">Prénom</label>
+            <input id="holderFirstName" name="holderFirstName" class="form-input" maxlength="64" autocomplete="off" [(ngModel)]="d.firstName" />
+          </div>
+          <div>
+            <label class="form-label" for="holderBirthDate">Date de naissance</label>
+            <input id="holderBirthDate" name="holderBirthDate" type="date" class="form-input" autocomplete="off" [(ngModel)]="d.birthDate" />
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" id="holderCancel" [disabled]="busy()" (click)="cancel()">Annuler</button>
+          <button type="submit" class="btn btn-primary" id="holderSave" [disabled]="busy()">Créer le porteur</button>
+        </div>
+      </form>
+    } @else {
+      <form id="searchForm" (ngSubmit)="search()">
+        <div class="form-grid">
+          <div>
+            <label class="form-label" for="searchName">Début du nom</label>
+            <input id="searchName" name="searchName" class="form-input" maxlength="64" autocomplete="off" [(ngModel)]="searchName" />
+          </div>
+          <div>
+            <label class="form-label" for="searchBirthDate">Date de naissance (facultative)</label>
+            <input id="searchBirthDate" name="searchBirthDate" type="date" class="form-input" autocomplete="off" [(ngModel)]="searchBirthDate" />
+          </div>
+        </div>
+        <div class="form-actions"><button type="submit" class="btn btn-secondary" id="searchSubmit" [disabled]="busy()">Rechercher</button></div>
+      </form>
+      @if (results(); as r) {
+        <p class="form-hint" id="searchCount" role="status">
+          {{ r.totalCount === 0 ? 'Aucun porteur trouvé.' : r.totalCount > r.items.length ? r.items.length + ' porteurs affichés sur ' + r.totalCount + ' : précisez la recherche.' : r.totalCount + ' porteur(s) trouvé(s).' }}
+        </p>
+        @for (s of r.items; track s.id) {
+          <button type="button" class="btn btn-secondary btn-sm search-result" (click)="open(s.id)">{{ s.lastName }} {{ s.firstName }}, {{ formatDay(s.birthDate) }}</button>&ngsp;
+        }
+      }
+    }
+  </div>
+</section>

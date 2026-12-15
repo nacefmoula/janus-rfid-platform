@@ -500,6 +500,9 @@ export class HeaderComponent implements OnInit, OnDestroy {
     } else if (url.includes('/simulator')) {
       this.currentPageTitle.set('Simulateur de valideur RFID');
       this.currentPageSubtitle.set('Banc d\'essai de validation sans contact (NFC / ISO 14443)');
+    } else if (url.includes('/counter')) {
+      this.currentPageTitle.set('Guichet');
+      this.currentPageSubtitle.set('Cartes, abonnements et porteurs au guichet de démonstration');
     } else if (url.includes('/referential')) {
       this.currentPageTitle.set('Référentiel');
       this.currentPageSubtitle.set('Lignes, jours fériés, profils, produits et prix de l\'organisation');

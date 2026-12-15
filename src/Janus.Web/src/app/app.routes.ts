@@ -19,6 +19,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/simulator/simulator.component').then(m => m.SimulatorComponent)
   },
   {
+    path: 'counter',
+    loadComponent: () => import('./features/counter/counter.component').then(m => m.CounterComponent)
+  },
+  {
     path: 'referential',
     loadComponent: () => import('./features/referential/referential.component').then(m => m.ReferentialComponent)
   },
