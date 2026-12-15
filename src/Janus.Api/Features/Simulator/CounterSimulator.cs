@@ -75,6 +75,12 @@ public sealed class DevelopmentCounterSimulator : IDisposable
         _clock = clock;
     }
 
+    /// <summary>Opération aboutie du guichet, retenue sous l'identifiant de sa demande.</summary>
+    /// <param name="Request">Demande normalisée : son type distingue les opérations, ses valeurs le contenu.</param>
+    /// <param name="CardUid">Carte concernée (celle que le guichet a choisie pour une émission sans UID).</param>
+    /// <param name="Outcome">Issue d'origine.</param>
+    public sealed record CompletedOperation(object Request, string CardUid, CounterSaleOutcome Outcome);
+
     /// <summary>État du guichet hébergé (accès sous le verrou de <see cref="RunAsync{T}"/>).</summary>
     public sealed class State : IDisposable
     {
@@ -103,6 +109,12 @@ public sealed class DevelopmentCounterSimulator : IDisposable
         public CounterUploader Uploader { get; }
         /// <summary>Dernier catalogue reçu.</summary>
         public CounterCatalog? Catalog { get; internal set; }
+
+        /// <summary>
+        /// Opérations abouties, par identifiant de demande : une demande renvoyée rend la vente déjà faite. Perdues au
+        /// redémarrage avec les cartes virtuelles ; un refus n'est jamais retenu.
+        /// </summary>
+        public Dictionary<Guid, CompletedOperation> Completed { get; } = [];
 
         /// <summary>Catalogue du jour : celui de la plateforme, ou le dernier reçu hors réseau.</summary>
         public async Task<CounterCatalog> CatalogAsync(CancellationToken cancellationToken)

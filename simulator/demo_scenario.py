@@ -58,7 +58,7 @@ def step(title):
 
 def issue_card(with_subscription):
     """Émet une carte civile au guichet de démonstration, vend l'abonnement si demandé, puis envoie les ventes."""
-    status, body = http_call(f"{COUNTER}/cards", "POST", {"profileCode": "CIVIL"}, token=ADMIN_TOKEN)
+    status, body = http_call(f"{COUNTER}/cards", "POST", {"requestId": str(uuid.uuid4()), "profileCode": "CIVIL"}, token=ADMIN_TOKEN)
     assert status == 200 and body["outcome"]["succeeded"], f"Émission refusée : {body}"
     uid = body["cardUid"]
     print(f"✔ Carte {uid} émise au guichet COUNTER-DEMO-01 (vente n° {body['outcome']['sale']['saleNumber']}, type CARD_ISSUE).")
@@ -66,12 +66,16 @@ def issue_card(with_subscription):
         status, quote = http_call(f"{COUNTER}/quotes", "POST", {"cardUid": uid, "productCode": PRODUCT}, token=ADMIN_TOKEN)
         assert status == 200 and quote["isAllowed"], f"Devis refusé : {quote}"
         print(f"  Devis {PRODUCT} : du {quote['firstServiceDay']} au {quote['lastServiceDay']}, {quote['amountMillimes']} millimes encaissés au guichet.")
-        status, sale = http_call(f"{COUNTER}/sales", "POST", {
-            "cardUid": uid, "productCode": PRODUCT,
+        order = {
+            "requestId": str(uuid.uuid4()), "cardUid": uid, "productCode": PRODUCT,
             "expectedAmountMillimes": quote["amountMillimes"], "expectedLastServiceDay": quote["lastServiceDay"],
-        }, token=ADMIN_TOKEN)
+        }
+        status, sale = http_call(f"{COUNTER}/sales", "POST", order, token=ADMIN_TOKEN)
         assert status == 200 and sale["succeeded"], f"Vente refusée : {sale}"
         print(f"✔ Abonnement écrit sur la carte (vente n° {sale['sale']['saleNumber']}, ligne signée ECDSA P-256).")
+        status, again = http_call(f"{COUNTER}/sales", "POST", order, token=ADMIN_TOKEN)
+        assert status == 200 and again["duplicate"] and again["sale"]["saleNumber"] == sale["sale"]["saleNumber"], f"Double vente : {again}"
+        print("✔ Même demande renvoyée (connexion coupée) : la vente d'origine est rendue, rien n'est vendu deux fois.")
     status, sync = http_call(f"{COUNTER}/sync", "POST", {}, token=ADMIN_TOKEN)
     assert status == 200 and sync["status"] == "UpToDate", f"Envoi du journal du guichet en échec : {sync}"
     print(f"✔ Journal du guichet envoyé à la plateforme ({sync['accepted']} vente(s) acceptée(s)).")

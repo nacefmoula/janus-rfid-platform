@@ -27,10 +27,6 @@
       }
     }
 
-    @if (store.repeated(); as twice) {
-      <p class="form-error" role="alert" id="repeated">« {{ writeLabel(twice.type) }} » a été enregistré {{ twice.saleNumbers.length }} fois sur la carte {{ twice.cardUid }} (ventes n° {{ twice.saleNumbers.join(', ') }}), alors que l'écran ne l'a demandé qu'une fois. N'encaissez qu'une vente et signalez les autres à un responsable.</p>
-    }
-
     @if (store.journal() && store.catalog(); as catalog) {
       @let journal = store.journal()!;
       <div class="card-panel status-bar" id="counterStatus">

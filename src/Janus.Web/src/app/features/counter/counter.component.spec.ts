@@ -10,6 +10,7 @@ const SIM = '/api/simulator/counter';
 const CARD = '04AABBCCDDEEFF';
 const OTHER = '04112233445566';
 const DAY = '2026-12-15';
+const UUID = /^[0-9a-f-]{36}$/;
 
 const sale = (saleNumber: number, type: string, cardUid = CARD, change: Partial<CounterJournalEntry> = {}): CounterJournalEntry => ({
   saleNumber, type, cardUid, status: 'Confirmed', upload: 'NotSent', uploadResult: null, amountMillimes: 0, canonical: `ligne-${saleNumber}`,
@@ -17,8 +18,8 @@ const sale = (saleNumber: number, type: string, cardUid = CARD, change: Partial<
 });
 const journal = (entries: CounterJournalEntry[] = [], change: object = {}) =>
   ({ counterCode: 'COUNTER-DEMO-01', journalPublicKey: 'k', online: true, stopped: false, unsent: entries.length, cards: 1, entries, ...change });
-const ok = (entry: CounterJournalEntry) => ({ succeeded: true, refusal: null, equipmentFault: false, sale: entry });
-const refused = (refusal: string) => ({ succeeded: false, refusal, equipmentFault: false, sale: null });
+const ok = (entry: CounterJournalEntry) => ({ succeeded: true, refusal: null, equipmentFault: false, sale: entry, duplicate: false });
+const refused = (refusal: string) => ({ succeeded: false, refusal, equipmentFault: false, sale: null, duplicate: false });
 const profile = (profileCode: string, nature: string, status = 'ACTIVE') => ({ profileCode, nature, status, name: `Profil ${profileCode}` });
 const image = (profileCode = 'CIVIL', cardUid = CARD) => ({
   cardUid, transactionCounter: 1, cardLastServiceDay: '2031-12-15', profile: { profileCode, lastServiceDay: null }, recentPassages: 0,
@@ -183,7 +184,7 @@ describe('CounterComponent', () => {
       const request = issue();
       const uid: string = request.request.body.cardUid;
       expect(uid).toMatch(/^04[0-9A-F]{12}$/);
-      expect(request.request.body).toEqual({ cardUid: uid, profileCode: 'CIVIL', holderId: null, proofId: null, proofLastValidDay: null });
+      expect(request.request.body).toEqual({ requestId: jasmine.stringMatching(UUID), cardUid: uid, profileCode: 'CIVIL', holderId: null, proofId: null, proofLastValidDay: null });
       expect(h.one<HTMLButtonElement>('#issueSubmit').disabled).toBeTrue();
       request.flush({ cardUid: uid, outcome: ok(sale(1, 'CARD_ISSUE', uid)) });
       readJournal([sale(1, 'CARD_ISSUE', uid)]);
@@ -192,8 +193,9 @@ describe('CounterComponent', () => {
       expect(h.one('#contractsTable').textContent).toContain('Réseau 30');
 
       // La carte suivante a un autre UID.
-      const next = issue().request.body.cardUid;
-      expect(next).not.toBe(uid);
+      const next = issue().request.body;
+      expect(next.cardUid).not.toBe(uid);
+      expect(next.requestId).not.toBe(request.request.body.requestId);
     });
 
     it('devrait garder l\'UID quand la réponse se perd et que rien n\'est dans le journal', async () => {
@@ -202,7 +204,7 @@ describe('CounterComponent', () => {
       first.flush({}, { status: 504, statusText: 'Timeout' });
       readJournal();
       expect(errors()).toContain('rien n\'a été vendu');
-      expect(issue().request.body.cardUid).toBe(first.request.body.cardUid);
+      expect(issue().request.body).toEqual(first.request.body);
     });
 
     it('devrait retrouver dans le journal la carte dont la réponse s\'est perdue, sans la renvoyer', async () => {
@@ -284,7 +286,7 @@ describe('CounterComponent', () => {
       readJournal([sale(1, 'CARD_ISSUE')]);
       const request = h.reply('POST', `${SIM}/sales`, ok(sale(2, 'SUBSCRIPTION')));
       expect(request.request.body).toEqual({
-        cardUid: CARD, productCode: 'L3', firstServiceDay: '2026-12-16', expectedAmountMillimes: 35500, expectedLastServiceDay: '2027-01-14'
+        requestId: jasmine.stringMatching(UUID), cardUid: CARD, productCode: 'L3', firstServiceDay: '2026-12-16', expectedAmountMillimes: 35500, expectedLastServiceDay: '2027-01-14'
       });
       readJournal([sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION')]);
       readCard();
@@ -364,7 +366,7 @@ describe('CounterComponent', () => {
       for (const button of ['#issueSubmit', '#renewSubmit', '#saleQuote', '#cardSelect']) {
         expect(h.one<HTMLButtonElement>(button).disabled).withContext(button).toBeTrue();
       }
-      h.component.store.write('SUBSCRIPTION', CARD, null!).subscribe(() => fail('aucune écriture attendue'));
+      h.component.store.write('SUBSCRIPTION', { cardUid: CARD }, () => fail('aucun envoi attendu')!).subscribe(() => fail('aucune écriture attendue'));
       h.click('#verify');
       loseJournal();
       expect(h.all('#unverified').length).toBe(1);
@@ -391,25 +393,67 @@ describe('CounterComponent', () => {
       expect(h.one<HTMLButtonElement>('#saleQuote').disabled).toBeFalse();
     });
 
-    it('devrait signaler une vente enregistrée deux fois par le navigateur, jusqu\'à l\'opération suivante', async () => {
+    it('devrait garder le requestId d\'une vente sans réponse jusqu\'à celle du guichet, même après un nouveau devis', async () => {
+      await putCard();
+      const sell = (entries: CounterJournalEntry[]) => {
+        quote();
+        h.click('#saleConfirm');
+        readJournal(entries);
+        return h.expect('POST', `${SIM}/sales`);
+      };
+      const issued = [sale(1, 'CARD_ISSUE')];
+      const first = sell(issued);
+      const id = first.request.body.requestId;
+      first.flush({}, { status: 504, statusText: 'Timeout' });
+      readJournal(issued);
+      expect(errors()).toContain('rien n\'a été vendu');
+
+      // La première demande arrive en retard (vente n° 2), puis la seconde réponse se perd aussi : la vente est retrouvée.
+      const late = [...issued, sale(2, 'SUBSCRIPTION')];
+      const second = sell(late);
+      expect(second.request.body.requestId).toBe(id);
+      second.flush({}, { status: 504, statusText: 'Timeout' });
+      readJournal(late);
+      readJournal(late);
+      readCard();
+      expect(success).toHaveBeenCalledWith('Abonnement vendu', `Vente n° 2, carte ${CARD}.`);
+
+      // Retrouvée, refusée ou vendue : la demande est close, la suivante est une autre vente.
+      const third = sell(late);
+      const thirdId = third.request.body.requestId;
+      expect(thirdId).not.toBe(id);
+      third.flush(refused('QUOTE_CHANGED'));
+      h.refresh();
+      const fourth = sell(late);
+      const fourthId = fourth.request.body.requestId;
+      expect(fourthId).not.toBe(thirdId);
+      fourth.flush({ ...ok(sale(3, 'SUBSCRIPTION')), duplicate: true });
+      readJournal(late);
+      readCard();
+      expect(success).toHaveBeenCalledTimes(2);
+      expect(sell(late).request.body.requestId).not.toBe(fourthId);
+    });
+
+    it('devrait donner un autre requestId à une demande différente ou après la fin de la session', async () => {
+      await putCard();
+      const lose = () => {
+        h.click('#saleConfirm');
+        readJournal();
+        const request = h.fail('POST', `${SIM}/sales`, 504, {});
+        readJournal();
+        return request.request.body.requestId;
+      };
+      quote();
+      const first = lose();
+      quote({ amountMillimes: 40000 });
+      expect(lose()).not.toBe(first);
+      quote();
+      expect(lose()).toBe(first);
+      session.clearTokens();
+      h.refresh();
       await putCard();
       quote();
-      h.click('#saleConfirm');
-      const before = [sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION')];
-      readJournal(before);
-      h.reply('POST', `${SIM}/sales`, ok(sale(4, 'SUBSCRIPTION')));
-      readJournal([...before, sale(3, 'SUBSCRIPTION'), sale(4, 'SUBSCRIPTION')]);
-      readCard();
-      expect(h.one('#repeated').textContent).toContain('2 fois');
-      expect(h.one('#repeated').textContent).toContain('ventes n° 3, 4');
-      quote();
-      h.click('#saleConfirm');
-      expect(h.all('#repeated').length).toBe(0);
-      readJournal(before);
-      h.reply('POST', `${SIM}/sales`, ok(sale(3, 'SUBSCRIPTION')));
-      readJournal([...before, sale(3, 'SUBSCRIPTION')]);
-      readCard();
-      expect(h.all('#repeated').length).toBe(0);
+      expect(lose()).not.toBe(first);
     });
 
     it('devrait dire qu\'aucun abonnement n\'est vendu à ce profil', async () => {
@@ -433,7 +477,7 @@ describe('CounterComponent', () => {
     h.click('#renewSubmit');
     readJournal([sale(1, 'CARD_ISSUE')]);
     const request = h.reply('POST', `${SIM}/profile-renewals`, ok(sale(2, 'PROFILE_RENEWAL')));
-    expect(request.request.body).toEqual({ cardUid: CARD, profileCode: 'GRATUIT', holderId: 7, proofId: 3, proofLastValidDay: '2027-03-01' });
+    expect(request.request.body).toEqual({ requestId: jasmine.stringMatching(UUID), cardUid: CARD, profileCode: 'GRATUIT', holderId: 7, proofId: 3, proofLastValidDay: '2027-03-01' });
     readJournal([sale(1, 'CARD_ISSUE'), sale(2, 'PROFILE_RENEWAL')]);
     readCard(CARD, 'GRATUIT');
     expect(success).toHaveBeenCalledWith('Profil renouvelé', jasmine.stringContaining('Profil GRATUIT'));

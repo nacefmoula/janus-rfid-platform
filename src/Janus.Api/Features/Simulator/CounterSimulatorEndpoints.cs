@@ -9,13 +9,13 @@ using Janus.Edge.Simulated;
 namespace Janus.Api.Features.Simulator;
 
 /// <summary>Émission d'une carte virtuelle au guichet de démonstration.</summary>
-public sealed record SimulatorIssueRequest(string? CardUid, string? ProfileCode, DateOnly? CardLastServiceDay, long? HolderId, long? ProofId, DateOnly? ProofLastValidDay);
+public sealed record SimulatorIssueRequest(Guid? RequestId, string? CardUid, string? ProfileCode, DateOnly? CardLastServiceDay, long? HolderId, long? ProofId, DateOnly? ProofLastValidDay);
 
-/// <summary>Devis ou vente d'un abonnement sur une carte virtuelle.</summary>
-public sealed record SimulatorSubscriptionRequest(string? CardUid, string? ProductCode, DateOnly? FirstServiceDay, int? ExpectedAmountMillimes, DateOnly? ExpectedLastServiceDay);
+/// <summary>Devis ou vente d'un abonnement sur une carte virtuelle (<c>RequestId</c> : obligatoire pour la vente, ignoré par le devis).</summary>
+public sealed record SimulatorSubscriptionRequest(Guid? RequestId, string? CardUid, string? ProductCode, DateOnly? FirstServiceDay, int? ExpectedAmountMillimes, DateOnly? ExpectedLastServiceDay);
 
 /// <summary>Renouvellement du profil d'une carte virtuelle.</summary>
-public sealed record SimulatorRenewalRequest(string? CardUid, string? ProfileCode, long? HolderId, long? ProofId, DateOnly? ProofLastValidDay);
+public sealed record SimulatorRenewalRequest(Guid? RequestId, string? CardUid, string? ProfileCode, long? HolderId, long? ProofId, DateOnly? ProofLastValidDay);
 
 /// <summary>Passage de remplacement d'une carte déclarée perdue ou volée (H19).</summary>
 public sealed record SimulatorReplacementRequest(string? LostCardUid, string? NewCardUid, long? HolderId, long? ProofId, DateOnly? ProofLastValidDay);
@@ -28,13 +28,14 @@ public sealed record SimulatorJournalEntryDto(
     long SaleNumber, string Type, string Status, string Upload, string? UploadResult, string CardUid, int AmountMillimes,
     string Canonical, string LineHash, string Signature, string? AbandonReason);
 
-/// <summary>Issue d'une opération du guichet de démonstration.</summary>
-public sealed record SimulatorOutcomeDto(bool Succeeded, string? Refusal, bool EquipmentFault, SimulatorJournalEntryDto? Sale);
+/// <summary>Issue d'une opération du guichet de démonstration (<c>Duplicate</c> : demande renvoyée, vente déjà faite).</summary>
+public sealed record SimulatorOutcomeDto(bool Succeeded, string? Refusal, bool EquipmentFault, SimulatorJournalEntryDto? Sale, bool Duplicate = false);
 
 /// <summary>
 /// Routes du guichet de démonstration (lot 7.2b-2, décisions H16 à H19) : administrateur seulement, montées en Development
 /// avec <c>CardSecurity:Mode=Simulation</c> seulement (sinon 404). Aucun UID de carte dans une URL, sauf sous
-/// <c>/api/simulator/cards/{uid}/</c>, déjà masqué dans les journaux d'accès du proxy.
+/// <c>/api/simulator/cards/{uid}/</c>, déjà masqué dans les journaux d'accès du proxy. Émission, vente et renouvellement
+/// exigent un <c>requestId</c> : un navigateur peut renvoyer seul une demande dont la connexion est coupée.
 /// </summary>
 public static class CounterSimulatorEndpoints
 {
@@ -67,20 +68,27 @@ public static class CounterSimulatorEndpoints
         var uid = request.CardUid is null ? NewUid() : Normalize(request.CardUid);
         if (uid is null)
             return Task.FromResult(Bad("invalid_card_uid", "cardUid must be 4 to 10 bytes in hexadecimal."));
+        if (InvalidRequestId(request.RequestId) is { } idError)
+            return Task.FromResult(idError);
+        // Sans UID choisi par le client, la demande le garde vide : un renvoi la reconnaît et rend la carte déjà émise.
+        var code = profileCode.Trim().ToUpperInvariant();
+        var demand = request with { CardUid = request.CardUid is null ? null : uid, ProfileCode = code };
         return GuardAsync(simulator, async state =>
         {
+            if (Replay(state, demand, demand.RequestId!.Value) is { } replay)
+                return replay;
             if (state.Personalizer.Issued.Count >= DevelopmentCounterSimulator.MaxCards)
                 return Results.Conflict(new { error = "simulator_full", message = $"The simulator holds at most {DevelopmentCounterSimulator.MaxCards} virtual cards; restart the API to empty it." });
             var catalog = await state.CatalogAsync(ct);
             var outcome = state.Service.IssueCard(new CardIssueRequest
             {
                 CardUid = uid,
-                ProfileCode = profileCode.Trim().ToUpperInvariant(),
+                ProfileCode = code,
                 CardLastServiceDay = request.CardLastServiceDay ?? clock.ServiceDayOf(time.GetUtcNow()).AddYears(5),
                 Proof = proof,
                 HolderId = request.HolderId,
             }, catalog);
-            return Results.Ok(new { cardUid = uid, outcome = ToDto(outcome) });
+            return Complete(state, demand, demand.RequestId!.Value, uid, outcome);
         }, ct);
     }
 
@@ -124,8 +132,11 @@ public static class CounterSimulatorEndpoints
         if (request?.ProductCode is not { Length: > 0 } product || Normalize(request.CardUid) is not { } uid
             || request.ExpectedAmountMillimes is not { } amount || request.ExpectedLastServiceDay is not { } last)
             return Task.FromResult(Bad("invalid_request", "cardUid, productCode, expectedAmountMillimes and expectedLastServiceDay (from the quote) are required."));
-        return WithCardAsync(simulator, uid, async (state, catalog) =>
-            Results.Ok(ToDto(state.Service.SellSubscription(new SubscriptionRequest(product.Trim().ToUpperInvariant(), request.FirstServiceDay), catalog, amount, last))), ct);
+        if (InvalidRequestId(request.RequestId) is { } idError)
+            return Task.FromResult(idError);
+        var demand = request with { CardUid = uid, ProductCode = product.Trim().ToUpperInvariant() };
+        return OnceWithCardAsync(simulator, demand, demand.RequestId!.Value, uid, (state, catalog) =>
+            state.Service.SellSubscription(new SubscriptionRequest(demand.ProductCode, demand.FirstServiceDay), catalog, amount, last), ct);
     }
 
     private static Task<IResult> RenewAsync(SimulatorRenewalRequest? request, DevelopmentCounterSimulator simulator, CancellationToken ct)
@@ -134,8 +145,11 @@ public static class CounterSimulatorEndpoints
             return Task.FromResult(Bad("invalid_request", "cardUid and profileCode are required."));
         if (ProofOf(request.HolderId, request.ProofId, request.ProofLastValidDay, out var proof) is { } proofError)
             return Task.FromResult(proofError);
-        return WithCardAsync(simulator, uid, async (state, catalog) =>
-            Results.Ok(ToDto(state.Service.RenewProfile(new ProfileRenewalRequest(profile.Trim().ToUpperInvariant(), proof, request.HolderId), catalog))), ct);
+        if (InvalidRequestId(request.RequestId) is { } idError)
+            return Task.FromResult(idError);
+        var demand = request with { CardUid = uid, ProfileCode = profile.Trim().ToUpperInvariant() };
+        return OnceWithCardAsync(simulator, demand, demand.RequestId!.Value, uid, (state, catalog) =>
+            state.Service.RenewProfile(new ProfileRenewalRequest(demand.ProfileCode, proof, demand.HolderId), catalog), ct);
     }
 
     // H19 : plan lu à la plateforme (vraie route du guichet), émission de la carte de remplacement, puis reconstitutions et
@@ -209,9 +223,39 @@ public static class CounterSimulatorEndpoints
 
     // ------------------------------------------------------------------ outils
 
-    private static Task<IResult> WithCardAsync(DevelopmentCounterSimulator simulator, string uid, Func<DevelopmentCounterSimulator.State, CounterCatalog, Task<IResult>> operation, CancellationToken ct) =>
+    // Demande déjà aboutie : même contenu, la vente d'origine (sans réseau, catalogue ni carte) ; autre contenu, 409.
+    // Toujours sous le verrou du guichet : deux envois simultanés ne peuvent pas vendre tous les deux.
+    private static IResult? Replay(DevelopmentCounterSimulator.State state, object demand, Guid requestId)
+    {
+        if (!state.Completed.TryGetValue(requestId, out var done))
+            return null;
+        if (!done.Request.Equals(demand))
+            return Results.Conflict(new { error = "request_id_conflict", message = "This requestId was already used with different content." });
+        var entry = state.Journal.Entries.Single(e => e.Sequence == done.Outcome.Entry!.Sequence); // état d'envoi actuel
+        return Respond(demand, done.CardUid, ToDto(done.Outcome with { Entry = entry }) with { Duplicate = true });
+    }
+
+    private static IResult Complete(DevelopmentCounterSimulator.State state, object demand, Guid requestId, string uid, CounterSaleOutcome outcome)
+    {
+        if (outcome.Succeeded)
+            state.Completed.Add(requestId, new DevelopmentCounterSimulator.CompletedOperation(demand, uid, outcome));
+        return Respond(demand, uid, ToDto(outcome));
+    }
+
+    private static IResult Respond(object demand, string uid, SimulatorOutcomeDto outcome) =>
+        demand is SimulatorIssueRequest ? Results.Ok(new { cardUid = uid, outcome }) : Results.Ok(outcome);
+
+    private static Task<IResult> OnceWithCardAsync(DevelopmentCounterSimulator simulator, object demand, Guid requestId, string uid,
+        Func<DevelopmentCounterSimulator.State, CounterCatalog, CounterSaleOutcome> operation, CancellationToken ct) =>
+        WithCardAsync(simulator, uid, (state, catalog) => Task.FromResult(Complete(state, demand, requestId, uid, operation(state, catalog))), ct,
+            state => Replay(state, demand, requestId));
+
+    private static Task<IResult> WithCardAsync(DevelopmentCounterSimulator simulator, string uid, Func<DevelopmentCounterSimulator.State, CounterCatalog, Task<IResult>> operation, CancellationToken ct,
+        Func<DevelopmentCounterSimulator.State, IResult?>? before = null) =>
         GuardAsync(simulator, async state =>
         {
+            if (before?.Invoke(state) is { } known)
+                return known;
             if (state.Card(uid) is not { } card)
                 return NotInSimulator();
             var catalog = await state.CatalogAsync(ct);
@@ -272,6 +316,11 @@ public static class CounterSimulatorEndpoints
         var normalized = uid?.Trim().ToUpperInvariant();
         return Domain.EdgeSync.EdgePassageRules.IsSealableCardUid(normalized) ? normalized : null;
     }
+
+    private static IResult? InvalidRequestId(Guid? requestId) =>
+        requestId is null || requestId == Guid.Empty
+            ? Bad("invalid_request_id", "requestId (a non-empty UUID chosen by the client) is required.")
+            : null;
 
     private static IResult Bad(string error, string message) => Results.BadRequest(new { error, message });
 
