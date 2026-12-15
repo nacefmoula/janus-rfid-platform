@@ -1,0 +1,125 @@
+<div class="tab-stack">
+  @if (!isAdmin()) {
+    <div class="card-panel">
+      <div class="card-panel-body" id="adminRequired">
+        <h3>Accès réservé à l'administrateur</h3>
+        <p>Le guichet de démonstration (cartes, abonnements et porteurs) s'utilise avec une session administrateur. Ouvrez le panneau « Session & Rôles » dans l'en-tête pour en configurer une.</p>
+      </div>
+    </div>
+  } @else if (store.missing()) {
+    <div class="card-panel">
+      <div class="card-panel-body" id="counterMissing">
+        <h3>Guichet de démonstration absent</h3>
+        <p>Il n'existe que sur une API de développement qui utilise les clés de simulation. Un vrai guichet vend avec son propre logiciel, puis envoie ses ventes signées à la plateforme.</p>
+      </div>
+    </div>
+  } @else {
+    @if (store.error()) {
+      <p class="form-error" role="alert">{{ store.error() }}
+        <button type="button" class="btn btn-secondary btn-sm" id="counterRetry" (click)="retry()">Réessayer</button>
+      </p>
+    }
+    @if (store.unverified(); as lost) {
+      @if (!store.busy()) {
+        <p class="form-error" role="alert" id="unverified">La réponse du guichet s'est perdue : l'opération « {{ writeLabel(lost.type) }} » sur la carte {{ lost.cardUid }} a peut-être eu lieu. Vérifiez le journal avant toute autre opération.
+          <button type="button" class="btn btn-secondary btn-sm" id="verify" (click)="verify()">Vérifier le journal</button>
+        </p>
+      }
+    }
+
+    @if (store.repeated(); as twice) {
+      <p class="form-error" role="alert" id="repeated">« {{ writeLabel(twice.type) }} » a été enregistré {{ twice.saleNumbers.length }} fois sur la carte {{ twice.cardUid }} (ventes n° {{ twice.saleNumbers.join(', ') }}), alors que l'écran ne l'a demandé qu'une fois. N'encaissez qu'une vente et signalez les autres à un responsable.</p>
+    }
+
+    @if (store.journal() && store.catalog(); as catalog) {
+      @let journal = store.journal()!;
+      <div class="card-panel status-bar" id="counterStatus">
+        <span class="code-tag">{{ journal.counterCode }}</span>
+        <span>{{ organization }}, journée du {{ formatDay(catalog.serviceDay) }}</span>
+        <span class="status-badge" [class.inactive]="!journal.online">{{ journal.online ? 'En ligne' : 'Hors réseau' }}</span>
+        <span id="unsent">{{ journal.unsent }} vente(s) à envoyer</span>
+        <div class="actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="networkToggle" [disabled]="commanding()" (click)="setOnline(!journal.online)">{{ journal.online ? 'Couper le réseau' : 'Rétablir le réseau' }}</button>
+          <button type="button" class="btn btn-primary btn-sm" id="syncButton" [disabled]="commanding() || store.busy()" (click)="sync()">Envoyer les ventes</button>
+        </div>
+      </div>
+      @if (journal.stopped) {
+        <p class="form-error" role="alert" id="stopped">La plateforme a refusé une vente : l'envoi est arrêté et les ventes suivantes restent au guichet.</p>
+      }
+      @if (commandError()) {
+        <p class="form-error" role="alert" id="commandError">{{ commandError() }}</p>
+      }
+
+      <div class="columns">
+        <div class="tab-stack">
+          <app-holder-panel></app-holder-panel>
+          <section class="card-panel">
+            <div class="card-panel-header"><h3>Nouvelle carte</h3></div>
+            <div class="card-panel-body"><app-profile-form mode="issue"></app-profile-form></div>
+          </section>
+        </div>
+
+        <section class="card-panel" id="cardPanel">
+          <div class="card-panel-header"><h3>Carte sur le lecteur</h3></div>
+          <div class="card-panel-body">
+            <label class="form-label" for="cardSelect">Carte émise depuis le démarrage de l'API</label>
+            <select id="cardSelect" class="form-select" [disabled]="store.locked()" [ngModel]="store.cardUid()" (ngModelChange)="store.selectCard($event)">
+              <option [ngValue]="null">Aucune carte</option>
+              @for (uid of store.cards(); track uid) { <option [ngValue]="uid">{{ uid }}</option> }
+            </select>
+            @if (store.cardError()) {
+              <p class="form-error" role="alert">{{ store.cardError() }}</p>
+            }
+            @if (store.card(); as card) {
+              <p id="cardProfile">Profil <strong>{{ profileName(card.profile.profileCode) }}</strong>{{ card.profile.lastServiceDay ? ', jusqu\'au ' + formatDay(card.profile.lastServiceDay) : ', sans date de fin' }}. Carte valable jusqu'au {{ formatDay(card.cardLastServiceDay) }}.</p>
+              @if (card.contracts.length) {
+                <div class="table-container">
+                  <table class="data-table" id="contractsTable">
+                    <thead><tr><th>Empl.</th><th>Abonnement</th><th>Du</th><th>Au</th><th>Vente</th></tr></thead>
+                    <tbody>
+                      @for (c of card.contracts; track c.index) {
+                        <tr><td>{{ c.index }}</td><td>{{ productName(c.productCode) }}</td><td>{{ formatDay(c.firstServiceDay) }}</td><td>{{ formatDay(c.lastServiceDay) }}</td><td [title]="c.saleCounterCode">n° {{ c.saleNumber }}</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <p class="state-text">Aucun abonnement sur cette carte.</p>
+              }
+              <div class="step"><h4>Vendre un abonnement</h4><app-sale-form></app-sale-form></div>
+              <div class="step"><h4>Renouveler le profil</h4><app-profile-form mode="renew"></app-profile-form></div>
+            }
+          </div>
+        </section>
+      </div>
+
+      <section class="card-panel">
+        <div class="card-panel-header"><h3>Journal signé du guichet</h3></div>
+        @if (lines().length) {
+          <div class="table-container">
+            <table class="data-table" id="journalTable">
+              <thead><tr><th>N°</th><th>Opération</th><th>Carte</th><th class="text-right">Montant</th><th>État</th><th>Plateforme</th><th>Preuve</th></tr></thead>
+              <tbody>
+                @for (e of lines(); track e.lineHash) {
+                  <tr>
+                    <td>{{ e.saleNumber }}</td><td>{{ writeLabel(e.type) }}</td><td><span class="code-tag">{{ e.cardUid }}</span></td>
+                    <td class="text-right">{{ e.amountMillimes | millimes }}</td><td>{{ statusLabel(e.status) }}</td>
+                    <td>{{ e.status === 'Confirmed' ? uploadLabel(e.upload) : '' }}{{ e.uploadResult ? ' (' + e.uploadResult + ')' : '' }}</td>
+                    <td><details><summary>Ligne signée</summary><pre class="canonical">{{ e.canonical }}</pre><p class="canonical">Signature : {{ e.signature }}</p></details></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (journal.entries.length > lines().length) {
+            <p class="form-hint">Les {{ lines().length }} dernières lignes sur {{ journal.entries.length }}.</p>
+          }
+        } @else {
+          <p class="state-text">Aucune vente depuis le démarrage de l'API.</p>
+        }
+      </section>
+    } @else if (!store.error()) {
+      <p class="state-text" role="status">Chargement…</p>
+    }
+  }
+</div>

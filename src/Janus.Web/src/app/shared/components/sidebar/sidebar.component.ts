@@ -59,6 +59,17 @@ import { SessionService } from '../../../core/services/session.service';
           <span class="nav-text">Gestion des cartes</span>
         </a>
 
+        <a routerLink="/counter" routerLinkActive="active" class="nav-link" (click)="onNavClick()">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10h18v10H3z"/>
+              <path d="M7 10V4h10v6"/>
+              <line x1="7" y1="15" x2="13" y2="15"/>
+            </svg>
+          </span>
+          <span class="nav-text">Guichet</span>
+        </a>
+
         <a routerLink="/simulator" routerLinkActive="active" class="nav-link" (click)="onNavClick()">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

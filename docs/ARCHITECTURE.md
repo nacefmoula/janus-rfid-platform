@@ -82,7 +82,7 @@ src/
 │   ├── Hardware/            # ICardReader, ISecureModule, IPassengerSignal, IEventJournal
 │   ├── Processing/          # PassageProcessor : décision, journal « en cours », écriture carte, confirmation, signal
 │   └── Simulated/           # VirtualDesfireCard, SoftwareSam, SimulatedCardReader, InMemoryEventJournal (+ pannes injectables)
-└── Janus.Web/               # SPA Angular : dashboard, cartes, référentiel, audit, simulateur de borne
+└── Janus.Web/               # SPA Angular : dashboard, cartes, référentiel, audit, guichet et borne de démonstration
 tests/                       # Janus.Domain.Tests, Janus.Edge.Conformance (kit), Janus.Edge.Tests, Janus.Api.Tests (PostgreSQL réel), test_api.py, verify_metrics.py
 simulator/                   # demo_scenario.py (scénario de bout en bout, guichet et borne de démonstration)
 monitoring/                  # Prometheus, Grafana (dashboard provisionné)

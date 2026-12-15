@@ -1,0 +1,147 @@
+/** Guichet de démonstration (lots 7.2b et 7.2e) et porteurs (lot 7.1c) : journées en `yyyy-MM-dd`, montants en millimes entiers. */
+import { PriceGrid, Product, ProfileVersion } from './referential.model';
+
+export type CounterWriteType = 'CARD_ISSUE' | 'SUBSCRIPTION' | 'PROFILE_RENEWAL';
+
+export interface CounterJournalEntry {
+  saleNumber: number;
+  type: string;
+  status: string;
+  upload: string;
+  uploadResult: string | null;
+  cardUid: string;
+  amountMillimes: number;
+  canonical: string;
+  lineHash: string;
+  signature: string;
+  abandonReason: string | null;
+}
+
+export interface CounterJournal {
+  counterCode: string;
+  journalPublicKey: string;
+  online: boolean;
+  stopped: boolean;
+  unsent: number;
+  cards: number;
+  entries: CounterJournalEntry[];
+}
+
+export interface CounterOutcome {
+  succeeded: boolean;
+  refusal: string | null;
+  equipmentFault: boolean;
+  sale: CounterJournalEntry | null;
+}
+
+export interface CardContract {
+  index: number;
+  productCode: string;
+  firstServiceDay: string;
+  lastServiceDay: string;
+  saleCounterCode: string;
+  saleNumber: number;
+}
+
+export interface CardImage {
+  cardUid: string;
+  transactionCounter: number;
+  cardLastServiceDay: string;
+  profile: { profileCode: string; lastServiceDay: string | null };
+  contracts: CardContract[];
+  recentPassages: number;
+}
+
+export interface CounterQuote {
+  isAllowed: boolean;
+  refusal: string | null;
+  amountMillimes: number | null;
+  firstServiceDay: string | null;
+  lastServiceDay: string | null;
+  truncatedByProfile: boolean;
+}
+
+export interface QuoteRequest {
+  cardUid: string;
+  productCode: string;
+  firstServiceDay: string | null;
+}
+
+/** Une vente reprend les valeurs du devis affiché : le guichet la refuse si elles ont changé. */
+export interface SaleRequest extends QuoteRequest {
+  expectedAmountMillimes: number;
+  expectedLastServiceDay: string;
+}
+
+/** Attribution d'un profil : émission d'une carte ou renouvellement. */
+export interface ProfileRequest {
+  cardUid: string;
+  profileCode: string;
+  holderId: number | null;
+  proofId: number | null;
+  proofLastValidDay: string | null;
+}
+
+export interface CounterSyncResult {
+  status: string;
+  accepted: number;
+  unsent: number;
+}
+
+/** Référentiel de la journée, pour proposer les profils et les produits vendus. */
+export interface CounterCatalog {
+  serviceDay: string;
+  profiles: ProfileVersion[];
+  products: Product[];
+  grid: PriceGrid | null;
+}
+
+export interface HolderIdentity {
+  lastName: string;
+  firstName: string;
+  birthDate: string;
+}
+
+export interface HolderCreateRequest extends HolderIdentity {
+  requestId: string;
+}
+
+export interface HolderSummary extends HolderIdentity {
+  id: number;
+}
+
+export interface HolderSearchResult {
+  items: HolderSummary[];
+  totalCount: number;
+}
+
+export interface HolderProof {
+  id: number;
+  profileCode: string;
+  documentReference: string | null;
+  issuer: string | null;
+  lastValidDay: string;
+  status: string;
+}
+
+export interface Holder {
+  id: number;
+  erased: boolean;
+  lastName: string | null;
+  firstName: string | null;
+  birthDate: string | null;
+  retentionEndsOn: string | null;
+  proofs: HolderProof[];
+}
+
+export interface HolderProofRequest {
+  requestId: string;
+  profileCode: string;
+  documentReference: string;
+  issuer: string | null;
+  validUntil: string | null;
+}
+
+export interface HolderCard {
+  cardUid: string;
+}

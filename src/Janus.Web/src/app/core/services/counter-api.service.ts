@@ -1,0 +1,89 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpContext } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { SKIP_ERROR_TOAST_CONTEXT } from '../interceptors/error.interceptor';
+import {
+  CardImage, CounterJournal, CounterOutcome, CounterQuote, CounterSyncResult, Holder, HolderCard, HolderCreateRequest, HolderProof,
+  HolderProofRequest, HolderSearchResult, ProfileRequest, QuoteRequest, SaleRequest
+} from '../models/counter.model';
+
+const COUNTER = '/api/simulator/counter';
+
+/**
+ * Routes du guichet de démonstration (lot 7.2b) et des porteurs (lot 7.1c), réservées à l'administrateur. Un nom ou une
+ * date de naissance voyage toujours dans le corps, jamais dans l'URL. L'écran affiche lui-même les erreurs.
+ */
+@Injectable({
+  providedIn: 'root'
+})
+export class CounterApiService {
+  private readonly http = inject(HttpClient);
+
+  getJournal(): Observable<CounterJournal> {
+    return this.get<CounterJournal>(`${COUNTER}/journal`);
+  }
+
+  getCard(uid: string): Observable<CardImage> {
+    return this.get<CardImage>(`/api/simulator/cards/${encodeURIComponent(uid)}/image`);
+  }
+
+  issueCard(request: ProfileRequest): Observable<{ cardUid: string; outcome: CounterOutcome }> {
+    return this.post(`${COUNTER}/cards`, request);
+  }
+
+  quote(request: QuoteRequest): Observable<CounterQuote> {
+    return this.post(`${COUNTER}/quotes`, request);
+  }
+
+  sell(request: SaleRequest): Observable<CounterOutcome> {
+    return this.post(`${COUNTER}/sales`, request);
+  }
+
+  renewProfile(request: ProfileRequest): Observable<CounterOutcome> {
+    return this.post(`${COUNTER}/profile-renewals`, request);
+  }
+
+  setOnline(online: boolean): Observable<{ online: boolean }> {
+    return this.http.put<{ online: boolean }>(`${COUNTER}/network`, { online }, { context: this.silent() });
+  }
+
+  sync(): Observable<CounterSyncResult> {
+    return this.post(`${COUNTER}/sync`, {});
+  }
+
+  searchHolders(organization: string, lastName: string, birthDate: string | null): Observable<HolderSearchResult> {
+    return this.post(`${this.holders(organization)}/search`, { lastName, birthDate });
+  }
+
+  getHolder(organization: string, id: number): Observable<Holder> {
+    return this.get<Holder>(`${this.holders(organization)}/${id}`);
+  }
+
+  getHolderCards(organization: string, id: number): Observable<HolderCard[]> {
+    return this.get<HolderCard[]>(`${this.holders(organization)}/${id}/cards`);
+  }
+
+  createHolder(organization: string, request: HolderCreateRequest): Observable<Holder> {
+    return this.post(this.holders(organization), request);
+  }
+
+  addProof(organization: string, holderId: number, request: HolderProofRequest): Observable<HolderProof> {
+    return this.post(`${this.holders(organization)}/${holderId}/proofs`, request);
+  }
+
+  private holders(organization: string): string {
+    return `/api/organizations/${encodeURIComponent(organization)}/holders`;
+  }
+
+  private get<T>(url: string): Observable<T> {
+    return this.http.get<T>(url, { context: this.silent() });
+  }
+
+  private post<T>(url: string, body: object): Observable<T> {
+    return this.http.post<T>(url, body, { context: this.silent() });
+  }
+
+  private silent(): HttpContext {
+    return new HttpContext().set(SKIP_ERROR_TOAST_CONTEXT, true);
+  }
+}
