@@ -1,0 +1,89 @@
+<div class="tab-stack">
+  @if (draft(); as d) {
+    <div class="card-panel" id="profileForm">
+      <div class="card-panel-header">
+        <h3>{{ d.baseVersion === 0 ? 'Nouveau profil' : 'Nouvelle version du profil ' + d.code }}</h3>
+      </div>
+      <div class="card-panel-body">
+        <div class="form-grid">
+          @if (d.baseVersion === 0) {
+            <div>
+              <label class="form-label" for="profileCode">Code (définitif)</label>
+              <input id="profileCode" type="text" class="form-input" maxlength="16" [(ngModel)]="d.code" />
+            </div>
+            <div>
+              <label class="form-label" for="profileNature">Nature (définitive)</label>
+              <select id="profileNature" class="form-select" [(ngModel)]="d.nature">
+                @for (nature of natures; track nature) {
+                  <option [value]="nature">{{ natureLabels[nature] }}</option>
+                }
+              </select>
+            </div>
+          } @else {
+            <div>
+              <label class="form-label" for="profileStatus">Statut</label>
+              <select id="profileStatus" class="form-select" [(ngModel)]="d.status">
+                <option value="ACTIVE">Actif</option>
+                <option value="INACTIVE">Inactif</option>
+              </select>
+            </div>
+          }
+          <div>
+            <label class="form-label" for="profileName">Nom</label>
+            <input id="profileName" type="text" class="form-input" maxlength="120" [(ngModel)]="d.name" />
+          </div>
+          @if (hasEndOfYear(d.nature)) {
+            <div>
+              <label class="form-label" for="profileEndOfYear">Fin d'année (MM-jj)</label>
+              <input id="profileEndOfYear" type="text" class="form-input" maxlength="5" placeholder="06-30" [(ngModel)]="d.endOfYear" />
+              <p class="form-hint">Mois puis jour : 06-30 pour le 30 juin.</p>
+            </div>
+          }
+        </div>
+        <app-change-fields [minDay]="minDay()" [notice]="formNotice()" [error]="formError()" [saving]="saving()"
+          [(day)]="d.effectiveFrom" [(reason)]="d.reason" (submitted)="save()" (cancelled)="closeForm()"></app-change-fields>
+      </div>
+    </div>
+  } @else if (formError()) {
+    <p class="form-error" role="alert">{{ formError() }}</p>
+  }
+
+  <div class="card-panel">
+    <div class="card-panel-header">
+      <h3>Profils en vigueur le {{ formatDay(day()) }}</h3>
+      <button type="button" class="btn btn-primary btn-sm" id="newProfile" [disabled]="saving()" (click)="startCreate()">Nouveau profil</button>
+    </div>
+    <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="data()?.length === 0"
+      emptyText="Aucun profil n'est en vigueur cette journée." (retry)="reload()"></app-tab-state>
+    @if (data()?.length) {
+      <div class="table-container">
+        <table class="data-table" id="profilesTable">
+          <thead>
+            <tr><th>Code</th><th>Nom</th><th>Nature</th><th>Fin d'année</th><th>Statut</th><th>Version</th><th class="text-right">Actions</th></tr>
+          </thead>
+          <tbody>
+            @for (p of data(); track p.profileCode) {
+              <tr>
+                <td class="code-tag">{{ p.profileCode }}</td>
+                <td>{{ p.name }}</td>
+                <td>{{ natureLabels[p.nature] }}</td>
+                <td>{{ p.endOfYear ?? '—' }}</td>
+                <td><app-status-badge [status]="p.status"></app-status-badge></td>
+                <td>{{ p.version }}, depuis le {{ formatDay(p.effectiveFrom) }}</td>
+                <td>
+                  <div class="row-actions">
+                    <button type="button" class="btn btn-secondary btn-sm profile-history" [attr.aria-expanded]="expanded() === p.profileCode" (click)="toggleHistory(p.profileCode)">Historique</button>
+                    <button type="button" class="btn btn-secondary btn-sm profile-version" [disabled]="saving()" (click)="startVersion(p.profileCode)">Nouvelle version</button>
+                  </div>
+                </td>
+              </tr>
+              @if (expanded() === p.profileCode) {
+                <tr><td colspan="7"><app-version-history [versions]="history()"></app-version-history></td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+</div>

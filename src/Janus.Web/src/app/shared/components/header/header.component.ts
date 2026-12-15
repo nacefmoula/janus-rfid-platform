@@ -496,10 +496,13 @@ export class HeaderComponent implements OnInit, OnDestroy {
       this.currentPageSubtitle.set('Indicateurs de billettique, statistiques et santé système');
     } else if (url.includes('/cards')) {
       this.currentPageTitle.set('Gestion des cartes');
-      this.currentPageSubtitle.set('Inventaire des supports RFID, suivi des soldes et historique de débit');
+      this.currentPageSubtitle.set('Inventaire des supports RFID, statuts et libellés');
     } else if (url.includes('/simulator')) {
       this.currentPageTitle.set('Simulateur de valideur RFID');
       this.currentPageSubtitle.set('Banc d\'essai de validation sans contact (NFC / ISO 14443)');
+    } else if (url.includes('/referential')) {
+      this.currentPageTitle.set('Référentiel');
+      this.currentPageSubtitle.set('Lignes, jours fériés, profils, produits et prix de l\'organisation');
     } else if (url.includes('/audit')) {
       this.currentPageTitle.set('Audit & Sécurité');
       this.currentPageSubtitle.set('Journal de traçabilité des modifications administratives');

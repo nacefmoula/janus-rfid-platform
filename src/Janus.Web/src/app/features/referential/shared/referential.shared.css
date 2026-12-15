@@ -1,0 +1,29 @@
+:host { display: block; }
+app-status-badge { display: inline-block; }
+.tab-stack { display: flex; flex-direction: column; gap: 20px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.form-grid .wide { grid-column: span 2; }
+.form-hint { font-size: 0.75rem; color: var(--color-text-muted); margin-top: 4px; }
+.form-notice, .form-error { padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid; font-size: 0.8125rem; margin-bottom: 14px; }
+.form-notice { background: var(--color-warning-bg); color: var(--color-warning-text); border-color: var(--color-warning-border); }
+.form-error { background: var(--color-danger-bg); color: var(--color-danger-text); border-color: var(--color-danger-border); }
+.form-hint { margin-bottom: 14px; }
+.table-container { margin-bottom: 14px; }
+.form-actions, .row-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.state-text { padding: 24px 16px; text-align: center; color: var(--color-text-muted); }
+.code-tag { white-space: nowrap; font-family: "SFMono-Regular", Consolas, Menlo, monospace; font-weight: 700; color: var(--color-primary); }
+.status-badge { display: inline-block; padding: 2px 7px; border-radius: var(--radius-sm); border: 1px solid var(--color-success-border); background: var(--color-success-bg); color: var(--color-success-text); font-size: 0.6875rem; font-weight: 600; }
+.status-badge.inactive { border-color: var(--border-strong); background: var(--bg-surface-subtle); color: var(--color-text-muted); }
+.section-row { display: grid; grid-template-columns: 32px 130px 1fr auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.fieldset { border: 1px solid var(--border-light); border-radius: var(--radius-md); padding: 14px; margin-bottom: 14px; }
+.fieldset legend { font-size: 0.75rem; font-weight: 700; color: var(--color-text-muted); padding: 0 6px; }
+.check { display: inline-flex; align-items: center; gap: 6px; margin: 2px 14px 2px 0; font-size: 0.8125rem; }
+.perimeter-line { padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+.perimeter-sections { padding-left: 22px; }
+.price-input { width: 96px; text-align: right; }
+.price-input.invalid { border-color: var(--color-danger); background: var(--color-danger-bg); }
+.not-sold { color: var(--color-text-dim); font-style: italic; }
+@media (max-width: 640px) {
+  .form-grid .wide { grid-column: auto; }
+  .section-row { grid-template-columns: 24px 1fr; }
+}

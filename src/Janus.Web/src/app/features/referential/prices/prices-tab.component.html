@@ -1,0 +1,96 @@
+<div class="tab-stack">
+  @if (draft(); as d) {
+    <div class="card-panel" id="gridForm">
+      <div class="card-panel-header"><h3>Nouvelle grille de prix</h3></div>
+      <div class="card-panel-body">
+        <p class="form-hint">La grille est complète : elle remplace la précédente. Montants en TND, avec au plus 3 décimales (3,500). Une case vide veut dire « non vendu ».</p>
+        <div class="form-grid">
+          <div>
+            <label class="form-label" for="gridFee">Frais de nouvelle carte (TND)</label>
+            <input id="gridFee" type="text" inputmode="decimal" class="form-input price-input" [class.invalid]="isInvalid(d.fee)" [(ngModel)]="d.fee" />
+          </div>
+        </div>
+        @if (inactiveProfiles(d); as codes) {
+          <p class="form-notice" id="inactiveProfiles">Profils non actifs à la journée d'effet, dont les prix ne seront pas repris : {{ codes }}.</p>
+        }
+        @if (d.profiles) {
+          <div class="table-container">
+            <table class="data-table" id="gridInputs">
+              <thead>
+                <tr>
+                  <th>Produit</th>
+                  @for (p of d.profiles; track p.profileCode) { <th>{{ p.profileCode }} ({{ natureLabels[p.nature] }})</th> }
+                </tr>
+              </thead>
+              <tbody>
+                @for (product of data()?.products; track product.code) {
+                  <tr>
+                    <td><span class="code-tag">{{ product.code }}</span> {{ product.name }}</td>
+                    @for (p of d.profiles; track p.profileCode) {
+                      @let key = cellKey(product.code, p.profileCode);
+                      <td>
+                        @if (p.nature === 'FREE') {
+                          <label class="check">
+                            <input type="checkbox" [attr.data-cell]="key" [checked]="!!d.cells[key]" (change)="toggleFree(d, key)" /> Gratuit
+                          </label>
+                        } @else {
+                          <input type="text" inputmode="decimal" class="form-input price-input" placeholder="non vendu" [attr.data-cell]="key"
+                            [attr.aria-label]="'Prix de ' + product.code + ' pour ' + p.profileCode" [class.invalid]="isInvalid(d.cells[key])" [(ngModel)]="d.cells[key]" />
+                        }
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="state-text">Choisissez une journée d'effet valide pour afficher les profils actifs ce jour-là.</p>
+        }
+        <app-change-fields [minDay]="minDay()" [notice]="formNotice()" [error]="formError()" [saving]="saving()"
+          [day]="d.effectiveFrom" (dayChange)="changeDay(d, $event)" [(reason)]="d.reason" (submitted)="save()" (cancelled)="closeForm()">
+          @if (newerGrid(); as newer) {
+            <p><button type="button" class="btn btn-secondary btn-sm" id="useNewerGrid" (click)="useNewerGrid(d, newer)">Abandonner mes prix et reprendre ceux de la version {{ newer.version }}</button></p>
+          }
+        </app-change-fields>
+      </div>
+    </div>
+  }
+
+  <div class="card-panel">
+    <div class="card-panel-header">
+      <h3>Grille en vigueur le {{ formatDay(day()) }}</h3>
+      <button type="button" class="btn btn-primary btn-sm" id="newGrid" [disabled]="!data() || saving()" (click)="startGrid()">Nouvelle grille</button>
+    </div>
+    <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="!!data() && !data()!.grid"
+      emptyText="Aucune grille n'est en vigueur cette journée." (retry)="reload()"></app-tab-state>
+    @if (data()?.grid; as grid) {
+      <div class="card-panel-body">
+        <p>Version {{ grid.version }}, depuis le {{ formatDay(grid.effectiveFrom) }}. Frais de nouvelle carte : <strong>{{ grid.newCardFeeMillimes | millimes }}</strong>. Motif : {{ grid.reason }} ({{ grid.createdBy }}).</p>
+      </div>
+      <div class="table-container">
+        <table class="data-table" id="gridTable">
+          <thead>
+            <tr>
+              <th>Produit</th>
+              @for (p of data()!.profiles; track p.profileCode) { <th>{{ p.profileCode }} ({{ natureLabels[p.nature] }})</th> }
+            </tr>
+          </thead>
+          <tbody>
+            @for (product of data()!.products; track product.code) {
+              <tr>
+                <td><span class="code-tag">{{ product.code }}</span> {{ product.name }}</td>
+                @for (p of data()!.profiles; track p.profileCode) {
+                  @let price = priceOf(grid, product.code, p.profileCode);
+                  <td>
+                    @if (price === null) { <span class="not-sold">non vendu</span> } @else { {{ price | millimes }} }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+</div>

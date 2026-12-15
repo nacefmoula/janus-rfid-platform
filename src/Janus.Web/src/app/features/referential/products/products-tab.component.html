@@ -1,0 +1,89 @@
+<div class="tab-stack">
+  @if (draft(); as d) {
+    <div class="card-panel" id="productForm">
+      <div class="card-panel-header"><h3>Nouveau produit (il ne pourra plus être modifié)</h3></div>
+      <div class="card-panel-body">
+        <div class="form-grid">
+          <div>
+            <label class="form-label" for="productCode">Code</label>
+            <input id="productCode" type="text" class="form-input" maxlength="16" [(ngModel)]="d.code" />
+          </div>
+          <div>
+            <label class="form-label" for="productName">Nom</label>
+            <input id="productName" type="text" class="form-input" maxlength="120" [(ngModel)]="d.name" />
+          </div>
+          <div>
+            <label class="form-label" for="productDuration">Durée</label>
+            <select id="productDuration" class="form-select" [(ngModel)]="d.durationDays">
+              @for (days of durations; track days) {
+                <option [ngValue]="days">{{ days }} jours</option>
+              }
+            </select>
+          </div>
+          <div>
+            <label class="form-label" for="productVariant">Jours de validité</label>
+            <select id="productVariant" class="form-select" [(ngModel)]="d.variant">
+              <option value="ALL_DAYS">Tous les jours</option>
+              <option value="SUNDAYS_AND_HOLIDAYS">Dimanches et jours fériés</option>
+            </select>
+          </div>
+        </div>
+        <fieldset class="fieldset">
+          <legend>Périmètre</legend>
+          <label class="check"><input type="checkbox" id="productWholeNetwork" [(ngModel)]="d.wholeNetwork" /> Tout le réseau</label>
+          @if (!d.wholeNetwork) {
+            <p class="form-hint">Lignes actives le {{ formatDay(day()) }}. L'API vérifie le périmètre contre la dernière version publiée de chaque ligne.</p>
+            @for (line of data()?.lines; track line.lineCode) {
+              <div class="perimeter-line">
+                <label class="check">
+                  <input type="checkbox" class="perimeter-all" [checked]="isLineSelected(d, line)" (change)="toggleLine(d, line)" />
+                  <span class="code-tag">{{ line.lineCode }}</span> {{ line.name }}
+                </label>
+                <div class="perimeter-sections">
+                  @for (s of line.sections; track s.code) {
+                    <label class="check">
+                      <input type="checkbox" class="perimeter-section" [checked]="isSelected(d, line.lineCode, s.code)" (change)="toggleSection(d, line.lineCode, s.code)" />
+                      {{ s.code }} {{ s.name }}
+                    </label>
+                  }
+                </div>
+              </div>
+            } @empty {
+              <p class="state-text">Aucune ligne active cette journée.</p>
+            }
+          }
+        </fieldset>
+        <app-change-fields [minDay]="minDay()" dayLabel="" submitLabel="Créer" [error]="formError()" [saving]="saving()"
+          [(reason)]="d.reason" (submitted)="save()" (cancelled)="closeForm()"></app-change-fields>
+      </div>
+    </div>
+  }
+
+  <div class="card-panel">
+    <div class="card-panel-header">
+      <h3>Produits</h3>
+      <button type="button" class="btn btn-primary btn-sm" id="newProduct" [disabled]="saving()" (click)="startCreate()">Nouveau produit</button>
+    </div>
+    <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="data()?.products?.length === 0"
+      emptyText="Aucun produit n'est enregistré." (retry)="reload()"></app-tab-state>
+    @if (data()?.products?.length) {
+      <div class="table-container">
+        <table class="data-table" id="productsTable">
+          <thead><tr><th>Code</th><th>Nom</th><th>Durée</th><th>Validité</th><th>Périmètre</th><th>Motif</th></tr></thead>
+          <tbody>
+            @for (p of data()!.products; track p.code) {
+              <tr>
+                <td class="code-tag">{{ p.code }}</td>
+                <td>{{ p.name }}</td>
+                <td>{{ p.durationDays }} jours</td>
+                <td>{{ p.variant === 'ALL_DAYS' ? 'Tous les jours' : 'Dimanches et jours fériés' }}</td>
+                <td>{{ perimeterText(p) }}</td>
+                <td>{{ p.reason }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+</div>

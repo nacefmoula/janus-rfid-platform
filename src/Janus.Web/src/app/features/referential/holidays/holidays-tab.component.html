@@ -1,0 +1,84 @@
+<div class="tab-stack">
+  @if (draft(); as d) {
+    <div class="card-panel" id="holidayForm">
+      <div class="card-panel-header">
+        <h3>
+          @switch (d.mode) {
+            @case ('add') { Nouveau jour férié }
+            @case ('move') { Déplacer « {{ d.target?.name }} » du {{ formatDay(d.target!.day) }} }
+            @case ('remove') { Retirer « {{ d.target?.name }} » du {{ formatDay(d.target!.day) }} }
+          }
+        </h3>
+      </div>
+      <div class="card-panel-body">
+        @if (d.mode === 'add') {
+          <div class="form-grid">
+            <div class="wide">
+              <label class="form-label" for="holidayName">Nom</label>
+              <input id="holidayName" type="text" class="form-input" maxlength="120" [(ngModel)]="d.name" />
+            </div>
+          </div>
+        }
+        <app-change-fields [minDay]="minDay()" [error]="formError()" [saving]="saving()"
+          [dayLabel]="d.mode === 'remove' ? '' : d.mode === 'move' ? 'Nouvelle journée' : 'Journée'"
+          [submitLabel]="d.mode === 'remove' ? 'Retirer' : d.mode === 'move' ? 'Déplacer' : 'Ajouter'"
+          [(day)]="d.day" [(reason)]="d.reason" (submitted)="save()" (cancelled)="closeForm()"></app-change-fields>
+      </div>
+    </div>
+  }
+
+  <div class="card-panel">
+    <div class="card-panel-header">
+      <h3>Jours fériés de l'année en cours et de la suivante</h3>
+      <button type="button" class="btn btn-primary btn-sm" id="newHoliday" [disabled]="saving()" (click)="start('add')">Nouveau jour férié</button>
+    </div>
+    <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="data()?.holidays?.length === 0"
+      emptyText="Aucun jour férié n'est enregistré." (retry)="reload()"></app-tab-state>
+    @if (data()?.holidays?.length) {
+      <div class="table-container">
+        <table class="data-table" id="holidaysTable">
+          <thead><tr><th>Journée</th><th>Nom</th><th class="text-right">Actions</th></tr></thead>
+          <tbody>
+            @for (h of data()!.holidays; track h.day) {
+              <tr>
+                <td>{{ formatDay(h.day) }}</td>
+                <td>{{ h.name }}</td>
+                <td>
+                  @if (canChange(h.day)) {
+                    <div class="row-actions">
+                      <button type="button" class="btn btn-secondary btn-sm holiday-move" [disabled]="saving()" (click)="start('move', h)">Déplacer</button>
+                      <button type="button" class="btn btn-secondary btn-sm holiday-remove" [disabled]="saving()" (click)="start('remove', h)">Retirer</button>
+                    </div>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  @if (data()?.events?.length) {
+    <div class="card-panel">
+      <div class="card-panel-header"><h3>Journal des modifications</h3></div>
+      <div class="table-container">
+        <table class="data-table" id="holidayEvents">
+          <thead><tr><th>Date</th><th>Action</th><th>Journée</th><th>Nom</th><th>Motif</th><th>Auteur</th></tr></thead>
+          <tbody>
+            @for (e of data()!.events; track e.id) {
+              <tr>
+                <td>{{ e.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
+                <td>{{ e.action === 'ADDED' ? 'Ajout' : 'Retrait' }}{{ e.movedFrom ? ' (déplacé du ' + formatDay(e.movedFrom) + ')' : '' }}</td>
+                <td>{{ formatDay(e.day) }}</td>
+                <td>{{ e.name }}</td>
+                <td>{{ e.reason }}</td>
+                <td>{{ e.createdBy }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+</div>
