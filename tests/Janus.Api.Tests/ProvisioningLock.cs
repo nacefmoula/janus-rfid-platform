@@ -14,7 +14,8 @@ namespace Janus.Api.Tests;
 /// les deux transactions se bloquaient en ordre inverse (40P01 sur <c>Hld12</c> et <c>Ref11</c>, job SonarCloud de la PR #58).
 /// </para>
 /// <para>
-/// Règle des tests : toute transaction du propriétaire qui envoie un <c>TRUNCATE</c> sur la base partagée prend d'abord ce verrou.
+/// Règle des tests : toute transaction du propriétaire qui envoie un <c>TRUNCATE</c>, un <c>GRANT</c> ou un <c>REVOKE</c> sur la base partagée prend d'abord ce verrou
+/// (un <c>GRANT</c> concurrent du provisionnement échoue avec XX000 « tuple concurrently updated » : <c>SEC_LOT7_3B_07</c>, CI de main après la PR #69).
 /// Le provisionnement attend alors la fin de la transaction du test, ou le test attend la fin du provisionnement ; aucun cycle
 /// n'est possible et aucune nouvelle tentative n'est nécessaire. <c>SEC_PRV_LOCK</c> (<c>PostgresSecurityTests</c>) vérifie que la clé est bien celle du provisionnement.
 /// </para>

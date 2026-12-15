@@ -500,8 +500,12 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         await using (var conn = new NpgsqlConnection(_factory.MigrationConnectionString))
         {
             await conn.OpenAsync();
+            // GRANT du propriétaire sur la base partagée : sous le verrou du provisionnement, sinon un hôte de test qui démarre
+            // au même moment modifie les mêmes lignes du catalogue (XX000 « tuple concurrently updated », voir ProvisioningLock).
+            await using var tx = await conn.BeginTransactionAsync();
+            await ProvisioningLock.AcquireAsync(conn, tx);
             // Texte SQL constant : le rôle passe en paramètre et n'est cité qu'en SQL (format %I).
-            await using (var role = new NpgsqlCommand("SELECT set_config('janus.test_runtime_role', @role, false)", conn))
+            await using (var role = new NpgsqlCommand("SELECT set_config('janus.test_runtime_role', @role, true)", conn, tx))
             {
                 role.Parameters.AddWithValue("role", runtimeUser);
                 await role.ExecuteScalarAsync();
@@ -514,8 +518,9 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                     EXECUTE format('GRANT INSERT ON TABLE public."WalletLedgerEntries", public."FareTransactions" TO %I', r);
                     EXECUTE format('GRANT UPDATE ("BalanceMillimes") ON TABLE public."Cards" TO %I', r);
                 END $$;
-                """, conn);
+                """, conn, tx);
             await grant.ExecuteNonQueryAsync();
+            await tx.CommitAsync();
         }
 
         await using (var restarted = new JanusApiFactory())
