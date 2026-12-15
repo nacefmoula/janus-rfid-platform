@@ -98,9 +98,6 @@ jobs:
       COUNTER_DEMO_TOKEN: ci_counter_token_secure_99
       ADMIN_DEMO_TOKEN: ci_admin_token_secure_99
       METRICS_SCRAPE_TOKEN: ci_metrics_scrape_token_secure_99
-      FARE_AMOUNT_MILLIMES: 1500
-      ANTIPASSBACK_ENABLED: "true"
-      ANTIPASSBACK_WINDOW_SECONDS: "30"
       JANUS_BASE_URL: http://localhost:5080
 
     steps:
@@ -353,9 +350,6 @@ jobs:
       COUNTER_DEMO_TOKEN: ci_counter_token_secure_99
       ADMIN_DEMO_TOKEN: ci_admin_token_secure_99
       METRICS_SCRAPE_TOKEN: ci_metrics_scrape_token_secure_99
-      FARE_AMOUNT_MILLIMES: 1500
-      ANTIPASSBACK_ENABLED: "true"
-      ANTIPASSBACK_WINDOW_SECONDS: "30"
 
     steps:
       - name: Checkout repository (full git history for SonarCloud)

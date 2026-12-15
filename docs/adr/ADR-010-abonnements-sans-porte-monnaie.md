@@ -369,7 +369,7 @@ Décisions R1 à R11 (7.3b) : routes retirées sans remplacement (404) ; `PUT /a
 - **Front (R10).** Inventaire sans colonne de solde ; fiche de carte avec, pour l'administrateur, le porte-monnaie historique figé et son journal (ou « aucun porte-monnaie ») ; formulaire limité au libellé et au statut ; plus de formulaire de recharge ; tableau de bord sans montant.
 - **Consignes (R11).** `CLAUDE.md` réécrit pour le modèle sans porte-monnaie.
 - **Mutants.** 19 mutants tués : route de validation remise, route de recharge remise, solde ignoré par le `PUT`, carte absente créée par le `PUT`, écriture au journal par le `PUT`, déclencheur du journal retiré, déclencheur des débits retiré, garde du solde retirée, nouvelle carte à solde accepté, `UPDATE(BalanceMillimes)` rendu par le provisionneur puis par le script, journal rendu insérable par le provisionneur puis par le script, route du journal retirée, tarif de nouveau exigé, cartes de démonstration de nouveau semées, montant rendu au tableau de bord ; côté front, solde réaffiché dans l'inventaire et formulaire qui renvoie un solde dans le `PUT`.
-- **Hors du lot.** Les variables `FARE_AMOUNT_MILLIMES` et `ANTIPASSBACK_*` encore définies par la CI sont ignorées par l'API ; elles seront retirées avec le prochain lot qui touche la CI.
+- **Hors du lot.** Les variables `FARE_AMOUNT_MILLIMES` et `ANTIPASSBACK_*` encore définies par la CI étaient ignorées par l'API ; elles ont été retirées de `ci.yml` juste après le lot 7.2d.
 
 ## 11. Alternatives écartées
 
