@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { SKIP_ERROR_TOAST_CONTEXT } from '../interceptors/error.interceptor';
 import {
   CardImage, CounterJournal, CounterOutcome, CounterQuote, CounterSyncResult, Holder, HolderCard, HolderCreateRequest, HolderProof,
-  HolderProofRequest, HolderSearchResult, ProfileRequest, QuoteRequest, SaleRequest
+  HolderProofRequest, HolderSearchResult, Identified, ProfileRequest, QuoteRequest, SaleRequest
 } from '../models/counter.model';
 
 const COUNTER = '/api/simulator/counter';
@@ -27,7 +27,7 @@ export class CounterApiService {
     return this.get<CardImage>(`/api/simulator/cards/${encodeURIComponent(uid)}/image`);
   }
 
-  issueCard(request: ProfileRequest): Observable<{ cardUid: string; outcome: CounterOutcome }> {
+  issueCard(request: Identified<ProfileRequest>): Observable<{ cardUid: string; outcome: CounterOutcome }> {
     return this.post(`${COUNTER}/cards`, request);
   }
 
@@ -35,11 +35,11 @@ export class CounterApiService {
     return this.post(`${COUNTER}/quotes`, request);
   }
 
-  sell(request: SaleRequest): Observable<CounterOutcome> {
+  sell(request: Identified<SaleRequest>): Observable<CounterOutcome> {
     return this.post(`${COUNTER}/sales`, request);
   }
 
-  renewProfile(request: ProfileRequest): Observable<CounterOutcome> {
+  renewProfile(request: Identified<ProfileRequest>): Observable<CounterOutcome> {
     return this.post(`${COUNTER}/profile-renewals`, request);
   }
 

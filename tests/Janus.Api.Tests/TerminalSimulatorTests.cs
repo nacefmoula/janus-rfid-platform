@@ -106,7 +106,7 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
     /// </summary>
     private static async Task<string> IssueAsync(HttpClient client, bool sell = true)
     {
-        var issued = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/cards", new { profileCode = "CIVIL" });
+        var issued = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/cards", new { requestId = Guid.NewGuid(), profileCode = "CIVIL" });
         Assert.True(issued.GetProperty("outcome").GetProperty("succeeded").GetBoolean(), issued.ToString());
         var uid = issued.GetProperty("cardUid").GetString()!;
         if (!sell)
@@ -114,7 +114,7 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
         var quote = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/quotes", new { cardUid = uid, productCode = "RESEAU-30" });
         var sale = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sales", new
         {
-            cardUid = uid, productCode = "RESEAU-30",
+            requestId = Guid.NewGuid(), cardUid = uid, productCode = "RESEAU-30",
             expectedAmountMillimes = quote.GetProperty("amountMillimes").GetInt32(),
             expectedLastServiceDay = quote.GetProperty("lastServiceDay").GetString(),
         });

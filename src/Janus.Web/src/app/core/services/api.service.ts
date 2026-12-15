@@ -134,7 +134,7 @@ export class JanusApiService {
 
   /** Émet une carte virtuelle au guichet de démonstration. POST /api/simulator/counter/cards */
   issueDemoCard(profileCode: string): Observable<DemoCardIssueResult> {
-    return this.http.post<DemoCardIssueResult>(`${this.basePath}/api/simulator/counter/cards`, { profileCode });
+    return this.http.post<DemoCardIssueResult>(`${this.basePath}/api/simulator/counter/cards`, { requestId: crypto.randomUUID(), profileCode });
   }
 
   /** Devis d'un abonnement sur une carte virtuelle. POST /api/simulator/counter/quotes */
@@ -145,7 +145,7 @@ export class JanusApiService {
   /** Vente d'un abonnement aux valeurs du devis. POST /api/simulator/counter/sales */
   sellDemoSubscription(cardUid: string, productCode: string, expectedAmountMillimes: number, expectedLastServiceDay: string): Observable<DemoCounterOutcome> {
     return this.http.post<DemoCounterOutcome>(`${this.basePath}/api/simulator/counter/sales`,
-      { cardUid, productCode, expectedAmountMillimes, expectedLastServiceDay });
+      { requestId: crypto.randomUUID(), cardUid, productCode, expectedAmountMillimes, expectedLastServiceDay });
   }
 
   /** Envoie les ventes du guichet de démonstration à la plateforme. POST /api/simulator/counter/sync */

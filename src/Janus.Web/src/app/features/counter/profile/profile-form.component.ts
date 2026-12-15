@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Observable, map } from 'rxjs';
 import { CounterApiService } from '../../../core/services/counter-api.service';
 import { NotificationService } from '../../../core/services/notification.service';
-import { CounterOutcome, ProfileRequest } from '../../../core/models/counter.model';
+import { CounterOutcome, Identified, ProfileRequest } from '../../../core/models/counter.model';
 import { formatDay } from '../../../core/utils/service-day';
 import { newCardUid } from '../shared/counter-messages';
 import { CounterStore } from '../shared/counter-store';
@@ -65,7 +65,7 @@ export class ProfileFormComponent {
       proofLastValidDay: proof?.lastValidDay ?? null
     };
     this.error.set(null);
-    this.store.write(issuing ? 'CARD_ISSUE' : 'PROFILE_RENEWAL', cardUid, this.send(issuing, request)).subscribe(result => {
+    this.store.write(issuing ? 'CARD_ISSUE' : 'PROFILE_RENEWAL', request, identified => this.send(issuing, identified)).subscribe(result => {
       if (!result.done) {
         this.error.set(result.message);
         return;
@@ -75,7 +75,7 @@ export class ProfileFormComponent {
     });
   }
 
-  private send(issuing: boolean, request: ProfileRequest): Observable<CounterOutcome> {
+  private send(issuing: boolean, request: Identified<ProfileRequest>): Observable<CounterOutcome> {
     return issuing ? this.api.issueCard(request).pipe(map(result => result.outcome)) : this.api.renewProfile(request);
   }
 }

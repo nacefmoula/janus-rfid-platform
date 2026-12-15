@@ -218,6 +218,7 @@ describe('JanusApiService', () => {
   });
 
   it('LOT-7.3a : pilote le guichet de démonstration (journal, émission, devis, vente, envoi), UID toujours dans le corps', () => {
+    const UUID = /^[0-9a-f-]{36}$/;
     service.getDemoCounterJournal().subscribe(res => expect(res.counterCode).toBe('COUNTER-DEMO-01'));
     const journal = httpMock.expectOne('/api/simulator/counter/journal');
     expect(journal.request.method).toBe('GET');
@@ -226,7 +227,7 @@ describe('JanusApiService', () => {
     service.issueDemoCard('CIVIL').subscribe(res => expect(res.cardUid).toBe('04A1B2C3D4E5F6'));
     const issue = httpMock.expectOne('/api/simulator/counter/cards');
     expect(issue.request.method).toBe('POST');
-    expect(issue.request.body).toEqual({ profileCode: 'CIVIL' });
+    expect(issue.request.body).toEqual({ requestId: jasmine.stringMatching(UUID), profileCode: 'CIVIL' });
     issue.flush({ cardUid: '04A1B2C3D4E5F6' });
 
     service.quoteDemoSubscription('04A1B2C3D4E5F6', 'RESEAU-30').subscribe(res => expect(res.amountMillimes).toBe(60000));
@@ -238,7 +239,8 @@ describe('JanusApiService', () => {
     service.sellDemoSubscription('04A1B2C3D4E5F6', 'RESEAU-30', 60000, '2027-01-10').subscribe(res => expect(res.succeeded).toBeTrue());
     const sale = httpMock.expectOne('/api/simulator/counter/sales');
     expect(sale.request.method).toBe('POST');
-    expect(sale.request.body).toEqual({ cardUid: '04A1B2C3D4E5F6', productCode: 'RESEAU-30', expectedAmountMillimes: 60000, expectedLastServiceDay: '2027-01-10' });
+    expect(sale.request.body.requestId).not.toBe(issue.request.body.requestId);
+    expect(sale.request.body).toEqual({ requestId: jasmine.stringMatching(UUID), cardUid: '04A1B2C3D4E5F6', productCode: 'RESEAU-30', expectedAmountMillimes: 60000, expectedLastServiceDay: '2027-01-10' });
     sale.flush({ succeeded: true });
 
     service.syncDemoCounter().subscribe(res => expect(res.status).toBe('UpToDate'));

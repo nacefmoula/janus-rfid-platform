@@ -1060,14 +1060,22 @@ class ApiTests(unittest.TestCase):
         après déclaration de perte, le passage de remplacement émet, reconstitue et facture avec des numéros consécutifs."""
         sim = "/api/simulator/counter"
         self.assertEqual(call(f"{sim}/journal", token=TERMINAL_TOKEN)[0], 403)
-        s_issue, b_issue = call(f"{sim}/cards", "POST", {"profileCode": "CIVIL"}, token=ADMIN_TOKEN)
+        s_issue, b_issue = call(f"{sim}/cards", "POST", {"requestId": str(uuid.uuid4()), "profileCode": "CIVIL"}, token=ADMIN_TOKEN)
         self.assertEqual((s_issue, b_issue["outcome"]["succeeded"]), (200, True), b_issue)
         uid = b_issue["cardUid"]
         s_quote, quote = call(f"{sim}/quotes", "POST", {"cardUid": uid, "productCode": "RESEAU-30"}, token=ADMIN_TOKEN)
         self.assertEqual((s_quote, quote.get("isAllowed")), (200, True), quote)
-        s_sale, b_sale = call(f"{sim}/sales", "POST", {"cardUid": uid, "productCode": "RESEAU-30", "expectedAmountMillimes": quote["amountMillimes"],
-                                                       "expectedLastServiceDay": quote["lastServiceDay"]}, token=ADMIN_TOKEN)
-        self.assertEqual((s_sale, b_sale.get("succeeded")), (200, True), b_sale)
+        order = {"requestId": str(uuid.uuid4()), "cardUid": uid, "productCode": "RESEAU-30", "expectedAmountMillimes": quote["amountMillimes"],
+                 "expectedLastServiceDay": quote["lastServiceDay"]}
+        s_sale, b_sale = call(f"{sim}/sales", "POST", order, token=ADMIN_TOKEN)
+        self.assertEqual((s_sale, b_sale.get("succeeded"), b_sale.get("duplicate")), (200, True, False), b_sale)
+        # Demande renvoyée par un navigateur dont la connexion est coupée : la vente d'origine, jamais une seconde.
+        s_dup, b_dup = call(f"{sim}/sales", "POST", order, token=ADMIN_TOKEN)
+        self.assertEqual((s_dup, b_dup.get("duplicate"), b_dup["sale"]["saleNumber"]), (200, True, b_sale["sale"]["saleNumber"]), b_dup)
+        s_other, b_other = call(f"{sim}/sales", "POST", {**order, "expectedAmountMillimes": 1}, token=ADMIN_TOKEN)
+        self.assertEqual((s_other, b_other.get("error")), (409, "request_id_conflict"), b_other)
+        s_none, b_none = call(f"{sim}/sales", "POST", {**order, "requestId": None}, token=ADMIN_TOKEN)
+        self.assertEqual((s_none, b_none.get("error")), (400, "invalid_request_id"), b_none)
         s_img, b_img = call(f"/api/simulator/cards/{uid}/image", token=ADMIN_TOKEN)
         self.assertEqual((s_img, [c["productCode"] for c in b_img["contracts"]]), (200, ["RESEAU-30"]), b_img)
         s_sync, b_sync = call(f"{sim}/sync", "POST", {}, token=ADMIN_TOKEN)
@@ -1190,14 +1198,15 @@ class ApiTests(unittest.TestCase):
         s_unknown, b_unknown = call(url, "POST", {"cardUid": "04" + uuid.uuid4().hex[:12].upper(), "lineId": "3", "sectionId": "S01"}, token=ADMIN_TOKEN)
         self.assertEqual((s_unknown, b_unknown.get("error")), (404, "card_not_in_simulator"), b_unknown)
 
-        s_issue, b_issue = call(f"{sim}/cards", "POST", {"profileCode": "CIVIL"}, token=ADMIN_TOKEN)
+        s_issue, b_issue = call(f"{sim}/cards", "POST", {"requestId": str(uuid.uuid4()), "profileCode": "CIVIL"}, token=ADMIN_TOKEN)
         self.assertEqual((s_issue, b_issue["outcome"]["succeeded"]), (200, True), b_issue)
         uid = b_issue["cardUid"]
         s_quote, quote = call(f"{sim}/quotes", "POST", {"cardUid": uid, "productCode": "RESEAU-30"}, token=ADMIN_TOKEN)
         self.assertEqual((s_quote, quote.get("isAllowed")), (200, True), quote)
-        s_sale, b_sale = call(f"{sim}/sales", "POST", {"cardUid": uid, "productCode": "RESEAU-30", "expectedAmountMillimes": quote["amountMillimes"],
-                                                       "expectedLastServiceDay": quote["lastServiceDay"]}, token=ADMIN_TOKEN)
-        self.assertEqual((s_sale, b_sale.get("succeeded")), (200, True), b_sale)
+        order = {"requestId": str(uuid.uuid4()), "cardUid": uid, "productCode": "RESEAU-30", "expectedAmountMillimes": quote["amountMillimes"],
+                 "expectedLastServiceDay": quote["lastServiceDay"]}
+        s_sale, b_sale = call(f"{sim}/sales", "POST", order, token=ADMIN_TOKEN)
+        self.assertEqual((s_sale, b_sale.get("succeeded"), b_sale.get("duplicate")), (200, True, False), b_sale)
         self.assertEqual(call(f"{sim}/sync", "POST", {}, token=ADMIN_TOKEN)[1].get("status"), "UpToDate")
 
         s_ok, b_ok = call(url, "POST", {"cardUid": uid, "lineId": "3", "sectionId": "S01"}, token=ADMIN_TOKEN)

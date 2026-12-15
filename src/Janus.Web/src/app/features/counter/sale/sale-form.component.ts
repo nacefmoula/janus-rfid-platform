@@ -110,7 +110,7 @@ export class SaleFormComponent implements OnDestroy {
     if (!quote || this.store.locked()) return;
     const { sale } = quote;
     this.dropQuote();
-    this.store.write('SUBSCRIPTION', sale.cardUid, this.api.sell(sale)).subscribe(result => {
+    this.store.write('SUBSCRIPTION', sale, request => this.api.sell(request)).subscribe(result => {
       if (!result.done) {
         this.error.set(result.message);
         return;

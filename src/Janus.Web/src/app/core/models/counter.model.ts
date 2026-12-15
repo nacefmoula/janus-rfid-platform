@@ -32,6 +32,8 @@ export interface CounterOutcome {
   refusal: string | null;
   equipmentFault: boolean;
   sale: CounterJournalEntry | null;
+  /** La demande avait déjà abouti : `sale` est la vente d'origine. */
+  duplicate: boolean;
 }
 
 export interface CardContract {
@@ -81,6 +83,9 @@ export interface ProfileRequest {
   proofId: number | null;
   proofLastValidDay: string | null;
 }
+
+/** Une écriture renvoyée avec le même identifiant rend la vente déjà faite. */
+export type Identified<T> = T & { requestId: string };
 
 export interface CounterSyncResult {
   status: string;
