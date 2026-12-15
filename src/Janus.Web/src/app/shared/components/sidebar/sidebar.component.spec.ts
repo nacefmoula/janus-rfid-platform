@@ -49,4 +49,9 @@ describe('SidebarComponent', () => {
     expect(aside).toBeTruthy();
     expect(aside?.classList.contains('open')).toBeTrue();
   });
+
+  it('devrait proposer l\'écran du référentiel', () => {
+    const link: HTMLAnchorElement | null = fixture.nativeElement.querySelector('a[href="/referential"]');
+    expect(link?.textContent).toContain('Référentiel');
+  });
 });
