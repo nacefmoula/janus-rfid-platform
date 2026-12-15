@@ -434,8 +434,13 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
 
     private async Task<(int Id, string Uid)> CreateZeroBalanceCardAsync(string prefix)
     {
-        var uid = $"{prefix}{Guid.NewGuid():N}"[..14].ToUpperInvariant();
         using var db = _factory.CreateDbContext();
+        return await CreateZeroBalanceCardAsync(prefix, db);
+    }
+
+    private static async Task<(int Id, string Uid)> CreateZeroBalanceCardAsync(string prefix, JanusDbContext db)
+    {
+        var uid = $"{prefix}{Guid.NewGuid():N}"[..14].ToUpperInvariant();
         var card = new TransitCard { OrganizationId = OrganizationDefaults.DemoOrganizationId, Uid = uid, Status = CardStatus.Active, Label = "Carte " + uid };
         db.Cards.Add(card);
         await db.SaveChangesAsync();
@@ -443,10 +448,10 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
     }
 
     /// <summary>Droits de janus_runtime sur le porte-monnaie figé : lecture seule, solde non modifiable.</summary>
-    private async Task AssertLegacyWalletReadOnlyForRuntimeAsync()
+    private static async Task AssertLegacyWalletReadOnlyForRuntimeAsync(string migrationConnectionString, string runtimeConnectionString)
     {
-        var runtimeUser = new NpgsqlConnectionStringBuilder(_factory.RuntimeConnectionString).Username!;
-        await using var conn = new NpgsqlConnection(_factory.MigrationConnectionString);
+        var runtimeUser = new NpgsqlConnectionStringBuilder(runtimeConnectionString).Username!;
+        await using var conn = new NpgsqlConnection(migrationConnectionString);
         await conn.OpenAsync();
         foreach (var table in new[] { "WalletLedgerEntries", "FareTransactions" })
         {
@@ -463,8 +468,8 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         }
 
         // Et en pratique : le runtime ne peut ni écrire dans les tables figées ni changer un solde (42501 avant tout déclencheur).
-        var (cardId, uid) = await CreateZeroBalanceCardAsync("04RO");
-        using var db = _factory.CreateDbContext();
+        using var db = new JanusDbContext(new DbContextOptionsBuilder<JanusDbContext>().UseNpgsql(runtimeConnectionString).Options);
+        var (cardId, uid) = await CreateZeroBalanceCardAsync("04RO", db);
         foreach (var sql in LegacyWalletInserts(cardId, uid))
         {
             var ex = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(sql));
@@ -487,7 +492,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
     [Fact]
     public async Task SEC_LOT7_3B_06_LegacyWallet_IsReadOnlyForTheRuntimeRole()
     {
-        await AssertLegacyWalletReadOnlyForRuntimeAsync();
+        await AssertLegacyWalletReadOnlyForRuntimeAsync(_factory.MigrationConnectionString, _factory.RuntimeConnectionString);
     }
 
     [Fact]
@@ -496,42 +501,65 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         // Dérive volontaire des droits (un GRANT manuel, une ancienne version du provisionneur...), puis redémarrage de l'API :
         // le provisionneur, rejoué à chaque démarrage, doit rendre les deux tables figées de nouveau en lecture seule et
         // retirer l'UPDATE du solde. Sans la liste v_read_only_tables, sa boucle redonnerait SELECT, INSERT à toutes les tables.
-        var runtimeUser = new NpgsqlConnectionStringBuilder(_factory.RuntimeConnectionString).Username!;
-        await using (var conn = new NpgsqlConnection(_factory.MigrationConnectionString))
+        // Base propre à ce test : la dérive y reste visible jusqu'au redémarrage, et un test parallèle qui vérifie les droits
+        // de la base partagée la lirait (PRV03, CI de main après la PR #71).
+        var tempDbName = $"janus_sec_73b_{Guid.NewGuid():N}"[..27];
+        using var adminDb = _factory.CreateMigrationDbContext();
+#pragma warning disable EF1002 // Nom de base généré par le test, jamais issu d'une entrée.
+        await adminDb.Database.ExecuteSqlRawAsync($"CREATE DATABASE \"{tempDbName}\";");
+#pragma warning restore EF1002
+        var migration = new NpgsqlConnectionStringBuilder(_factory.MigrationConnectionString) { Database = tempDbName }.ConnectionString;
+        var runtime = new NpgsqlConnectionStringBuilder(_factory.RuntimeConnectionString) { Database = tempDbName }.ConnectionString;
+        var runtimeUser = new NpgsqlConnectionStringBuilder(runtime).Username!;
+        try
         {
-            await conn.OpenAsync();
-            // GRANT du propriétaire sur la base partagée : sous le verrou du provisionnement, sinon un hôte de test qui démarre
-            // au même moment modifie les mêmes lignes du catalogue (XX000 « tuple concurrently updated », voir ProvisioningLock).
-            await using var tx = await conn.BeginTransactionAsync();
-            await ProvisioningLock.AcquireAsync(conn, tx);
-            // Texte SQL constant : le rôle passe en paramètre et n'est cité qu'en SQL (format %I).
-            await using (var role = new NpgsqlCommand("SELECT set_config('janus.test_runtime_role', @role, true)", conn, tx))
+            await StartApiAsync(migration, runtime);
+            await AssertLegacyWalletReadOnlyForRuntimeAsync(migration, runtime);
+
+            await using (var conn = new NpgsqlConnection(migration))
             {
-                role.Parameters.AddWithValue("role", runtimeUser);
-                await role.ExecuteScalarAsync();
+                await conn.OpenAsync();
+                // Texte SQL constant : le rôle passe en paramètre et n'est cité qu'en SQL (format %I).
+                await using (var role = new NpgsqlCommand("SELECT set_config('janus.test_runtime_role', @role, false)", conn))
+                {
+                    role.Parameters.AddWithValue("role", runtimeUser);
+                    await role.ExecuteScalarAsync();
+                }
+                await using var grant = new NpgsqlCommand(
+                    """
+                    DO $$
+                    DECLARE r text := current_setting('janus.test_runtime_role');
+                    BEGIN
+                        EXECUTE format('GRANT INSERT ON TABLE public."WalletLedgerEntries", public."FareTransactions" TO %I', r);
+                        EXECUTE format('GRANT UPDATE ("BalanceMillimes") ON TABLE public."Cards" TO %I', r);
+                    END $$;
+                    """, conn);
+                await grant.ExecuteNonQueryAsync();
+                Assert.True(await HasTablePrivilegeAsync(conn, runtimeUser, "WalletLedgerEntries", "INSERT"), "the drift must be real");
             }
-            await using var grant = new NpgsqlCommand(
-                """
-                DO $$
-                DECLARE r text := current_setting('janus.test_runtime_role');
-                BEGIN
-                    EXECUTE format('GRANT INSERT ON TABLE public."WalletLedgerEntries", public."FareTransactions" TO %I', r);
-                    EXECUTE format('GRANT UPDATE ("BalanceMillimes") ON TABLE public."Cards" TO %I', r);
-                END $$;
-                """, conn, tx);
-            await grant.ExecuteNonQueryAsync();
-            await tx.CommitAsync();
-        }
 
-        await using (var restarted = new JanusApiFactory())
+            await StartApiAsync(migration, runtime);
+            await AssertLegacyWalletReadOnlyForRuntimeAsync(migration, runtime);
+        }
+        finally
         {
-            // Démarrage complet : migrations puis provisionnement des droits (DatabaseMigrationRunner).
-            using var client = restarted.CreateClient();
-            using var health = await client.GetAsync("/health/live");
-            Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+            NpgsqlConnection.ClearAllPools();
+            await adminDb.Database.ExecuteSqlAsync($"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = {tempDbName} AND pid <> pg_backend_pid();");
+#pragma warning disable EF1002
+            await adminDb.Database.ExecuteSqlRawAsync($"DROP DATABASE IF EXISTS \"{tempDbName}\";");
+#pragma warning restore EF1002
         }
+    }
 
-        await AssertLegacyWalletReadOnlyForRuntimeAsync();
+    /// <summary>Démarrage complet de l'API sur une base : migrations puis provisionnement des droits (DatabaseMigrationRunner).</summary>
+    private static async Task StartApiAsync(string migrationConnectionString, string runtimeConnectionString)
+    {
+        await using var api = new JanusApiFactory();
+        api.ExtraSettings["ConnectionStrings:MigrationDb"] = migrationConnectionString;
+        api.ExtraSettings["ConnectionStrings:JanusDb"] = runtimeConnectionString;
+        using var client = api.CreateClient();
+        using var health = await client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
     }
 
     [Fact]
