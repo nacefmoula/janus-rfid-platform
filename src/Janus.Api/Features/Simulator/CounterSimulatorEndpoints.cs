@@ -153,42 +153,69 @@ public static class CounterSimulatorEndpoints
     }
 
     // H19 : plan lu à la plateforme (vraie route du guichet), émission de la carte de remplacement, puis reconstitutions et
-    // frais avec des numéros consécutifs.
+    // frais avec des numéros consécutifs. Une carte perdue n'a qu'une carte de remplacement : si elle existe déjà, le passage
+    // reprend avec elle et ne fait que ce qui manque. La carte perdue suffit donc à rendre la demande idempotente, sans requestId.
     private static Task<IResult> ReplaceAsync(SimulatorReplacementRequest? request, DevelopmentCounterSimulator simulator, CancellationToken ct)
     {
         if (Normalize(request?.LostCardUid) is not { } lost)
             return Task.FromResult(Bad("invalid_request", "lostCardUid is required."));
         if (ProofOf(request!.HolderId, request.ProofId, request.ProofLastValidDay, out var proof) is { } proofError)
             return Task.FromResult(proofError);
-        var newUid = request.NewCardUid is null ? NewUid() : Normalize(request.NewCardUid);
-        if (newUid is null)
+        var requested = Normalize(request.NewCardUid);
+        if (request.NewCardUid is not null && requested is null)
             return Task.FromResult(Bad("invalid_card_uid", "newCardUid must be 4 to 10 bytes in hexadecimal."));
         return GuardAsync(simulator, async state =>
         {
-            if (state.Personalizer.Issued.Count >= DevelopmentCounterSimulator.MaxCards)
-                return Results.Conflict(new { error = "simulator_full", message = $"The simulator holds at most {DevelopmentCounterSimulator.MaxCards} virtual cards; restart the API to empty it." });
             var plan = await state.Platform.GetReplacementPlanAsync(lost, ct);
             if (plan is null)
                 return Results.NotFound(new { error = "replacement_plan_not_found", message = "No card of the organization is declared lost or stolen under this UID." });
+            if (IssuedReplacement(state, plan, lost) is { } issued)
+                return await ResumeReplacementAsync(state, plan, issued, requested, ct);
+
+            if (state.Personalizer.Issued.Count >= DevelopmentCounterSimulator.MaxCards)
+                return Results.Conflict(new { error = "simulator_full", message = $"The simulator holds at most {DevelopmentCounterSimulator.MaxCards} virtual cards; restart the API to empty it." });
             var catalog = await state.CatalogAsync(ct);
-            var outcomes = new List<SimulatorOutcomeDto>();
+            var newUid = requested ?? NewUid();
             var issue = state.Service.IssueReplacementCard(plan, newUid, catalog, proof);
-            outcomes.Add(ToDto(issue));
-            if (issue.Succeeded)
-            {
-                state.Reader.Present(state.Card(newUid)!);
-                try
-                {
-                    outcomes.AddRange(state.Service.CompleteReplacement(plan, catalog).Select(ToDto));
-                }
-                finally
-                {
-                    state.Reader.RemoveCard();
-                }
-            }
-            return Results.Ok(new { newCardUid = newUid, unreceivedContracts = plan.UnreceivedContracts, outcomes });
+            return issue.Succeeded
+                ? Replacement(plan, newUid, resumed: false, [issue, .. CompleteReplacement(state, plan, state.Card(newUid)!, catalog)])
+                : Replacement(plan, newCardUid: null, resumed: false, [issue]);
         }, ct);
     }
+
+    // Carte de remplacement déjà émise : connue de la plateforme, ou vendue ici et pas encore envoyée.
+    private static string? IssuedReplacement(DevelopmentCounterSimulator.State state, CounterReplacementPlan plan, string lost) =>
+        plan.ReplacementCardUid
+        ?? state.Journal.Entries.FirstOrDefault(e => e.Status == CounterJournalStatus.Confirmed
+            && e.Line.Type == SaleTypes.CardIssue && e.Line.ReplacedCardUid == lost)?.Line.CardUid;
+
+    private static async Task<IResult> ResumeReplacementAsync(DevelopmentCounterSimulator.State state, CounterReplacementPlan plan, string issued, string? requested, CancellationToken ct)
+    {
+        if (requested is not null && requested != issued)
+            return Results.Conflict(new { error = "replacement_card_mismatch", message = "The lost card was already replaced by another card.", newCardUid = issued });
+        // Tout est déjà reçu par la plateforme : rien à écrire, donc ni carte ni catalogue nécessaires.
+        if (plan.Contracts.Count == 0 && plan.NewCardFeeCharged)
+            return Replacement(plan, issued, resumed: true, []);
+        if (state.Card(issued) is not { } card)
+            return NotInSimulator();
+        return Replacement(plan, issued, resumed: true, CompleteReplacement(state, plan, card, await state.CatalogAsync(ct)));
+    }
+
+    private static IReadOnlyList<CounterSaleOutcome> CompleteReplacement(DevelopmentCounterSimulator.State state, CounterReplacementPlan plan, VirtualDesfireCard card, CounterCatalog catalog)
+    {
+        state.Reader.Present(card);
+        try
+        {
+            return state.Service.CompleteReplacement(plan, catalog);
+        }
+        finally
+        {
+            state.Reader.RemoveCard();
+        }
+    }
+
+    private static IResult Replacement(CounterReplacementPlan plan, string? newCardUid, bool resumed, IReadOnlyList<CounterSaleOutcome> outcomes) =>
+        Results.Ok(new { newCardUid, resumed, unreceivedContracts = plan.UnreceivedContracts, outcomes = outcomes.Select(ToDto) });
 
     private static Task<IResult> NetworkAsync(SimulatorNetworkRequest? request, DevelopmentCounterSimulator simulator, CancellationToken ct)
     {

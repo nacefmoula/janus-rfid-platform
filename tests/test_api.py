@@ -1089,7 +1089,12 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([o["sale"]["type"] for o in b_rep["outcomes"]], ["CARD_ISSUE", "RECONSTITUTION", "NEW_CARD_FEE"])
         numbers = [o["sale"]["saleNumber"] for o in b_rep["outcomes"]]
         self.assertEqual(numbers, list(range(numbers[0], numbers[0] + 3)))
+        self.assertIs(b_rep["resumed"], False, b_rep)
         self.assertEqual(call(f"{sim}/sync", "POST", {}, token=ADMIN_TOKEN)[1].get("status"), "UpToDate")
+        s_again, b_again = call(f"{sim}/replacements", "POST", {"lostCardUid": uid}, token=ADMIN_TOKEN)
+        self.assertEqual((s_again, b_again["newCardUid"], b_again["resumed"], b_again["outcomes"]), (200, b_rep["newCardUid"], True, []), b_again)
+        s_other, b_other = call(f"{sim}/replacements", "POST", {"lostCardUid": uid, "newCardUid": uid}, token=ADMIN_TOKEN)
+        self.assertEqual((s_other, b_other.get("error")), (409, "replacement_card_mismatch"), b_other)
 
         s_j, journal = call(f"{sim}/journal", token=ADMIN_TOKEN)
         self.assertEqual(s_j, 200, journal)

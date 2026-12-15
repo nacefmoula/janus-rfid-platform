@@ -5,6 +5,7 @@ using System.Text.Json;
 using Janus.Api.Features.Simulator;
 using Janus.Domain.Sales;
 using Janus.Edge.Counter;
+using Janus.Edge.Hardware;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -39,7 +40,7 @@ public sealed class CounterSimulatorTests : IAsyncDisposable
     /// API de test avec le guichet de démonstration enrôlé ; son client de plateforme passe par le serveur de test (la vraie
     /// route du guichet, sans socket).
     /// </summary>
-    private (JanusApiFactory Factory, HttpClient Client) Start(Action<JanusApiFactory>? configure = null)
+    private (JanusApiFactory Factory, HttpClient Client) Start(Action<JanusApiFactory>? configure = null, Func<ICounterPlatform, ICounterPlatform>? platform = null)
     {
         var factory = new JanusApiFactory();
         factory.ExtraSettings["CounterAuth:DemoToken"] = DemoCounterToken;
@@ -49,7 +50,10 @@ public sealed class CounterSimulatorTests : IAsyncDisposable
         _owned.Add(factory);
         var app = factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
             services.AddSingleton(sp => new CounterSimulatorPlatformFactory(token =>
-                new HttpCounterPlatform(((TestServer)sp.GetRequiredService<IServer>()).CreateClient(), token)))));
+            {
+                var real = new HttpCounterPlatform(((TestServer)sp.GetRequiredService<IServer>()).CreateClient(), token);
+                return platform?.Invoke(real) ?? real;
+            }))));
         _owned.Add(app);
         return (factory, app.CreateClient());
     }
@@ -218,9 +222,180 @@ public sealed class CounterSimulatorTests : IAsyncDisposable
         Assert.Equal(lostUid, sales[0].ReplacedCardUid);
         Assert.All(sales, s => Assert.Equal(SaleResults.Recorded, s.Result));
 
-        // Relancé, le passage ne refait rien : la carte perdue est déjà remplacée.
-        var again = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/replacements", new { lostCardUid = lostUid });
-        Assert.Equal(CounterRefusals.AlreadyReplaced, Assert.Single(again.GetProperty("outcomes").EnumerateArray()).GetProperty("refusal").GetString());
+        // Relancé, le passage ne refait rien et rend la carte déjà émise, même si la carte virtuelle a disparu (API redémarrée).
+        Assert.False(replacement.GetProperty("resumed").GetBoolean());
+        var issued = replacement.GetProperty("newCardUid").GetString()!;
+        Assert.Equal(sales[0].CardUid, issued);
+        await AssertNothingLeftAsync(client, lostUid, issued);
+        var (_, restarted) = Start();
+        await AssertNothingLeftAsync(restarted, lostUid, issued);
+        Assert.Equal(before + 3, (await DemoSalesAsync(factory))[^1].SaleNumber);
+    }
+
+    // ---------------------------------------------------------------- reprise d'un remplacement interrompu (7.2e-2)
+
+    /// <summary>Vraie plateforme, dont le catalogue peut perdre ses produits : la reconstitution est alors refusée.</summary>
+    private sealed class CatalogWithoutProducts(ICounterPlatform inner) : ICounterPlatform
+    {
+        public bool Hidden { get; set; }
+        public async Task<CounterCatalog> GetCatalogAsync(DateOnly? serviceDay, CancellationToken cancellationToken)
+        {
+            var catalog = await inner.GetCatalogAsync(serviceDay, cancellationToken);
+            return Hidden ? catalog with { Products = [] } : catalog;
+        }
+        public Task<IReadOnlyList<CounterSaleResult>> SendSalesAsync(Guid batchId, IReadOnlyList<CounterJournalEntry> sales, CancellationToken cancellationToken) =>
+            inner.SendSalesAsync(batchId, sales, cancellationToken);
+        public Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken) =>
+            inner.GetReplacementPlanAsync(cardUid, cancellationToken);
+    }
+
+    private static async Task DeclareLostAsync(HttpClient client, string uid)
+    {
+        using var declared = await SendAsync(client, HttpMethod.Post, $"/api/cards/{uid}/loss-declarations", body: new { reason = "LOST", requestId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.Created, declared.StatusCode);
+    }
+
+    private static string Describe(JsonElement replacement) => string.Join(", ", replacement.GetProperty("outcomes").EnumerateArray().Select(o =>
+        o.GetProperty("succeeded").GetBoolean() ? o.GetProperty("sale").GetProperty("type").GetString() : "refus " + o.GetProperty("refusal").GetString()));
+
+    private const string Replacements = "/api/simulator/counter/replacements";
+
+    private static async Task AssertNothingLeftAsync(HttpClient client, string lost, string issued)
+    {
+        var again = await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = lost });
+        Assert.Equal((issued, true, 0), (again.GetProperty("newCardUid").GetString(), again.GetProperty("resumed").GetBoolean(), again.GetProperty("outcomes").GetArrayLength()));
+    }
+
+    private static async Task<string[]> ConfirmedSalesAsync(HttpClient client, string uid) =>
+        (await OkAsync(client, HttpMethod.Get, "/api/simulator/counter/journal")).GetProperty("entries").EnumerateArray()
+            .Where(e => e.GetProperty("status").GetString() == "Confirmed" && e.GetProperty("cardUid").GetString() == uid)
+            .Select(e => e.GetProperty("type").GetString()!).ToArray();
+
+    /// <summary>Relance : seul ce qui manque est fait, sur la carte déjà émise ; une relance de plus ne fait rien.</summary>
+    private static async Task AssertResumedAsync(HttpClient client, string lost, string issued, string expected, string[] sales)
+    {
+        var again = await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = lost, newCardUid = issued });
+        Assert.Equal((expected, issued, true), (Describe(again), again.GetProperty("newCardUid").GetString(), again.GetProperty("resumed").GetBoolean()));
+        await AssertNothingLeftAsync(client, lost, issued);
+        Assert.Equal(sales, await ConfirmedSalesAsync(client, issued));
+        Assert.Equal(1, (await OkAsync(client, HttpMethod.Get, $"/api/simulator/cards/{issued}/image")).GetProperty("contracts").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task SimDemo09_AReplacementStoppedByARefusedReconstitution_IsFinishedByRunningItAgain()
+    {
+        CatalogWithoutProducts? platform = null;
+        var (_, client) = Start(platform: real => platform = new CatalogWithoutProducts(real));
+        var (lost, _) = await IssueAndSellAsync(client);
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        await DeclareLostAsync(client, lost);
+
+        platform!.Hidden = true;
+        var first = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/replacements", new { lostCardUid = lost });
+        platform.Hidden = false;
+        Assert.Equal("CARD_ISSUE, refus NOT_IN_GRID", Describe(first));
+        // Rien n'a été envoyé : la plateforme ignore encore la carte de remplacement, seul le journal du guichet la connaît.
+        await AssertResumedAsync(client, lost, first.GetProperty("newCardUid").GetString()!, "RECONSTITUTION, NEW_CARD_FEE",
+            [SaleTypes.CardIssue, SaleTypes.Reconstitution, SaleTypes.NewCardFee]);
+    }
+
+    [Fact]
+    public async Task SimDemo10_ASaleReceivedAfterTheReplacement_IsReconstitutedByRunningItAgain()
+    {
+        // Abonnement vendu hors réseau et jamais envoyé quand la perte est déclarée : absent du premier plan (ADR-010 §6.4).
+        var (_, client) = Start();
+        var issue = await OkAsync(client, HttpMethod.Post, Cards, new { requestId = Guid.NewGuid(), profileCode = "CIVIL" });
+        var lost = issue.GetProperty("cardUid").GetString()!;
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        Assert.True((await OkAsync(client, HttpMethod.Post, Sales, await SaleRequestAsync(client, lost, Guid.NewGuid()))).GetProperty("succeeded").GetBoolean());
+        await DeclareLostAsync(client, lost);
+        var first = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/replacements", new { lostCardUid = lost });
+        Assert.Equal("CARD_ISSUE, NEW_CARD_FEE", Describe(first));
+
+        Assert.Equal("UpToDate", (await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync")).GetProperty("status").GetString());
+        var plan = await OkAsync(client, HttpMethod.Get, $"/api/cards/{lost}/replacement-plan");
+        Assert.Equal(1, plan.GetProperty("contracts").GetArrayLength());
+        await AssertResumedAsync(client, lost, first.GetProperty("newCardUid").GetString()!, "RECONSTITUTION",
+            [SaleTypes.CardIssue, SaleTypes.NewCardFee, SaleTypes.Reconstitution]);
+    }
+
+    [Fact]
+    public async Task SimDemo11_TwoSimultaneousReplacements_IssueOneCard_AndAnotherUidIsRefused()
+    {
+        var (_, client) = Start();
+        var (lost, _) = await IssueAndSellAsync(client);
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        await DeclareLostAsync(client, lost);
+
+        var both = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = lost })));
+        var issued = Assert.Single(both.Select(r => r.GetProperty("newCardUid").GetString()!).Distinct());
+        Assert.Equal(["", "CARD_ISSUE, RECONSTITUTION, NEW_CARD_FEE"], both.Select(Describe).Order(StringComparer.Ordinal));
+        Assert.Single(both, r => r.GetProperty("resumed").GetBoolean());
+        string[] expected = [SaleTypes.CardIssue, SaleTypes.Reconstitution, SaleTypes.NewCardFee];
+        Assert.Equal(expected, await ConfirmedSalesAsync(client, issued));
+
+        using var other = await SendAsync(client, HttpMethod.Post, Replacements, body: new { lostCardUid = lost, newCardUid = "04AABBCCDDEE01" });
+        Assert.Equal(HttpStatusCode.Conflict, other.StatusCode);
+        var refusal = await other.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(("replacement_card_mismatch", issued), (refusal.GetProperty("error").GetString(), refusal.GetProperty("newCardUid").GetString()));
+        Assert.Equal(expected, await ConfirmedSalesAsync(client, issued));
+    }
+
+    [Fact]
+    public async Task SimDemo12_AfterARestart_AnUnfinishedReplacement_CannotBeResumed_AndIsNeverReissued()
+    {
+        CatalogWithoutProducts? platform = null;
+        var (factory, client) = Start(platform: real => platform = new CatalogWithoutProducts(real));
+        var (lost, _) = await IssueAndSellAsync(client);
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        await DeclareLostAsync(client, lost);
+        platform!.Hidden = true;
+        Assert.Equal("CARD_ISSUE, refus NOT_IN_GRID", Describe(await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = lost })));
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        var last = (await DemoSalesAsync(factory))[^1].SaleNumber;
+
+        var (_, restarted) = Start();
+        using var resumed = await SendAsync(restarted, HttpMethod.Post, Replacements, body: new { lostCardUid = lost });
+        Assert.Equal(HttpStatusCode.NotFound, resumed.StatusCode);
+        Assert.Equal("card_not_in_simulator", (await resumed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        Assert.Equal("UpToDate", (await OkAsync(restarted, HttpMethod.Post, "/api/simulator/counter/sync")).GetProperty("status").GetString());
+        Assert.Equal(last, (await DemoSalesAsync(factory))[^1].SaleNumber);
+    }
+
+    [Fact]
+    public async Task SimDemo13_ARefusedIssue_NamesNoCard_AndCanBeRunAgain()
+    {
+        var (_, client) = Start();
+        var (lost, _) = await IssueAndSellAsync(client);
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        await DeclareLostAsync(client, lost);
+        // La carte demandée est déjà encodée : l'émission est refusée.
+        var refused = await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = lost, newCardUid = lost });
+        Assert.False(Assert.Single(refused.GetProperty("outcomes").EnumerateArray()).GetProperty("succeeded").GetBoolean());
+        Assert.Equal((JsonValueKind.Null, false), (refused.GetProperty("newCardUid").ValueKind, refused.GetProperty("resumed").GetBoolean()));
+        Assert.Equal("CARD_ISSUE, RECONSTITUTION, NEW_CARD_FEE", Describe(await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = lost })));
+    }
+
+    [Fact]
+    public async Task SimDemo14_ALateSale_FollowsTheChain_WhenTheReplacementCardIsLostToo()
+    {
+        var (factory, client) = Start();
+        var first = (await OkAsync(client, HttpMethod.Post, Cards, new { requestId = Guid.NewGuid(), profileCode = "CIVIL" })).GetProperty("cardUid").GetString()!;
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        var start = (await DemoSalesAsync(factory))[^1].SaleNumber;
+        Assert.True((await OkAsync(client, HttpMethod.Post, Sales, await SaleRequestAsync(client, first, Guid.NewGuid()))).GetProperty("succeeded").GetBoolean());
+        await DeclareLostAsync(client, first);
+        var second = (await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = first })).GetProperty("newCardUid").GetString()!;
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        await DeclareLostAsync(client, second);
+        var third = (await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = second })).GetProperty("newCardUid").GetString()!;
+
+        // Reprise de la première perte, puis de la seconde : l'abonnement arrive sur la carte que le client a en main.
+        Assert.Equal("RECONSTITUTION", Describe(await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = first })));
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        await AssertResumedAsync(client, second, third, "RECONSTITUTION", [SaleTypes.CardIssue, SaleTypes.NewCardFee, SaleTypes.Reconstitution]);
+        Assert.Equal("UpToDate", (await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync")).GetProperty("status").GetString());
+        Assert.Empty(await DemoAnomaliesSinceAsync(factory, start));
     }
 
     // ---------------------------------------------------------------- demandes renvoyées (requestId)
