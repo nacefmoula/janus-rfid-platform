@@ -1,0 +1,8 @@
+details { margin: 24px 32px; padding: 12px 20px; border: 2px dashed var(--border-strong); border-radius: 12px; }
+summary { min-height: 32px; display: list-item; font-size: 1rem; font-weight: 600; color: var(--color-text-muted); cursor: pointer; }
+.tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin: 16px 0; }
+.tools label { flex: 1 1 280px; }
+.canonical { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.6875rem; max-width: 420px; }
+td details { margin: 0; padding: 0; border: 0; }
+td summary { min-height: 0; font-size: 0.8125rem; }
+@media (max-width: 640px) { details { margin: 16px; } }

@@ -1,118 +1,94 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { HttpErrorResponse } from '@angular/common/http';
-import { FormsModule } from '@angular/forms';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { Observable, Subscription, finalize } from 'rxjs';
-import { CounterApiService } from '../../core/services/counter-api.service';
-import { NotificationService } from '../../core/services/notification.service';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, effect, inject, untracked, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { LayoutService } from '../../core/services/layout.service';
+import { PermissionService } from '../../core/services/permission.service';
 import { SessionService } from '../../core/services/session.service';
-import { formatDay } from '../../core/utils/service-day';
-import { MillimesPipe } from '../../shared/pipes/millimes.pipe';
-import { HolderPanelComponent } from './holder/holder-panel.component';
-import { ProfileFormComponent } from './profile/profile-form.component';
-import { SaleFormComponent } from './sale/sale-form.component';
-import { counterErrorMessage, writeLabel } from './shared/counter-messages';
-import { COUNTER_ORGANIZATION, CounterStore } from './shared/counter-store';
-
-const UPLOAD_LABELS: Readonly<Record<string, string>> = { NotSent: 'À envoyer', Accepted: 'Reçue', Stopped: 'Refusée' };
-const STATUS_LABELS: Readonly<Record<string, string>> = { Pending: 'En attente', Confirmed: 'Confirmée', Abandoned: 'Abandonnée' };
-const JOURNAL_LINES = 50;
+import { CardScreenComponent } from './screens/card-screen.component';
+import { DemoToolsComponent } from './screens/demo-tools.component';
+import { DoneScreenComponent } from './screens/done-screen.component';
+import { HomeComponent } from './screens/home.component';
+import { UnverifiedScreenComponent } from './screens/unverified-screen.component';
+import { CounterFlow } from './shared/counter-flow';
+import { CounterStore } from './shared/counter-store';
+import { IconComponent } from './shared/icon.component';
+import { longDay } from './shared/labels';
+import { AgreementStepComponent } from './steps/agreement-step.component';
+import { ClientStepComponent } from './steps/client-step.component';
+import { ConfirmationStepComponent } from './steps/confirmation-step.component';
+import { PaymentStepComponent } from './steps/payment-step.component';
+import { SubscriptionStepComponent } from './steps/subscription-step.component';
+import { TariffStepComponent } from './steps/tariff-step.component';
 
 /**
- * Écran du guichet (lot 7.2e-1) : émission d'une carte, vente d'un abonnement, renouvellement de profil et envoi des ventes
- * au guichet de démonstration hébergé par l'API. Réservé à l'administrateur : sans ce rôle, aucune route n'est appelée.
+ * Guichet guidé, pour un agent non technicien : une question, de grands boutons et des étapes. Il occupe toute la page. Il
+ * vend avec le guichet de démonstration hébergé par l'API ; sans le droit de vendre, aucune route n'est appelée.
  */
 @Component({
   selector: 'app-counter',
   standalone: true,
-  imports: [FormsModule, HolderPanelComponent, MillimesPipe, ProfileFormComponent, SaleFormComponent],
-  providers: [CounterStore],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  imports: [
+    AgreementStepComponent, CardScreenComponent, ClientStepComponent, ConfirmationStepComponent, DemoToolsComponent, DoneScreenComponent,
+    HomeComponent, IconComponent, PaymentStepComponent, RouterLink, SubscriptionStepComponent, TariffStepComponent, UnverifiedScreenComponent
+  ],
+  providers: [CounterStore, CounterFlow],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './counter.component.html',
-  styleUrls: ['../referential/shared/referential.shared.css', './counter.component.css']
+  styleUrls: ['./shared/counter.shared.css', './counter.component.css']
 })
 export class CounterComponent {
-  private readonly api = inject(CounterApiService);
   private readonly session = inject(SessionService);
-  private readonly notification = inject(NotificationService);
+  private readonly permissions = inject(PermissionService);
+  private readonly layout = inject(LayoutService);
   readonly store = inject(CounterStore);
+  readonly flow = inject(CounterFlow);
+  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('leaveDialog');
 
-  readonly organization = COUNTER_ORGANIZATION;
-  readonly isAdmin = computed(() => this.session.activeRole() === 'ADMIN');
-  readonly commanding = signal(false);
-  readonly commandError = signal<string | null>(null);
-  readonly lines = computed(() => [...(this.store.journal()?.entries ?? [])].reverse().slice(0, JOURNAL_LINES));
-  readonly formatDay = formatDay;
-  readonly writeLabel = writeLabel;
+  readonly canSell = computed(() => this.permissions.can('counter.sell'));
+  readonly canUseDemoTools = computed(() => this.permissions.can('counter.demoTools'));
+  readonly longDay = longDay;
+  /** Quitter maintenant laisserait des ventes à envoyer ou une opération sans réponse. */
+  readonly unfinished = computed(() => this.store.waiting() > 0 || this.store.locked());
 
-  private readonly access = computed(() => ({ admin: this.isAdmin(), session: this.session.sessionVersion() }));
-  private command?: Subscription;
+  private decide?: (leave: boolean) => void;
 
   constructor() {
-    toObservable(this.access).pipe(takeUntilDestroyed()).subscribe(({ admin }) => {
-      this.command?.unsubscribe();
-      this.commandError.set(null);
-      if (admin) this.store.load();
-      else this.store.clear();
+    effect(onCleanup => {
+      this.session.sessionVersion();
+      const allowed = this.canSell();
+      untracked(() => {
+        this.flow.clear();
+        this.layout.fullPage.set(allowed);
+        if (allowed) this.store.load();
+        else this.store.clear();
+      });
+      onCleanup(() => this.layout.fullPage.set(false));
     });
   }
 
   retry(): void {
-    if (!this.store.catalog()) {
-      this.store.load();
-      return;
-    }
-    this.store.refreshJournal();
-    if (!this.store.card()) this.store.selectCard(this.store.cardUid());
+    if (this.store.catalog()) this.store.refreshJournal();
+    else this.store.load();
   }
 
-  uploadLabel(upload: string): string {
-    return UPLOAD_LABELS[upload] ?? upload;
+  /** Avant de changer de page : l'agent confirme s'il reste des ventes à envoyer. */
+  canLeave(): boolean | Promise<boolean> {
+    if (!this.unfinished()) return true;
+    this.store.send();
+    this.answer(false);
+    const dialog = this.dialog().nativeElement;
+    if (!dialog.open) dialog.showModal();
+    return new Promise(resolve => { this.decide = resolve; });
   }
 
-  statusLabel(status: string): string {
-    return STATUS_LABELS[status] ?? status;
+  answer(leave: boolean): void {
+    this.dialog().nativeElement.close();
+    this.decide?.(leave);
+    this.decide = undefined;
   }
 
-  productName(code: string): string {
-    return this.store.catalog()!.products.find(p => p.code === code)?.name ?? code;
-  }
-
-  profileName(code: string): string {
-    return this.store.catalog()!.profiles.find(p => p.profileCode === code)?.name ?? code;
-  }
-
-  setOnline(online: boolean): void {
-    this.run(this.api.setOnline(online), () => undefined);
-  }
-
-  sync(): void {
-    this.run(this.api.sync(), result => {
-      const sent = `${result.accepted} vente(s) reçue(s) par la plateforme, ${result.unsent} à envoyer.`;
-      if (result.status === 'UpToDate') this.notification.success('Ventes envoyées', sent);
-      else if (result.status === 'Offline') this.commandError.set(`Le guichet est hors réseau ou la plateforme ne répond pas. ${sent}`);
-    });
-  }
-
-  /** Recherche l'opération dont la réponse s'est perdue. */
-  verify(): void {
-    this.commandError.set(null);
-    this.store.verify().subscribe(result => {
-      if (result.done) this.notification.success('Opération retrouvée', `La vente n° ${result.saleNumber} avait bien été enregistrée.`);
-      else this.commandError.set(result.message);
-    });
-  }
-
-  private run<T>(request: Observable<T>, done: (result: T) => void): void {
-    if (this.commanding()) return;
-    this.commanding.set(true);
-    this.commandError.set(null);
-    this.command = request.pipe(finalize(() => this.commanding.set(false))).subscribe({
-      next: result => {
-        done(result);
-        this.store.refreshJournal();
-      },
-      error: (error: HttpErrorResponse) => this.commandError.set(counterErrorMessage(error))
-    });
+  /** Fermeture ou rechargement de l'onglet : le navigateur affiche sa propre question. */
+  @HostListener('window:beforeunload', ['$event'])
+  beforeUnload(event: Event): void {
+    if (this.unfinished()) event.preventDefault();
   }
 }

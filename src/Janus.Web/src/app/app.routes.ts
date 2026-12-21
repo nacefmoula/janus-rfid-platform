@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import type { CounterComponent } from './features/counter/counter.component';
 
 export const routes: Routes = [
   {
@@ -20,6 +21,7 @@ export const routes: Routes = [
   },
   {
     path: 'counter',
+    canDeactivate: [(counter: CounterComponent) => counter.canLeave()],
     loadComponent: () => import('./features/counter/counter.component').then(m => m.CounterComponent)
   },
   {

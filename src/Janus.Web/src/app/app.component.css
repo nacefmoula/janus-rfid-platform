@@ -129,3 +129,13 @@
     padding: 16px 14px;
   }
 }
+
+/* Écran qui demande toute la page (guichet) */
+.app-main.full-page {
+  overflow: visible;
+}
+
+.page-content.full-page {
+  max-width: none;
+  padding: 0;
+}

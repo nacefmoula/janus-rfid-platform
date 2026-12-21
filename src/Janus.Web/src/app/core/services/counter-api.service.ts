@@ -3,8 +3,8 @@ import { HttpClient, HttpContext } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { SKIP_ERROR_TOAST_CONTEXT } from '../interceptors/error.interceptor';
 import {
-  CardImage, CounterJournal, CounterOutcome, CounterQuote, CounterSyncResult, Holder, HolderCard, HolderCreateRequest, HolderProof,
-  HolderProofRequest, HolderSearchResult, Identified, ProfileRequest, QuoteRequest, SaleRequest
+  CardHolder, CardImage, CounterJournal, CounterOutcome, CounterQuote, CounterSyncResult, Holder, HolderCreateRequest,
+  HolderProof, HolderProofRequest, HolderSearchResult, Identified, ProfileRequest, QuoteRequest, SaleRequest
 } from '../models/counter.model';
 
 const COUNTER = '/api/simulator/counter';
@@ -59,8 +59,9 @@ export class CounterApiService {
     return this.get<Holder>(`${this.holders(organization)}/${id}`);
   }
 
-  getHolderCards(organization: string, id: number): Observable<HolderCard[]> {
-    return this.get<HolderCard[]>(`${this.holders(organization)}/${id}/cards`);
+  /** Client lié à la carte ; 404 si la carte est sans nom ou encore inconnue de la plateforme. */
+  getCardHolder(uid: string): Observable<CardHolder> {
+    return this.get<CardHolder>(`/api/cards/${encodeURIComponent(uid)}/holder`);
   }
 
   createHolder(organization: string, request: HolderCreateRequest): Observable<Holder> {

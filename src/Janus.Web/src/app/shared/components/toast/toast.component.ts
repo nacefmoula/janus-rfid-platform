@@ -41,6 +41,11 @@ import { NotificationService } from '../../../core/services/notification.service
       width: 100%;
       pointer-events: none;
     }
+    /* En haut d'un écran qui occupe toute la page : jamais sur son bouton principal */
+    :host(.raised) .toast-container {
+      top: 150px;
+      bottom: auto;
+    }
     .toast {
       pointer-events: auto;
       display: flex;

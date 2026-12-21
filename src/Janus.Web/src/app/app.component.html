@@ -8,16 +8,21 @@
   </div>
 
   <!-- Barre latérale de navigation -->
-  <app-sidebar [isOpen]="sidebarOpen()" (closeSidebar)="closeSidebar()"></app-sidebar>
+  @if (!layout.fullPage()) {
+    <app-sidebar [isOpen]="sidebarOpen()" (closeSidebar)="closeSidebar()"></app-sidebar>
+  }
 
   <!-- Zone principale -->
-  <div class="app-main">
-    <app-header (toggleSidebar)="toggleSidebar()"></app-header>
+  <div class="app-main" [class.full-page]="layout.fullPage()">
+    @if (!layout.fullPage()) {
+      <app-header (toggleSidebar)="toggleSidebar()"></app-header>
+    }
 
-    <main class="page-content" id="main-content">
+    <main class="page-content" id="main-content" [class.full-page]="layout.fullPage()">
       <router-outlet></router-outlet>
     </main>
 
+    @if (!layout.fullPage()) {
     <footer class="app-footer">
       <div class="footer-meta">
         <span class="footer-title">Janus RFID Platform</span>
@@ -33,7 +38,8 @@
         <span class="tech-pill">OpenTelemetry</span>
       </div>
     </footer>
+    }
   </div>
 </div>
 
-<app-toast></app-toast>
+<app-toast [class.raised]="layout.fullPage()"></app-toast>

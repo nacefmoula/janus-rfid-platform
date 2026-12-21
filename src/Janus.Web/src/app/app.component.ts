@@ -1,5 +1,6 @@
-import { Component, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { LayoutService } from './core/services/layout.service';
 import { SidebarComponent } from './shared/components/sidebar/sidebar.component';
 import { HeaderComponent } from './shared/components/header/header.component';
 import { ToastComponent } from './shared/components/toast/toast.component';
@@ -15,6 +16,7 @@ import { ToastComponent } from './shared/components/toast/toast.component';
 export class AppComponent {
   title = 'Janus RFID Platform — Exploitation & Billettique';
 
+  readonly layout = inject(LayoutService);
   readonly sidebarOpen = signal(false);
 
   toggleSidebar(): void {

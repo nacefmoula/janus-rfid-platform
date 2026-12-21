@@ -1,10 +1,12 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { routes } from '../../app.routes';
 import { CounterJournalEntry } from '../../core/models/counter.model';
-import { NotificationService } from '../../core/services/notification.service';
+import { LayoutService } from '../../core/services/layout.service';
 import { SessionService } from '../../core/services/session.service';
 import { BASE, ReferentialHarness } from '../referential/shared/referential-harness.spec';
 import { CounterComponent } from './counter.component';
+import { RETRY_MS } from './shared/counter-store';
 
 const SIM = '/api/simulator/counter';
 const CARD = '04AABBCCDDEEFF';
@@ -12,28 +14,28 @@ const OTHER = '04112233445566';
 const DAY = '2026-12-15';
 const UUID = /^[0-9a-f-]{36}$/;
 
-const sale = (saleNumber: number, type: string, cardUid = CARD, change: Partial<CounterJournalEntry> = {}): CounterJournalEntry => ({
-  saleNumber, type, cardUid, status: 'Confirmed', upload: 'NotSent', uploadResult: null, amountMillimes: 0, canonical: `ligne-${saleNumber}`,
+/** Vente du journal ; `holderId` est le 8e champ de la ligne signée. */
+const sale = (saleNumber: number, type: string, cardUid = CARD, change: Partial<CounterJournalEntry> = {}, holderId: number | '' = ''): CounterJournalEntry => ({
+  saleNumber, type, cardUid, status: 'Confirmed', upload: 'Accepted', uploadResult: 'RECORDED', amountMillimes: 0,
+  canonical: `JANUS-SALE/1|COUNTER-DEMO-01|${saleNumber}|0|0|${type}|${cardUid}|${holderId}|9`,
   lineHash: `${type}-${saleNumber}`, signature: `sig-${saleNumber}`, abandonReason: null, ...change
 });
+const kept = (saleNumber: number, type: string, cardUid = CARD) => sale(saleNumber, type, cardUid, { upload: 'NotSent', uploadResult: null });
 const journal = (entries: CounterJournalEntry[] = [], change: object = {}) =>
-  ({ counterCode: 'COUNTER-DEMO-01', journalPublicKey: 'k', online: true, stopped: false, unsent: entries.length, cards: 1, entries, ...change });
+  ({ counterCode: 'COUNTER-DEMO-01', journalPublicKey: 'k', online: true, stopped: false, unsent: 0, cards: 1, entries, ...change });
 const ok = (entry: CounterJournalEntry) => ({ succeeded: true, refusal: null, equipmentFault: false, sale: entry, duplicate: false });
 const refused = (refusal: string) => ({ succeeded: false, refusal, equipmentFault: false, sale: null, duplicate: false });
-const profile = (profileCode: string, nature: string, status = 'ACTIVE') => ({ profileCode, nature, status, name: `Profil ${profileCode}` });
-const image = (profileCode = 'CIVIL', cardUid = CARD) => ({
-  cardUid, transactionCounter: 1, cardLastServiceDay: '2031-12-15', profile: { profileCode, lastServiceDay: null }, recentPassages: 0,
-  contracts: [{ index: 0, productCode: 'R30', firstServiceDay: DAY, lastServiceDay: '2027-01-13', saleCounterCode: 'COUNTER-DEMO-01', saleNumber: 2 }]
-});
+const profile = (profileCode: string, nature: string, name: string) => ({ profileCode, nature, status: 'ACTIVE', name });
 const proof = (id: number, profileCode: string, lastValidDay: string, status = 'VALID') =>
   ({ id, profileCode, documentReference: `DOC-${id}`, issuer: null, lastValidDay, status });
-const holder = (...proofs: object[]) =>
-  ({ id: 7, erased: false, lastName: 'Trabelsi', firstName: 'Amel', birthDate: '2010-05-04', retentionEndsOn: '2027-12-15', proofs });
+const person = { id: 7, lastName: 'Trabelsi', firstName: 'Amel', birthDate: '2010-05-04' };
+const holder = (...proofs: object[]) => ({ ...person, erased: false, retentionEndsOn: null, proofs });
+const contract = (index: number, productCode: string, firstServiceDay: string, lastServiceDay: string) =>
+  ({ index, productCode, firstServiceDay, lastServiceDay, saleCounterCode: 'COUNTER-DEMO-01', saleNumber: 2 });
 
 describe('CounterComponent', () => {
   let h: ReferentialHarness<CounterComponent>;
   let session: SessionService;
-  let success: jasmine.Spy;
 
   const signIn = () => {
     session.setAdminToken('jeton-admin');
@@ -41,20 +43,25 @@ describe('CounterComponent', () => {
   };
   const readJournal = (entries: CounterJournalEntry[] = [], change: object = {}) => h.reply('GET', `${SIM}/journal`, journal(entries, change));
   const loseJournal = () => h.fail('GET', `${SIM}/journal`, 0, {});
-  const readCard = (uid = CARD, profileCode = 'CIVIL') => h.reply('GET', `/api/simulator/cards/${uid}/image`, image(profileCode, uid));
-  const catalog = (grid = true) => {
-    h.reply('GET', `${BASE}/lines`, { serviceDay: DAY, lines: [] });
+  const readCard = (uid = CARD, change: object = {}) => h.reply('GET', `/api/simulator/cards/${uid}/image`, {
+    cardUid: uid, transactionCounter: 1, cardLastServiceDay: '2031-12-15', profile: { profileCode: 'CIVIL', lastServiceDay: null }, recentPassages: 0, contracts: [], ...change
+  });
+  const readHolder = (...proofs: object[]) => h.reply('GET', `${BASE}/holders/7`, holder(...proofs));
+  const catalog = (change: object = {}) => {
+    h.reply('GET', `${BASE}/lines`, { serviceDay: DAY, lines: [{ lineCode: '3', name: 'Bab Jdid', sections: [{ code: 'S1' }] }] });
     h.reply('GET', `${BASE}/profiles?day=${DAY}`, {
-      profiles: [profile('CIVIL', 'CIVIL'), profile('ECOLE', 'SCHOOL'), profile('GRATUIT', 'FREE'), profile('ANCIEN', 'CIVIL', 'INACTIVE')]
+      profiles: [profile('CIVIL', 'CIVIL', 'Civil'), profile('ECOLE', 'SCHOOL', 'Scolaire'), profile('GRATUIT', 'FREE', 'Gratuité'),
+        { ...profile('ANCIEN', 'CIVIL', 'Ancien'), status: 'INACTIVE' }]
     });
-    h.reply('GET', `${BASE}/products`, [{ code: 'R30', name: 'Réseau 30' }, { code: 'L3', name: 'Ligne 3' }, { code: 'X', name: 'Jamais vendu' }]);
-    if (grid) {
-      h.reply('GET', `${BASE}/price-grids?day=${DAY}`, {
-        prices: [['R30', 'CIVIL'], ['L3', 'CIVIL'], ['R30', 'ECOLE']].map(([productCode, profileCode]) => ({ productCode, profileCode, priceMillimes: 1 }))
-      });
-    } else {
-      h.fail('GET', `${BASE}/price-grids?day=${DAY}`, 404, { error: 'price_grid_not_found' });
-    }
+    h.reply('GET', `${BASE}/products`, [
+      { code: 'R30', name: 'Réseau 30', wholeNetwork: true, lines: [], variant: 'ALL_DAYS' },
+      { code: 'L3', name: 'Ligne 3', wholeNetwork: false, lines: [{ lineCode: '3', sectionCodes: ['S1'] }], variant: 'ALL_DAYS' },
+      { code: 'X', name: 'Jamais vendu', wholeNetwork: true, lines: [], variant: 'ALL_DAYS' }
+    ]);
+    h.reply('GET', `${BASE}/price-grids?day=${DAY}`, {
+      prices: [['R30', 'CIVIL', 35500], ['L3', 'CIVIL', 12000], ['R30', 'ECOLE', 20000], ['R30', 'GRATUIT', 0]]
+        .map(([productCode, profileCode, priceMillimes]) => ({ productCode, profileCode, priceMillimes })), ...change
+    });
   };
   const ready = async (entries: CounterJournalEntry[] = [], change: object = {}) => {
     signIn();
@@ -62,44 +69,101 @@ describe('CounterComponent', () => {
     catalog();
     await h.settle();
   };
-  const putCard = async (profileCode = 'CIVIL') => {
-    await ready([sale(1, 'CARD_ISSUE')]);
-    h.component.store.selectCard(CARD);
-    readCard(CARD, profileCode);
+  const choose = (label: string) => {
+    const button = h.all('app-choice button').find(b => b.querySelector('strong')!.textContent === label);
+    if (!button) throw new Error(`Choix absent : ${label}`);
+    button.click();
+    h.refresh();
+  };
+  const next = async (label?: string) => {
+    const button = h.one<HTMLButtonElement>('#primary');
+    if (label) expect(button.textContent!.trim()).toBe(label);
+    expect(button.disabled).withContext(`bouton « ${button.textContent!.trim()} »`).toBeFalse();
+    button.click();
+    h.refresh();
     await h.settle();
   };
-  const openHolder = async (...proofs: object[]) => {
-    h.component.store.openHolder(7);
-    h.reply('GET', `${BASE}/holders/7`, holder(...proofs));
-    h.reply('GET', `${BASE}/holders/7/cards`, [{ cardUid: OTHER }]);
-    await h.settle();
+  const blocked = () => h.one<HTMLButtonElement>('#primary').disabled;
+  const title = () => h.one('h1').textContent!.replace(/\s+/g, ' ').trim();
+  const errors = () => h.all('[role=alert]').map(e => e.textContent).join('|');
+  const quoted = (change: object = {}) => h.reply('POST', `${SIM}/quotes`, {
+    isAllowed: true, refusal: null, amountMillimes: 35500, firstServiceDay: '2026-12-16', lastServiceDay: '2027-01-14', truncatedByProfile: false, ...change
+  });
+
+  /** Nouvelle carte civile sans nom, jusqu'à l'accord du client. */
+  const anonymousCard = async (wish = 'Réseau 30') => {
+    h.click('#newCard');
+    choose('Civil');
+    await next('Continuer');
+    choose('Carte sans nom');
+    await next('Continuer');
+    choose(wish);
+    h.click('#agreed');
   };
-  const quote = (change: object = {}) => {
-    h.click('#saleQuote');
-    return h.reply('POST', `${SIM}/quotes`, {
-      isAllowed: true, refusal: null, amountMillimes: 35500, firstServiceDay: '2026-12-16', lastServiceDay: '2027-01-14', truncatedByProfile: false, ...change
-    });
+  /** Demande de création envoyée ; `known` : ventes déjà au journal. */
+  const createCard = async (known: CounterJournalEntry[] = []) => {
+    await next('Créer la carte');
+    readJournal(known);
+    return h.expect('POST', `${SIM}/cards`);
   };
-  const errors = () => h.all('.form-error').map(e => e.textContent ?? '').join('|');
+  /** Carte posée sur le lecteur, avec ou sans client. */
+  const presentCard = async (change: object = {}, holderId?: number, entries = [sale(1, 'CARD_ISSUE')]) => {
+    await ready(entries);
+    h.click('#subscription');
+    h.type('#cardSelect', h.all<HTMLOptionElement>('#cardSelect option')[1].value);
+    readCard(CARD, change);
+    if (holderId) h.reply('GET', `/api/cards/${CARD}/holder`, { holderId });
+    else h.fail('GET', `/api/cards/${CARD}/holder`, 404, { error: 'card_holder_not_found' });
+  };
+  /** Vente en cours, à l'étape du paiement. */
+  const atPayment = async (change: object = {}) => {
+    await presentCard();
+    h.click('#sell');
+    choose('Réseau 30');
+    quoted(change);
+    await next('Continuer');
+  };
+  const issued = [sale(1, 'CARD_ISSUE')];
+  const pay = async () => {
+    await next('J\'ai encaissé 35,500 TND');
+    readJournal(issued);
+    return h.expect('POST', `${SIM}/sales`);
+  };
 
   beforeEach(() => {
     ReferentialHarness.configure();
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
     session = TestBed.inject(SessionService);
-    success = spyOn(TestBed.inject(NotificationService), 'success');
     h = ReferentialHarness.create(CounterComponent);
   });
 
   afterEach(() => h.http.verify());
 
-  describe('accès et état', () => {
-    it('devrait être servi par la route /counter', async () => {
-      expect(await routes.find(r => r.path === 'counter')!.loadComponent!()).toBe(CounterComponent);
+  describe('ouverture', () => {
+    it('devrait être servi par /counter et demander avant de quitter', async () => {
+      const route = routes.find(r => r.path === 'counter')!;
+      expect(await route.loadComponent!()).toBe(CounterComponent);
+      const guard = route.canDeactivate![0] as (c: CounterComponent) => unknown;
+      spyOn(h.component, 'canLeave').and.returnValue(true);
+      expect(guard(h.component)).toBeTrue();
     });
 
-    it('ne devrait appeler aucune route sans session administrateur', () => {
+    it('ne devrait appeler aucune route ni prendre toute la page sans le droit de vendre', () => {
       session.setTerminalToken('jeton-borne');
       h.refresh();
       expect(h.all('#adminRequired').length).toBe(1);
+      expect(TestBed.inject(LayoutService).fullPage()).toBeFalse();
+    });
+
+    it('devrait prendre toute la page, poser une seule question et ne montrer aucun mot technique', async () => {
+      await ready();
+      expect(TestBed.inject(LayoutService).fullPage()).toBeTrue();
+      expect(title()).toBe('Que veut le client ?');
+      expect(h.text).toContain('mardi 15 décembre 2026');
+      h.one('app-demo-tools').remove();
+      expect(h.text).not.toMatch(/COUNTER|DEMO|API|JSON|profil|porteur|journal/i);
+      h.fixture.destroy();
+      expect(TestBed.inject(LayoutService).fullPage()).toBeFalse();
     });
 
     it('devrait expliquer l\'absence du guichet hors démonstration, sans lire le référentiel', () => {
@@ -109,8 +173,7 @@ describe('CounterComponent', () => {
       expect(errors()).toBe('');
     });
 
-    it('devrait afficher une erreur de chargement dans l\'écran et permettre de réessayer', async () => {
-      const toast = spyOn(TestBed.inject(NotificationService), 'error');
+    it('devrait afficher une erreur de chargement et permettre de réessayer', async () => {
       signIn();
       h.fail('GET', `${SIM}/journal`, 503, { error: 'counter_simulator_unavailable' });
       expect(errors()).toContain('ne peut pas démarrer');
@@ -120,513 +183,808 @@ describe('CounterComponent', () => {
       expect(errors()).toContain('Panne');
       h.click('#counterRetry');
       readJournal();
-      catalog(false);
+      catalog();
       expect(errors()).toBe('');
-      expect(toast).not.toHaveBeenCalled();
-    });
-
-    it('devrait couper puis rétablir le réseau', async () => {
-      await ready();
-      expect(h.text).toContain('journée du 15/12/2026');
-      h.click('#networkToggle');
-      expect(h.reply('PUT', `${SIM}/network`, { online: false }).request.body).toEqual({ online: false });
-      readJournal([], { online: false });
-      expect(h.one('#counterStatus').textContent).toContain('Hors réseau');
-      h.click('#networkToggle');
-      expect(h.reply('PUT', `${SIM}/network`, { online: true }).request.body).toEqual({ online: true });
+      h.component.store.refreshJournal();
+      h.fail('GET', `${SIM}/journal`, 429, {});
+      expect(errors()).toContain('Trop de requêtes');
+      h.click('#counterRetry');
       readJournal();
+      expect(errors()).toBe('');
     });
 
-    it('devrait envoyer les ventes et dire ce qui reste', async () => {
-      await ready([sale(1, 'CARD_ISSUE')]);
-      h.click('#syncButton');
-      expect(h.one<HTMLButtonElement>('#syncButton').disabled).toBeTrue();
-      h.reply('POST', `${SIM}/sync`, { status: 'UpToDate', accepted: 1, unsent: 0 });
-      readJournal([sale(1, 'CARD_ISSUE', CARD, { upload: 'Accepted', uploadResult: 'RECORDED' })], { unsent: 0 });
-      expect(success).toHaveBeenCalledWith('Ventes envoyées', '1 vente(s) reçue(s) par la plateforme, 0 à envoyer.');
-      expect(h.one('#journalTable').textContent).toContain('Reçue (RECORDED)');
-
-      h.click('#syncButton');
-      h.reply('POST', `${SIM}/sync`, { status: 'Offline', accepted: 0, unsent: 3 });
-      readJournal();
-      expect(h.one('#commandError').textContent).toContain('3 à envoyer');
-      h.click('#syncButton');
-      h.fail('POST', `${SIM}/sync`, 502, { error: 'platform_refused' });
-      expect(h.one('#commandError').textContent).toContain('a refusé la demande');
-      h.click('#syncButton');
-      h.reply('POST', `${SIM}/sync`, { status: 'Stopped', accepted: 0, unsent: 2 });
-      readJournal([], { stopped: true });
-      expect(h.one('#stopped').textContent).toContain('arrêté');
-      expect(success).toHaveBeenCalledTimes(1);
-    });
-
-    it('devrait montrer les 50 dernières lignes du journal, la plus récente en premier', async () => {
-      await ready([...Array.from({ length: 51 }, (_, i) => sale(i + 1, 'SUBSCRIPTION')), sale(52, 'AUTRE', CARD, { status: 'Abandoned' })]);
-      const rows = h.all('#journalTable tbody tr');
-      expect(rows.length).toBe(50);
-      expect(rows[0].textContent).toContain('Abandonnée');
-      expect(rows[0].textContent).not.toContain('À envoyer');
-      expect(rows[1].textContent).toContain('ligne-51');
-      expect(h.text).toContain('50 dernières lignes sur 52');
-    });
-  });
-
-  describe('émission d\'une carte', () => {
-    const issue = () => {
-      h.click('#issueSubmit');
-      readJournal();
-      return h.expect('POST', `${SIM}/cards`);
-    };
-
-    it('devrait émettre une carte civile, puis la placer sur le lecteur', async () => {
-      await ready();
-      expect(h.all('#issueProfile option').length).toBe(3);
-      const request = issue();
-      const uid: string = request.request.body.cardUid;
-      expect(uid).toMatch(/^04[0-9A-F]{12}$/);
-      expect(request.request.body).toEqual({ requestId: jasmine.stringMatching(UUID), cardUid: uid, profileCode: 'CIVIL', holderId: null, proofId: null, proofLastValidDay: null });
-      expect(h.one<HTMLButtonElement>('#issueSubmit').disabled).toBeTrue();
-      request.flush({ cardUid: uid, outcome: ok(sale(1, 'CARD_ISSUE', uid)) });
-      readJournal([sale(1, 'CARD_ISSUE', uid)]);
-      readCard(uid);
-      expect(h.one('#cardProfile').textContent).toContain('Profil CIVIL');
-      expect(h.one('#contractsTable').textContent).toContain('Réseau 30');
-
-      // La carte suivante a un autre UID.
-      const next = issue().request.body;
-      expect(next.cardUid).not.toBe(uid);
-      expect(next.requestId).not.toBe(request.request.body.requestId);
-    });
-
-    it('devrait garder l\'UID quand la réponse se perd et que rien n\'est dans le journal', async () => {
-      await ready();
-      const first = issue();
-      first.flush({}, { status: 504, statusText: 'Timeout' });
-      readJournal();
-      expect(errors()).toContain('rien n\'a été vendu');
-      expect(issue().request.body).toEqual(first.request.body);
-    });
-
-    it('devrait retrouver dans le journal la carte dont la réponse s\'est perdue, sans la renvoyer', async () => {
-      await ready();
-      const request = issue();
-      const uid = request.request.body.cardUid;
-      request.flush({}, { status: 0, statusText: 'Réseau' });
-      const entries = [sale(1, 'CARD_ISSUE', uid)];
-      readJournal(entries);
-      readJournal(entries);
-      readCard(uid);
-      expect(success).toHaveBeenCalledWith('Carte émise', jasmine.stringContaining(uid));
-      expect(h.component.store.cardUid()).toBe(uid);
-    });
-
-    it('devrait reconnaître sa carte sur CARD_NOT_BLANK si une première demande est arrivée en retard', async () => {
-      await ready();
-      const request = issue();
-      const uid = request.request.body.cardUid;
-      request.flush({ cardUid: uid, outcome: refused('CARD_NOT_BLANK') });
-      readJournal([sale(4, 'CARD_ISSUE', uid)]);
-      readJournal([sale(4, 'CARD_ISSUE', uid)]);
-      readCard(uid);
-      expect(success).toHaveBeenCalledTimes(1);
-
-      h.click('#issueSubmit');
-      readJournal();
-      h.reply('POST', `${SIM}/cards`, { cardUid: uid, outcome: refused('CARD_NOT_BLANK') });
-      readJournal();
-      expect(errors()).toContain('déjà personnalisée');
-    });
-
-    it('devrait exiger un justificatif valable du bon profil et l\'envoyer', async () => {
-      await ready();
-      h.type('#issueProfile', 'ECOLE');
-      h.click('#issueSubmit');
-      expect(errors()).toContain('exige un justificatif');
-      await openHolder(proof(1, 'ECOLE', '2026-12-01', 'EXPIRED'), proof(2, 'ECOLE', '2027-08-31', 'WITHDRAWN'), proof(3, 'GRATUIT', '2027-08-31'));
-      h.click('#issueSubmit');
-      expect(h.all('#issueProof').length).toBe(0);
-      await openHolder(proof(4, 'ECOLE', '2027-01-31'), proof(5, 'ECOLE', '2027-08-31'), proof(6, 'ECOLE', '2026-12-31'));
-      expect(issue().request.body).toEqual(jasmine.objectContaining({ profileCode: 'ECOLE', holderId: 7, proofId: 5, proofLastValidDay: '2027-08-31' }));
-    });
-
-    it('devrait envoyer le justificatif choisi', async () => {
-      await ready();
-      h.type('#issueProfile', 'ECOLE');
-      await openHolder(proof(4, 'ECOLE', '2027-01-31'), proof(5, 'ECOLE', '2027-08-31'));
-      const select = h.one<HTMLSelectElement>('#issueProof');
-      h.type('#issueProof', select.options[1].value);
-      expect(issue().request.body.proofId).toBe(4);
-    });
-
-    it('ne devrait rattacher une carte civile au porteur ouvert que sur demande', async () => {
-      await ready();
-      await openHolder();
-      const request = issue();
-      expect(request.request.body.holderId).toBeNull();
-      request.flush({ cardUid: CARD, outcome: refused('PROFILE_NOT_SOLD') });
-      h.refresh();
-      expect(errors()).toContain('ne peut pas être attribué');
-      h.click('#issueLink');
-      expect(issue().request.body).toEqual(jasmine.objectContaining({ holderId: 7, proofId: null, proofLastValidDay: null }));
-    });
-  });
-
-  describe('vente d\'un abonnement', () => {
-    it('devrait vendre exactement aux valeurs du devis', async () => {
-      await putCard();
-      expect(h.all<HTMLOptionElement>('#saleProduct option').map(o => o.value)).toEqual(['R30', 'L3']);
-      expect(h.one('#saleDay').getAttribute('max')).toBe('2027-01-14');
-      h.type('#saleProduct', 'L3');
-      h.type('#saleDay', '2026-12-16');
-      expect(quote({ truncatedByProfile: true }).request.body).toEqual({ cardUid: CARD, productCode: 'L3', firstServiceDay: '2026-12-16' });
-      expect(h.one('#quote').textContent).toContain('35,500 TND');
-      expect(h.one('#quote').textContent).toContain('du 16/12/2026 au 14/01/2027');
-      expect(h.one('#quote').textContent).toContain('ramenée');
-      h.click('#saleConfirm');
-      readJournal([sale(1, 'CARD_ISSUE')]);
-      const request = h.reply('POST', `${SIM}/sales`, ok(sale(2, 'SUBSCRIPTION')));
-      expect(request.request.body).toEqual({
-        requestId: jasmine.stringMatching(UUID), cardUid: CARD, productCode: 'L3', firstServiceDay: '2026-12-16', expectedAmountMillimes: 35500, expectedLastServiceDay: '2027-01-14'
-      });
-      readJournal([sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION')]);
-      readCard();
-      expect(success).toHaveBeenCalledWith('Abonnement vendu', `Vente n° 2, carte ${CARD}.`);
-      expect(h.all('#saleConfirm').length).toBe(0);
-    });
-
-    it('devrait afficher un refus de devis ou une erreur, sans proposer la vente', async () => {
-      await putCard();
-      expect(quote({ isAllowed: false, refusal: 'CARD_FULL', amountMillimes: null }).request.body.firstServiceDay).toBeNull();
-      expect(errors()).toContain('tous occupés');
-      h.click('#saleQuote');
-      h.fail('POST', `${SIM}/quotes`, 404, { error: 'card_not_in_simulator' });
-      expect(errors()).toContain('n\'existe plus');
-      expect(h.all('#saleConfirm').length).toBe(0);
-    });
-
-    it('devrait effacer le devis si le produit, la journée ou la carte change, et abandonner un devis en cours', async () => {
-      await putCard();
-      quote();
-      h.type('#saleProduct', 'L3');
-      expect(h.all('#quote').length).toBe(0);
-      quote();
-      h.type('#saleDay', '2026-12-20');
-      expect(h.all('#quote').length).toBe(0);
-      h.click('#saleQuote');
-      const late = h.expect('POST', `${SIM}/quotes`);
-      h.component.store.selectCard(OTHER);
-      readCard(OTHER);
-      expect(late.cancelled).toBeTrue();
-      quote();
-      h.component.store.selectCard(CARD);
-      readCard();
-      expect(h.all('#quote').length).toBe(0);
-    });
-
-    it('devrait exiger un nouveau devis après QUOTE_CHANGED, sans revendre seul', async () => {
-      await putCard();
-      quote();
-      h.click('#saleConfirm');
-      readJournal([sale(1, 'CARD_ISSUE')]);
-      h.reply('POST', `${SIM}/sales`, refused('QUOTE_CHANGED'));
-      expect(errors()).toContain('nouveau devis');
-      expect(h.all('#saleConfirm').length).toBe(0);
-      expect(success).not.toHaveBeenCalled();
-    });
-
-    it('ne devrait rien envoyer si le journal est illisible avant la vente', async () => {
-      await putCard();
-      quote();
-      h.click('#saleConfirm');
-      loseJournal();
-      expect(errors()).toContain('Serveur injoignable');
-      expect(h.component.store.unverified()).toBeNull();
-    });
-
-    it('devrait dire que rien n\'est vendu quand le guichet n\'a pas pu lire son catalogue', async () => {
-      await putCard();
-      quote();
-      h.click('#saleConfirm');
-      readJournal([sale(1, 'CARD_ISSUE')]);
-      h.fail('POST', `${SIM}/sales`, 503, { error: 'platform_unreachable' });
-      expect(errors()).toContain('Rien n\'a été vendu');
-      expect(h.component.store.unverified()).toBeNull();
-    });
-
-    it('devrait bloquer toute écriture tant que l\'issue est inconnue, puis retrouver la vente', async () => {
-      await putCard();
-      quote();
-      h.click('#saleConfirm');
-      const before = [sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION')];
-      readJournal(before);
-      h.fail('POST', `${SIM}/sales`, 0, {});
-      loseJournal();
-      await h.settle();
-      expect(h.one('#unverified').textContent).toContain('Abonnement');
-      for (const button of ['#issueSubmit', '#renewSubmit', '#saleQuote', '#cardSelect']) {
-        expect(h.one<HTMLButtonElement>(button).disabled).withContext(button).toBeTrue();
-      }
-      h.component.store.write('SUBSCRIPTION', { cardUid: CARD }, () => fail('aucun envoi attendu')!).subscribe(() => fail('aucune écriture attendue'));
-      h.click('#verify');
-      loseJournal();
-      expect(h.all('#unverified').length).toBe(1);
-
-      h.click('#verify');
-      const after = [...before, sale(3, 'SUBSCRIPTION')];
-      readJournal(after);
-      readJournal(after);
-      readCard();
-      expect(success).toHaveBeenCalledWith('Opération retrouvée', 'La vente n° 3 avait bien été enregistrée.');
-      expect(h.all('#unverified').length).toBe(0);
-    });
-
-    it('ne devrait pas prendre une vente ancienne, d\'une autre carte, d\'un autre type ou abandonnée pour la vente perdue', async () => {
-      await putCard();
-      quote();
-      h.click('#saleConfirm');
-      const before = [sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION')];
-      readJournal(before);
-      h.fail('POST', `${SIM}/sales`, 502, {});
-      readJournal([...before, sale(3, 'SUBSCRIPTION', OTHER), sale(4, 'PROFILE_RENEWAL'), sale(5, 'SUBSCRIPTION', CARD, { status: 'Abandoned' })]);
-      expect(errors()).toContain('rien n\'a été vendu');
-      expect(success).not.toHaveBeenCalled();
-      expect(h.one<HTMLButtonElement>('#saleQuote').disabled).toBeFalse();
-    });
-
-    it('devrait garder le requestId d\'une vente sans réponse jusqu\'à celle du guichet, même après un nouveau devis', async () => {
-      await putCard();
-      const sell = (entries: CounterJournalEntry[]) => {
-        quote();
-        h.click('#saleConfirm');
-        readJournal(entries);
-        return h.expect('POST', `${SIM}/sales`);
-      };
-      const issued = [sale(1, 'CARD_ISSUE')];
-      const first = sell(issued);
-      const id = first.request.body.requestId;
-      first.flush({}, { status: 504, statusText: 'Timeout' });
-      readJournal(issued);
-      expect(errors()).toContain('rien n\'a été vendu');
-
-      // La première demande arrive en retard (vente n° 2), puis la seconde réponse se perd aussi : la vente est retrouvée.
-      const late = [...issued, sale(2, 'SUBSCRIPTION')];
-      const second = sell(late);
-      expect(second.request.body.requestId).toBe(id);
-      second.flush({}, { status: 504, statusText: 'Timeout' });
-      readJournal(late);
-      readJournal(late);
-      readCard();
-      expect(success).toHaveBeenCalledWith('Abonnement vendu', `Vente n° 2, carte ${CARD}.`);
-
-      // Retrouvée, refusée ou vendue : la demande est close, la suivante est une autre vente.
-      const third = sell(late);
-      const thirdId = third.request.body.requestId;
-      expect(thirdId).not.toBe(id);
-      third.flush(refused('QUOTE_CHANGED'));
-      h.refresh();
-      const fourth = sell(late);
-      const fourthId = fourth.request.body.requestId;
-      expect(fourthId).not.toBe(thirdId);
-      fourth.flush({ ...ok(sale(3, 'SUBSCRIPTION')), duplicate: true });
-      readJournal(late);
-      readCard();
-      expect(success).toHaveBeenCalledTimes(2);
-      expect(sell(late).request.body.requestId).not.toBe(fourthId);
-    });
-
-    it('devrait donner un autre requestId à une demande différente ou après la fin de la session', async () => {
-      await putCard();
-      const lose = () => {
-        h.click('#saleConfirm');
-        readJournal();
-        const request = h.fail('POST', `${SIM}/sales`, 504, {});
-        readJournal();
-        return request.request.body.requestId;
-      };
-      quote();
-      const first = lose();
-      quote({ amountMillimes: 40000 });
-      expect(lose()).not.toBe(first);
-      quote();
-      expect(lose()).toBe(first);
-      session.clearTokens();
-      h.refresh();
-      await putCard();
-      quote();
-      expect(lose()).not.toBe(first);
-    });
-
-    it('devrait dire qu\'aucun abonnement n\'est vendu à ce profil', async () => {
-      await putCard('GRATUIT');
-      expect(h.all('#saleProduct').length).toBe(0);
-      expect(h.text).toContain('Aucun abonnement n\'est vendu');
-    });
-  });
-
-  it('devrait proposer au renouvellement le profil de la carte, pas un autre', async () => {
-    await putCard('ECOLE');
-    expect(h.one<HTMLSelectElement>('#renewProfile').value).toBe('ECOLE');
-    expect(h.one<HTMLSelectElement>('#issueProfile').value).toBe('CIVIL');
-  });
-
-  it('devrait renouveler le profil de la carte choisie', async () => {
-    await putCard();
-    await openHolder(proof(3, 'GRATUIT', '2027-03-01'));
-    h.type('#renewProfile', 'GRATUIT');
-    await h.settle();
-    h.click('#renewSubmit');
-    readJournal([sale(1, 'CARD_ISSUE')]);
-    const request = h.reply('POST', `${SIM}/profile-renewals`, ok(sale(2, 'PROFILE_RENEWAL')));
-    expect(request.request.body).toEqual({ requestId: jasmine.stringMatching(UUID), cardUid: CARD, profileCode: 'GRATUIT', holderId: 7, proofId: 3, proofLastValidDay: '2027-03-01' });
-    readJournal([sale(1, 'CARD_ISSUE'), sale(2, 'PROFILE_RENEWAL')]);
-    readCard(CARD, 'GRATUIT');
-    expect(success).toHaveBeenCalledWith('Profil renouvelé', jasmine.stringContaining('Profil GRATUIT'));
-  });
-
-  it('devrait choisir une carte dans la liste, la plus récente en premier, et dire si elle n\'existe plus', async () => {
-    await ready([sale(1, 'CARD_ISSUE'), sale(2, 'CARD_ISSUE', OTHER), sale(3, 'CARD_ISSUE', '04FF', { status: 'Abandoned' })]);
-    const options = h.all<HTMLOptionElement>('#cardSelect option');
-    expect(options.map(o => o.textContent)).toEqual(['Aucune carte', OTHER, CARD]);
-    h.type('#cardSelect', options[2].value);
-    h.fail('GET', `/api/simulator/cards/${CARD}/image`, 404, { error: 'card_not_in_simulator' });
-    expect(errors()).toContain('Émettez une nouvelle carte');
-  });
-
-  it('devrait relire le journal et la carte après une limite de débit', async () => {
-    await putCard();
-    h.component.store.refreshJournal();
-    h.fail('GET', `${SIM}/journal`, 429, {});
-    h.component.store.selectCard(CARD);
-    h.fail('GET', `/api/simulator/cards/${CARD}/image`, 429, {});
-    expect(errors()).toContain('Trop de requêtes');
-    h.click('#counterRetry');
-    readJournal([sale(1, 'CARD_ISSUE')]);
-    readCard();
-    expect(errors()).toBe('');
-    h.component.retry();
-    readJournal([sale(1, 'CARD_ISSUE')]);
-  });
-
-  describe('porteurs', () => {
-    it('devrait chercher un porteur avec le nom dans le corps, jamais dans l\'URL', async () => {
-      await ready();
-      h.type('#searchName', ' T ');
-      h.click('#searchSubmit');
-      expect(errors()).toContain('au moins 2 lettres');
-      h.type('#searchName', ' Trab ');
-      h.type('#searchBirthDate', '2010-05-04');
-      h.click('#searchSubmit');
-      const request = h.reply('POST', `${BASE}/holders/search`, { items: [{ ...holder(), id: 7 }], totalCount: 30 });
-      expect(request.request.body).toEqual({ lastName: 'Trab', birthDate: '2010-05-04' });
-      expect(h.one('#searchCount').textContent).toContain('1 porteurs affichés sur 30');
-      h.click('.search-result');
-      h.reply('GET', `${BASE}/holders/7`, holder(proof(1, 'ECOLE', '2027-08-31'), proof(2, 'ECOLE', '2025-08-31', 'EXPIRED')));
-      h.reply('GET', `${BASE}/holders/7/cards`, [{ cardUid: OTHER }]);
-      expect(h.one('#holderIdentity').textContent).toContain('Trabelsi Amel');
-      expect(h.one('#holderCards').textContent).toContain(OTHER);
-      expect(h.one('#proofsTable').textContent).toContain('Expiré');
-      h.click('#holderClose');
-      expect(h.text).not.toContain('Trabelsi');
-      expect(h.all('#searchCount').length).toBe(0);
-    });
-
-    it('devrait dire qu\'aucun porteur ne correspond', async () => {
-      await ready();
-      h.type('#searchName', 'Zz');
-      h.click('#searchSubmit');
-      expect(h.reply('POST', `${BASE}/holders/search`, { items: [], totalCount: 0 }).request.body.birthDate).toBeNull();
-      expect(h.one('#searchCount').textContent).toContain('Aucun porteur');
-    });
-
-    it('devrait créer un porteur et garder le même requestId au nouvel essai', async () => {
-      await ready();
-      h.click('#holderNew');
-      await h.settle();
-      h.click('#holderSave');
-      expect(errors()).toContain('obligatoires');
-      h.type('#holderLastName', 'Trabelsi');
-      h.type('#holderFirstName', 'Amel');
-      h.type('#holderBirthDate', '2010-05-04');
-      h.click('#holderSave');
-      const first = h.fail('POST', `${BASE}/holders`, 0, {});
-      expect(errors()).toContain('Serveur injoignable');
-      h.click('#holderSave');
-      const second = h.reply('POST', `${BASE}/holders`, holder());
-      expect(second.request.body).toEqual({ requestId: first.request.body.requestId, lastName: 'Trabelsi', firstName: 'Amel', birthDate: '2010-05-04' });
-      h.reply('GET', `${BASE}/holders/7`, holder());
-      h.reply('GET', `${BASE}/holders/7/cards`, []);
-      expect(h.one('#holderCards').textContent).toContain('aucune vente reçue');
-
-      h.click('#holderClose');
-      h.click('#holderNew');
-      expect(h.component.store.holder()).toBeNull();
-      h.click('#holderCancel');
-      expect(h.all('#holderForm').length).toBe(0);
-    });
-
-    it('devrait demander la fin du document pour une gratuité seulement', async () => {
-      await ready();
-      await openHolder();
-      h.click('#proofNew');
-      await h.settle();
-      h.click('#proofSave');
-      expect(errors()).toContain('la référence du document sont obligatoires');
-      h.type('#proofProfile', 'GRATUIT');
-      await h.settle();
-      h.type('#proofReference', 'AB-1');
-      h.click('#proofSave');
-      expect(errors()).toContain('fin du document');
-      h.type('#proofEnd', '2027-03-01');
-      h.click('#proofSave');
-      const first = h.fail('POST', `${BASE}/holders/7/proofs`, 400, { error: 'proof_expired' });
-      expect(first.request.body).toEqual(jasmine.objectContaining({ profileCode: 'GRATUIT', documentReference: 'AB-1', issuer: null, validUntil: '2027-03-01' }));
-      expect(errors()).toContain('déjà expiré');
-
-      // Une fin saisie puis rendue inutile par un changement de profil n'est pas envoyée.
-      h.type('#proofProfile', 'ECOLE');
-      h.type('#proofIssuer', ' Lycée ');
-      h.click('#proofSave');
-      const second = h.reply('POST', `${BASE}/holders/7/proofs`, proof(9, 'ECOLE', '2027-08-31'));
-      expect(second.request.body).toEqual({
-        requestId: first.request.body.requestId, profileCode: 'ECOLE', documentReference: 'AB-1', issuer: 'Lycée', validUntil: null
-      });
-      h.reply('GET', `${BASE}/holders/7`, holder(proof(9, 'ECOLE', '2027-08-31')));
-      h.reply('GET', `${BASE}/holders/7/cards`, []);
-      expect(h.one('#proofsTable').textContent).toContain('DOC-9');
-      expect(h.all('#proofForm').length).toBe(0);
-    });
-
-    it('devrait afficher l\'erreur d\'un dossier illisible', async () => {
-      await ready();
-      h.component.store.openHolder(8);
-      h.fail('GET', `${BASE}/holders/8`, 404, { error: 'holder_not_found' });
-      expect(h.expect('GET', `${BASE}/holders/8/cards`).cancelled).toBeTrue();
-      expect(errors()).toContain('n\'existe pas');
-    });
-
-    it('devrait effacer toute donnée personnelle et abandonner les lectures à la fin de la session', async () => {
-      await ready();
-      await openHolder();
+    it('devrait effacer toute donnée personnelle et tout parcours à la fin de la session', async () => {
+      await presentCard({}, 7);
+      readHolder();
       expect(h.text).toContain('Trabelsi');
-      h.component.store.selectCard(CARD);
-      const reading = h.expect('GET', `/api/simulator/cards/${CARD}/image`);
+      h.click('#sell');
       session.clearTokens();
       h.refresh();
-      expect(reading.cancelled).toBeTrue();
       expect(h.component.store.holder()).toBeNull();
-      expect(h.component.store.holderCards()).toEqual([]);
       signIn();
       readJournal();
       catalog();
+      expect(title()).toBe('Que veut le client ?');
       expect(h.text).not.toContain('Trabelsi');
     });
 
-    it('devrait abandonner la lecture d\'un dossier en quittant la page', async () => {
-      await ready();
-      h.component.store.openHolder(7);
-      const reading = [h.expect('GET', `${BASE}/holders/7`), h.expect('GET', `${BASE}/holders/7/cards`)];
+    it('devrait abandonner les lectures en quittant la page', async () => {
+      await ready(issued);
+      h.component.flow.presentCard(CARD);
+      const reading = [h.expect('GET', `/api/simulator/cards/${CARD}/image`), h.expect('GET', `/api/cards/${CARD}/holder`)];
       h.fixture.destroy();
       expect(reading.every(r => r.cancelled)).toBeTrue();
     });
+  });
+
+  describe('envoi des ventes', () => {
+    const synced = (status = 'UpToDate') => h.reply('POST', `${SIM}/sync`, { status, accepted: 0, unsent: 0 });
+    const state = () => h.one('#sendState').textContent!.trim();
+
+    it('devrait reprendre l\'envoi à l\'ouverture et dire combien de ventes attendent', async () => {
+      signIn();
+      readJournal([sale(1, 'CARD_ISSUE'), kept(2, 'SUBSCRIPTION'), kept(3, 'SUBSCRIPTION'), sale(4, 'SUBSCRIPTION', CARD, { status: 'Abandoned', upload: 'NotSent' })]);
+      expect(state()).toBe('Ventes en attente d\'envoi : 2');
+      synced();
+      readJournal([sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION'), sale(3, 'SUBSCRIPTION')]);
+      expect(state()).toBe('Tout est envoyé');
+      catalog();
+    });
+
+    it('ne devrait rien envoyer quand rien n\'attend', async () => {
+      await ready(issued);
+      expect(h.one<HTMLButtonElement>('#sendNow').disabled).toBeTrue();
+      h.component.store.send();
+      expect(state()).toBe('Tout est envoyé');
+    });
+
+    it('devrait réessayer toutes les 30 secondes sans réseau, puis s\'arrêter quand tout est reçu', async () => {
+      const timers: (() => void)[] = [];
+      const real = window.setTimeout.bind(window);
+      spyOn(window, 'setTimeout').and.callFake(((run: () => void, delay?: number) => delay === RETRY_MS ? timers.push(run) : real(run, delay)) as typeof setTimeout);
+      await ready([kept(1, 'CARD_ISSUE')]);
+      synced('Offline');
+      readJournal([kept(1, 'CARD_ISSUE')]);
+      expect(state()).toBe('Hors réseau, ventes en attente : 1');
+      expect(h.one('#offlineNote').textContent).toContain('partiront seules');
+      expect(timers.length).toBe(1);
+      timers[0]();
+      h.fail('POST', `${SIM}/sync`, 502, { error: 'platform_refused' });
+      expect(timers.length).toBe(2);
+      timers[1]();
+      synced();
+      readJournal(issued);
+      expect(state()).toBe('Tout est envoyé');
+      expect(timers.length).toBe(2);
+    });
+
+    it('ne devrait plus réessayer après avoir quitté l\'écran', async () => {
+      await ready([kept(1, 'CARD_ISSUE')]);
+      synced('Offline');
+      const clear = spyOn(window, 'clearTimeout').and.callThrough();
+      const real = window.setTimeout.bind(window);
+      spyOn(window, 'setTimeout').and.callFake(((run: () => void, delay?: number) => delay === RETRY_MS ? 4242 : real(run, delay)) as typeof setTimeout);
+      readJournal([kept(1, 'CARD_ISSUE')]);
+      h.fixture.destroy();
+      expect(clear).toHaveBeenCalledWith(4242);
+    });
+
+    it('devrait envoyer aussitôt une vente faite pendant un envoi, sans tenir compte d\'un journal plus ancien', async () => {
+      await ready([kept(1, 'CARD_ISSUE')]);
+      h.expect('POST', `${SIM}/sync`).flush({ status: 'UpToDate', accepted: 1, unsent: 0 });
+      const older = h.expect('GET', `${SIM}/journal`);
+      h.component.store.refreshJournal();
+      const newer = h.http.match(r => r.url === `${SIM}/journal`)[0];
+      newer.flush(journal([sale(1, 'CARD_ISSUE'), kept(2, 'SUBSCRIPTION')]));
+      older.flush(journal(issued));
+      h.refresh();
+      expect(h.component.store.waiting()).toBe(1);
+      synced();
+      readJournal([sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION')]);
+      expect(state()).toBe('Tout est envoyé');
+    });
+
+    it('devrait s\'arrêter après un refus de la plateforme et le dire, vente refusée comprise', async () => {
+      await ready([sale(1, 'CARD_ISSUE', CARD, { upload: 'Stopped' }), kept(2, 'SUBSCRIPTION')], { stopped: true });
+      expect(state()).toContain('Envoi bloqué, 2 en attente');
+      expect(h.one<HTMLButtonElement>('#sendNow').disabled).toBeTrue();
+    });
+
+    it('devrait couper le réseau, puis envoyer dès son retour', async () => {
+      await ready();
+      h.click('#networkToggle');
+      expect(h.reply('PUT', `${SIM}/network`, { online: false }).request.body).toEqual({ online: false });
+      readJournal([], { online: false });
+      expect(state()).toBe('Hors réseau');
+      h.click('#networkToggle');
+      expect(h.reply('PUT', `${SIM}/network`, { online: true }).request.body).toEqual({ online: true });
+      readJournal([kept(1, 'CARD_ISSUE')]);
+      synced();
+      readJournal(issued);
+      h.click('#networkToggle');
+      h.fail('PUT', `${SIM}/network`, 429, {});
+      expect(h.one('#toolsError').textContent).toContain('Trop de requêtes');
+    });
+  });
+
+  describe('quitter le guichet', () => {
+    const dialog = () => h.one<HTMLDialogElement>('#leaveDialog');
+    const unload = () => {
+      // Karma prendrait cet événement pour un vrai rechargement de la page.
+      const karma = window.onbeforeunload;
+      window.onbeforeunload = null;
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      window.onbeforeunload = karma;
+      return event.defaultPrevented;
+    };
+
+    it('devrait partir sans question quand tout est envoyé', async () => {
+      await ready(issued);
+      expect(h.component.canLeave()).toBeTrue();
+      expect(unload()).toBeFalse();
+      expect(dialog().open).toBeFalse();
+    });
+
+    it('devrait avertir s\'il reste des ventes, tenter un envoi et suivre la réponse de l\'agent', async () => {
+      await ready([kept(1, 'CARD_ISSUE')]);
+      h.reply('POST', `${SIM}/sync`, { status: 'Offline', accepted: 0, unsent: 1 });
+      readJournal([kept(1, 'CARD_ISSUE')]);
+      expect(unload()).toBeTrue();
+
+      const first = h.component.canLeave();
+      h.refresh();
+      expect(dialog().open).toBeTrue();
+      expect(h.one('#leaveWaiting').textContent).toContain('en attente d\'envoi : 1');
+      h.click('#stay');
+      expect(await first).toBeFalse();
+      expect(dialog().open).toBeFalse();
+      h.reply('POST', `${SIM}/sync`, { status: 'UpToDate', accepted: 1, unsent: 0 });
+      readJournal([kept(1, 'CARD_ISSUE'), kept(2, 'SUBSCRIPTION')]);
+      h.reply('POST', `${SIM}/sync`, { status: 'Offline', accepted: 0, unsent: 1 });
+      readJournal([kept(1, 'CARD_ISSUE')]);
+
+      const escaped = h.component.canLeave();
+      dialog().dispatchEvent(new Event('cancel', { cancelable: true }));
+      expect(await escaped).toBeFalse();
+      const second = h.component.canLeave();
+      const third = h.component.canLeave();
+      expect(await second).toBeFalse();
+      h.click('#confirmLeave');
+      expect(await third).toBeTrue();
+      h.expect('POST', `${SIM}/sync`);
+    });
+
+    it('devrait avertir pendant une opération, même si tout est envoyé', async () => {
+      await atPayment();
+      const request = await pay();
+      expect(unload()).toBeTrue();
+      void h.component.canLeave();
+      h.refresh();
+      expect(dialog().textContent).toContain('n\'est pas terminée');
+      h.click('#stay');
+      request.flush(refused('CARD_EXPIRED'));
+      quoted();
+    });
+  });
+
+  describe('nouvelle carte', () => {
+    it('devrait montrer les prix du tarif et demander l\'accord avant de créer la carte', async () => {
+      await ready();
+      h.click('#newCard');
+      expect(blocked()).toBeTrue();
+      expect(h.all('#tariffs app-choice').length).toBe(3);
+      choose('Civil');
+      await next('Continuer');
+      expect(blocked()).toBeTrue();
+      choose('Carte sans nom');
+      await next('Continuer');
+      expect(h.all('#offers .price').map(p => p.textContent)).toEqual(['35,500 TND', '12,000 TND']);
+      expect(h.one('#offers').textContent).toContain('Bab Jdid');
+      expect(blocked()).toBeTrue();
+      expect(h.all('#agreed').length).toBe(0);
+      choose('Réseau 30');
+      expect(h.one('.check').textContent).toContain('35,500 TND');
+      expect(blocked()).toBeTrue();
+      h.component.flow.issue();
+      h.click('#agreed');
+      expect(blocked()).toBeFalse();
+      choose('Ligne 3');
+      expect(blocked()).withContext('un autre prix demande un autre accord').toBeTrue();
+      h.click('#agreed');
+      h.click('#back');
+      await next('Continuer');
+      expect(blocked()).withContext('accord repris après un retour').toBeTrue();
+    });
+
+    it('devrait créer la carte, reprendre l\'abonnement choisi, encaisser le prix du devis et annoncer la fin', async () => {
+      await ready();
+      await anonymousCard();
+      const request = await createCard();
+      const uid: string = request.request.body.cardUid;
+      expect(request.request.body).toEqual({
+        requestId: jasmine.stringMatching(UUID), cardUid: jasmine.stringMatching(/^04[0-9A-F]{12}$/), profileCode: 'CIVIL', holderId: null, proofId: null, proofLastValidDay: null
+      });
+      expect(h.one('#primary').textContent).toContain('Enregistrement');
+      expect(h.one<HTMLButtonElement>('#back').disabled).toBeTrue();
+      request.flush({ cardUid: uid, outcome: ok(sale(1, 'CARD_ISSUE', uid)) });
+      h.refresh();
+      expect(quoted().request.body).toEqual({ cardUid: uid, productCode: 'R30', firstServiceDay: null });
+      readCard(uid);
+      readJournal([sale(1, 'CARD_ISSUE', uid)]);
+      expect(title()).toBe('Quel abonnement ?');
+      expect(h.all('#abandon').length).toBe(0);
+      expect(h.one('#recap').textContent).toContain('14/01/2027 inclus');
+      await next('Continuer');
+      expect(h.all('#abandon').length).withContext('le numéro de la carte doit encore être donné').toBe(0);
+      await next('J\'ai encaissé 35,500 TND');
+      readJournal([sale(1, 'CARD_ISSUE', uid)]);
+      const sold = h.reply('POST', `${SIM}/sales`, ok(kept(2, 'SUBSCRIPTION', uid)));
+      expect(sold.request.body).toEqual({
+        requestId: jasmine.stringMatching(UUID), cardUid: uid, productCode: 'R30', firstServiceDay: null, expectedAmountMillimes: 35500, expectedLastServiceDay: '2027-01-14'
+      });
+      readCard(uid);
+      readJournal([sale(1, 'CARD_ISSUE', uid), kept(2, 'SUBSCRIPTION', uid)]);
+      expect(title()).toBe('C\'est fait');
+      expect(h.one('#doneFacts').textContent).toContain('35,500 TND encaissés, vente n°\u00a02');
+      expect(h.one('#doneWaiting').textContent).toContain('tout seul');
+      expect(h.one('#cardNumber').textContent).toContain(`${uid.slice(0, 4)} ${uid.slice(4, 8)}`);
+      expect(h.one('#cardNumber').textContent).toContain('doit noter son numéro');
+      h.reply('POST', `${SIM}/sync`, { status: 'UpToDate', accepted: 1, unsent: 0 });
+      readJournal([sale(1, 'CARD_ISSUE', uid), sale(2, 'SUBSCRIPTION', uid)]);
+      expect(h.all('#doneSent').length).toBe(1);
+
+      h.click('#nextClient');
+      expect(h.component.store.cardUid()).toBeNull();
+      await anonymousCard();
+      const other = await createCard([sale(1, 'CARD_ISSUE', uid)]);
+      expect(other.request.body.cardUid).not.toBe(uid);
+    });
+
+    it('devrait s\'arrêter à la carte seule, puis permettre de vendre', async () => {
+      await ready();
+      await anonymousCard('Seulement la carte');
+      const request = await createCard();
+      const uid = request.request.body.cardUid;
+      request.flush({ cardUid: uid, outcome: ok(sale(1, 'CARD_ISSUE', uid)) });
+      h.refresh();
+      expect(h.one<HTMLButtonElement>('#sellNow').disabled).toBeTrue();
+      readCard(uid);
+      readJournal([sale(1, 'CARD_ISSUE', uid)]);
+      expect(h.one('#doneLead').textContent).toContain('ne permet pas de voyager');
+      expect(h.all('#doneSent').length).toBe(1);
+      h.click('#sellNow');
+      expect(h.all('#offers app-choice').length).toBe(2);
+      h.click('#back');
+      expect(h.one('#cardName').textContent).toBe('Carte sans nom');
+    });
+
+    it('devrait donner le numéro de la carte si le client renonce à l\'abonnement', async () => {
+      await ready();
+      await anonymousCard();
+      const request = await createCard();
+      const uid = request.request.body.cardUid;
+      request.flush({ cardUid: uid, outcome: ok(sale(1, 'CARD_ISSUE', uid)) });
+      h.refresh();
+      const quote = h.expect('POST', `${SIM}/quotes`);
+      readCard(uid);
+      readJournal([sale(1, 'CARD_ISSUE', uid)]);
+      expect(h.one('#back').textContent).toContain('Terminer sans abonnement');
+      h.click('#back');
+      expect(quote.cancelled).toBeTrue();
+      expect(h.all('#cardNumber').length).toBe(1);
+      expect(h.all('#doneSent').length).toBe(1);
+    });
+
+    it('devrait montrer un prix qui a changé depuis l\'accord, et une fin raccourcie', async () => {
+      await presentCard();
+      h.click('#sell');
+      choose('Réseau 30');
+      quoted();
+      expect(h.all('#priceChanged, #truncated').length).toBe(0);
+      choose('Réseau 30');
+      quoted({ amountMillimes: 40000, truncatedByProfile: true });
+      expect(h.one('#priceChanged').textContent).toContain('40,000 TND');
+      expect(h.one('#truncated').textContent).toContain('14/01/2027');
+      await next();
+      expect(h.all('#priceChanged').length).toBe(1);
+      expect(h.one('#primary').textContent).toContain('40,000 TND');
+    });
+
+    it('devrait garder l\'UID et le requestId quand la réponse se perd et que rien n\'est enregistré', async () => {
+      await ready();
+      await anonymousCard();
+      const first = await createCard();
+      first.flush({}, { status: 504, statusText: 'Timeout' });
+      readJournal();
+      expect(errors()).toContain('rien n\'a été enregistré');
+      const second = await createCard();
+      expect(second.request.body).toEqual(first.request.body);
+      second.flush({ cardUid: CARD, outcome: refused('PROFILE_NOT_SOLD') });
+      h.refresh();
+      expect(errors()).toContain('pas proposé');
+      expect(title()).toBe('Montrez les prix au client');
+    });
+
+    it('devrait retrouver sa carte quand une première demande est arrivée en retard', async () => {
+      await ready();
+      await anonymousCard('Seulement la carte');
+      const request = await createCard();
+      const uid = request.request.body.cardUid;
+      request.flush({ cardUid: uid, outcome: refused('CARD_NOT_BLANK') });
+      readJournal([sale(4, 'CARD_ISSUE', uid)]);
+      readCard(uid);
+      readJournal([sale(4, 'CARD_ISSUE', uid)]);
+      expect(title()).toBe('C\'est fait');
+      h.click('#nextClient');
+      await anonymousCard();
+      (await createCard()).flush({ cardUid: CARD, outcome: refused('CARD_NOT_BLANK') });
+      readJournal();
+      expect(errors()).toContain('déjà servi');
+    });
+  });
+
+  describe('client et document', () => {
+    const atClient = async (tariff = 'Scolaire') => {
+      await ready();
+      h.click('#newCard');
+      choose(tariff);
+      await next('Continuer');
+    };
+    const identity = async () => {
+      h.type('#lastName', ' Trabelsi ');
+      h.type('#firstName', 'Amel');
+      h.type('#birthDate', '2010-05-04');
+      await next('Chercher le client');
+    };
+    const found = (items: object[] = [person], totalCount = items.length) => h.reply('POST', `${BASE}/holders/search`, { items, totalCount });
+
+    it('devrait chercher avec le nom dans le corps, choisir la personne et la rattacher à la carte', async () => {
+      await atClient();
+      h.type('#lastName', ' T ');
+      await next('Chercher le client');
+      expect(errors()).toContain('au moins 2 lettres');
+      await identity();
+      const request = found([person], 30);
+      expect(request.request.body).toEqual({ lastName: 'Trabelsi', birthDate: '2010-05-04' });
+      expect(h.one('#matches').textContent).toContain('1 personnes affichées sur 30');
+      expect(blocked()).toBeTrue();
+      choose('Amel Trabelsi');
+      readHolder(proof(4, 'ECOLE', '2027-01-31'), proof(5, 'ECOLE', '2027-08-31'), proof(6, 'ECOLE', '2028-08-31', 'WITHDRAWN'), proof(3, 'GRATUIT', '2029-08-31'));
+      expect(h.all('#documents strong').map(e => e.textContent)).toEqual(['DOC-5', 'DOC-4']);
+      expect(h.one('#recap').textContent).toContain('31/08/2027');
+      choose('DOC-4');
+      await next('Continuer');
+      choose('Réseau 30');
+      h.click('#agreed');
+      expect((await createCard()).request.body).toEqual(jasmine.objectContaining({ profileCode: 'ECOLE', holderId: 7, proofId: 4, proofLastValidDay: '2027-01-31' }));
+    });
+
+    it('devrait créer un dossier inconnu, avec le même requestId au nouvel essai et un autre si la saisie change', async () => {
+      await atClient();
+      h.type('#lastName', 'Trabelsi');
+      await next();
+      expect(found([]).request.body.birthDate).toBeNull();
+      expect(h.one('#unknown').textContent).toContain('Personne à ce nom');
+      await next('Créer son dossier');
+      expect(errors()).toContain('il faut le nom, le prénom et la date');
+      await identity();
+      found([]);
+      await next('Créer son dossier');
+      const first = h.fail('POST', `${BASE}/holders`, 0, {});
+      expect(errors()).toContain('Serveur injoignable');
+      await next('Créer son dossier');
+      const second = h.fail('POST', `${BASE}/holders`, 0, {});
+      expect(second.request.body).toEqual({ requestId: first.request.body.requestId, lastName: 'Trabelsi', firstName: 'Amel', birthDate: '2010-05-04' });
+      h.type('#firstName', 'Amal');
+      expect(h.all('#unknown').length).withContext('chercher de nouveau').toBe(0);
+      await next('Chercher le client');
+      found();
+      h.click('#createAnyway');
+      const third = h.reply('POST', `${BASE}/holders`, holder());
+      expect(third.request.body.requestId).not.toBe(first.request.body.requestId);
+      readHolder();
+      expect(h.one('#client').textContent).toContain('Amel Trabelsi');
+      h.click('#changeClient');
+      expect(h.all('#identity').length).toBe(1);
+    });
+
+    it('devrait exiger un document valable et l\'enregistrer, sans date de fin pour un scolaire', async () => {
+      await atClient();
+      await identity();
+      found();
+      choose('Amel Trabelsi');
+      readHolder(proof(1, 'ECOLE', '2026-12-01', 'EXPIRED'));
+      expect(h.all('#validUntil').length).toBe(0);
+      await next('Enregistrer le document');
+      expect(errors()).toContain('Il faut le numéro du document.');
+      h.type('#reference', ' ETU-1 ');
+      h.type('#issuer', ' Lycée ');
+      await next('Enregistrer le document');
+      const first = h.fail('POST', `${BASE}/holders/7/proofs`, 0, {});
+      await next('Enregistrer le document');
+      const request = h.reply('POST', `${BASE}/holders/7/proofs`, proof(9, 'ECOLE', '2027-08-31'));
+      expect(request.request.body).toEqual({
+        requestId: first.request.body.requestId, profileCode: 'ECOLE', documentReference: 'ETU-1', issuer: 'Lycée', validUntil: null
+      });
+      expect(h.text).withContext('le client reste à l\'écran').toContain('Amel Trabelsi');
+      readHolder(proof(8, 'ECOLE', '2028-08-31'), proof(9, 'ECOLE', '2027-08-31'));
+      expect(h.component.flow.proof()?.id).withContext('le document présenté est retenu').toBe(9);
+      h.click('#newDocument');
+      expect(h.one<HTMLInputElement>('#reference').value).toBe('');
+      h.click('#keepDocument');
+      await next('Continuer');
+      expect(title()).toBe('Montrez les prix au client');
+    });
+
+    it('devrait demander la date de fin d\'une gratuité, vendue 0 sans rendu de monnaie', async () => {
+      await atClient('Gratuité');
+      await identity();
+      found();
+      choose('Amel Trabelsi');
+      readHolder();
+      h.type('#reference', 'AB-1');
+      await next('Enregistrer le document');
+      expect(errors()).toContain('sa date de fin');
+      h.type('#validUntil', '2027-03-01');
+      await next('Enregistrer le document');
+      expect(h.fail('POST', `${BASE}/holders/7/proofs`, 400, { error: 'proof_expired' }).request.body.validUntil).toBe('2027-03-01');
+      expect(errors()).toContain('n\'est plus valable');
+    });
+
+    it('ne devrait rattacher une carte civile au client que si elle est à son nom', async () => {
+      await atClient('Civil');
+      expect(h.all('#identity').length).toBe(0);
+      choose('Carte à son nom');
+      await identity();
+      found();
+      choose('Amel Trabelsi');
+      readHolder();
+      expect(h.all('#document').length).toBe(0);
+      await next('Continuer');
+      choose('Réseau 30');
+      h.click('#agreed');
+      const request = await createCard();
+      expect(request.request.body).toEqual(jasmine.objectContaining({ holderId: 7, proofId: null }));
+      request.flush({ cardUid: CARD, outcome: refused('PROFILE_NOT_SOLD') });
+      h.refresh();
+      h.click('#back');
+      choose('Carte sans nom');
+      expect(h.text).not.toContain('Trabelsi');
+      await next('Continuer');
+      h.click('#agreed');
+      expect((await createCard()).request.body.holderId).toBeNull();
+    });
+
+    it('devrait effacer le client quand l\'agent abandonne', async () => {
+      await atClient();
+      await identity();
+      found();
+      choose('Amel Trabelsi');
+      readHolder(proof(4, 'ECOLE', '2027-01-31'));
+      h.click('#abandon');
+      expect(title()).toBe('Que veut le client ?');
+      expect(h.component.store.holder()).toBeNull();
+      expect(h.component.flow.profileCode()).toBeNull();
+    });
+
+    it('devrait dire si le dossier du client est illisible', async () => {
+      await atClient();
+      await identity();
+      found();
+      choose('Amel Trabelsi');
+      h.fail('GET', `${BASE}/holders/7`, 404, { error: 'holder_not_found' });
+      expect(errors()).toContain('n\'existe pas');
+    });
+  });
+
+  describe('carte sur le lecteur', () => {
+    it('devrait montrer le client et l\'état de chaque abonnement', async () => {
+      await presentCard({
+        contracts: [contract(0, 'R30', '2026-12-01', '2026-12-30'), contract(1, 'L3', '2026-11-01', '2026-12-14'), contract(2, 'R30', '2026-12-16', '2027-01-14')]
+      }, 7);
+      readHolder();
+      expect(h.one('#cardName').textContent).toBe('Amel Trabelsi');
+      const lines = h.all('#contracts li').map(e => e.textContent);
+      expect(lines[0]).toContain('Réseau 30. En cours, jusqu\'au 30/12/2026');
+      expect(lines[1]).toContain('Ligne 3. Terminé le 14/12/2026');
+      expect(lines[2]).toContain('Du 16/12/2026 au 14/01/2027');
+    });
+
+    it('devrait lire le client d\'une vente pas encore envoyée dans le journal du guichet', async () => {
+      await ready([sale(1, 'CARD_ISSUE', OTHER, {}, 8), sale(2, 'CARD_ISSUE', CARD, { status: 'Abandoned' }, 9), sale(3, 'CARD_ISSUE', CARD, {}, 7), sale(4, 'SUBSCRIPTION')]);
+      h.component.flow.presentCard(CARD);
+      readCard();
+      readHolder();
+      expect(h.one('#cardName').textContent).toBe('Amel Trabelsi');
+    });
+
+    it('devrait exiger le renouvellement d\'un tarif terminé, et refuser une carte terminée', async () => {
+      await presentCard({ profile: { profileCode: 'ECOLE', lastServiceDay: '2026-12-14' } });
+      expect(h.one('#tariffEnded').textContent).toContain('14/12/2026');
+      expect(h.one<HTMLButtonElement>('#sell').disabled).toBeTrue();
+      expect(h.one<HTMLButtonElement>('#renew').disabled).toBeFalse();
+      h.component.store.selectCard(CARD);
+      readCard(CARD, { cardLastServiceDay: '2026-12-14', profile: { profileCode: 'ECOLE', lastServiceDay: DAY } });
+      h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
+      expect(h.all('#cardEnded').length).toBe(1);
+      expect(h.one<HTMLButtonElement>('#sell').disabled).toBeTrue();
+      expect(h.one<HTMLButtonElement>('#renew').disabled).toBeTrue();
+      h.component.store.selectCard(CARD);
+      readCard(CARD, { cardLastServiceDay: DAY, profile: { profileCode: 'ECOLE', lastServiceDay: DAY } });
+      h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
+      expect(h.one<HTMLButtonElement>('#sell').disabled).withContext('le dernier jour compte').toBeFalse();
+    });
+
+    it('ne devrait pas renouveler tant que le client de la carte est inconnu, et permettre de relire', async () => {
+      await ready(issued);
+      h.component.flow.presentCard(CARD);
+      readCard();
+      expect(h.one<HTMLButtonElement>('#renew').disabled).toBeTrue();
+      h.fail('GET', `/api/cards/${CARD}/holder`, 500, {});
+      expect(errors()).toContain('n\'a pas pu être lu');
+      expect(h.one<HTMLButtonElement>('#renew').disabled).toBeTrue();
+      h.click('#retryHolder');
+      readCard();
+      h.reply('GET', `/api/cards/${CARD}/holder`, { holderId: 7 });
+      readHolder();
+      expect(h.one<HTMLButtonElement>('#renew').disabled).toBeFalse();
+    });
+
+    it('devrait dire si la carte n\'existe plus et permettre de relire', async () => {
+      await ready(issued);
+      h.click('#renewTariff');
+      expect(title()).toBe('Posez la carte du client sur le lecteur');
+      h.component.flow.presentCard(CARD);
+      h.fail('GET', `/api/simulator/cards/${CARD}/image`, 404, { error: 'card_not_in_simulator' });
+      h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
+      expect(h.one('#cardError').textContent).toContain('n\'existe plus');
+      h.click('#retryCard');
+      readCard();
+      h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
+      h.click('#cardHome');
+      expect(h.component.store.cardUid()).toBeNull();
+    });
+
+    it('ne devrait pas changer de carte au milieu d\'une vente', async () => {
+      await atPayment();
+      expect(h.one<HTMLSelectElement>('#cardSelect').disabled).toBeTrue();
+      h.component.flow.presentCard(OTHER);
+      expect(h.component.store.cardUid()).toBe(CARD);
+    });
+  });
+
+  describe('vente', () => {
+    it('devrait demander un devis à chaque choix, et ne jamais continuer sans lui', async () => {
+      await presentCard();
+      h.click('#sell');
+      expect(blocked()).toBeTrue();
+      choose('Réseau 30');
+      const dropped = h.expect('POST', `${SIM}/quotes`);
+      expect(blocked()).toBeTrue();
+      choose('Ligne 3');
+      expect(dropped.cancelled).toBeTrue();
+      expect(quoted({ amountMillimes: 12000 }).request.body).toEqual({ cardUid: CARD, productCode: 'L3', firstServiceDay: null });
+      expect(blocked()).toBeFalse();
+      expect(h.one('#firstDay').getAttribute('min')).toBe(DAY);
+      expect(h.one('#firstDay').getAttribute('max')).toBe('2027-01-14');
+      h.type('#firstDay', '2026-12-20');
+      expect(blocked()).withContext('le devis d\'avant ne vaut plus').toBeTrue();
+      expect(quoted({ isAllowed: false, refusal: 'CARD_FULL' }).request.body.firstServiceDay).toBe('2026-12-20');
+      expect(errors()).toContain('elle est pleine');
+      expect(blocked()).toBeTrue();
+      h.type('#firstDay', '');
+      h.fail('POST', `${SIM}/quotes`, 404, { error: 'card_not_in_simulator' });
+      expect(errors()).toContain('n\'existe plus');
+      expect(blocked()).toBeTrue();
+    });
+
+    it('devrait calculer le rendu et refuser une somme insuffisante', async () => {
+      await atPayment();
+      expect(h.all('.given button').map(b => b.textContent!.trim())).toEqual(['35,500 TND', '40,000 TND', '50,000 TND']);
+      expect(blocked()).withContext('le rendu est facultatif').toBeFalse();
+      h.click('.given button', 2);
+      expect(h.one('#change strong').textContent!.trim()).toBe('14,500 TND');
+      h.type('#given', '35,499');
+      expect(h.one('#change').textContent).toContain('Il manque 0,001 TND');
+      expect(blocked()).toBeTrue();
+      h.type('#given', '35,5');
+      expect(h.one('#change strong').textContent!.trim()).toBe('0,000 TND');
+      expect(blocked()).toBeFalse();
+      h.type('#given', 'abc');
+      expect(h.one('#change').textContent).toContain('Écrivez une somme');
+      expect(blocked()).toBeTrue();
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+      h.one('#given').dispatchEvent(enter);
+      expect(enter.defaultPrevented).withContext('Entrée ne valide pas la vente').toBeTrue();
+    });
+
+    it('ne devrait rien demander à payer pour un abonnement gratuit', async () => {
+      await atPayment({ amountMillimes: 0 });
+      expect(title()).toBe('Rien à payer, validez');
+      expect(h.all('#cash').length).toBe(0);
+      await next('Valider');
+      readJournal(issued);
+      h.reply('POST', `${SIM}/sales`, ok(sale(2, 'SUBSCRIPTION')));
+      readCard();
+      readJournal([...issued, sale(2, 'SUBSCRIPTION')]);
+      expect(h.one('#doneFacts').textContent).toContain('Gratuit, vente n°\u00a02');
+      expect(h.all('#cardNumber').length).toBe(0);
+    });
+
+    it('ne devrait vendre qu\'une fois pour un double clic', async () => {
+      await atPayment();
+      h.one('#primary').click();
+      h.one('#primary').click();
+      h.component.flow.sell();
+      h.refresh();
+      readJournal(issued);
+      h.expect('POST', `${SIM}/sales`);
+      h.component.flow.home();
+      expect(h.component.flow.screen()).withContext('pas d\'abandon pendant l\'envoi').toBe('journey');
+    });
+
+    it('devrait revenir au choix avec un nouveau devis après un refus, sans revendre seul', async () => {
+      await atPayment();
+      (await pay()).flush(refused('QUOTE_CHANGED'));
+      h.refresh();
+      expect(title()).toBe('Quel abonnement ?');
+      expect(blocked()).toBeTrue();
+      quoted({ amountMillimes: 40000 });
+      expect(errors()).toContain('rien n\'a été vendu');
+      expect(errors()).toContain('n\'est plus celui montré');
+    });
+
+    it('devrait dire que rien n\'est fait si le journal est illisible avant l\'envoi ou si le guichet n\'a pas les prix', async () => {
+      await atPayment();
+      await next();
+      loseJournal();
+      expect(errors()).toContain('Serveur injoignable');
+      (await pay()).flush({ error: 'platform_unreachable' }, { status: 503, statusText: 'Indisponible' });
+      h.refresh();
+      expect(errors()).toContain('Rien n\'a été enregistré');
+      expect(title()).toBe('Encaissez, puis validez');
+      expect(h.component.store.unverified()).toBeNull();
+    });
+
+    it('devrait interdire tout autre geste tant que l\'issue est inconnue, puis retrouver la vente', async () => {
+      await atPayment();
+      (await pay()).flush({}, { status: 0, statusText: 'Réseau' });
+      loseJournal();
+      expect(title()).toBe('N\'encaissez pas une deuxième fois');
+      expect(h.all('#primary').length).toBe(0);
+      expect(h.one<HTMLSelectElement>('#cardSelect').disabled).toBeTrue();
+      h.component.store.write('SUBSCRIPTION', { cardUid: CARD }, () => fail('aucun envoi attendu')!).subscribe(() => fail('aucune écriture attendue'));
+      h.click('#verify');
+      loseJournal();
+      expect(h.one('#verifyError').textContent).toContain('Réessayez');
+      expect(h.one<HTMLButtonElement>('#verify').disabled).toBeFalse();
+      h.click('#verify');
+      const after = [...issued, sale(3, 'SUBSCRIPTION')];
+      readJournal(after);
+      readCard();
+      readJournal(after);
+      expect(title()).toBe('C\'est fait');
+      expect(h.one('#doneFacts').textContent).toContain('vente n°\u00a03');
+    });
+
+    it('ne devrait pas prendre une vente ancienne, d\'une autre carte, d\'un autre type ou abandonnée pour la vente perdue', async () => {
+      await atPayment();
+      await next();
+      const before = [...issued, sale(2, 'SUBSCRIPTION')];
+      readJournal(before);
+      h.fail('POST', `${SIM}/sales`, 502, {});
+      readJournal([...before, sale(3, 'SUBSCRIPTION', OTHER), sale(4, 'PROFILE_RENEWAL'), sale(5, 'SUBSCRIPTION', CARD, { status: 'Abandoned' })]);
+      expect(errors()).toContain('rien n\'a été enregistré');
+      expect(title()).toBe('Encaissez, puis validez');
+    });
+
+    it('devrait garder le requestId d\'une vente sans réponse, et en changer pour une autre vente', async () => {
+      await atPayment();
+      const first = await pay();
+      const id = first.request.body.requestId;
+      first.flush({}, { status: 504, statusText: 'Timeout' });
+      readJournal(issued);
+      const second = await pay();
+      expect(second.request.body.requestId).toBe(id);
+      second.flush(refused('CARD_FULL'));
+      h.refresh();
+      quoted();
+      await next();
+      const third = await pay();
+      expect(third.request.body.requestId).not.toBe(id);
+    });
+
+    it('devrait dire qu\'aucun abonnement n\'est vendu à ce tarif', async () => {
+      await presentCard({ profile: { profileCode: 'ANCIEN', lastServiceDay: null } });
+      h.click('#sell');
+      expect(h.all('#noOffer').length).toBe(1);
+      expect(blocked()).toBeTrue();
+    });
+  });
+
+  describe('renouvellement', () => {
+    const school = { profile: { profileCode: 'ECOLE', lastServiceDay: '2026-12-10' } };
+
+    it('devrait proposer le tarif et le client de la carte, puis renouveler et permettre de vendre', async () => {
+      await presentCard(school, 7);
+      readHolder(proof(5, 'ECOLE', '2027-08-31'));
+      h.click('#renew');
+      expect(h.one('app-choice button[aria-pressed=true] strong').textContent).toBe('Scolaire');
+      await next('Continuer');
+      expect(h.all('#changeClient, #identity, #naming').length).withContext('une carte garde son client').toBe(0);
+      await next('Continuer');
+      expect(h.one('#renewal').textContent).toContain('Scolaire, jusqu\'au 10/12/2026');
+      expect(h.one('#renewal').textContent).toContain('Scolaire, jusqu\'au 31/08/2027');
+      await next('Renouveler le tarif');
+      readJournal(issued);
+      const request = h.reply('POST', `${SIM}/profile-renewals`, ok(sale(2, 'PROFILE_RENEWAL')));
+      expect(request.request.body).toEqual({ requestId: jasmine.stringMatching(UUID), cardUid: CARD, profileCode: 'ECOLE', holderId: 7, proofId: 5, proofLastValidDay: '2027-08-31' });
+      readCard(CARD, { profile: { profileCode: 'ECOLE', lastServiceDay: '2027-08-31' } });
+      readJournal([...issued, sale(2, 'PROFILE_RENEWAL')]);
+      expect(title()).toBe('Tarif renouvelé');
+      h.click('#sellNow');
+      expect(h.one('#recap').textContent).toContain('31/08/2027');
+      expect(h.all('#offers app-choice').length).toBe(1);
+    });
+
+    it('ne devrait pas renouveler pour la même date de fin', async () => {
+      await presentCard({ profile: { profileCode: 'ECOLE', lastServiceDay: '2027-08-31' } }, 7);
+      readHolder(proof(5, 'ECOLE', '2027-08-31'));
+      h.click('#renew');
+      await next();
+      await next();
+      expect(h.all('#unchanged').length).toBe(1);
+      expect(blocked()).toBeTrue();
+    });
+
+    it('devrait refuser de renouveler un tarif civil déjà au nom du client, mais permettre un autre tarif', async () => {
+      await presentCard({}, 7);
+      readHolder(proof(3, 'GRATUIT', '2027-03-01'));
+      h.click('#renew');
+      expect(h.all('#nothingToRenew').length).toBe(1);
+      expect(blocked()).toBeTrue();
+      h.component.flow.renew();
+      choose('Gratuité');
+      expect(h.all('#nothingToRenew').length).toBe(0);
+      await next();
+      await next();
+      await next();
+      readJournal(issued);
+      h.reply('POST', `${SIM}/profile-renewals`, refused('PROOF_REQUIRED'));
+      expect(errors()).toContain('en cours de validité');
+    });
+
+    it('devrait mettre à son nom une carte sans nom', async () => {
+      await presentCard();
+      h.click('#renew');
+      await next();
+      choose('Carte à son nom');
+      h.component.flow.chooseHolder(7);
+      readHolder();
+      await next('Continuer');
+      await next('Renouveler le tarif');
+      readJournal(issued);
+      expect(h.reply('POST', `${SIM}/profile-renewals`, ok(sale(2, 'PROFILE_RENEWAL'))).request.body.holderId).toBe(7);
+      readCard();
+      readJournal([...issued, sale(2, 'PROFILE_RENEWAL')]);
+      expect(h.one('app-card-visual').textContent).toContain('Amel Trabelsi');
+      h.click('#sellNow');
+      h.click('#back');
+      expect(h.one<HTMLButtonElement>('#renew').disabled).toBeFalse();
+      expect(h.one('#cardName').textContent).toBe('Amel Trabelsi');
+    });
+  });
+
+  it('devrait garder le journal signé dans les outils de démonstration : 50 dernières lignes, la plus récente en premier', async () => {
+    await ready([...Array.from({ length: 51 }, (_, i) => sale(i + 1, 'SUBSCRIPTION')), sale(52, 'AUTRE', CARD, { status: 'Abandoned', upload: 'NotSent', uploadResult: null })]);
+    expect(h.one<HTMLDetailsElement>('#demoTools').open).toBeFalse();
+    const rows = h.all('#journalTable tbody tr');
+    expect(rows.length).toBe(50);
+    expect(rows[0].textContent).toContain('Abandonnée');
+    expect(rows[0].textContent).not.toContain('À envoyer');
+    expect(rows[1].textContent).toContain('Reçue (RECORDED)');
+    expect(rows[1].textContent).toContain('sig-51');
+    expect(h.one('#journalTable caption').textContent).toContain('50 dernières lignes sur 52');
   });
 });
