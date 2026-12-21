@@ -1,5 +1,5 @@
 /** Guichet de démonstration (lots 7.2b et 7.2e) et porteurs (lot 7.1c) : journées en `yyyy-MM-dd`, montants en millimes entiers. */
-import { PriceGrid, Product, ProfileVersion } from './referential.model';
+import { LineVersion, PriceGrid, Product, ProfileVersion } from './referential.model';
 
 export type CounterWriteType = 'CARD_ISSUE' | 'SUBSCRIPTION' | 'PROFILE_RENEWAL';
 
@@ -96,6 +96,7 @@ export interface CounterSyncResult {
 /** Référentiel de la journée, pour proposer les profils et les produits vendus. */
 export interface CounterCatalog {
   serviceDay: string;
+  lines: LineVersion[];
   profiles: ProfileVersion[];
   products: Product[];
   grid: PriceGrid | null;
@@ -147,6 +148,7 @@ export interface HolderProofRequest {
   validUntil: string | null;
 }
 
-export interface HolderCard {
-  cardUid: string;
+/** Client auquel une carte est liée. */
+export interface CardHolder {
+  holderId: number;
 }

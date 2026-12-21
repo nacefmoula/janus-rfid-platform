@@ -1,15 +1,21 @@
-import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Injectable, NgZone, OnDestroy, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { EMPTY, Observable, Subject, Subscription, catchError, finalize, forkJoin, map, of, switchMap, takeUntil, tap } from 'rxjs';
+import { EMPTY, Observable, Subject, Subscription, catchError, defer, finalize, forkJoin, map, of, switchMap, takeUntil, tap, throwError } from 'rxjs';
 import { CounterApiService } from '../../../core/services/counter-api.service';
 import { ReferentialApiService } from '../../../core/services/referential-api.service';
 import {
-  CardImage, CounterCatalog, CounterJournal, CounterJournalEntry, CounterOutcome, CounterWriteType, Holder, HolderCard, Identified
+  CardImage, CounterCatalog, CounterJournal, CounterJournalEntry, CounterOutcome, CounterWriteType, Holder, Identified
 } from '../../../core/models/counter.model';
 import { counterErrorMessage, isCounterMissing, isOutcomeUnknown, refusalMessage } from './counter-messages';
 
 /** Le guichet de démonstration est enrôlé dans cette organisation, et dans elle seule. */
 export const COUNTER_ORGANIZATION = 'DEMO-TRANSIT';
+
+/** Attente avant de renvoyer les ventes quand le réseau manque. */
+export const RETRY_MS = 30_000;
+
+/** Position du client dans la ligne signée `JANUS-SALE/1` (format figé, ADR-010 §6). */
+const HOLDER_FIELD = 7;
 
 /** Opération dont la réponse s'est perdue : elle est recherchée dans le journal après la vente `afterSale`. */
 export interface UnverifiedWrite {
@@ -18,6 +24,8 @@ export interface UnverifiedWrite {
   afterSale: number;
   /** Contenu de la demande, clé de `pending`. */
   content: string;
+  /** Client de la demande ; absent pour un abonnement. */
+  holderId?: number | null;
 }
 
 /** Demande à laquelle le guichet n'a pas encore répondu : un nouvel essai identique garde son identifiant. */
@@ -26,10 +34,10 @@ interface PendingRequest {
   afterSale: number | null;
 }
 
-/** Issue d'une opération : faite (avec son numéro de vente), ou non faite avec le message à afficher. */
+/** Issue d'une opération : faite (avec son numéro de vente), ou non faite avec le message à afficher (`refused` : refus du guichet). */
 export type WriteResult =
   | { done: true; saleNumber: number | null }
-  | { done: false; message: string };
+  | { done: false; refused: boolean; message: string };
 
 /**
  * État de l'écran du guichet, en mémoire seulement et propre à la page : il disparaît avec elle et à chaque changement de
@@ -39,9 +47,14 @@ export type WriteResult =
 export class CounterStore implements OnDestroy {
   private readonly api = inject(CounterApiService);
   private readonly referential = inject(ReferentialApiService);
+  private readonly zone = inject(NgZone);
   private readonly cleared = new Subject<void>();
   private cardReading?: Subscription;
+  private cardHolderReading?: Subscription;
   private holderReading?: Subscription;
+  private retry?: ReturnType<typeof setTimeout>;
+  private journalAsked = 0;
+  private journalShown = 0;
   /** Demandes sans réponse du guichet, par contenu. */
   private readonly pending = new Map<string, PendingRequest>();
 
@@ -53,9 +66,10 @@ export class CounterStore implements OnDestroy {
   readonly cardUid = signal<string | null>(null);
   readonly card = signal<CardImage | null>(null);
   readonly cardError = signal<string | null>(null);
+  /** Client lié à la carte du lecteur : `undefined` tant qu'il n'est pas lu, `null` pour une carte sans nom. */
+  readonly cardHolderId = signal<number | null | undefined>(undefined);
 
   readonly holder = signal<Holder | null>(null);
-  readonly holderCards = signal<HolderCard[]>([]);
   readonly holderError = signal<string | null>(null);
 
   readonly busy = signal(false);
@@ -63,11 +77,26 @@ export class CounterStore implements OnDestroy {
   /** Aucune écriture tant qu'une opération est en cours ou que l'issue de la précédente est inconnue. */
   readonly locked = computed(() => this.busy() || this.unverified() !== null);
 
+  /** Ventes faites ici et pas encore reçues par la plateforme. */
+  readonly waiting = computed(() => (this.journal()?.entries ?? [])
+    .filter(entry => entry.status === 'Confirmed' && entry.upload !== 'Accepted').length);
+  readonly sending = signal(false);
+  private readonly unreachable = signal(false);
+  readonly offline = computed(() => this.journal()?.online === false || this.unreachable());
+
   /** Cartes émises depuis le démarrage de l'API, la plus récente en premier. */
   readonly cards = computed(() => (this.journal()?.entries ?? [])
     .filter(entry => entry.type === 'CARD_ISSUE' && entry.status === 'Confirmed')
     .map(entry => entry.cardUid)
     .reverse());
+
+  profileName(code: string): string {
+    return this.catalog()?.profiles.find(p => p.profileCode === code)?.name ?? code;
+  }
+
+  productName(code: string): string {
+    return this.catalog()?.products.find(p => p.code === code)?.name ?? code;
+  }
 
   ngOnDestroy(): void {
     this.clear();
@@ -75,7 +104,8 @@ export class CounterStore implements OnDestroy {
 
   clear(): void {
     this.cleared.next();
-    this.closeHolder();
+    clearTimeout(this.retry);
+    this.unreachable.set(false);
     this.selectCard(null);
     this.journal.set(null);
     this.catalog.set(null);
@@ -85,10 +115,11 @@ export class CounterStore implements OnDestroy {
     this.pending.clear();
   }
 
-  /** Lit le journal, puis le référentiel de la journée. Un guichet absent (404) n'est pas une erreur. */
+  /** Lit le journal, reprend l'envoi des ventes restées ici, puis lit le référentiel. Un guichet absent (404) n'est pas une erreur. */
   load(): void {
     this.clear();
     this.readJournal().pipe(
+      tap(() => this.send()),
       catchError((error: HttpErrorResponse) => {
         if (isCounterMissing(error)) this.missing.set(true);
         else this.error.set(counterErrorMessage(error));
@@ -104,12 +135,69 @@ export class CounterStore implements OnDestroy {
 
   refreshJournal(): void {
     this.readJournal().pipe(takeUntil(this.cleared)).subscribe({
-      next: () => this.error.set(null),
+      next: () => {
+        this.error.set(null);
+        this.send();
+      },
       error: (error: HttpErrorResponse) => this.error.set(counterErrorMessage(error))
     });
   }
 
+  /**
+   * Envoie les ventes en attente, puis relit le journal. Sans réseau, un nouvel essai part toutes les 30 secondes tant que
+   * l'écran est ouvert. Une vente refusée par la plateforme arrête l'envoi : le guichet n'en saute jamais une seul.
+   */
+  send(): void {
+    if (this.sending() || this.waiting() === 0 || this.journal()!.stopped) return;
+    clearTimeout(this.retry);
+    this.sending.set(true);
+    this.api.sync().pipe(
+      switchMap(result => this.readJournal().pipe(map(() => result.status !== 'Offline'))),
+      catchError(() => of(false)),
+      finalize(() => this.sending.set(false)),
+      takeUntil(this.cleared)
+    ).subscribe(reached => {
+      this.sending.set(false);
+      this.unreachable.set(!reached);
+      // Une vente a pu être faite pendant l'envoi : elle part tout de suite.
+      if (reached) this.send();
+      else this.zone.runOutsideAngular(() => { this.retry = setTimeout(() => this.zone.run(() => this.send()), RETRY_MS); });
+    });
+  }
+
+  setOnline(online: boolean): Observable<unknown> {
+    return this.api.setOnline(online).pipe(
+      switchMap(() => this.readJournal()),
+      tap(() => {
+        this.unreachable.set(false);
+        this.send();
+      }),
+      takeUntil(this.cleared)
+    );
+  }
+
+  /** Pose une carte sur le lecteur (ou la retire) : son contenu est lu, puis son client. */
   selectCard(uid: string | null): void {
+    this.cardHolderReading?.unsubscribe();
+    this.closeHolder();
+    this.cardHolderId.set(undefined);
+    this.readCard(uid);
+    if (!uid) return;
+    // Une vente pas encore envoyée n'est connue que du journal du guichet.
+    const known = holderInJournal(this.journal(), uid);
+    this.cardHolderReading = (known ? of(known) : this.api.getCardHolder(uid).pipe(
+      map(link => link.holderId),
+      catchError((error: HttpErrorResponse) => error.status === 404 ? of(null) : throwError(() => error))
+    )).subscribe({
+      next: id => {
+        this.cardHolderId.set(id);
+        if (id) this.openHolder(id);
+      },
+      error: (error: HttpErrorResponse) => this.holderError.set(counterErrorMessage(error))
+    });
+  }
+
+  private readCard(uid: string | null): void {
     this.cardReading?.unsubscribe();
     this.cardUid.set(uid);
     this.card.set(null);
@@ -121,16 +209,13 @@ export class CounterStore implements OnDestroy {
     });
   }
 
+  /** Ouvre le dossier d'un client ; relire celui qui est ouvert le garde à l'écran. */
   openHolder(id: number): void {
-    this.closeHolder();
-    this.holderReading = forkJoin({
-      holder: this.api.getHolder(COUNTER_ORGANIZATION, id),
-      cards: this.api.getHolderCards(COUNTER_ORGANIZATION, id)
-    }).subscribe({
-      next: ({ holder, cards }) => {
-        this.holder.set(holder);
-        this.holderCards.set(cards);
-      },
+    if (this.holder()?.id !== id) this.closeHolder();
+    this.holderReading?.unsubscribe();
+    this.holderError.set(null);
+    this.holderReading = this.api.getHolder(COUNTER_ORGANIZATION, id).subscribe({
+      next: holder => this.holder.set(holder),
       error: (error: HttpErrorResponse) => this.holderError.set(counterErrorMessage(error))
     });
   }
@@ -138,7 +223,6 @@ export class CounterStore implements OnDestroy {
   closeHolder(): void {
     this.holderReading?.unsubscribe();
     this.holder.set(null);
-    this.holderCards.set([]);
     this.holderError.set(null);
   }
 
@@ -148,10 +232,10 @@ export class CounterStore implements OnDestroy {
    * première demande peut arriver en retard : la même demande garde son `requestId` jusqu'à la réponse du guichet, qui rend
    * alors la vente déjà faite.
    */
-  write<T extends { cardUid: string }>(type: CounterWriteType, request: T, send: (request: Identified<T>) => Observable<CounterOutcome>): Observable<WriteResult> {
+  write<T extends { cardUid: string; holderId?: number | null }>(type: CounterWriteType, request: T, send: (request: Identified<T>) => Observable<CounterOutcome>): Observable<WriteResult> {
     if (this.locked()) return EMPTY;
     this.busy.set(true);
-    const { cardUid } = request;
+    const { cardUid, holderId } = request;
     const content = JSON.stringify([type, request]);
     const pending = this.pending.get(content) ?? { requestId: crypto.randomUUID(), afterSale: null };
     this.pending.set(content, pending);
@@ -160,7 +244,7 @@ export class CounterStore implements OnDestroy {
       switchMap(journal => {
         // Un UID n'est émis qu'une fois : toute émission du journal compte, même arrivée en retard.
         pending.afterSale ??= type === 'CARD_ISSUE' ? 0 : lastSaleNumber(journal);
-        sent = { type, cardUid, afterSale: pending.afterSale, content };
+        sent = { type, cardUid, afterSale: pending.afterSale, content, holderId };
         return send({ ...request, requestId: pending.requestId });
       }),
       switchMap(outcome => {
@@ -170,11 +254,11 @@ export class CounterStore implements OnDestroy {
         }
         return type === 'CARD_ISSUE' && outcome.refusal === 'CARD_NOT_BLANK'
           ? this.check(sent!, refusalMessage(outcome.refusal))
-          : of<WriteResult>({ done: false, message: refusalMessage(outcome.refusal) });
+          : of<WriteResult>({ done: false, refused: true, message: refusalMessage(outcome.refusal) });
       }),
       catchError((error: HttpErrorResponse) => sent && isOutcomeUnknown(error)
         ? this.check(sent)
-        : of<WriteResult>({ done: false, message: counterErrorMessage(error) })),
+        : of<WriteResult>({ done: false, refused: false, message: counterErrorMessage(error) })),
       tap(result => {
         if (result.done) this.afterWrite(sent!);
       }),
@@ -197,31 +281,42 @@ export class CounterStore implements OnDestroy {
     );
   }
 
-  private check(write: UnverifiedWrite, notFound = 'La réponse du guichet s\'est perdue, et son journal ne contient pas l\'opération : rien n\'a été vendu. Vous pouvez recommencer.'): Observable<WriteResult> {
+  private check(write: UnverifiedWrite, notFound = 'La connexion s\'est coupée et rien n\'a été enregistré. Vous pouvez valider de nouveau : l\'opération ne sera pas faite deux fois.'): Observable<WriteResult> {
     this.unverified.set(write);
     return this.readJournal().pipe(
       map((journal): WriteResult => {
         this.unverified.set(null);
         const entry = recordedSince(journal, write);
         if (entry) this.pending.delete(write.content);
-        return entry ? { done: true, saleNumber: entry.saleNumber } : { done: false, message: notFound };
+        return entry ? { done: true, saleNumber: entry.saleNumber } : { done: false, refused: false, message: notFound };
       }),
-      catchError(() => of<WriteResult>({ done: false, message: 'La réponse du guichet s\'est perdue et son journal est illisible.' }))
+      catchError(() => of<WriteResult>({ done: false, refused: false, message: 'La vérification n\'a pas abouti. Réessayez dans un instant.' }))
     );
   }
 
   private afterWrite(write: UnverifiedWrite): void {
+    // Une carte garde son premier client : seule une demande qui en porte un, ou l'émission, le fait connaître.
+    if (write.type === 'CARD_ISSUE' || write.holderId) this.cardHolderId.set(write.holderId);
+    this.readCard(write.cardUid);
     this.refreshJournal();
-    this.selectCard(write.cardUid);
   }
 
+  /** Lit le journal ; une réponse arrivée après celle d'une demande plus récente n'est pas affichée. */
   private readJournal(): Observable<CounterJournal> {
-    return this.api.getJournal().pipe(tap(journal => this.journal.set(journal)));
+    return defer(() => {
+      const asked = ++this.journalAsked;
+      return this.api.getJournal().pipe(tap(journal => {
+        if (asked < this.journalShown) return;
+        this.journalShown = asked;
+        this.journal.set(journal);
+      }));
+    });
   }
 
   private readCatalog(): Observable<CounterCatalog> {
-    return this.referential.getLines(COUNTER_ORGANIZATION).pipe(switchMap(({ serviceDay }) => forkJoin({
+    return this.referential.getLines(COUNTER_ORGANIZATION).pipe(switchMap(({ serviceDay, lines }) => forkJoin({
       serviceDay: of(serviceDay),
+      lines: of(lines),
       profiles: this.referential.getProfiles(COUNTER_ORGANIZATION, serviceDay).pipe(map(r => r.profiles.filter(p => p.status === 'ACTIVE'))),
       products: this.referential.getProducts(COUNTER_ORGANIZATION),
       grid: this.referential.getPriceGridInEffect(COUNTER_ORGANIZATION, serviceDay)
@@ -233,6 +328,14 @@ export class CounterStore implements OnDestroy {
 function recordedSince(journal: CounterJournal, write: UnverifiedWrite): CounterJournalEntry | undefined {
   return journal.entries.find(e => e.status === 'Confirmed' && e.type === write.type && e.cardUid === write.cardUid
     && e.saleNumber > write.afterSale);
+}
+
+/** Client inscrit dans une vente confirmée de cette carte. */
+function holderInJournal(journal: CounterJournal | null, uid: string): number | null {
+  const holders = (journal?.entries ?? [])
+    .filter(e => e.status === 'Confirmed' && e.cardUid === uid)
+    .map(e => Number(e.canonical.split('|')[HOLDER_FIELD]));
+  return holders.find(id => id > 0) ?? null;
 }
 
 function lastSaleNumber(journal: CounterJournal): number {

@@ -1,0 +1,36 @@
+@let journal = store.journal()!;
+<details id="demoTools">
+  <summary>Outils de démonstration</summary>
+  <p class="form-hint">Guichet simulé {{ journal.counterCode }}. Ses cartes et son journal sont effacés au redémarrage du serveur. La coupure du réseau arrête l'envoi des ventes ; la recherche d'un client répond toujours.</p>
+  <div class="tools">
+    <label for="cardSelect">Carte posée sur le lecteur
+      <select id="cardSelect" class="form-select" [disabled]="!flow.canPresentCard()" [ngModel]="store.cardUid()" (ngModelChange)="flow.presentCard($event)">
+        <option [ngValue]="null">Aucune carte</option>
+        @for (uid of store.cards(); track uid) { <option [ngValue]="uid">{{ uid }}</option> }
+      </select>
+    </label>
+    <button type="button" class="btn btn-secondary" id="networkToggle" [disabled]="commanding()" (click)="setOnline(!journal.online)">{{ journal.online ? 'Couper le réseau' : 'Rétablir le réseau' }}</button>
+    <button type="button" class="btn btn-secondary" id="sendNow" [disabled]="store.sending() || !store.waiting() || journal.stopped" (click)="store.send()">Envoyer les ventes maintenant</button>
+  </div>
+  @if (error()) { <p class="form-error" role="alert" id="toolsError">{{ error() }}</p> }
+  @if (lines().length) {
+    <div class="table-container">
+      <table class="data-table" id="journalTable">
+        <caption class="form-hint">Journal signé : {{ lines().length }} dernières lignes sur {{ journal.entries.length }}</caption>
+        <thead><tr><th>N°</th><th>Opération</th><th>Carte</th><th class="text-right">Montant</th><th>État</th><th>Plateforme</th><th>Preuve</th></tr></thead>
+        <tbody>
+          @for (e of lines(); track e.lineHash) {
+            <tr>
+              <td>{{ e.saleNumber }}</td><td>{{ writeLabel(e.type) }}</td><td><span class="code-tag">{{ e.cardUid }}</span></td>
+              <td class="text-right">{{ e.amountMillimes | millimes }}</td><td>{{ statusLabel(e.status) }}</td>
+              <td>{{ e.status === 'Confirmed' ? uploadLabel(e.upload) : '' }}{{ e.uploadResult ? ' (' + e.uploadResult + ')' : '' }}</td>
+              <td><details><summary>Ligne signée</summary><pre class="canonical">{{ e.canonical }}</pre><p class="canonical">Signature : {{ e.signature }}</p></details></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="state-text">Aucune vente depuis le démarrage du serveur.</p>
+  }
+</details>

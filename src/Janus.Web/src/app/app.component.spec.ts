@@ -3,6 +3,7 @@ import { provideRouter } from '@angular/router';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { AppComponent } from './app.component';
+import { LayoutService } from './core/services/layout.service';
 
 describe('AppComponent', () => {
   beforeEach(async () => {
@@ -53,5 +54,19 @@ describe('AppComponent', () => {
 
     app.closeSidebar();
     expect(app.sidebarOpen()).toBeFalse();
+  });
+
+  it('devrait retirer le menu, l\'en-tête et le pied technique d\'un écran qui demande toute la page, sans recréer l\'écran', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const outlet = root.querySelector('router-outlet');
+    TestBed.inject(LayoutService).fullPage.set(true);
+    fixture.detectChanges();
+    expect(root.querySelectorAll('app-sidebar, app-header, .app-footer').length).toBe(0);
+    expect(root.querySelector('router-outlet')).toBe(outlet);
+    TestBed.inject(LayoutService).fullPage.set(false);
+    fixture.detectChanges();
+    expect(root.querySelectorAll('app-sidebar, app-header, .app-footer').length).toBe(3);
   });
 });

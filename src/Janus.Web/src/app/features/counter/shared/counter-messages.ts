@@ -1,57 +1,57 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
 const ERRORS: Readonly<Record<string, string>> = {
-  counter_simulator_unavailable: 'Le guichet de démonstration ne peut pas démarrer. Vérifiez sa configuration dans les journaux de l\'API.',
-  platform_unreachable: 'Le guichet est hors réseau et n\'a pas encore de catalogue, ou la plateforme ne répond pas. Rien n\'a été vendu.',
-  platform_refused: 'La plateforme a refusé la demande du guichet.',
-  simulator_full: 'Le guichet de démonstration contient déjà 500 cartes. Redémarrez l\'API pour le vider.',
-  card_not_in_simulator: 'Cette carte virtuelle n\'existe plus : elles sont perdues au redémarrage de l\'API. Émettez une nouvelle carte.',
-  organization_not_found: 'L\'organisation du guichet de démonstration n\'existe pas.',
-  organization_suspended: 'Cette organisation est suspendue.',
+  counter_simulator_unavailable: 'Le guichet ne peut pas démarrer. Prévenez votre responsable.',
+  platform_unreachable: 'Le réseau manque et ce guichet n\'a pas encore les prix. Rien n\'a été enregistré. Réessayez au retour du réseau.',
+  platform_refused: 'La demande de ce guichet a été refusée. Prévenez votre responsable.',
+  simulator_full: 'Le guichet de démonstration contient déjà 500 cartes. Il se vide au redémarrage du serveur.',
+  card_not_in_simulator: 'Cette carte de démonstration n\'existe plus : elles sont effacées au redémarrage du serveur. Créez une nouvelle carte.',
+  organization_not_found: 'La société de ce guichet n\'existe pas. Prévenez votre responsable.',
+  organization_suspended: 'Cette société est suspendue. Prévenez votre responsable.',
   database_busy: 'Ce dossier est momentanément verrouillé. Réessayez dans quelques instants.',
-  holder_not_found: 'Ce porteur n\'existe pas.',
-  holder_erased: 'Les données de ce porteur ont été effacées.',
+  holder_not_found: 'Ce client n\'existe pas.',
+  holder_erased: 'Les données de ce client ont été effacées.',
   invalid_name: 'Le nom et le prénom ont de 1 à 64 caractères : lettres, espace, tiret et apostrophe, en commençant et en finissant par une lettre.',
   invalid_birth_date: 'La date de naissance est obligatoire et ne peut pas être dans le futur.',
   invalid_search: 'Saisissez au moins 2 lettres du nom.',
-  request_id_conflict: 'La première demande a déjà été enregistrée avec un autre contenu. Annulez, puis recherchez le porteur.',
+  request_id_conflict: 'Cette demande a déjà été enregistrée avec un autre contenu. Recherchez de nouveau le client.',
   request_in_progress: 'La même demande est déjà en cours. Réessayez dans un instant.',
-  profile_inactive: 'Ce profil n\'est pas actif aujourd\'hui.',
-  proof_not_required: 'Un profil civil n\'a pas de justificatif.',
-  invalid_document_reference: 'La référence a de 1 à 32 caractères : lettres sans accent, chiffres, « - » et « / », en commençant par une lettre ou un chiffre.',
-  invalid_issuer: 'L\'émetteur a au plus 80 caractères.',
-  invalid_valid_until: 'La fin du document est obligatoire pour une gratuité, et elle seule.',
-  proof_expired: 'Ce document a déjà expiré.'
+  profile_inactive: 'Ce tarif n\'est pas proposé aujourd\'hui.',
+  proof_not_required: 'Le tarif civil se donne sans document.',
+  invalid_document_reference: 'Le numéro du document a de 1 à 32 caractères : lettres sans accent, chiffres, « - » et « / », en commençant par une lettre ou un chiffre.',
+  invalid_issuer: 'Le nom de l\'établissement a au plus 80 caractères.',
+  invalid_valid_until: 'La date de fin du document est obligatoire pour une gratuité, et elle seule.',
+  proof_expired: 'Ce document n\'est plus valable.'
 };
 
 const REFUSALS: Readonly<Record<string, string>> = {
-  CARD_EXPIRED: 'La carte a expiré.',
-  CARD_FULL: 'Les emplacements de la carte sont tous occupés par des abonnements en cours ou à venir.',
-  CARD_NOT_BLANK: 'Cette carte est déjà personnalisée.',
-  CARD_AUTHENTICATION_FAILED: 'La carte n\'a pas pu être authentifiée.',
-  CARD_DATA_INVALID: 'Les données de la carte sont invalides.',
-  CARD_KEY_VERSION_UNSUPPORTED: 'La version des clés de la carte n\'est pas prise en charge.',
-  CARD_WRITE_INTERRUPTED: 'L\'écriture de la carte a été interrompue : la vente reste en attente.',
-  CATALOG_NOT_USABLE: 'Le catalogue du guichet n\'est pas utilisable : aucune grille de prix en vigueur.',
-  DURATION_NOT_ALLOWED: 'La durée de ce produit n\'est pas autorisée.',
-  INVALID_CARD_LAST_SERVICE_DAY: 'La fin de vie de la carte est invalide.',
-  JOURNAL_UNAVAILABLE: 'Le journal du guichet est indisponible : rien n\'a été vendu.',
-  NOT_IN_GRID: 'Ce produit n\'est pas vendu pour le profil de la carte.',
-  PENDING_SALE: 'Une vente précédente est restée en attente au guichet.',
-  PROFILE_EXPIRED_AT_START: 'Le profil de la carte sera expiré à la première journée : renouvelez-le d\'abord.',
-  PROFILE_NOT_SOLD: 'Ce profil ne peut pas être attribué aujourd\'hui.',
-  PROOF_REQUIRED: 'Ce profil exige un justificatif en cours de validité.',
-  QUOTE_CHANGED: 'Le prix ou la fin de l\'abonnement a changé depuis le devis : rien n\'a été vendu. Demandez un nouveau devis.',
-  SECURE_MODULE_UNAVAILABLE: 'Le module de sécurité du guichet ne répond pas.',
-  SLOT_IN_USE: 'L\'emplacement de la carte est déjà occupé.',
-  START_BEFORE_SALE_DAY: 'La première journée est déjà passée.',
-  START_OUT_OF_RANGE: 'La première journée est au plus tard 30 jours après la vente.'
+  CARD_EXPIRED: 'Cette carte n\'est plus valable. Le client a besoin d\'une nouvelle carte.',
+  CARD_FULL: 'La carte contient déjà quatre abonnements en cours ou à venir : elle est pleine.',
+  CARD_NOT_BLANK: 'Cette carte a déjà servi. Prenez une carte neuve.',
+  CARD_AUTHENTICATION_FAILED: 'Cette carte n\'est pas reconnue. Ne vendez rien dessus.',
+  CARD_DATA_INVALID: 'Le contenu de cette carte est illisible. Ne vendez rien dessus.',
+  CARD_KEY_VERSION_UNSUPPORTED: 'Ce guichet ne sait pas lire cette carte. Prévenez votre responsable.',
+  CARD_WRITE_INTERRUPTED: 'La carte a été retirée trop tôt. Reposez-la et prévenez votre responsable : la vente reste en attente.',
+  CATALOG_NOT_USABLE: 'Aucun prix n\'est en vigueur aujourd\'hui. Prévenez votre responsable.',
+  DURATION_NOT_ALLOWED: 'La durée de cet abonnement n\'est pas autorisée.',
+  INVALID_CARD_LAST_SERVICE_DAY: 'La date de fin de la carte est invalide. Prévenez votre responsable.',
+  JOURNAL_UNAVAILABLE: 'Ce guichet ne peut plus enregistrer : rien n\'a été vendu. Prévenez votre responsable.',
+  NOT_IN_GRID: 'Cet abonnement n\'est pas vendu au tarif de cette carte.',
+  PENDING_SALE: 'Une vente précédente n\'est pas terminée sur ce guichet. Prévenez votre responsable.',
+  PROFILE_EXPIRED_AT_START: 'Le tarif de la carte sera terminé au premier jour choisi : renouvelez-le d\'abord.',
+  PROFILE_NOT_SOLD: 'Ce tarif n\'est pas proposé aujourd\'hui.',
+  PROOF_REQUIRED: 'Ce tarif demande un document en cours de validité.',
+  QUOTE_CHANGED: 'Le prix ou la date de fin a changé : rien n\'a été vendu. Montrez le nouveau prix au client avant d\'encaisser.',
+  SECURE_MODULE_UNAVAILABLE: 'Le module de sécurité du guichet ne répond pas. Prévenez votre responsable.',
+  SLOT_IN_USE: 'La place prévue sur la carte est déjà prise.',
+  START_BEFORE_SALE_DAY: 'Le premier jour est déjà passé.',
+  START_OUT_OF_RANGE: 'Le premier jour est au plus tard dans 30 jours.'
 };
 
 const WRITE_LABELS: Readonly<Record<string, string>> = {
   CARD_ISSUE: 'Émission de carte',
   SUBSCRIPTION: 'Abonnement',
-  PROFILE_RENEWAL: 'Renouvellement de profil',
+  PROFILE_RENEWAL: 'Renouvellement de tarif',
   RECONSTITUTION: 'Reconstitution',
   NEW_CARD_FEE: 'Frais de nouvelle carte'
 };
@@ -64,7 +64,7 @@ function codeOf(error: HttpErrorResponse): string {
   return typeof code === 'string' ? code : '';
 }
 
-/** Message français d'une erreur du guichet ou des porteurs. */
+/** Message d'une erreur du guichet, sans mot technique : l'agent le lit tel quel. */
 export function counterErrorMessage(error: HttpErrorResponse): string {
   const code = codeOf(error);
   if (Object.hasOwn(ERRORS, code)) return ERRORS[code];
@@ -76,7 +76,7 @@ export function counterErrorMessage(error: HttpErrorResponse): string {
 
 export function refusalMessage(refusal: string | null): string {
   if (!refusal) return 'Le guichet a refusé l\'opération.';
-  return Object.hasOwn(REFUSALS, refusal) ? REFUSALS[refusal] : `Le guichet a refusé l'opération (${refusal}).`;
+  return Object.hasOwn(REFUSALS, refusal) ? REFUSALS[refusal] : `Le guichet a refusé l'opération. Code à donner au responsable : ${refusal}.`;
 }
 
 export function writeLabel(type: string): string {
@@ -97,4 +97,14 @@ export function isCounterMissing(error: HttpErrorResponse): boolean {
 export function newCardUid(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   return '04' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+/** Numéro de carte à lire ou à recopier, par groupes de quatre : `04E5 D8EB 8A8B 7A`. */
+export function cardNumber(uid: string): string {
+  return uid.replace(/(.{4})(?=.)/g, '$1 ');
+}
+
+/** Fin du numéro de carte, pour la reconnaître à l'écran. */
+export function shortCardNumber(uid: string): string {
+  return `… ${uid.slice(-4)}`;
 }

@@ -1,0 +1,80 @@
+<app-step heading="Qui est le client&nbsp;?" [hint]="asksClient() && !store.holder() ? 'On cherche d\'abord si la personne a déjà un dossier.' : ''"
+  [primary]="primary()" [disabled]="blocked()" [problem]="error() || store.holderError()" (confirmed)="act()">
+  @if (asksName()) {
+    <div class="choices" id="naming">
+      <app-choice label="Carte à son nom" detail="Conseillé : facile à remplacer si elle est perdue" [selected]="flow.named() === true" (chosen)="flow.chooseNamed(true)"></app-choice>
+      <app-choice label="Carte sans nom" detail="Perdue, elle ne se retrouve qu'avec son numéro" [selected]="flow.named() === false" (chosen)="flow.chooseNamed(false)"></app-choice>
+    </div>
+  }
+
+  @if (asksClient()) {
+    @if (store.holder(); as holder) {
+      <div class="panel" id="client">
+        <div class="row">
+          <div class="who"><h2>{{ fullName(holder) }}</h2>@if (holder.birthDate) { <p class="muted">Date de naissance : {{ formatDay(holder.birthDate) }}</p> }</div>
+          @if (!flow.holderFixed()) { <button type="button" class="link" id="changeClient" [disabled]="busy()" (click)="choose(null)">Changer de client</button> }
+        </div>
+      </div>
+      @if (!flow.holderFixed()) {
+        <p class="note warn"><app-icon name="warning"></app-icon><span>Vérifiez son identité : la carte gardera toujours ce client.</span></p>
+      }
+      @if (flow.needsProof()) {
+        <div class="panel" id="document">
+          <h2>Son document</h2>
+          @if (writesDocument()) {
+            <p class="muted">Vérifiez le document, puis recopiez son numéro. On ne garde pas de copie.</p>
+            <div class="row">
+              <label class="field">Numéro du document
+                <input id="reference" maxlength="32" autocomplete="off" [ngModel]="reference()" (ngModelChange)="reference.set($event); documentChanged()" />
+              </label>
+              <label class="field">Établissement (facultatif)
+                <input id="issuer" maxlength="80" autocomplete="off" [ngModel]="issuer()" (ngModelChange)="issuer.set($event); documentChanged()" />
+              </label>
+              @if (needsEnd()) {
+                <label class="field">Valable jusqu'au
+                  <input id="validUntil" type="date" [ngModel]="validUntil()" (ngModelChange)="validUntil.set($event); documentChanged()" />
+                </label>
+              }
+            </div>
+            @if (flow.proof()) { <button type="button" class="link" id="keepDocument" (click)="addingDocument.set(false)">Garder le document déjà enregistré</button> }
+          } @else {
+            <div class="choices" id="documents">
+              @for (p of flow.proofs(); track p.id) {
+                <app-choice [label]="p.documentReference ?? 'Document'" [detail]="'Valable jusqu\'au ' + formatDay(p.lastValidDay)" [selected]="p.id === flow.proof()?.id" (chosen)="chooseDocument(p.id)"></app-choice>
+              }
+            </div>
+            <button type="button" class="link" id="newDocument" (click)="addingDocument.set(true)">Le client présente un nouveau document</button>
+          }
+        </div>
+      }
+    } @else {
+      <div class="row" id="identity">
+        <label class="field">Nom
+          <input id="lastName" maxlength="64" autocomplete="off" [ngModel]="lastName()" (ngModelChange)="lastName.set($event); identityChanged()" />
+        </label>
+        <label class="field">Prénom
+          <input id="firstName" maxlength="64" autocomplete="off" [ngModel]="firstName()" (ngModelChange)="firstName.set($event); identityChanged()" />
+        </label>
+        <label class="field">Date de naissance
+          <input id="birthDate" type="date" autocomplete="off" [ngModel]="birthDate()" (ngModelChange)="birthDate.set($event); identityChanged()" />
+        </label>
+      </div>
+      @if (results(); as r) {
+        @if (r.totalCount === 0) {
+          <p class="note" id="unknown" role="status">Personne à ce nom. Vérifiez l'orthographe, puis créez son dossier.</p>
+        } @else {
+          <div class="stack" id="matches">
+            <h2 role="status">Est-ce l'une de ces personnes&nbsp;?</h2>
+            @if (r.totalCount > r.items.length) { <p class="note warn">{{ r.items.length }} personnes affichées sur {{ r.totalCount }} : ajoutez la date de naissance.</p> }
+            <div class="choices">
+              @for (s of r.items; track s.id) {
+                <app-choice [label]="s.firstName + ' ' + s.lastName" [detail]="'Date de naissance : ' + formatDay(s.birthDate)" (chosen)="choose(s.id)"></app-choice>
+              }
+            </div>
+            <button type="button" class="link" id="createAnyway" [disabled]="busy()" (click)="create()">Non, c'est une autre personne : créer son dossier</button>
+          </div>
+        }
+      }
+    }
+  }
+</app-step>

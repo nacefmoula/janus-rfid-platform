@@ -1,9 +1,17 @@
-.status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 20px; }
-.status-bar .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; align-items: start; }
-.step { border-top: 1px solid var(--border-light); margin-top: 16px; padding-top: 16px; }
-.step h4 { margin-bottom: 10px; }
-.canonical { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.6875rem; max-width: 420px; }
-#cardPanel .form-select { margin-bottom: 12px; }
-#cardProfile { margin-bottom: 14px; }
-#cardPanel .data-table th, #cardPanel .data-table td { padding-left: 10px; padding-right: 10px; }
+.counter { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg-app); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 12px 32px; background: var(--bg-sidebar); color: #fff; font-size: 1rem; }
+.brand { font-size: 1.25rem; }
+.day { margin-right: auto; }
+.state { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 99px; background: #DCFCE7; color: var(--color-success-text); font-weight: 600; }
+.state.wait { background: #FEF3C7; color: var(--color-warning-text); }
+.state.bad { background: #FEE2E2; color: var(--color-danger-text); }
+header a { min-height: 44px; display: inline-flex; align-items: center; color: #fff; font-weight: 600; text-decoration: underline; }
+header a:focus-visible { outline: 4px solid #7DD3FC; }
+.content { flex: 1; display: flex; flex-direction: column; }
+.message { margin: 24px 32px 0; }
+dialog { margin: auto; width: min(560px, calc(100vw - 32px)); padding: 28px; border: 0; border-radius: 20px; box-shadow: var(--shadow-lg); color: var(--color-text-main); }
+dialog::backdrop { background: rgba(15, 23, 42, .6); }
+dialog h2 { font-size: 1.625rem; }
+dialog p { margin: 14px 0; }
+dialog .row { margin-top: 20px; }
+@media (max-width: 640px) { header { padding: 12px 16px; } .message { margin: 16px 16px 0; } }

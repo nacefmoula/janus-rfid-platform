@@ -1,0 +1,53 @@
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { FormsModule } from '@angular/forms';
+import { Subscription, finalize } from 'rxjs';
+import { MillimesPipe } from '../../../shared/pipes/millimes.pipe';
+import { CounterFlow } from '../shared/counter-flow';
+import { counterErrorMessage, writeLabel } from '../shared/counter-messages';
+import { CounterStore } from '../shared/counter-store';
+
+const UPLOAD_LABELS: Readonly<Record<string, string>> = { NotSent: 'À envoyer', Accepted: 'Reçue', Stopped: 'Refusée' };
+const STATUS_LABELS: Readonly<Record<string, string>> = { Pending: 'En attente', Confirmed: 'Confirmée', Abandoned: 'Abandonnée' };
+const JOURNAL_LINES = 50;
+
+/** Ce qui n'existe qu'en démonstration : poser une carte virtuelle, couper le réseau, lire le journal signé. */
+@Component({
+  selector: 'app-demo-tools',
+  standalone: true,
+  imports: [FormsModule, MillimesPipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './demo-tools.component.html',
+  styleUrls: ['../../referential/shared/referential.shared.css', './demo-tools.component.css']
+})
+export class DemoToolsComponent implements OnDestroy {
+  readonly flow = inject(CounterFlow);
+  readonly store = inject(CounterStore);
+  private command?: Subscription;
+
+  readonly commanding = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly lines = computed(() => [...(this.store.journal()?.entries ?? [])].reverse().slice(0, JOURNAL_LINES));
+  readonly writeLabel = writeLabel;
+
+  ngOnDestroy(): void {
+    this.command?.unsubscribe();
+  }
+
+  setOnline(online: boolean): void {
+    if (this.commanding()) return;
+    this.commanding.set(true);
+    this.error.set(null);
+    this.command = this.store.setOnline(online).pipe(finalize(() => this.commanding.set(false))).subscribe({
+      error: (error: HttpErrorResponse) => this.error.set(counterErrorMessage(error))
+    });
+  }
+
+  uploadLabel(upload: string): string {
+    return UPLOAD_LABELS[upload] ?? upload;
+  }
+
+  statusLabel(status: string): string {
+    return STATUS_LABELS[status] ?? status;
+  }
+}
