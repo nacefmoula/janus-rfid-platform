@@ -20,6 +20,9 @@ public sealed record SimulatorRenewalRequest(Guid? RequestId, string? CardUid, s
 /// <summary>Passage de remplacement d'une carte déclarée perdue ou volée (H19).</summary>
 public sealed record SimulatorReplacementRequest(string? LostCardUid, string? NewCardUid, long? HolderId, long? ProofId, DateOnly? ProofLastValidDay);
 
+/// <summary>État d'une carte lu par le guichet de démonstration (guichet guidé 1b-1) : l'UID est dans le corps.</summary>
+public sealed record SimulatorCardCheckRequest(string? CardUid);
+
 /// <summary>Bascule réseau du guichet de démonstration.</summary>
 public sealed record SimulatorNetworkRequest(bool Online);
 
@@ -49,6 +52,7 @@ public static class CounterSimulatorEndpoints
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         group.MapPost("/counter/cards", IssueAsync);
         group.MapGet("/cards/{uid}/image", ImageAsync);
+        group.MapPost("/counter/card-checks", CardCheckAsync);
         group.MapPost("/counter/quotes", QuoteAsync);
         group.MapPost("/counter/sales", SellAsync);
         group.MapPost("/counter/profile-renewals", RenewAsync);
@@ -119,12 +123,27 @@ public static class CounterSimulatorEndpoints
         }, ct);
     }
 
+    // Guichet guidé 1b-1 : état de la carte présentée, lu par le logiciel du guichet à la plateforme. Hors réseau, checked
+    // vaut false et l'écran le dit. Une carte inconnue de la plateforme (émise ici, pas encore envoyée) n'a pas d'état.
+    private static Task<IResult> CardCheckAsync(SimulatorCardCheckRequest? request, DevelopmentCounterSimulator simulator, CancellationToken ct)
+    {
+        if (Normalize(request?.CardUid) is not { } uid)
+            return Task.FromResult(Bad("invalid_card_uid", "cardUid must be 4 to 10 bytes in hexadecimal."));
+        return GuardAsync(simulator, async state =>
+        {
+            var check = await CounterCardGuard.CheckAsync(state.Platform, uid, ct);
+            return Results.Ok(new { cardUid = uid, state = check.State, @checked = check.Checked });
+        }, ct);
+    }
+
     private static Task<IResult> QuoteAsync(SimulatorSubscriptionRequest? request, DevelopmentCounterSimulator simulator, CancellationToken ct)
     {
         if (request?.ProductCode is not { Length: > 0 } product || Normalize(request.CardUid) is not { } uid)
             return Task.FromResult(Bad("invalid_request", "cardUid and productCode are required."));
         return WithCardAsync(simulator, uid, async (state, catalog) =>
-            Results.Ok(state.Service.QuoteSubscription(new SubscriptionRequest(product.Trim().ToUpperInvariant(), request.FirstServiceDay), catalog)), ct);
+            await CardRefusalAsync(state, uid, ct) is { } refusal
+                ? Results.Ok(new CounterQuote { Refusal = refusal })
+                : Results.Ok(state.Service.QuoteSubscription(new SubscriptionRequest(product.Trim().ToUpperInvariant(), request.FirstServiceDay), catalog)), ct);
     }
 
     private static Task<IResult> SellAsync(SimulatorSubscriptionRequest? request, DevelopmentCounterSimulator simulator, CancellationToken ct)
@@ -274,8 +293,16 @@ public static class CounterSimulatorEndpoints
 
     private static Task<IResult> OnceWithCardAsync(DevelopmentCounterSimulator simulator, object demand, Guid requestId, string uid,
         Func<DevelopmentCounterSimulator.State, CounterCatalog, CounterSaleOutcome> operation, CancellationToken ct) =>
-        WithCardAsync(simulator, uid, (state, catalog) => Task.FromResult(Complete(state, demand, requestId, uid, operation(state, catalog))), ct,
+        WithCardAsync(simulator, uid, async (state, catalog) =>
+                await CardRefusalAsync(state, uid, ct) is { } refusal
+                    ? Respond(demand, uid, new SimulatorOutcomeDto(false, refusal, false, null))
+                    : Complete(state, demand, requestId, uid, operation(state, catalog)), ct,
             state => Replay(state, demand, requestId));
+
+    // Guichet guidé 1b-1 : en ligne, le logiciel du guichet lit l'état de la carte à la plateforme (vraie route du guichet)
+    // et refuse avant d'écrire ; hors réseau, il vend (la plateforme relèvera SALE_CARD_BLOCKED si besoin).
+    private static async Task<string?> CardRefusalAsync(DevelopmentCounterSimulator.State state, string uid, CancellationToken ct) =>
+        CounterCardGuard.RefusalFor(await CounterCardGuard.CheckAsync(state.Platform, uid, ct));
 
     private static Task<IResult> WithCardAsync(DevelopmentCounterSimulator simulator, string uid, Func<DevelopmentCounterSimulator.State, CounterCatalog, Task<IResult>> operation, CancellationToken ct,
         Func<DevelopmentCounterSimulator.State, IResult?>? before = null) =>

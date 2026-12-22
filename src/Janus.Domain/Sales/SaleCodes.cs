@@ -112,6 +112,12 @@ public static class SaleAnomalyTypes
     /// H12) : la carte n'a pas été émise en remplacement de la carte d'origine.
     /// </summary>
     public const string OriginalNotReplaced = "SALE_ORIGINAL_NOT_REPLACED";
+    /// <summary>
+    /// Abonnement ou renouvellement de profil vendu sur une carte déjà bloquée à l'heure de la vente : déclarée perdue ou
+    /// volée, ou en opposition (guichet guidé 1b-1). Le guichet était hors réseau et ne pouvait pas le savoir. Une
+    /// reconstitution n'est jamais concernée : elle écrit la carte de remplacement.
+    /// </summary>
+    public const string CardBlocked = "SALE_CARD_BLOCKED";
 
     /// <summary>Types qui refusent la vente (<see cref="SaleResults.Invalid"/>).</summary>
     public static IReadOnlyList<string> Refusals { get; } = [Malformed, SignatureInvalid, ChainBroken, OtherOrganization];
@@ -122,6 +128,7 @@ public static class SaleAnomalyTypes
         Malformed, SignatureInvalid, ChainBroken, OtherOrganization, NumberConflict, SequenceGap, PriceMismatch, NotInGrid,
         StartOutOfRange, TermMismatch, ProofMissing, HolderRequired, HolderMismatch, SlotInUse, CardUnknown, CardAlreadyIssued,
         CardSealInvalid, OriginalNotFound, FeeWithoutLoss, ReplacementWithoutLoss, AlreadyReconstituted, OriginalNotReplaced,
+        CardBlocked,
     ];
 }
 

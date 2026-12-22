@@ -4,7 +4,7 @@ import { EMPTY, Observable, Subject, Subscription, catchError, defer, finalize, 
 import { CounterApiService } from '../../../core/services/counter-api.service';
 import { ReferentialApiService } from '../../../core/services/referential-api.service';
 import {
-  CardImage, CounterCatalog, CounterJournal, CounterJournalEntry, CounterOutcome, CounterWriteType, Holder, Identified
+  CardCheck, CardImage, CounterCatalog, CounterJournal, CounterJournalEntry, CounterOutcome, CounterWriteType, Holder, Identified
 } from '../../../core/models/counter.model';
 import { counterErrorMessage, isCounterMissing, isOutcomeUnknown, refusalMessage } from './counter-messages';
 
@@ -13,6 +13,11 @@ export const COUNTER_ORGANIZATION = 'DEMO-TRANSIT';
 
 /** Attente avant de renvoyer les ventes quand le réseau manque. */
 export const RETRY_MS = 30_000;
+
+/** États qui interdisent toute vente sur la carte. */
+const BLOCKING_STATES: ReadonlySet<string> = new Set(['BLOCKED', 'LOST', 'STOLEN']);
+/** Refus du guichet qui signalent une carte bloquée. */
+const CARD_REFUSALS: ReadonlySet<string> = new Set(['CARD_DECLARED_LOST', 'CARD_BLOCKED']);
 
 /** Position du client dans la ligne signée `JANUS-SALE/1` (format figé, ADR-010 §6). */
 const HOLDER_FIELD = 7;
@@ -51,6 +56,7 @@ export class CounterStore implements OnDestroy {
   private readonly cleared = new Subject<void>();
   private cardReading?: Subscription;
   private cardHolderReading?: Subscription;
+  private cardChecking?: Subscription;
   private holderReading?: Subscription;
   private retry?: ReturnType<typeof setTimeout>;
   private journalAsked = 0;
@@ -68,6 +74,10 @@ export class CounterStore implements OnDestroy {
   readonly cardError = signal<string | null>(null);
   /** Client lié à la carte du lecteur : `undefined` tant qu'il n'est pas lu, `null` pour une carte sans nom. */
   readonly cardHolderId = signal<number | null | undefined>(undefined);
+  /** État de la carte du lecteur lu par le guichet : `null` tant qu'il n'est pas lu (guichet guidé 1b-1). */
+  readonly cardCheck = signal<CardCheck | null>(null);
+  /** Carte perdue, volée ou en opposition : aucune vente dessus. */
+  readonly cardBlocked = computed(() => BLOCKING_STATES.has(this.cardCheck()?.state ?? 'USABLE'));
 
   readonly holder = signal<Holder | null>(null);
   readonly holderError = signal<string | null>(null);
@@ -83,6 +93,11 @@ export class CounterStore implements OnDestroy {
   readonly sending = signal(false);
   private readonly unreachable = signal(false);
   readonly offline = computed(() => this.journal()?.online === false || this.unreachable());
+
+  /** Cartes émises depuis le démarrage de l'API, la plus récente en premier. */
+  /** Ventes reçues avec une anomalie (par exemple sur une carte déjà bloquée) : le responsable les verra. */
+  readonly flagged = computed(() => (this.journal()?.entries ?? [])
+    .filter(entry => entry.status === 'Confirmed' && entry.uploadResult === 'ANOMALY').length);
 
   /** Cartes émises depuis le démarrage de l'API, la plus récente en premier. */
   readonly cards = computed(() => (this.journal()?.entries ?? [])
@@ -171,6 +186,9 @@ export class CounterStore implements OnDestroy {
       tap(() => {
         this.unreachable.set(false);
         this.send();
+        // Le réseau change ce que le guichet sait de la carte posée.
+        const uid = this.cardUid();
+        if (uid) this.checkCard(uid);
       }),
       takeUntil(this.cleared)
     );
@@ -182,6 +200,7 @@ export class CounterStore implements OnDestroy {
     this.closeHolder();
     this.cardHolderId.set(undefined);
     this.readCard(uid);
+    this.checkCard(uid);
     if (!uid) return;
     // Une vente pas encore envoyée n'est connue que du journal du guichet.
     const known = holderInJournal(this.journal(), uid);
@@ -195,6 +214,19 @@ export class CounterStore implements OnDestroy {
       },
       error: (error: HttpErrorResponse) => this.holderError.set(counterErrorMessage(error))
     });
+  }
+
+  /**
+   * Lit l'état de la carte par le guichet (guichet guidé 1b-1). Si la lecture échoue, l'état reste inconnu, comme hors
+   * réseau : la vente reste possible et le guichet la refusera lui-même s'il apprend que la carte est bloquée.
+   */
+  private checkCard(uid: string | null): void {
+    this.cardChecking?.unsubscribe();
+    this.cardCheck.set(null);
+    if (!uid) return;
+    this.cardChecking = this.api.checkCard(uid).pipe(
+      catchError(() => of<CardCheck>({ cardUid: uid, state: null, checked: false }))
+    ).subscribe(check => this.cardCheck.set(check));
   }
 
   private readCard(uid: string | null): void {
@@ -252,6 +284,8 @@ export class CounterStore implements OnDestroy {
         if (outcome.succeeded) {
           return of<WriteResult>({ done: true, saleNumber: outcome.sale?.saleNumber ?? null });
         }
+        // Le guichet a appris que la carte est bloquée : l'écran le montre aussi sur la carte.
+        if (outcome.refusal && CARD_REFUSALS.has(outcome.refusal) && this.cardUid() === cardUid) this.checkCard(cardUid);
         return type === 'CARD_ISSUE' && outcome.refusal === 'CARD_NOT_BLANK'
           ? this.check(sent!, refusalMessage(outcome.refusal))
           : of<WriteResult>({ done: false, refused: true, message: refusalMessage(outcome.refusal) });

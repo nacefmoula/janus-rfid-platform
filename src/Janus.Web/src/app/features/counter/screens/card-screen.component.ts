@@ -39,6 +39,16 @@ export class CardScreenComponent {
     const lastDay = this.store.card()!.profile.lastServiceDay;
     return lastDay !== null && lastDay < this.today();
   });
+  /** Vente possible : état de la carte lu (ou inconnu hors réseau) et carte ni perdue, ni volée, ni bloquée. */
+  readonly saleOpen = computed(() => this.store.cardCheck() !== null && !this.store.cardBlocked());
+  readonly blockedText = computed(() => {
+    switch (this.store.cardCheck()?.state) {
+      case 'LOST': return 'Cette carte a été déclarée perdue. Aucune vente n\'est possible dessus : le client a besoin d\'une carte de remplacement.';
+      case 'STOLEN': return 'Cette carte a été déclarée volée. Aucune vente n\'est possible dessus : le client a besoin d\'une carte de remplacement.';
+      case 'BLOCKED': return 'Cette carte est bloquée par le responsable. Aucune vente n\'est possible dessus : adressez le client au responsable.';
+      default: return null;
+    }
+  });
   /** Le client de la carte doit être connu pour renouveler : un autre client serait refusé plus tard. */
   readonly holderKnown = computed(() => this.store.cardHolderId() === null || this.store.holder() !== null);
 

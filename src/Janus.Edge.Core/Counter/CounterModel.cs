@@ -109,6 +109,10 @@ public static class CounterRefusals
     public const string NoReplacementProfile = "NO_REPLACEMENT_PROFILE";
     /// <summary>La carte perdue ou volée a déjà une carte de remplacement émise (lot 7.2b-2).</summary>
     public const string AlreadyReplaced = "ALREADY_REPLACED";
+    /// <summary>Carte déclarée perdue ou volée, lue en ligne avant la vente (guichet guidé 1b-1) : elle se remplace.</summary>
+    public const string CardDeclaredLost = "CARD_DECLARED_LOST";
+    /// <summary>Carte en opposition sans déclaration, lue en ligne avant la vente (guichet guidé 1b-1) : voir le responsable.</summary>
+    public const string CardBlocked = "CARD_BLOCKED";
 }
 
 /// <summary>Motifs d'abandon d'une vente en attente.</summary>

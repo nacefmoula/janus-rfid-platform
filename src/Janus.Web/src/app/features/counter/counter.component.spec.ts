@@ -46,6 +46,9 @@ describe('CounterComponent', () => {
   const readCard = (uid = CARD, change: object = {}) => h.reply('GET', `/api/simulator/cards/${uid}/image`, {
     cardUid: uid, transactionCounter: 1, cardLastServiceDay: '2031-12-15', profile: { profileCode: 'CIVIL', lastServiceDay: null }, recentPassages: 0, contracts: [], ...change
   });
+  /** État de la carte lu par le guichet (guichet guidé 1b-1) ; hors réseau, `checked` est faux. */
+  const checkCard = (state: string | null = 'USABLE', checked = true, uid = CARD) =>
+    h.reply('POST', `${SIM}/card-checks`, { cardUid: uid, state, checked });
   const readHolder = (...proofs: object[]) => h.reply('GET', `${BASE}/holders/7`, holder(...proofs));
   const catalog = (change: object = {}) => {
     h.reply('GET', `${BASE}/lines`, { serviceDay: DAY, lines: [{ lineCode: '3', name: 'Bab Jdid', sections: [{ code: 'S1' }] }] });
@@ -112,6 +115,7 @@ describe('CounterComponent', () => {
     h.click('#subscription');
     h.type('#cardSelect', h.all<HTMLOptionElement>('#cardSelect option')[1].value);
     readCard(CARD, change);
+    checkCard();
     if (holderId) h.reply('GET', `/api/cards/${CARD}/holder`, { holderId });
     else h.fail('GET', `/api/cards/${CARD}/holder`, 404, { error: 'card_holder_not_found' });
   };
@@ -211,7 +215,7 @@ describe('CounterComponent', () => {
     it('devrait abandonner les lectures en quittant la page', async () => {
       await ready(issued);
       h.component.flow.presentCard(CARD);
-      const reading = [h.expect('GET', `/api/simulator/cards/${CARD}/image`), h.expect('GET', `/api/cards/${CARD}/holder`)];
+      const reading = [h.expect('GET', `/api/simulator/cards/${CARD}/image`), h.expect('POST', `${SIM}/card-checks`), h.expect('GET', `/api/cards/${CARD}/holder`)];
       h.fixture.destroy();
       expect(reading.every(r => r.cancelled)).toBeTrue();
     });
@@ -678,6 +682,126 @@ describe('CounterComponent', () => {
     });
   });
 
+  describe('carte bloquée', () => {
+    const presentChecked = async (state: string | null, checked = true) => {
+      await ready(issued);
+      h.click('#subscription');
+      h.type('#cardSelect', h.all<HTMLOptionElement>('#cardSelect option')[1].value);
+      readCard();
+      checkCard(state, checked);
+      h.fail('GET', `/api/cards/${CARD}/holder`, 404, { error: 'card_holder_not_found' });
+    };
+    const closed = () => h.one<HTMLButtonElement>('#sell').disabled && h.one<HTMLButtonElement>('#renew').disabled;
+
+    it('devrait refuser toute vente sur une carte perdue, volée ou bloquée, et dire quoi faire', async () => {
+      await presentChecked('LOST');
+      expect(h.one('#cardBlocked').textContent).toContain('déclarée perdue');
+      expect(h.one('#cardBlocked').textContent).toContain('carte de remplacement');
+      expect(h.one('#cardBlocked').getAttribute('role')).toBe('alert');
+      expect(closed()).toBeTrue();
+      expect(h.all('#cardUnchecked').length).toBe(0);
+
+      h.component.store.selectCard(CARD);
+      readCard();
+      expect(h.all('#cardBlocked').length).withContext('l\'ancien état ne reste pas affiché').toBe(0);
+      expect(closed()).toBeTrue();
+      checkCard('STOLEN');
+      h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
+      expect(h.one('#cardBlocked').textContent).toContain('déclarée volée');
+      expect(closed()).toBeTrue();
+
+      h.component.store.selectCard(CARD);
+      readCard();
+      checkCard('BLOCKED');
+      h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
+      expect(h.one('#cardBlocked').textContent).toContain('bloquée par le responsable');
+      expect(closed()).toBeTrue();
+    });
+
+    it('devrait ouvrir la vente sur une carte utilisable ou encore inconnue de la plateforme', async () => {
+      await presentChecked('USABLE');
+      expect(h.all('#cardBlocked, #cardUnchecked, #cardChecking').length).toBe(0);
+      expect(h.one<HTMLButtonElement>('#sell').disabled).toBeFalse();
+      h.component.store.selectCard(CARD);
+      readCard();
+      checkCard(null);
+      h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
+      expect(h.all('#cardBlocked, #cardUnchecked').length).toBe(0);
+      expect(h.one<HTMLButtonElement>('#sell').disabled).toBeFalse();
+    });
+
+    it('devrait dire hors réseau que la carte n\'est pas vérifiée, et laisser vendre', async () => {
+      await presentChecked(null, false);
+      expect(h.one('#cardUnchecked').textContent).toContain('ne peut pas vérifier si cette carte est bloquée');
+      expect(h.one('#cardUnchecked').textContent).toContain('contrôlée à l\'envoi');
+      expect(h.one<HTMLButtonElement>('#sell').disabled).toBeFalse();
+      expect(h.one<HTMLButtonElement>('#renew').disabled).toBeFalse();
+    });
+
+    it('devrait attendre la vérification avant d\'ouvrir la vente, et laisser vendre si elle échoue', async () => {
+      await ready(issued);
+      h.click('#subscription');
+      h.type('#cardSelect', h.all<HTMLOptionElement>('#cardSelect option')[1].value);
+      readCard();
+      h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
+      expect(h.one('#cardChecking').textContent).toContain('Vérification');
+      expect(h.one<HTMLButtonElement>('#sell').disabled).toBeTrue();
+      const check = h.expect('POST', `${SIM}/card-checks`);
+      expect(check.request.body).toEqual({ cardUid: CARD });
+      check.flush({}, { status: 500, statusText: 'Erreur' });
+      h.refresh();
+      expect(h.one('#cardUnchecked')).toBeTruthy();
+      expect(h.one<HTMLButtonElement>('#sell').disabled).toBeFalse();
+    });
+
+    it('devrait abandonner la vérification d\'une carte retirée', async () => {
+      await ready(issued);
+      h.component.store.selectCard(CARD);
+      const first = h.expect('POST', `${SIM}/card-checks`);
+      h.component.store.selectCard(null);
+      expect(first.cancelled).toBeTrue();
+      expect(h.component.store.cardCheck()).toBeNull();
+      h.expect('GET', `/api/simulator/cards/${CARD}/image`);
+      h.expect('GET', `/api/cards/${CARD}/holder`);
+    });
+
+    it('devrait vérifier de nouveau la carte posée quand le réseau change', async () => {
+      await presentChecked('USABLE');
+      h.click('#networkToggle');
+      h.reply('PUT', `${SIM}/network`, { online: false });
+      readJournal(issued, { online: false });
+      checkCard(null, false);
+      expect(h.one('#cardUnchecked')).toBeTruthy();
+      h.click('#networkToggle');
+      h.reply('PUT', `${SIM}/network`, { online: true });
+      readJournal(issued);
+      checkCard('LOST');
+      expect(h.one('#cardBlocked')).toBeTruthy();
+      expect(closed()).toBeTrue();
+    });
+
+    it('devrait relire la carte quand le guichet refuse une vente parce qu\'elle est bloquée', async () => {
+      await atPayment();
+      (await pay()).flush(refused('CARD_DECLARED_LOST'));
+      h.refresh();
+      checkCard('LOST');
+      quoted({ isAllowed: false, refusal: 'CARD_DECLARED_LOST', amountMillimes: null, lastServiceDay: null, firstServiceDay: null });
+      expect(errors()).toContain('déclarée perdue ou volée');
+      expect(h.component.store.cardBlocked()).toBeTrue();
+    });
+
+    it('devrait dire qu\'une vente envoyée a été enregistrée avec une anomalie', async () => {
+      await ready([sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION', CARD, { uploadResult: 'ANOMALY' }), sale(3, 'PROFILE_RENEWAL', CARD, { status: 'Abandoned', uploadResult: 'ANOMALY' })]);
+      expect(h.one('#flaggedState').textContent!.replace(/\s+/g, ' ').trim()).toBe('Une vente enregistrée avec une anomalie : le responsable la verra');
+      h.component.store.journal.set(journal([sale(1, 'CARD_ISSUE', CARD, { uploadResult: 'ANOMALY' }), sale(2, 'SUBSCRIPTION', CARD, { uploadResult: 'ANOMALY' })]));
+      h.refresh();
+      expect(h.one('#flaggedState').textContent!.replace(/\s+/g, ' ').trim()).toBe('2 ventes enregistrées avec une anomalie : le responsable les verra');
+      h.component.store.journal.set(journal(issued));
+      h.refresh();
+      expect(h.all('#flaggedState').length).toBe(0);
+    });
+  });
+
   describe('carte sur le lecteur', () => {
     it('devrait montrer le client et l\'état de chaque abonnement', async () => {
       await presentCard({
@@ -695,6 +819,7 @@ describe('CounterComponent', () => {
       await ready([sale(1, 'CARD_ISSUE', OTHER, {}, 8), sale(2, 'CARD_ISSUE', CARD, { status: 'Abandoned' }, 9), sale(3, 'CARD_ISSUE', CARD, {}, 7), sale(4, 'SUBSCRIPTION')]);
       h.component.flow.presentCard(CARD);
       readCard();
+      checkCard();
       readHolder();
       expect(h.one('#cardName').textContent).toBe('Amel Trabelsi');
     });
@@ -706,12 +831,14 @@ describe('CounterComponent', () => {
       expect(h.one<HTMLButtonElement>('#renew').disabled).toBeFalse();
       h.component.store.selectCard(CARD);
       readCard(CARD, { cardLastServiceDay: '2026-12-14', profile: { profileCode: 'ECOLE', lastServiceDay: DAY } });
+      checkCard();
       h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
       expect(h.all('#cardEnded').length).toBe(1);
       expect(h.one<HTMLButtonElement>('#sell').disabled).toBeTrue();
       expect(h.one<HTMLButtonElement>('#renew').disabled).toBeTrue();
       h.component.store.selectCard(CARD);
       readCard(CARD, { cardLastServiceDay: DAY, profile: { profileCode: 'ECOLE', lastServiceDay: DAY } });
+      checkCard();
       h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
       expect(h.one<HTMLButtonElement>('#sell').disabled).withContext('le dernier jour compte').toBeFalse();
     });
@@ -720,12 +847,14 @@ describe('CounterComponent', () => {
       await ready(issued);
       h.component.flow.presentCard(CARD);
       readCard();
+      checkCard();
       expect(h.one<HTMLButtonElement>('#renew').disabled).toBeTrue();
       h.fail('GET', `/api/cards/${CARD}/holder`, 500, {});
       expect(errors()).toContain('n\'a pas pu être lu');
       expect(h.one<HTMLButtonElement>('#renew').disabled).toBeTrue();
       h.click('#retryHolder');
       readCard();
+      checkCard();
       h.reply('GET', `/api/cards/${CARD}/holder`, { holderId: 7 });
       readHolder();
       expect(h.one<HTMLButtonElement>('#renew').disabled).toBeFalse();
@@ -737,10 +866,12 @@ describe('CounterComponent', () => {
       expect(title()).toBe('Posez la carte du client sur le lecteur');
       h.component.flow.presentCard(CARD);
       h.fail('GET', `/api/simulator/cards/${CARD}/image`, 404, { error: 'card_not_in_simulator' });
+      checkCard(null);
       h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
       expect(h.one('#cardError').textContent).toContain('n\'existe plus');
       h.click('#retryCard');
       readCard();
+      checkCard();
       h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
       h.click('#cardHome');
       expect(h.component.store.cardUid()).toBeNull();

@@ -14,6 +14,8 @@ describe('messages du guichet', () => {
 
   it('devrait traduire les refus et les opérations, et citer un code inconnu', () => {
     expect(refusalMessage('CARD_EXPIRED')).toContain('n\'est plus valable');
+    expect(refusalMessage('CARD_DECLARED_LOST')).toContain('carte de remplacement');
+    expect(refusalMessage('CARD_BLOCKED')).toContain('bloquée par le responsable');
     expect(refusalMessage('NOUVEAU')).toContain('responsable : NOUVEAU');
     expect(refusalMessage(null)).toContain('a refusé');
     expect(writeLabel('NEW_CARD_FEE')).toBe('Frais de nouvelle carte');

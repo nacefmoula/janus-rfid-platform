@@ -148,6 +148,16 @@ export interface HolderProofRequest {
   validUntil: string | null;
 }
 
+/** État d'une carte lu par le guichet avant une vente (guichet guidé 1b-1). */
+export type CardState = 'USABLE' | 'BLOCKED' | 'LOST' | 'STOLEN';
+
+/** Réponse du guichet : `checked` faux hors réseau (état inconnu) ; `state` nul pour une carte inconnue de la plateforme. */
+export interface CardCheck {
+  cardUid: string;
+  state: CardState | null;
+  checked: boolean;
+}
+
 /** Client auquel une carte est liée. */
 export interface CardHolder {
   holderId: number;

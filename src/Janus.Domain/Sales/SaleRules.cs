@@ -1,4 +1,5 @@
 using System.Globalization;
+using Janus.Domain.Cards;
 using Janus.Domain.Catalog;
 using Janus.Domain.Offline;
 using Janus.Domain.Subscriptions;
@@ -110,6 +111,11 @@ public sealed record SaleFacts
     public string? CardReplacesUid { get; init; }
     /// <summary>Porteur lié à la carte remplacée.</summary>
     public long? ReplacedCardHolderId { get; init; }
+    /// <summary>
+    /// État de la carte à l'heure de la vente (<see cref="CardBlockStates"/>), calculé par
+    /// <see cref="CardBlockRules.StateAt"/> ; utilisable par défaut.
+    /// </summary>
+    public string CardStateAtSale { get; init; } = CardBlockStates.Usable;
     /// <summary>Profil de la vente dans le catalogue ; null s'il est inconnu.</summary>
     public SaleProfileFact? Profile { get; init; }
     /// <summary>Durée du produit de la vente ; null s'il est inconnu.</summary>
@@ -184,6 +190,9 @@ public static class SaleInspector
             add(SaleAnomalyTypes.FeeWithoutLoss, $"replacedCardKnown={facts.ReplacedCardKnown}, declared={facts.ReplacedCardDeclared}");
         if (line.Type == SaleTypes.CardIssue && line.ReplacedCardUid is not null && !(facts.ReplacedCardKnown && facts.ReplacedCardDeclared))
             add(SaleAnomalyTypes.ReplacementWithoutLoss, $"replacedCardKnown={facts.ReplacedCardKnown}, declared={facts.ReplacedCardDeclared}");
+        // Guichet guidé 1b-1 : carte bloquée à l'heure de la vente. La vente reste enregistrée (l'argent est encaissé).
+        if (line.Type is SaleTypes.Subscription or SaleTypes.ProfileRenewal && facts.CardStateAtSale != CardBlockStates.Usable)
+            add(SaleAnomalyTypes.CardBlocked, $"state={facts.CardStateAtSale}");
     }
 
     private static void CheckPrice(SaleJournalLine line, SaleFacts facts, Action<string, FormattableString?> add)
