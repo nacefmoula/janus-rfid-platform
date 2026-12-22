@@ -30,6 +30,13 @@ public interface ICounterPlatform
     /// </summary>
     /// <exception cref="CounterPlatformUnavailableException">Réseau ou plateforme indisponible : le remplacement attend le réseau.</exception>
     Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// État d'une carte de l'organisation maintenant (<see cref="Domain.Cards.CardBlockStates"/>, guichet guidé 1b-1) ; null si
+    /// la plateforme ne connaît aucune carte de l'organisation sous cet UID (par exemple émise ici et pas encore envoyée).
+    /// </summary>
+    /// <exception cref="CounterPlatformUnavailableException">Réseau ou plateforme indisponible : l'état n'est pas connu.</exception>
+    Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken);
 }
 
 /// <summary>Réseau ou plateforme indisponible : le guichet continue de vendre et renverra plus tard.</summary>

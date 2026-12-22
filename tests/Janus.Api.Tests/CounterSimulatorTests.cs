@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Janus.Api.Features.Simulator;
+using Janus.Domain.Cards;
 using Janus.Domain.Sales;
 using Janus.Edge.Counter;
 using Janus.Edge.Hardware;
@@ -232,6 +233,103 @@ public sealed class CounterSimulatorTests : IAsyncDisposable
         Assert.Equal(before + 3, (await DemoSalesAsync(factory))[^1].SaleNumber);
     }
 
+    // ---------------------------------------------------------------- carte bloquée (guichet guidé 1b-1)
+
+    private static async Task<int> JournalLengthAsync(HttpClient client) =>
+        (await OkAsync(client, HttpMethod.Get, "/api/simulator/counter/journal")).GetProperty("entries").GetArrayLength();
+
+    private static async Task<(string? State, bool Checked)> CheckAsync(HttpClient client, string uid)
+    {
+        var check = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/card-checks", new { cardUid = uid });
+        Assert.Equal(uid, check.GetProperty("cardUid").GetString());
+        var state = check.GetProperty("state");
+        return (state.ValueKind == JsonValueKind.Null ? null : state.GetString(), check.GetProperty("checked").GetBoolean());
+    }
+
+    private static async Task AssertRefusedAsync(HttpClient client, string uid, string refusal)
+    {
+        var length = await JournalLengthAsync(client);
+        var quote = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/quotes", new { cardUid = uid, productCode = "RESEAU-30" });
+        Assert.Equal((false, refusal), (quote.GetProperty("isAllowed").GetBoolean(), quote.GetProperty("refusal").GetString()));
+        var sale = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sales", new
+        {
+            requestId = Guid.NewGuid(), cardUid = uid, productCode = "RESEAU-30", expectedAmountMillimes = 60_000, expectedLastServiceDay = "2099-01-01",
+        });
+        Assert.Equal((false, refusal), (sale.GetProperty("succeeded").GetBoolean(), sale.GetProperty("refusal").GetString()));
+        Assert.Equal(JsonValueKind.Null, sale.GetProperty("sale").ValueKind);
+        var renewal = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/profile-renewals", new { requestId = Guid.NewGuid(), cardUid = uid, profileCode = "CIVIL" });
+        Assert.Equal((false, refusal), (renewal.GetProperty("succeeded").GetBoolean(), renewal.GetProperty("refusal").GetString()));
+        Assert.Equal(length, await JournalLengthAsync(client)); // rien n'est écrit
+    }
+
+    [Fact]
+    public async Task SimDemo15_Online_TheDemoCounter_RefusesToSellOnABlockedCard_BeforeWritingAnything()
+    {
+        var (_, client) = Start();
+        var (lost, _) = await IssueAndSellAsync(client);
+        var (opposed, _) = await IssueAndSellAsync(client);
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        Assert.Equal((CardBlockStates.Usable, true), await CheckAsync(client, lost));
+
+        await DeclareLostAsync(client, lost);
+        Assert.Equal((CardBlockStates.Lost, true), await CheckAsync(client, lost));
+        await AssertRefusedAsync(client, lost, CounterRefusals.CardDeclaredLost);
+
+        using (var revoke = await SendAsync(client, HttpMethod.Put, $"/api/cards/{opposed}", body: new { status = "Revoked", reason = "Opposition" }))
+            Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+        Assert.Equal((CardBlockStates.Blocked, true), await CheckAsync(client, opposed));
+        await AssertRefusedAsync(client, opposed, CounterRefusals.CardBlocked);
+        using (var lift = await SendAsync(client, HttpMethod.Put, $"/api/cards/{opposed}", body: new { status = "Active", reason = "Levée" }))
+            Assert.Equal(HttpStatusCode.OK, lift.StatusCode);
+        var renewal = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/profile-renewals", new { requestId = Guid.NewGuid(), cardUid = opposed, profileCode = "CIVIL" });
+        Assert.True(renewal.GetProperty("succeeded").GetBoolean(), renewal.ToString());
+
+        // Une carte émise ici et pas encore envoyée est inconnue de la plateforme : vérifiée, sans état, la vente est permise.
+        var fresh = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/cards", new { requestId = Guid.NewGuid(), profileCode = "CIVIL" });
+        Assert.Equal((null, true), await CheckAsync(client, fresh.GetProperty("cardUid").GetString()!));
+        using (var invalid = await SendAsync(client, HttpMethod.Post, "/api/simulator/counter/card-checks", body: new { cardUid = "XYZ" }))
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using (var counterToken = await SendAsync(client, HttpMethod.Post, "/api/simulator/counter/card-checks", DemoCounterToken, new { cardUid = lost }))
+            Assert.Equal(HttpStatusCode.Forbidden, counterToken.StatusCode);
+    }
+
+    [Fact]
+    public async Task SimDemo16_Offline_TheDemoCounter_CannotCheck_Sells_AndThePlatformFlagsTheSaleWithoutStoppingTheQueue()
+    {
+        var (factory, client) = Start();
+        var (lost, first) = await IssueAndSellAsync(client);
+        var firstRequest = Guid.NewGuid();
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        var renewalBefore = new { requestId = firstRequest, cardUid = lost, profileCode = "CIVIL" };
+        Assert.True((await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/profile-renewals", renewalBefore)).GetProperty("succeeded").GetBoolean());
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        await DeclareLostAsync(client, lost);
+        factory.SimulatedTime.Advance(TimeSpan.FromMinutes(1)); // vente faite après la déclaration (heure figée sinon)
+        var before = (await DemoSalesAsync(factory))[^1].SaleNumber;
+
+        // Une demande déjà aboutie avant la déclaration et renvoyée ensuite rend la vente d'origine, sans refus.
+        var replay = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/profile-renewals", renewalBefore);
+        Assert.True(replay.GetProperty("duplicate").GetBoolean(), replay.ToString());
+
+        await OkAsync(client, HttpMethod.Put, "/api/simulator/counter/network", new { online = false });
+        Assert.Equal((null, false), await CheckAsync(client, lost));
+        var offline = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/profile-renewals", new { requestId = Guid.NewGuid(), cardUid = lost, profileCode = "CIVIL" });
+        Assert.True(offline.GetProperty("succeeded").GetBoolean(), offline.ToString());
+        var (other, _) = await IssueAndSellAsync(client);
+        await OkAsync(client, HttpMethod.Put, "/api/simulator/counter/network", new { online = true });
+        var sync = await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        Assert.Equal(("UpToDate", 0), (sync.GetProperty("status").GetString(), sync.GetProperty("unsent").GetInt32()));
+
+        var sales = (await DemoSalesAsync(factory)).Where(s => s.SaleNumber > before).ToList();
+        Assert.Equal([SaleResults.Anomaly, SaleResults.Recorded, SaleResults.Recorded], sales.Select(s => s.Result));
+        Assert.Equal([SaleAnomalyTypes.CardBlocked], await DemoAnomaliesSinceAsync(factory, before));
+        var entry = (await OkAsync(client, HttpMethod.Get, "/api/simulator/counter/journal")).GetProperty("entries").EnumerateArray()
+            .Single(e => e.GetProperty("saleNumber").GetInt64() == sales[0].SaleNumber);
+        Assert.Equal(SaleResults.Anomaly, entry.GetProperty("uploadResult").GetString()); // l'écran le lit dans le journal
+        Assert.NotNull(first.GetProperty("sale").GetProperty("lineHash").GetString());
+        Assert.NotEqual(lost, other);
+    }
+
     // ---------------------------------------------------------------- reprise d'un remplacement interrompu (7.2e-2)
 
     /// <summary>Vraie plateforme, dont le catalogue peut perdre ses produits : la reconstitution est alors refusée.</summary>
@@ -247,6 +345,8 @@ public sealed class CounterSimulatorTests : IAsyncDisposable
             inner.SendSalesAsync(batchId, sales, cancellationToken);
         public Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken) =>
             inner.GetReplacementPlanAsync(cardUid, cancellationToken);
+        public Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken) =>
+            inner.GetCardStateAsync(cardUid, cancellationToken);
     }
 
     private static async Task DeclareLostAsync(HttpClient client, string uid)

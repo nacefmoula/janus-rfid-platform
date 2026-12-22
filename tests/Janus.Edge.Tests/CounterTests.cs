@@ -707,4 +707,9 @@ internal sealed class FakeCounterPlatform : ICounterPlatform
 
     public Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken) =>
         Offline ? throw new CounterPlatformUnavailableException() : Task.FromResult(Plans.GetValueOrDefault(cardUid));
+
+    public Dictionary<string, string> CardStates { get; } = [];
+
+    public Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken) =>
+        Offline ? throw new CounterPlatformUnavailableException() : Task.FromResult(CardStates.GetValueOrDefault(cardUid));
 }

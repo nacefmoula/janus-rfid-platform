@@ -40,6 +40,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapSaleBatchEndpoints();
         endpoints.MapCounterCatalogEndpoints();
         endpoints.MapCounterReplacementPlanEndpoints();
+        endpoints.MapCounterCardCheckEndpoints();
         endpoints.MapSaleEndpoints();
         return endpoints;
     }

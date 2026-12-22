@@ -398,6 +398,9 @@ public static class SaleBatchEndpoints
                 .Where(s => s.CardId == cardId && s.ContractIndex != null && s.LastServiceDay != null)
                 .Select(s => new CardContractSlot(s.ContractIndex!.Value, s.LastServiceDay!.Value))
                 .ToListAsync();
+        var cardState = cardId is { } soldCard && line.Type is SaleTypes.Subscription or SaleTypes.ProfileRenewal
+            ? await CardStateAtAsync(db, organizationId, soldCard, line.CardUid, line.SoldAt)
+            : CardBlockStates.Usable;
         var original = line.Type != SaleTypes.Reconstitution ? null
             : await db.Sales.AsNoTracking()
                 .Where(s => s.OrganizationId == organizationId && s.CounterCode == line.OriginalSaleCounterCode && s.SaleNumber == line.OriginalSaleNumber
@@ -423,7 +426,28 @@ public static class SaleBatchEndpoints
             Proof = proofFact,
             CardContracts = contracts,
             Original = original,
+            CardStateAtSale = cardState,
         };
+    }
+
+    /// <summary>
+    /// État de la carte à un instant (guichet guidé 1b-1) : sa déclaration de perte ou de vol, et ses changements de statut
+    /// écrits à cet instant ou avant (<see cref="CardBlockRules.StateAt"/>). Aussi lu par la route <c>card-checks</c>.
+    /// </summary>
+    internal static async Task<string> CardStateAtAsync(JanusDbContext db, int organizationId, int cardId, string cardUid, DateTimeOffset instant)
+    {
+        var declaration = await db.CardLossDeclarations.AsNoTracking()
+            .Where(d => d.CardId == cardId && d.OrganizationId == organizationId)
+            .Select(d => new CardLossFact(d.Reason, d.DeclaredAt))
+            .SingleOrDefaultAsync();
+        var revoked = CardStatus.Revoked.ToString();
+        // Seul le dernier changement écrit avant l'instant compte : une ligne suffit.
+        var last = await db.CardAuditLogs.AsNoTracking()
+            .Where(a => a.CardUid == cardUid && a.OrganizationId == organizationId && a.CreatedAt <= instant)
+            .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
+            .Select(a => new CardStatusChange(a.CreatedAt, a.Id, a.NewStatus == revoked))
+            .FirstOrDefaultAsync();
+        return CardBlockRules.StateAt(instant, last is null ? [] : [last], declaration);
     }
 
     // Le sceau couvre le code du guichet qui a écrit la carte : la plateforme y met le guichet authentifié.

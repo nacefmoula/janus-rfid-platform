@@ -1228,5 +1228,21 @@ class ApiTests(unittest.TestCase):
                          (200, "REJECTED", "ALREADY_VALIDATED", None), b_again)
         self.assertEqual(b_again["sequence"], b_ok["sequence"] + 1)
 
+    def test_49_counter_card_check_before_a_sale(self):
+        """49. Guichet guidé 1b-1 : un guichet en ligne lit l'état d'une carte de son organisation avant de vendre (UID dans
+        le corps) ; la borne et l'administrateur n'y ont pas accès ; le guichet de démonstration relaie l'état à l'écran."""
+        uid = issue_card()
+        counter_token = CardIssuer._instance.token
+        url = "/api/counters/me/card-checks"
+        self.assertEqual(call(url, "POST", {"cardUid": uid}, token=counter_token), (200, {"cardUid": uid, "state": "USABLE"}))
+        self.assertEqual(call(url, "POST", {"cardUid": uid}, token=TERMINAL_TOKEN)[0], 403)
+        self.assertEqual(call(url, "POST", {"cardUid": uid}, token=ADMIN_TOKEN)[0], 403)
+        self.assertEqual(call(url, "POST", {"cardUid": "04" + uuid.uuid4().hex[:12].upper()}, token=counter_token)[0], 404)
+        s_dec, b_dec = call(f"/api/cards/{uid}/loss-declarations", "POST", {"reason": "STOLEN", "requestId": str(uuid.uuid4())}, token=ADMIN_TOKEN)
+        self.assertEqual(s_dec, 201, b_dec)
+        self.assertEqual(call(url, "POST", {"cardUid": uid}, token=counter_token), (200, {"cardUid": uid, "state": "STOLEN"}))
+        s_sim, b_sim = call("/api/simulator/counter/card-checks", "POST", {"cardUid": uid}, token=ADMIN_TOKEN)
+        self.assertEqual((s_sim, b_sim.get("state"), b_sim.get("checked")), (200, "STOLEN", True), b_sim)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

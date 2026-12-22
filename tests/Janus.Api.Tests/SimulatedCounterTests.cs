@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Janus.CardSecurity;
+using Janus.Domain.Cards;
 using Janus.Domain.EdgeSync;
 using Janus.Domain.Sales;
 using Janus.Domain.Subscriptions;
@@ -180,6 +181,9 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
 
         public Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken) =>
             Offline ? throw new CounterPlatformUnavailableException() : inner.GetReplacementPlanAsync(cardUid, cancellationToken);
+
+        public Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken) =>
+            Offline ? throw new CounterPlatformUnavailableException() : inner.GetCardStateAsync(cardUid, cancellationToken);
     }
 
     private async Task<List<Sale>> SalesOfAsync(string counterCode)
@@ -465,6 +469,166 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
         _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(40));
         await PostPassagesAsync(terminalToken, after);
         Assert.Single(await EdgeAnomaliesOfAsync(lost.Uid), t => t == EdgeAnomalyTypes.OpposedAtEventTime);
+    }
+
+    // ---------------------------------------------------------------- carte bloquée (guichet guidé 1b-1)
+
+    private async Task SetStatusAsync(string uid, string status)
+    {
+        using var resp = await AdminAsync(HttpMethod.Put, $"/api/cards/{uid}", new { status, reason = "Opposition de test" });
+        Assert.True(resp.StatusCode == HttpStatusCode.OK, await resp.Content.ReadAsStringAsync());
+    }
+
+    private async Task<(string Type, string? Detail)[]> SaleAnomalyDetailsAsync(string counterCode)
+    {
+        await using var db = _factory.CreateDbContext();
+        var counterId = await db.Terminals.Where(t => t.Code == counterCode).Select(t => t.Id).SingleAsync();
+        return [.. (await db.SaleAnomalies.AsNoTracking().Where(a => a.CounterId == counterId).OrderBy(a => a.Id).Select(a => new { a.Type, a.Detail }).ToListAsync())
+            .Select(a => (a.Type, a.Detail))];
+    }
+
+    private void Later(int minutes) => _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(minutes));
+
+    private static CounterSaleOutcome Renew(SimulatedCounter counter, VirtualDesfireCard card, CounterCatalog catalog)
+    {
+        counter.Reader.Present(card);
+        try
+        {
+            var outcome = counter.Service.RenewProfile(new ProfileRenewalRequest("CIVIL"), catalog);
+            Assert.True(outcome.Succeeded, outcome.Refusal);
+            return outcome;
+        }
+        finally
+        {
+            counter.Reader.RemoveCard();
+        }
+    }
+
+    [Fact]
+    public async Task SimCtr08_TheCardCheckRoute_GivesTheStateOfACardOfItsOrganizationOnly()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var usable = counter.Issue(catalog, EdgeBench.NewUid());
+        var opposed = counter.Issue(catalog, EdgeBench.NewUid());
+        var lost = counter.Issue(catalog, EdgeBench.NewUid());
+        var stolen = counter.Issue(catalog, EdgeBench.NewUid());
+        await counter.Uploader.SyncAsync();
+        var unsent = counter.Issue(catalog, EdgeBench.NewUid());
+
+        await SetStatusAsync(opposed.Uid, "Revoked");
+        await DeclareAsync(lost.Uid);
+        await SetStatusAsync(stolen.Uid, "Revoked");
+        await DeclareAsync(stolen.Uid, "STOLEN");
+        async Task<string?> State(VirtualDesfireCard card) => await counter.Platform.GetCardStateAsync(card.Uid, CancellationToken.None);
+        Assert.Equal(CardBlockStates.Usable, await State(usable));
+        Assert.Equal(CardBlockStates.Blocked, await State(opposed));
+        Assert.Equal(CardBlockStates.Lost, await State(lost));
+        Assert.Equal(CardBlockStates.Stolen, await State(stolen));
+        Assert.Null(await State(unsent)); // émise ici, pas encore envoyée : inconnue, la vente reste permise
+        await SetStatusAsync(opposed.Uid, "Active");
+        Assert.Equal(CardBlockStates.Usable, await State(opposed));
+
+        // Autre organisation : 404, sans révéler l'existence de la carte. Borne et administrateur : 403. UID invalide : 400.
+        var foreign = await CounterAsync(await OrganizationAsync());
+        Assert.Null(await foreign.Platform.GetCardStateAsync(lost.Uid, CancellationToken.None));
+        var (_, terminalToken) = await TerminalAsync(org);
+        foreach (var (token, body, expected) in new[]
+        {
+            (terminalToken, (object)new { cardUid = lost.Uid }, HttpStatusCode.Forbidden),
+            (JanusApiFactory.AdminToken, new { cardUid = lost.Uid }, HttpStatusCode.Forbidden),
+        })
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/counters/me/card-checks") { Content = JsonContent.Create(body) };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var resp = await _client.SendAsync(req);
+            Assert.Equal(expected, resp.StatusCode);
+        }
+        await Assert.ThrowsAsync<CounterPlatformException>(() => counter.Platform.GetCardStateAsync("-BAD UID", CancellationToken.None));
+
+        // Hors réseau : l'état n'est pas lu, la vente reste permise.
+        counter.Platform.Offline = true;
+        Assert.Equal(new CounterCardCheck(null, false), await CounterCardGuard.CheckAsync(counter.Platform, lost.Uid, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SimCtr09_ASaleMadeOfflineOnABlockedCard_IsRecordedWithAnAnomaly_AndTheQueueGoesOn()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var lost = counter.Issue(catalog, EdgeBench.NewUid());
+        var opposed = counter.Issue(catalog, EdgeBench.NewUid());
+        var other = counter.Issue(catalog, EdgeBench.NewUid());
+        await counter.Uploader.SyncAsync();
+        await DeclareAsync(lost.Uid);
+        await SetStatusAsync(opposed.Uid, "Revoked");
+
+        // Guichet hors réseau : il ne peut pas savoir, il vend (abonnement et renouvellement), puis une vente normale.
+        Later(1);
+        counter.Platform.Offline = true;
+        counter.Sell(lost, catalog);
+        Renew(counter, opposed, catalog);
+        counter.Sell(other, catalog);
+        counter.Platform.Offline = false;
+        var report = await counter.Uploader.SyncAsync();
+
+        Assert.Equal(CounterSyncStatus.UpToDate, report.Status); // une vente en anomalie n'arrête pas la file
+        var sales = (await SalesOfAsync(counter.Code)).TakeLast(3).ToList();
+        Assert.Equal([SaleResults.Anomaly, SaleResults.Anomaly, SaleResults.Recorded], sales.Select(s => s.Result));
+        Assert.Equal(60_000, sales[0].AmountMillimes); // encaissée : elle compte dans la recette
+        Assert.Equal([(SaleAnomalyTypes.CardBlocked, "state=LOST"), (SaleAnomalyTypes.CardBlocked, "state=BLOCKED")], await SaleAnomalyDetailsAsync(counter.Code));
+    }
+
+    [Fact]
+    public async Task SimCtr10_ASaleMadeBeforeTheDeclaration_StaysNormal_EvenWhenReceivedAfterIt()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var cards = Enumerable.Range(0, 3).Select(_ => counter.Issue(catalog, EdgeBench.NewUid())).ToList();
+        await counter.Uploader.SyncAsync();
+        foreach (var card in cards)
+        {
+            counter.Sell(card, catalog);
+            Renew(counter, card, catalog);
+        }
+
+        // Déclarations et réception en même temps : seule l'heure de la vente compte, pas l'ordre d'arrivée en base.
+        Later(20);
+        await Task.WhenAll([counter.Uploader.SyncAsync(), .. cards.Select(c => DeclareAsync(c.Uid))]);
+        await counter.Uploader.SyncAsync();
+        Assert.All((await SalesOfAsync(counter.Code)).TakeLast(6), s => Assert.Equal(SaleResults.Recorded, s.Result));
+        Assert.Empty(await SaleAnomaliesOfAsync(counter.Code));
+    }
+
+    [Fact]
+    public async Task SimCtr11_AnOpposition_IsJudgedAtSaleTime_EvenWhenLiftedBeforeTheSaleArrives()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var cards = Enumerable.Range(0, 3).Select(_ => counter.Issue(catalog, EdgeBench.NewUid())).ToList();
+        await counter.Uploader.SyncAsync();
+        foreach (var card in cards)
+            await SetStatusAsync(card.Uid, "Revoked");
+        Later(1);
+        foreach (var card in cards)
+            counter.Sell(card, catalog);
+
+        // Opposition levée pendant la réception : les ventes faites pendant l'opposition restent signalées.
+        Later(5);
+        await Task.WhenAll([counter.Uploader.SyncAsync(), .. cards.Select(c => SetStatusAsync(c.Uid, "Active"))]);
+        await counter.Uploader.SyncAsync();
+        Assert.Equal(Enumerable.Repeat((SaleAnomalyTypes.CardBlocked, (string?)"state=BLOCKED"), 3), await SaleAnomalyDetailsAsync(counter.Code));
+
+        // Après la levée, une vente est normale.
+        Later(1);
+        Renew(counter, cards[0], catalog);
+        await counter.Uploader.SyncAsync();
+        Assert.Equal(SaleResults.Recorded, (await SalesOfAsync(counter.Code))[^1].Result);
+        Assert.Equal(3, (await SaleAnomaliesOfAsync(counter.Code)).Length);
     }
 
     [Fact]

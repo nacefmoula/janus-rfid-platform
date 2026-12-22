@@ -3,7 +3,7 @@ import { HttpClient, HttpContext } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { SKIP_ERROR_TOAST_CONTEXT } from '../interceptors/error.interceptor';
 import {
-  CardHolder, CardImage, CounterJournal, CounterOutcome, CounterQuote, CounterSyncResult, Holder, HolderCreateRequest,
+  CardCheck, CardHolder, CardImage, CounterJournal, CounterOutcome, CounterQuote, CounterSyncResult, Holder, HolderCreateRequest,
   HolderProof, HolderProofRequest, HolderSearchResult, Identified, ProfileRequest, QuoteRequest, SaleRequest
 } from '../models/counter.model';
 
@@ -41,6 +41,11 @@ export class CounterApiService {
 
   renewProfile(request: Identified<ProfileRequest>): Observable<CounterOutcome> {
     return this.post(`${COUNTER}/profile-renewals`, request);
+  }
+
+  /** État de la carte, lu par le guichet à la plateforme (vraie route du guichet) ; hors réseau, `checked` est faux. */
+  checkCard(uid: string): Observable<CardCheck> {
+    return this.http.post<CardCheck>(`${COUNTER}/card-checks`, { cardUid: uid }, { context: this.silent() });
   }
 
   setOnline(online: boolean): Observable<{ online: boolean }> {

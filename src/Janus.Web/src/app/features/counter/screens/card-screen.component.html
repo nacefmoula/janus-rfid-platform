@@ -10,6 +10,15 @@
         <p class="note bad" role="alert"><app-icon name="warning"></app-icon><span>Le client de cette carte n'a pas pu être lu. {{ store.holderError() }}
           <button type="button" class="link" id="retryHolder" (click)="store.selectCard(card.cardUid)">Réessayer</button></span></p>
       }
+      @if (store.cardCheck(); as check) {
+        @if (blockedText(); as text) {
+          <p class="note bad" role="alert" id="cardBlocked"><app-icon name="warning"></app-icon><span>{{ text }}</span></p>
+        } @else if (!check.checked) {
+          <p class="note" id="cardUnchecked"><app-icon name="offline"></app-icon><span>Hors réseau : le guichet ne peut pas vérifier si cette carte est bloquée. La vente reste possible ; elle sera contrôlée à l'envoi.</span></p>
+        }
+      } @else {
+        <p class="muted" role="status" id="cardChecking">Vérification de la carte…</p>
+      }
       @if (cardEnded()) {
         <p class="note bad" id="cardEnded"><app-icon name="warning"></app-icon><span>Cette carte n'est plus valable. Le client a besoin d'une nouvelle carte.</span></p>
       } @else if (tariffEnded()) {
@@ -25,8 +34,8 @@
         </ul>
       </div>
       <div class="row">
-        <button type="button" class="big" [class.main]="!tariffEnded()" id="sell" [disabled]="cardEnded() || tariffEnded()" (click)="flow.start('sale')">Vendre un abonnement</button>
-        <button type="button" class="big" [class.main]="tariffEnded()" id="renew" [disabled]="cardEnded() || !holderKnown()" (click)="flow.start('renewal')">Renouveler son tarif</button>
+        <button type="button" class="big" [class.main]="!tariffEnded()" id="sell" [disabled]="!saleOpen() || cardEnded() || tariffEnded()" (click)="flow.start('sale')">Vendre un abonnement</button>
+        <button type="button" class="big" [class.main]="tariffEnded()" id="renew" [disabled]="!saleOpen() || cardEnded() || !holderKnown()" (click)="flow.start('renewal')">Renouveler son tarif</button>
       </div>
       <div><button type="button" class="big" id="cardHome" (click)="flow.home()"><app-icon name="back" [size]="22"></app-icon> Accueil</button></div>
     </div>

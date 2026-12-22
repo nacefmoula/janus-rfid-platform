@@ -11,7 +11,8 @@ namespace Janus.Edge.Counter;
 
 /// <summary>
 /// Plateforme jointe par HTTP avec le jeton du guichet : <c>GET /api/counters/me/catalog</c>,
-/// <c>POST /api/counters/me/sale-batches</c> et <c>POST /api/counters/me/replacement-plans</c>, les routes réelles (G15).
+/// <c>POST /api/counters/me/sale-batches</c>, <c>POST /api/counters/me/replacement-plans</c> et <c>POST /api/counters/me/card-checks</c>,
+/// les routes réelles (G15).
 /// Le code du guichet vient du jeton, jamais du corps ; un UID de carte n'est jamais placé dans une URL.
 /// </summary>
 public sealed class HttpCounterPlatform : ICounterPlatform
@@ -19,6 +20,7 @@ public sealed class HttpCounterPlatform : ICounterPlatform
     private const string CatalogPath = "/api/counters/me/catalog";
     private const string BatchPath = "/api/counters/me/sale-batches";
     private const string ReplacementPlanPath = "/api/counters/me/replacement-plans";
+    private const string CardCheckPath = "/api/counters/me/card-checks";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient _http;
@@ -84,6 +86,24 @@ public sealed class HttpCounterPlatform : ICounterPlatform
             [.. body.Contracts.Select(c => new ReconstitutionRequest(new SaleReference(c.OriginalSaleCounterCode, c.OriginalSaleNumber),
                 c.ProductCode, c.ContractIndex, c.OriginalFirstServiceDay, c.LastServiceDay))],
             body.NewCardFeeMillimes, body.NewCardFeeCharged, body.ReplacementCardUid, body.UnreceivedContracts);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cardUid);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(CardCheckPath, UriKind.Relative))
+        {
+            Content = JsonContent.Create(new PlanRequestBody(cardUid), options: Json),
+        };
+        try
+        {
+            return (await SendAsync<CardCheckBody>(request, cancellationToken).ConfigureAwait(false)).State;
+        }
+        catch (CounterPlatformException ex) when (ex.StatusCode == (int)HttpStatusCode.NotFound)
+        {
+            return null;
+        }
     }
 
     private async Task<T> SendAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -163,6 +183,8 @@ public sealed class HttpCounterPlatform : ICounterPlatform
     private sealed record PriceBody(string ProductCode, string ProfileCode, int PriceMillimes);
 
     private sealed record PlanRequestBody(string CardUid);
+
+    private sealed record CardCheckBody(string CardUid, string State);
 
     private sealed record PlanBody(
         string CardUid, PlanProfileBody? Profile, IReadOnlyList<PlanContractBody> Contracts, int? NewCardFeeMillimes, bool NewCardFeeCharged,

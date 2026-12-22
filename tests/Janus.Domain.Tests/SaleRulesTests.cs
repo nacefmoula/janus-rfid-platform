@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Janus.Domain.Cards;
 using Janus.Domain.Catalog;
 using Janus.Domain.EdgeSync;
 using Janus.Domain.Sales;
@@ -544,6 +545,36 @@ public class SaleRulesTests
         Assert.Equal([SaleAnomalyTypes.OriginalNotReplaced], Findings(Reconstitution(), facts with { CardReplacesUid = null }));
     }
 
+    [Theory]
+    [InlineData(CardBlockStates.Lost)]
+    [InlineData(CardBlockStates.Stolen)]
+    [InlineData(CardBlockStates.Blocked)]
+    public void Ven43_ASubscriptionOrARenewal_OnACardBlockedAtSaleTime_IsRecordedWithAnAnomaly(string state)
+    {
+        var renewal = Subscription() with
+        {
+            Type = SaleTypes.ProfileRenewal, ProductCode = null, ContractIndex = null, FirstServiceDay = null, LastServiceDay = null, GridVersion = null,
+            AmountMillimes = 0, ProofId = 5,
+        };
+        var blocked = Facts() with { CardStateAtSale = state, Proof = new SaleProofFact(17, true, D(2027, 6, 30)) };
+        var subscription = SaleInspector.Inspect(Subscription(), blocked);
+        Assert.Equal([new SaleFinding(SaleAnomalyTypes.CardBlocked, $"state={state}")], subscription.Findings);
+        Assert.Equal([SaleAnomalyTypes.CardBlocked], Findings(renewal, blocked));
+        Assert.Empty(Findings(Subscription(), blocked with { CardStateAtSale = CardBlockStates.Usable }));
+        Assert.Empty(Findings(renewal, blocked with { CardStateAtSale = CardBlockStates.Usable }));
+        Assert.Equal(CardBlockStates.Usable, Facts().CardStateAtSale);
+    }
+
+    [Fact]
+    public void Ven44_AReconstitution_AnIssueOrAFee_NeverRaisesCardBlocked()
+    {
+        // La reconstitution écrit la carte de remplacement : elle n'est jamais concernée (SimDemo14 reste sans anomalie).
+        var original = new SaleOriginalFact("RESEAU-30", D(2027, 3, 30), "04A1B2C3D4E5F6", false);
+        Assert.Empty(Findings(Reconstitution(), Facts() with { Original = original, CardReplacesUid = "04A1B2C3D4E5F6", CardStateAtSale = CardBlockStates.Lost }));
+        Assert.DoesNotContain(SaleAnomalyTypes.CardBlocked, Findings(Issue(), Facts() with { CardKnown = false, CardStateAtSale = CardBlockStates.Stolen }));
+        Assert.Empty(Findings(Fee(), Facts() with { ReplacedCardKnown = true, ReplacedCardDeclared = true, CardStateAtSale = CardBlockStates.Lost }));
+    }
+
     [Fact]
     public void Ven42_TheDemoCounterKey_DerivesFromAPublicLabel_AndIsFrozen()
     {
@@ -566,8 +597,8 @@ public class SaleRulesTests
     {
         Assert.Equal(["SUBSCRIPTION", "CARD_ISSUE", "PROFILE_RENEWAL", "RECONSTITUTION", "NEW_CARD_FEE"], SaleTypes.All);
         Assert.Equal(["RECORDED", "DUPLICATE", "CONFLICT", "ANOMALY", "INVALID"], SaleResults.All);
-        Assert.Equal(22, SaleAnomalyTypes.All.Count);
-        Assert.Equal(["SALE_REPLACEMENT_WITHOUT_LOSS", "SALE_ALREADY_RECONSTITUTED", "SALE_ORIGINAL_NOT_REPLACED"], SaleAnomalyTypes.All.TakeLast(3));
+        Assert.Equal(23, SaleAnomalyTypes.All.Count);
+        Assert.Equal(["SALE_ALREADY_RECONSTITUTED", "SALE_ORIGINAL_NOT_REPLACED", "SALE_CARD_BLOCKED"], SaleAnomalyTypes.All.TakeLast(3));
         Assert.Equal(SaleAnomalyTypes.All.Count, SaleAnomalyTypes.All.Distinct().Count());
         Assert.All(SaleAnomalyTypes.All, t => Assert.StartsWith("SALE_", t, StringComparison.Ordinal));
         Assert.Equal("CONTRACT_WITHOUT_SALE", EdgeAnomalyTypes.ContractWithoutSale);

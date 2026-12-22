@@ -158,6 +158,10 @@ public sealed class DevelopmentCounterSimulator : IDisposable
         /// <inheritdoc />
         public Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken) =>
             Offline ? throw new CounterPlatformUnavailableException() : inner.GetReplacementPlanAsync(cardUid, cancellationToken);
+
+        /// <inheritdoc />
+        public Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken) =>
+            Offline ? throw new CounterPlatformUnavailableException() : inner.GetCardStateAsync(cardUid, cancellationToken);
     }
 
     /// <summary>Exécute une opération du guichet, sous son verrou.</summary>

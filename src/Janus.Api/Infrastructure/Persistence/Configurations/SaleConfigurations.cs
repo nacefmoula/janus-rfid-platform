@@ -48,6 +48,8 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         e.HasIndex(x => new { x.OrganizationId, x.ServiceDay });
         e.HasIndex(x => new { x.OrganizationId, x.Id });
         e.HasIndex(x => new { x.CardId, x.Id });
+        // Guichet guidé 1b : carte de remplacement et frais d'une carte perdue, cherchés par la carte qu'ils remplacent.
+        e.HasIndex(x => new { x.OrganizationId, x.ReplacedCardUid }).HasFilter("\"ReplacedCardUid\" IS NOT NULL");
         e.Property(x => x.CounterCode).HasMaxLength(JanusSchemaLimits.TerminalCodeMaxLength).IsRequired();
         e.Property(x => x.Type).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength).IsRequired();
         e.Property(x => x.CardUid).HasMaxLength(JanusSchemaLimits.CardUidMaxLength).IsRequired();

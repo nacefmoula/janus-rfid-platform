@@ -28,6 +28,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
   CARD_EXPIRED: 'Cette carte n\'est plus valable. Le client a besoin d\'une nouvelle carte.',
   CARD_FULL: 'La carte contient déjà quatre abonnements en cours ou à venir : elle est pleine.',
   CARD_NOT_BLANK: 'Cette carte a déjà servi. Prenez une carte neuve.',
+  CARD_BLOCKED: 'Cette carte est bloquée par le responsable : rien n\'a été vendu. Adressez le client au responsable.',
+  CARD_DECLARED_LOST: 'Cette carte a été déclarée perdue ou volée : rien n\'a été vendu. Le client a besoin d\'une carte de remplacement.',
   CARD_AUTHENTICATION_FAILED: 'Cette carte n\'est pas reconnue. Ne vendez rien dessus.',
   CARD_DATA_INVALID: 'Le contenu de cette carte est illisible. Ne vendez rien dessus.',
   CARD_KEY_VERSION_UNSUPPORTED: 'Ce guichet ne sait pas lire cette carte. Prévenez votre responsable.',

@@ -21,6 +21,11 @@
           }
         </span>
       }
+      @if (store.flagged()) {
+        <span class="state wait" id="flaggedState" role="status">
+          <app-icon name="warning" [size]="18"></app-icon> {{ store.flagged() === 1 ? 'Une vente enregistrée' : store.flagged() + ' ventes enregistrées' }} avec une anomalie : le responsable {{ store.flagged() === 1 ? 'la' : 'les' }} verra
+        </span>
+      }
       <a routerLink="/dashboard" id="leave">Quitter le guichet</a>
     </header>
 
