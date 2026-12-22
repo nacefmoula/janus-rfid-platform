@@ -70,7 +70,8 @@ export class JanusApiService {
   }
 
   /**
-   * Consulte le statut, le solde historique figé et les débits historiques d'une carte (lot 7.3b : lecture seule).
+   * Consulte le statut, la société, le solde historique figé et les débits historiques d'une carte (lecture seule).
+   * La fiche affiche elle-même l'erreur.
    * JANUS-SEC-002: Requiert STRICTEMENT les droits Admin.
    * GET /api/cards/{uid}?limit={limit}&offset={offset}
    */
@@ -79,7 +80,9 @@ export class JanusApiService {
       .set('limit', limit.toString())
       .set('offset', offset.toString());
 
-    return this.http.get<CardDetail>(`${this.basePath}/api/cards/${encodeURIComponent(uid.trim())}`, { params });
+    return this.http.get<CardDetail>(`${this.basePath}/api/cards/${encodeURIComponent(uid.trim())}`, {
+      params, context: new HttpContext().set(SKIP_ERROR_TOAST_CONTEXT, true)
+    });
   }
 
   /**
@@ -104,7 +107,9 @@ export class JanusApiService {
       .set('page', page.toString())
       .set('pageSize', pageSize.toString());
 
-    return this.http.get<CardLedgerResponse>(`${this.basePath}/api/cards/${encodeURIComponent(uid.trim())}/ledger`, { params });
+    return this.http.get<CardLedgerResponse>(`${this.basePath}/api/cards/${encodeURIComponent(uid.trim())}/ledger`, {
+      params, context: new HttpContext().set(SKIP_ERROR_TOAST_CONTEXT, true)
+    });
   }
 
   /**

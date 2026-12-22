@@ -224,7 +224,7 @@ describe('CounterComponent, carte perdue ou volée', () => {
       const rows = h.all<HTMLButtonElement>('#lostCards button').map(b => [b.querySelector('.detail')!.textContent, b.disabled]);
       expect(rows).toEqual([
         ['En service', false], ['Carte bloquée, à remplacer', false], ['Remplacée par la carte n° 0411 2233 4455 66', true],
-        ['Remplacement à terminer', false], ['Bloquée par le responsable : adressez-lui le client', true]
+        ['Remplacement à terminer', false], ['Bloquée par le responsable. Adressez le client au responsable. Si la carte est perdue ou volée, il la déclare d\'abord ; vous pourrez ensuite la remplacer ici.', true]
       ]);
       expect(primary().textContent).toContain('Continuer');
       choose('Carte n° 0403');

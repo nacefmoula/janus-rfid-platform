@@ -139,10 +139,10 @@
       </div>
     </div>
 
-    <!-- Cartes actives (lot 7.3b : remplace le total des débits du porte-monnaie retiré) -->
+    <!-- Cartes en service (lot 7.3b : remplace le total des débits du porte-monnaie retiré) -->
     <div class="kpi-card border-primary">
       <div class="kpi-head">
-        <span class="kpi-title">CARTES ACTIVES</span>
+        <span class="kpi-title">CARTES EN SERVICE</span>
       </div>
       <div class="kpi-value text-primary">
         @if (isLoading()) { <span class="skeleton">---</span> }
@@ -173,14 +173,14 @@
               <span class="stat-indicator dot-success" aria-hidden="true"></span>
               <div class="stat-content">
                 <span class="stat-number text-success">{{ activeCardsCount }}</span>
-                <span class="stat-label">Cartes Actives</span>
+                <span class="stat-label">Cartes en service</span>
               </div>
             </div>
             <div class="stat-box">
               <span class="stat-indicator dot-danger" aria-hidden="true"></span>
               <div class="stat-content">
                 <span class="stat-number text-danger">{{ revokedCardsCount }}</span>
-                <span class="stat-label">Cartes Révoquées</span>
+                <span class="stat-label">Cartes bloquées</span>
               </div>
             </div>
             <div class="stat-box">

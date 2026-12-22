@@ -10,6 +10,7 @@ import {
   IncompleteReplacementPage, LossReason, ReplacementPlan, ReplacementRequest, ReplacementResult
 } from '../../../core/models/counter.model';
 import { counterErrorMessage, isCounterMissing, isOutcomeUnknown, refusalMessage, replacementErrorMessage } from './counter-messages';
+import { LOSS_UNANSWERED } from './loss-texts';
 
 /** Le guichet de démonstration est enrôlé dans cette organisation, et dans elle seule. */
 export const COUNTER_ORGANIZATION = 'DEMO-TRANSIT';
@@ -389,7 +390,7 @@ export class CounterStore implements OnDestroy {
         : {
           declared: false,
           message: isOutcomeUnknown(error)
-            ? 'Le serveur n\'a pas répondu : on ne sait pas si la carte est déclarée. Appuyez de nouveau : elle ne sera pas déclarée deux fois.'
+            ? LOSS_UNANSWERED
             : counterErrorMessage(error)
         })),
       finalize(() => this.busy.set(false)),

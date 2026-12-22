@@ -21,6 +21,8 @@ export interface FareTransaction {
 
 export interface CardDetail {
   uid: string;
+  /** Société de la carte : ses ventes et son client se lisent dans cette société. */
+  organizationCode: string;
   status: CardStatus | string;
   label: string;
   /** Solde historique du porte-monnaie retiré : figé en base depuis le lot 7.3b, en lecture seule. */

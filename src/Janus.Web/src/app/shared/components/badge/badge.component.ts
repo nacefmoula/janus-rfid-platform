@@ -78,11 +78,14 @@ import { CommonModule } from '@angular/common';
 })
 export class BadgeComponent {
   @Input() value: string | null | undefined = '';
+  /** Texte à afficher à la place de celui de `value`. */
+  @Input() label: string | null = null;
 
   get displayText(): string {
+    if (this.label) return this.label;
     const v = this.value || '';
-    if (v.toUpperCase() === 'ACTIVE') return 'Active';
-    if (v.toUpperCase() === 'REVOKED') return 'Révoquée';
+    if (v.toUpperCase() === 'ACTIVE') return 'En service';
+    if (v.toUpperCase() === 'REVOKED') return 'Bloquée';
     if (v.toUpperCase() === 'ACCEPTED') return 'Accepté';
     if (v.toUpperCase() === 'REJECTED') return 'Refusé';
     if (v.toUpperCase() === 'CONFLICT') return 'Conflit 409';

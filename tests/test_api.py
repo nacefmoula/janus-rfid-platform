@@ -465,6 +465,7 @@ class ApiTests(unittest.TestCase):
         s_card_admin, b_card_admin = get_card(uid, token=ADMIN_TOKEN)
         self.assertEqual(s_card_admin, 200)
         self.assertEqual(b_card_admin["uid"], uid)
+        self.assertEqual(b_card_admin["organizationCode"], "DEMO-TRANSIT")
         self.assertNotIn("auditLogs", b_card_admin)
 
         # 5. Admin token sur GET /api/cards/{uid}/audit -> 200 OK avec pagination

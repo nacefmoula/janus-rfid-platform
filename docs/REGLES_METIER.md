@@ -22,7 +22,7 @@
 
 - Identifiée par son **UID** (au plus 64 caractères), normalisé en majuscules sans espaces de bord ; `04a1b2…` et `04A1B2…` désignent la même carte.
 - **Appartient à une organisation, définitivement** : elle ne change jamais d'organisation (règle de domaine et trigger de base de données). *Raison :* un transfert effacerait la responsabilité comptable et l'historique de l'organisation émettrice.
-- **Deux statuts :** `Active` (utilisable) et `Revoked` (opposition). La révocation est **réversible** par un administrateur (réactivation), contrairement à celle d'une borne.
+- **Deux statuts :** `Active` (utilisable) et `Revoked` (opposition). La révocation est **réversible** par un administrateur (réactivation), contrairement à celle d'une borne, sauf si la carte est déclarée perdue ou volée (§8.12). Les écrans disent « En service » et « Bloquée », et la fiche de la carte distingue « Perdue » et « Volée ».
 - **Un solde historique figé** en millimes (lot 7.3b) : il ne change plus, reste égal à la somme des écritures du journal comptable (§4) et vaut 0 pour toute nouvelle carte. *Raison :* le porte-monnaie est retiré (ADR-010 §10.4) ; on garde la preuve de ce qui a été payé, sans pouvoir la modifier.
 - **Création :** uniquement par une vente `CARD_ISSUE` reçue d'un guichet (§8.10), dans l'organisation du guichet. `PUT /api/cards/{uid}` ne change que le statut et le libellé d'une carte existante (`404 card_not_found` sinon ; tout champ de solde est refusé par `400 wallet_removed`).
 
@@ -381,6 +381,7 @@ Une carte perdue ou volée ne fait perdre aucun argent (il n'y en a plus sur la 
 | Règle | Détail |
 |---|---|
 | Déclaration | Par l'administrateur seul, motif « perdue » ou « volée ». La carte passe en opposition dans la même transaction, avec une ligne d'audit ; son solde historique n'est pas touché. Rejouer la même déclaration renvoie la même réponse ; une seconde déclaration de la même carte est refusée. |
+| Où déclarer | Au guichet, avec le client, pour une carte en service ; ou dans la fiche de la carte, par le responsable, pour une carte en service ou bloquée (lot 2a). L'avertissement et la confirmation sont les mêmes. Le guichet ne déclare pas une carte bloquée : il adresse le client au responsable, puis fait le remplacement. Une carte déjà déclarée ailleurs n'est pas une erreur : la fiche montre son état. |
 | Irréversible | Une carte déclarée ne redevient jamais active, même retrouvée : le client garde la carte de remplacement. |
 | Plan de reconstitution | Calculé à la demande à partir des ventes **reçues** de la carte perdue : pour chaque emplacement, le dernier contrat écrit, s'il n'est ni terminé ni déjà reconstitué. Il est rendu avec le même produit et la même dernière journée, à son emplacement d'origine s'il est libre sur la nouvelle carte, sinon au premier libre, à partir du jour de la reconstitution, ou de son début d'origine s'il est encore à venir. Le profil est celui de la dernière attribution ; le justificatif n'est repris que s'il justifie encore le profil ce jour-là, sinon l'agent en contrôle un nouveau. |
 | Vente pas encore reçue | Un contrat vu dans un passage dont la vente n'est pas encore arrivée n'est pas reconstitué : le plan affiche combien il y en a, pour que l'agent attende l'envoi du guichet concerné. |

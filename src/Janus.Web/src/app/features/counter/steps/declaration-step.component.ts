@@ -5,6 +5,7 @@ import { CounterStore } from '../shared/counter-store';
 import { IconComponent } from '../shared/icon.component';
 import { fullName } from '../shared/labels';
 import { LossFlow } from '../shared/loss-flow';
+import { LOSS_DEFINITIVE, LOSS_REASONS, lossAction, lossConfirmation } from '../shared/loss-texts';
 import { StepComponent } from '../shared/step.component';
 import { PendingSalesComponent } from './pending-sales.component';
 
@@ -21,14 +22,15 @@ import { PendingSalesComponent } from './pending-sales.component';
         <p>Client : <strong>{{ store.holder() ? fullName(store.holder()!) : 'Carte sans nom' }}</strong></p>
       </div>
       <div class="choices" id="reasons">
-        <app-choice label="Perdue" detail="Le client ne la retrouve plus" [selected]="loss.reason() === 'LOST'" (chosen)="loss.chooseReason('LOST')"></app-choice>
-        <app-choice label="Volée" detail="Quelqu'un l'a prise" [selected]="loss.reason() === 'STOLEN'" (chosen)="loss.chooseReason('STOLEN')"></app-choice>
+        @for (r of reasons; track r.value) {
+          <app-choice [label]="r.label" [detail]="r.detail" [selected]="loss.reason() === r.value" (chosen)="loss.chooseReason(r.value)"></app-choice>
+        }
       </div>
-      @if (loss.reason()) {
-        <p class="note bad" id="definitive"><app-icon name="warning"></app-icon><span>Cette déclaration est définitive : la carte ne fonctionnera plus jamais, même retrouvée.</span></p>
+      @if (loss.reason(); as reason) {
+        <p class="note bad" id="definitive"><app-icon name="warning"></app-icon><span>{{ definitive }}</span></p>
         <label class="check">
           <input type="checkbox" id="confirmLoss" [checked]="loss.confirmed()" (change)="loss.confirmed.set($any($event.target).checked)" />
-          <span>Le client confirme : la carte {{ number() }} est {{ word() }}</span>
+          <span>{{ confirmation(loss.lost()!.cardUid, reason) }}</span>
         </label>
       }
       <app-pending-sales></app-pending-sales>
@@ -41,6 +43,8 @@ export class DeclarationStepComponent {
   readonly store = inject(CounterStore);
   readonly fullName = fullName;
   readonly number = computed(() => cardNumber(this.loss.lost()?.cardUid ?? ''));
-  readonly word = computed(() => this.loss.reason() === 'STOLEN' ? 'volée' : 'perdue');
-  readonly primary = computed(() => this.loss.reason() ? `Déclarer la carte ${this.word()}` : 'Déclarer la carte');
+  readonly reasons = LOSS_REASONS;
+  readonly definitive = LOSS_DEFINITIVE;
+  readonly confirmation = lossConfirmation;
+  readonly primary = computed(() => lossAction(this.loss.reason()));
 }

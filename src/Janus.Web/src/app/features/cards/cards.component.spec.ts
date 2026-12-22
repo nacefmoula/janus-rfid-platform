@@ -1,12 +1,14 @@
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
-import { of, Subject, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { By } from '@angular/platform-browser';
+import { CardFileComponent } from './card-file/card-file.component';
 import { CardsComponent } from './cards.component';
 import { JanusApiService } from '../../core/services/api.service';
 import { SessionService } from '../../core/services/session.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { CardDetail, CardLedgerResponse, TransitCard, PagedResult } from '../../core/models/card.model';
+import { TransitCard, PagedResult } from '../../core/models/card.model';
 
 describe('CardsComponent', () => {
   let component: CardsComponent;
@@ -18,11 +20,6 @@ describe('CardsComponent', () => {
     { uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Carte Usager Régulier' },
     { uid: '04DEAD00000001', status: 'Revoked', label: 'Carte Opposition' }
   ];
-
-  const emptyLedger: CardLedgerResponse = {
-    cardUid: '04A1B2C3D4E5F6', balanceMillimes: 0, ledgerSumMillimes: 0, isBalanced: true,
-    items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 0
-  };
 
   const mockSimulatorCards = [
     { uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Carte Usager Régulier' },
@@ -52,20 +49,10 @@ describe('CardsComponent', () => {
   };
 
   beforeEach(async () => {
-    apiSpy = jasmine.createSpyObj('JanusApiService', ['getCards', 'getSimulatorCards', 'getCard', 'getCardLedger', 'updateCard']);
+    apiSpy = jasmine.createSpyObj('JanusApiService', ['getCards', 'getSimulatorCards', 'getCard', 'updateCard']);
     apiSpy.getCards.and.callFake(fakeGetCards);
-    apiSpy.getCardLedger.and.returnValue(of(emptyLedger));
     apiSpy.getSimulatorCards.and.returnValue(of(mockSimulatorCards));
-    apiSpy.getCard.and.returnValue(of({
-      uid: '04A1B2C3D4E5F6',
-      status: 'Active',
-      label: 'Carte Usager Régulier',
-      balanceMillimes: 0,
-      transactionsCount: 0,
-      limit: 50,
-      offset: 0,
-      transactions: []
-    }));
+    apiSpy.getCard.and.returnValue(NEVER);
 
     await TestBed.configureTestingModule({
       imports: [CardsComponent],
@@ -163,115 +150,16 @@ describe('CardsComponent', () => {
     expect(component.filteredCards[0].status).toBe('Revoked');
   });
 
-  it('devrait ouvrir la fiche détaillée d\'une carte et charger l\'historique', () => {
-    const mockDetail: CardDetail = {
-      uid: '04A1B2C3D4E5F6',
-      status: 'Active',
-      label: 'Carte Usager Régulier',
-      balanceMillimes: 10000,
-      transactionsCount: 1,
-      limit: 50,
-      offset: 0,
-      transactions: [
-        {
-          id: 1,
-          terminalId: 'TERMINAL-DEMO-01',
-          eventId: 'uuid-1',
-          amountMillimes: 1500,
-          balanceAfterMillimes: 8500,
-          createdAt: '2026-10-16T10:00:00Z'
-        }
-      ]
-    };
-    apiSpy.getCard.and.returnValue(of(mockDetail));
-
-    component.openCardDetail(mockCards[0]);
-
-    expect(apiSpy.getCard).toHaveBeenCalledWith('04A1B2C3D4E5F6');
-    expect(component.selectedCardDetail()).toEqual(mockDetail);
-    expect(component.hasLegacyWallet).toBeTrue();
-  });
-
-  it('LOT-7.3b : la fiche affiche le solde historique figé et le journal comptable en lecture seule (administrateur)', () => {
-    component.session.setAdminToken('valid-admin-token');
-    apiSpy.getCard.and.returnValue(of({
-      uid: '04A1B2C3D4E5F6', status: 'Active', label: 'Historique', balanceMillimes: 8500, transactionsCount: 1, limit: 50, offset: 0,
-      transactions: [{ id: 1, terminalId: 'BORNE-HIST', eventId: 'uuid-1', amountMillimes: 1500, balanceAfterMillimes: 8500, createdAt: '2026-12-01T08:00:01Z' }]
-    }));
-    apiSpy.getCardLedger.and.returnValue(of({
-      cardUid: '04A1B2C3D4E5F6', balanceMillimes: 8500, ledgerSumMillimes: 8500, isBalanced: true, page: 1, pageSize: 25, totalCount: 2, totalPages: 1,
-      items: [
-        { id: 2, entryType: 'FARE_DEBIT', amountMillimes: -1500, balanceAfterMillimes: 8500, actor: 'BORNE-HIST', reason: null, createdAt: '2026-12-01T08:00:01Z' },
-        { id: 1, entryType: 'OPENING_BALANCE', amountMillimes: 10000, balanceAfterMillimes: 10000, actor: 'ADMIN', reason: null, createdAt: '2026-12-01T07:00:00Z' }
-      ]
-    }));
-
-    component.openCardDetail(mockCards[0]);
-    fixture.detectChanges();
-
-    expect(apiSpy.getCardLedger).toHaveBeenCalledWith('04A1B2C3D4E5F6');
-    const legacy: HTMLElement = fixture.nativeElement.querySelector('[data-testid="legacy-wallet"]');
-    expect(legacy.textContent).toContain('figé');
-    expect(legacy.querySelector('[data-testid="frozen-balance"]')?.textContent).toContain('8,500 TND');
-    expect(legacy.querySelector('[data-testid="ledger-balanced"]')?.textContent).toContain('Équilibré (2 écriture(s))');
-    expect(legacy.querySelectorAll('[data-testid="ledger-table"] tbody tr').length).toBe(2);
-  });
-
-  it('LOT-7.3b : une carte sans historique de porte-monnaie n\'affiche aucun solde, et un journal illisible est ignoré', () => {
-    component.session.setAdminToken('valid-admin-token');
-    apiSpy.getCardLedger.and.returnValue(throwError(() => ({ status: 500 })));
-
-    component.openCardDetail(mockCards[0]);
-    fixture.detectChanges();
-
-    expect(component.hasLegacyWallet).toBeFalse();
-    expect(component.selectedCardLedger()).toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="no-legacy-wallet"]')).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('[data-testid="frozen-balance"]')).toBeNull();
-  });
-
-  it('LOT-7.3b : seul un journal non vide suffit à montrer l\'historique, et un écart du journal est signalé', () => {
-    component.session.setAdminToken('valid-admin-token');
-    apiSpy.getCardLedger.and.returnValue(of({ ...emptyLedger, ledgerSumMillimes: 100, isBalanced: false, totalCount: 1,
-      items: [{ id: 9, entryType: 'ADMIN_CREDIT', amountMillimes: 100, balanceAfterMillimes: 100, actor: 'ADMIN', reason: 'x', createdAt: '2026-12-01T07:00:00Z' }] }));
-
-    component.openCardDetail(mockCards[0]);
-    fixture.detectChanges();
-
-    expect(component.hasLegacyWallet).toBeTrue();
-    expect(fixture.nativeElement.querySelector('[data-testid="ledger-balanced"]')?.textContent).toContain('Écart détecté');
-  });
-
-  it('LOT-7.3b : une réponse tardive du journal issue d\'une ancienne session est ignorée', () => {
-    component.session.setAdminToken('valid-admin-token');
-    const delayedLedger$ = new Subject<CardLedgerResponse>();
-    apiSpy.getCardLedger.and.returnValue(delayedLedger$.asObservable());
-    component.openCardDetail(mockCards[0]);
-
-    component.session.setAdminToken('another-admin-token');
-    delayedLedger$.next({ ...emptyLedger, totalCount: 3 });
-    expect(component.selectedCardLedger()).toBeNull();
-  });
-
-  it('désactive les boutons d\'administration des cartes et affiche l\'infobulle requise pour un rôle non Admin', () => {
-    fixture.detectChanges();
-
+  it('n\'ouvre aucune fiche et désactive la modification pour un rôle non Admin', () => {
     const manageBtn: HTMLButtonElement | null = fixture.nativeElement.querySelector('.row-actions .btn-disabled-role');
-    expect(manageBtn).toBeTruthy();
     expect(manageBtn?.disabled).toBeTrue();
-    expect(manageBtn?.title).toContain('Rôle Administrateur requis');
     expect(manageBtn?.textContent).toContain('Gérer (Admin requis)');
+    expect(fixture.nativeElement.querySelector('.open-file')).toBeNull();
 
-    // Fiche détaillée
-    component.openCardDetail(mockCards[0]);
+    component.openFile('04A1B2C3D4E5F6');
     fixture.detectChanges();
-
-    const modalBtn: HTMLButtonElement | null = fixture.nativeElement.querySelector('.modal-footer .btn-disabled-role');
-    expect(modalBtn).toBeTruthy();
-    expect(modalBtn?.disabled).toBeTrue();
-    expect(modalBtn?.title).toContain('Rôle Administrateur requis');
-    expect(modalBtn?.textContent).toContain('Modifier (Admin requis)');
-    expect(apiSpy.getCardLedger).not.toHaveBeenCalled();
+    expect(component.fileUid()).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-card-file')).toBeNull();
   });
 
   it('rejette l\'appel programmatique à openEditModal par un non-Admin et affiche une notification d\'avertissement', () => {
@@ -358,7 +246,7 @@ describe('CardsComponent', () => {
 
     apiSpy.updateCard.and.returnValue(throwError(() => ({ status: 409, error: { error: 'card_declared_lost' } })));
     component.submitCardUpdate();
-    expect(component.modalErrorMessage()).toContain('ne peut pas être réactivée');
+    expect(component.modalErrorMessage()).toContain('ne peut pas être remise en service');
 
     apiSpy.updateCard.and.returnValue(throwError(() => ({ status: 404, error: { error: 'card_not_found' } })));
     component.submitCardUpdate();
@@ -372,31 +260,16 @@ describe('CardsComponent', () => {
     expect(component.showEditModal()).toBeTrue();
   });
 
-  it('6. clearTokens() vide les cartes chargées et ferme les modales de détail et d\'édition', () => {
+  it('6. clearTokens() vide les cartes chargées, ferme la fiche et la modale d\'édition', () => {
     component.session.setAdminToken('valid-admin-token');
-    const mockDetail: CardDetail = {
-      uid: '04A1B2C3D4E5F6',
-      status: 'Active',
-      label: 'Carte Usager Régulier',
-      balanceMillimes: 0,
-      transactionsCount: 0,
-      limit: 50,
-      offset: 0,
-      transactions: []
-    };
-    apiSpy.getCard.and.returnValue(of(mockDetail));
-
-    component.openCardDetail(mockCards[0]);
+    component.openFile(mockCards[0].uid);
     component.openEditModal(mockCards[0]);
-    expect(component.selectedCardDetail()).not.toBeNull();
-    expect(component.showEditModal()).toBeTrue();
     expect(component.cards().length).toBe(2);
 
     component.session.clearTokens();
 
     expect(component.cards()).toEqual([]);
-    expect(component.selectedCardDetail()).toBeNull();
-    expect(component.selectedCardLedger()).toBeNull();
+    expect(component.fileUid()).toBeNull();
     expect(component.showEditModal()).toBeFalse();
     expect(component.targetCardUid).toBe('');
   });
@@ -797,34 +670,6 @@ describe('CardsComponent', () => {
       expect(apiSpy.getCards).not.toHaveBeenCalled();
     });
 
-    it('gère l\'affichage, les erreurs et la fermeture de la fiche détaillée', () => {
-      component.session.setAdminToken('valid-admin-token');
-      const mockDetail: CardDetail = {
-        uid: '04A1B2C3D4E5F6',
-        status: 'Active',
-        label: 'Carte Détail Test',
-        balanceMillimes: 12000,
-        transactionsCount: 1,
-        limit: 50,
-        offset: 0,
-        transactions: []
-      };
-      apiSpy.getCard.and.returnValue(of(mockDetail));
-
-      component.openCardDetail(mockCards[0]);
-      expect(component.selectedCardDetail()?.label).toBe('Carte Détail Test');
-      expect(component.isLoadingDetail()).toBeFalse();
-
-      component.closeCardDetail();
-      expect(component.selectedCardDetail()).toBeNull();
-
-      // Erreur getCard fournit un objet de repli
-      apiSpy.getCard.and.returnValue(throwError(() => new Error('Erreur réseau')));
-      component.openCardDetail(mockCards[0]);
-      expect(component.selectedCardDetail()?.uid).toBe(mockCards[0].uid);
-      expect(component.isLoadingDetail()).toBeFalse();
-    });
-
     it('gère l\'erreur réseau lors du chargement des cartes en mode ADMIN et TERMINAL', () => {
       // 1. Erreur en mode ADMIN
       component.session.setAdminToken('valid-admin-token');
@@ -877,61 +722,6 @@ describe('CardsComponent', () => {
       // onTabTrap avec touche autre que Tab ne fait rien
       const nonTabEvent = new KeyboardEvent('keydown', { key: 'Escape' });
       expect(() => component.onTabTrap(nonTabEvent)).not.toThrow();
-    });
-
-    it('ferme la fiche détaillée lors de l\'appui sur la touche Escape', () => {
-      const mockDetail: CardDetail = {
-        uid: '04A1B2C3D4E5F6',
-        status: 'Active',
-        label: 'Carte Test',
-        balanceMillimes: 10000,
-        transactionsCount: 0,
-        limit: 50,
-        offset: 0,
-        transactions: []
-      };
-      component.selectedCardDetail.set(mockDetail);
-      expect(component.selectedCardDetail()).not.toBeNull();
-
-      const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape' });
-      spyOn(escapeEvent, 'preventDefault');
-      component.onEscapeKey(escapeEvent);
-
-      expect(escapeEvent.preventDefault).toHaveBeenCalled();
-      expect(component.selectedCardDetail()).toBeNull();
-    });
-
-    it('actualise la fiche détaillée ouverte après une mise à jour réussie de carte', () => {
-      component.session.setAdminToken('valid-admin-token');
-      apiSpy.updateCard.and.returnValue(of({
-        uid: '04A1B2C3D4E5F6',
-        status: 'Active',
-        label: 'Carte Renommée'
-      }));
-      apiSpy.getCard.and.returnValue(of({
-        uid: '04A1B2C3D4E5F6',
-        status: 'Active',
-        label: 'Carte Renommée',
-        balanceMillimes: 0,
-        transactionsCount: 0,
-        limit: 50,
-        offset: 0,
-        transactions: []
-      }));
-
-      // Ouvrir fiche détaillée pour la même carte
-      component.openCardDetail(mockCards[0]);
-      expect(component.selectedCardDetail()?.uid).toBe('04A1B2C3D4E5F6');
-
-      // Ouvrir modale et soumettre
-      component.openEditModal(mockCards[0]);
-      component.editLabel = 'Carte Renommée';
-      component.editReason = 'Mise à jour motif';
-      component.submitCardUpdate();
-
-      expect(apiSpy.updateCard).toHaveBeenCalled();
-      expect(apiSpy.getCard).toHaveBeenCalled();
-      expect(component.selectedCardDetail()?.label).toBe('Carte Renommée');
     });
 
     it('ajuste la page courante en mode TERMINAL si le nombre de pages calculé est inférieur', () => {
@@ -991,5 +781,90 @@ describe('CardsComponent', () => {
       expect(component.searchFilter()).toBe('Usager');
       expect(apiSpy.getCards).toHaveBeenCalled();
     }));
+  });
+
+  describe('Fiche de la carte', () => {
+    const file = () => fixture.nativeElement.querySelector('app-card-file') as HTMLElement | null;
+    const openFirst = () => {
+      component.session.setAdminToken('valid-admin-token');
+      fixture.detectChanges();
+      const button: HTMLButtonElement = fixture.nativeElement.querySelector('.open-file');
+      button.click();
+      fixture.detectChanges();
+      return button;
+    };
+    const emit = (name: 'opened' | 'closed' | 'changed' | 'edited', value?: unknown) => {
+      fixture.debugElement.query(By.directive(CardFileComponent)).triggerEventHandler(name, value);
+      fixture.detectChanges();
+    };
+
+    it('ouvre la carte de la ligne, puis rend le clavier à son bouton', () => {
+      const button = openFirst();
+      expect(apiSpy.getCard).toHaveBeenCalledOnceWith('04A1B2C3D4E5F6');
+      expect(file()!.contains(document.activeElement)).toBeTrue();
+      emit('closed');
+      expect(file()).toBeNull();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('rend le clavier à la recherche quand la liste relue a remplacé le bouton', () => {
+      const button = openFirst();
+      button.remove();
+      emit('closed');
+      expect((document.activeElement as HTMLElement).id).toBe('cardSearchInput');
+    });
+
+    it('ouvre l\'autre carte d\'un remplacement, et relit la liste après une déclaration', () => {
+      openFirst();
+      emit('opened', '04DEAD00000001');
+      expect(apiSpy.getCard.calls.allArgs()).toEqual([['04A1B2C3D4E5F6'], ['04DEAD00000001']]);
+      apiSpy.getCards.calls.reset();
+      emit('changed');
+      expect(apiSpy.getCards).toHaveBeenCalledTimes(1);
+      expect(file()).not.toBeNull();
+    });
+
+    it('laisse la place à la modification, puis relit la carte, même après une annulation', () => {
+      openFirst();
+      for (const save of [true, false]) {
+        apiSpy.getCard.calls.reset();
+        emit('edited', { card: mockCards[0], declared: false });
+        expect(file()).toBeNull();
+        expect(fixture.nativeElement.querySelector('#cardStatusSelect')).not.toBeNull();
+        if (save) {
+          apiSpy.updateCard.and.returnValue(of({ uid: '04A1B2C3D4E5F6', status: 'Revoked', label: 'x' }));
+          component.editStatus = 'Revoked';
+          component.editReason = 'Fraude';
+          component.submitCardUpdate();
+        } else {
+          component.closeEditModal();
+        }
+        fixture.detectChanges();
+        expect(file()).not.toBeNull();
+        expect(apiSpy.getCard).toHaveBeenCalledOnceWith('04A1B2C3D4E5F6');
+      }
+    });
+
+    it('ne laisse changer que le libellé d\'une carte déclarée, et seulement pour cette carte', () => {
+      openFirst();
+      emit('edited', { card: mockCards[1], declared: true });
+      expect(fixture.nativeElement.querySelector('#cardStatusSelect')).toBeNull();
+      expect(fixture.nativeElement.querySelector('#statusLocked')).not.toBeNull();
+      component.editLabel = 'Nouveau libellé';
+      component.editReason = 'Correction';
+      apiSpy.updateCard.and.returnValue(of({ uid: '04DEAD00000001', status: 'Revoked', label: 'Nouveau libellé' }));
+      component.submitCardUpdate();
+      expect(apiSpy.updateCard).toHaveBeenCalledOnceWith('04DEAD00000001', { label: 'Nouveau libellé', status: 'Revoked', reason: 'Correction' });
+
+      component.openEditModal(mockCards[0]);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('#cardStatusSelect')).not.toBeNull();
+    });
+
+    it('dit « Bloquée », jamais « Révoquée »', () => {
+      openFirst();
+      expect(fixture.nativeElement.textContent).toContain('Bloquée');
+      expect(fixture.nativeElement.textContent).not.toMatch(/révoqué/i);
+    });
   });
 });

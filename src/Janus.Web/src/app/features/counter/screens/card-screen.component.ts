@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { CardContract } from '../../../core/models/counter.model';
 import { formatDay } from '../../../core/utils/service-day';
 import { CardVisualComponent } from '../shared/card-visual.component';
+import { BLOCKED_NEXT } from '../shared/counter-messages';
 import { CounterFlow } from '../shared/counter-flow';
 import { CounterStore } from '../shared/counter-store';
 import { IconComponent } from '../shared/icon.component';
@@ -50,7 +51,7 @@ export class CardScreenComponent {
     switch (this.store.cardCheck()?.state) {
       case 'LOST': return 'Cette carte a été déclarée perdue. Aucune vente n\'est possible dessus : le client a besoin d\'une carte de remplacement.';
       case 'STOLEN': return 'Cette carte a été déclarée volée. Aucune vente n\'est possible dessus : le client a besoin d\'une carte de remplacement.';
-      case 'BLOCKED': return 'Cette carte est bloquée par le responsable. Aucune vente n\'est possible dessus : adressez le client au responsable.';
+      case 'BLOCKED': return `Cette carte est bloquée par le responsable. Aucune vente n'est possible dessus. ${BLOCKED_NEXT}`;
       default: return null;
     }
   });

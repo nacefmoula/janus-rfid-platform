@@ -188,6 +188,8 @@ export interface ReplacementContract {
 export interface ReplacementPlan {
   cardUid: string;
   reason: LossReason;
+  /** Heure de la déclaration. */
+  declaredAt: string;
   /** `proofId` nul pour un tarif avec document : le document n'est plus valable. */
   profile: { profileCode: string; holderId: number | null; proofId: number | null } | null;
   contracts: ReplacementContract[];
