@@ -4,7 +4,7 @@ import { Subscription } from 'rxjs';
 import { CounterApiService } from '../../../core/services/counter-api.service';
 import { KnownCard, LossReason, ReplacementPlan, ReplacementResult } from '../../../core/models/counter.model';
 import { CounterFlow } from './counter-flow';
-import { cardNumber, counterErrorMessage, newCardUid, refusalMessage } from './counter-messages';
+import { BLOCKED_NEXT, cardNumber, counterErrorMessage, newCardUid, refusalMessage } from './counter-messages';
 import { CounterStore, WriteResult } from './counter-store';
 
 /** Remplacement fait, ou arrêté en route, à annoncer au client. */
@@ -198,7 +198,7 @@ export class LossFlow implements OnDestroy {
 /** Carte déjà remplacée ou en opposition, avec les mots de l'agent. */
 export function lostCardDetail(card: KnownCard, ready: boolean): string {
   if (card.state === 'USABLE') return 'En service';
-  if (card.state === 'BLOCKED') return 'Bloquée par le responsable : adressez-lui le client';
+  if (card.state === 'BLOCKED') return `Bloquée par le responsable. ${BLOCKED_NEXT}`;
   if (ready) return 'Remplacement à terminer';
   return card.replacementCardUid ? `Remplacée par la carte n° ${cardNumber(card.replacementCardUid)}` : 'Carte bloquée, à remplacer';
 }

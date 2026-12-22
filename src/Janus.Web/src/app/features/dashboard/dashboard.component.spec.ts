@@ -105,7 +105,7 @@ describe('DashboardComponent', () => {
     fixture.detectChanges();
 
     const cardsTitle: HTMLElement | null = fixture.nativeElement.querySelector('.kpi-card.border-primary .kpi-title');
-    expect(cardsTitle?.textContent).toContain('CARTES ACTIVES');
+    expect(cardsTitle?.textContent).toContain('CARTES EN SERVICE');
     const cardsValue: HTMLElement | null = fixture.nativeElement.querySelector('.kpi-card.border-primary .kpi-value');
     expect(cardsValue?.textContent?.trim()).toBe('1');
 

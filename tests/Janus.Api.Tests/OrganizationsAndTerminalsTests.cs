@@ -667,6 +667,21 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CRD05_TheCardFile_NamesTheOrganizationOfAnAnonymousCard()
+    {
+        var other = await CreateOrganizationAsync();
+        foreach (var (code, uid) in new[] { (OrganizationDefaults.DemoOrganizationCode, await CreateCardAsync(null)), (other, await CreateCardAsync(other)) })
+        {
+            using var holder = await _client.SendAsync(Authed(HttpMethod.Get, $"/api/cards/{uid}/holder", JanusApiFactory.AdminToken));
+            Assert.Equal("card_holder_not_found", await ErrorAsync(holder)); // sans nom : rien d'autre ne dit sa société
+            using var card = await _client.SendAsync(Authed(HttpMethod.Get, $"/api/cards/{uid}", JanusApiFactory.AdminToken));
+            Assert.Equal(code, (await JsonAsync(card)).GetProperty("organizationCode").GetString());
+            using var sales = await _client.SendAsync(Authed(HttpMethod.Get, $"/api/organizations/{code}/sales?cardUid={uid}", JanusApiFactory.AdminToken));
+            Assert.Equal(HttpStatusCode.OK, sales.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task CRD02_TRM12_Production_NeverCreatesCardsByPut_AndIgnoresStaticTerminalTokens()
     {
         var role = "janus_prodtest_" + Guid.NewGuid().ToString("N")[..8];

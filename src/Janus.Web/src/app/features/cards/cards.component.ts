@@ -5,14 +5,15 @@ import { Subscription, Subject, debounceTime, distinctUntilChanged } from 'rxjs'
 import { JanusApiService } from '../../core/services/api.service';
 import { SessionService } from '../../core/services/session.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { TransitCard, CardDetail, CardUpdateRequest, CardStatus, CardLedgerResponse } from '../../core/models/card.model';
+import { PermissionService } from '../../core/services/permission.service';
+import { TransitCard, CardUpdateRequest, CardStatus } from '../../core/models/card.model';
 import { BadgeComponent } from '../../shared/components/badge/badge.component';
-import { MillimesPipe } from '../../shared/pipes/millimes.pipe';
+import { CardEdit, CardFileComponent } from './card-file/card-file.component';
 
 @Component({
   selector: 'app-cards',
   standalone: true,
-  imports: [CommonModule, FormsModule, BadgeComponent, MillimesPipe],
+  imports: [CommonModule, FormsModule, BadgeComponent, CardFileComponent],
   templateUrl: './cards.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./cards.component.css']
@@ -20,6 +21,7 @@ import { MillimesPipe } from '../../shared/pipes/millimes.pipe';
 export class CardsComponent implements OnInit, OnDestroy {
   private readonly api = inject(JanusApiService);
   readonly session = inject(SessionService);
+  readonly permissions = inject(PermissionService);
   private readonly notification = inject(NotificationService);
 
   readonly cards = signal<TransitCard[]>([]);
@@ -33,20 +35,20 @@ export class CardsComponent implements OnInit, OnDestroy {
   readonly pageSize = signal<number>(10);
   readonly currentPage = signal<number>(1);
 
-  // Fiche détaillée de la carte sélectionnée
-  readonly selectedCardDetail = signal<CardDetail | null>(null);
-  readonly isLoadingDetail = signal(false);
-  /** Journal comptable historique de la carte affichée (lecture seule ; null tant qu'il n'est pas chargé). */
-  readonly selectedCardLedger = signal<CardLedgerResponse | null>(null);
+  /** Carte dont la fiche est ouverte. Le numéro reste ici, jamais dans l'adresse de la page (historique du navigateur). */
+  readonly fileUid = signal<string | null>(null);
 
   // Modale d'administration (statut et libellé ; lot 7.3b : plus de recharge)
   readonly showEditModal = signal(false);
   readonly isSubmitting = signal(false);
   readonly modalErrorMessage = signal<string | null>(null);
   readonly selectedCardForEdit = signal<TransitCard | null>(null);
+  /** Carte déclarée perdue ou volée : seul son libellé peut encore changer. */
+  readonly statusLocked = signal(false);
 
   // Focus management pour l'accessibilité
   private lastFocusedElement: HTMLElement | null = null;
+  private fileTrigger: HTMLElement | null = null;
 
   // Formulaire d'édition
   targetCardUid = '';
@@ -60,8 +62,6 @@ export class CardsComponent implements OnInit, OnDestroy {
   private searchSub?: Subscription;
   private sessionSub?: Subscription;
   private cardsSub?: Subscription;
-  private detailSub?: Subscription;
-  private ledgerSub?: Subscription;
   private updateSub?: Subscription;
 
   ngOnInit(): void {
@@ -84,25 +84,20 @@ export class CardsComponent implements OnInit, OnDestroy {
     this.searchSub?.unsubscribe();
     this.sessionSub?.unsubscribe();
     this.cardsSub?.unsubscribe();
-    this.detailSub?.unsubscribe();
-    this.ledgerSub?.unsubscribe();
     this.updateSub?.unsubscribe();
   }
 
   private onSessionChanged(role: string): void {
     this.cardsSub?.unsubscribe();
-    this.detailSub?.unsubscribe();
-    this.ledgerSub?.unsubscribe();
     this.updateSub?.unsubscribe();
 
     // Purge immédiate des données et fermeture des modales
     this.cards.set([]);
     this.totalCardsCount.set(0);
     this.totalPagesCount.set(1);
-    this.selectedCardDetail.set(null);
-    this.selectedCardLedger.set(null);
+    this.fileUid.set(null);
+    this.fileTrigger = null;
     this.selectedCardForEdit.set(null);
-    this.isLoadingDetail.set(false);
     this.showEditModal.set(false);
     this.isSubmitting.set(false);
     this.modalErrorMessage.set(null);
@@ -284,15 +279,12 @@ export class CardsComponent implements OnInit, OnDestroy {
         event.preventDefault();
         this.closeEditModal();
       }
-    } else if (this.selectedCardDetail()) {
-      event.preventDefault();
-      this.closeCardDetail();
     }
   }
 
   @HostListener('keydown', ['$event'])
   onTabTrap(event: KeyboardEvent): void {
-    if (event.key !== 'Tab' || !this.showEditModal()) return;
+    if (event.key !== 'Tab' || (!this.showEditModal() && !this.fileUid())) return;
 
     const modalDialog = document.querySelector('.modal-dialog[role="dialog"]');
     if (!modalDialog) return;
@@ -327,68 +319,28 @@ export class CardsComponent implements OnInit, OnDestroy {
     }
   }
 
-  // --- Fiche détaillée ---
-  openCardDetail(card: TransitCard): void {
-    this.detailSub?.unsubscribe();
-    this.ledgerSub?.unsubscribe();
-    const expectedVersion = this.session.sessionVersion();
-    this.isLoadingDetail.set(true);
-    this.selectedCardLedger.set(null);
-
-    this.detailSub = this.api.getCard(card.uid).subscribe({
-      next: (detail) => {
-        if (this.session.sessionVersion() !== expectedVersion) return;
-        this.selectedCardDetail.set(detail);
-        this.isLoadingDetail.set(false);
-      },
-      error: () => {
-        if (this.session.sessionVersion() !== expectedVersion) return;
-        this.isLoadingDetail.set(false);
-        this.selectedCardDetail.set({
-          uid: card.uid,
-          status: card.status,
-          label: card.label,
-          balanceMillimes: 0,
-          transactionsCount: 0,
-          limit: 50,
-          offset: 0,
-          transactions: []
-        });
-      }
-    });
-
-    // Journal comptable historique : réservé à l'administrateur (403 pour une borne), jamais réécrit.
-    if (this.session.activeRole() === 'ADMIN') {
-      this.ledgerSub = this.api.getCardLedger(card.uid).subscribe({
-        next: (ledger) => {
-          if (this.session.sessionVersion() !== expectedVersion) return;
-          this.selectedCardLedger.set(ledger);
-        },
-        error: () => {
-          if (this.session.sessionVersion() !== expectedVersion) return;
-          this.selectedCardLedger.set(null);
-        }
-      });
-    }
+  // --- Fiche de la carte : elle se ferme pendant une modification et relit la carte ensuite ---
+  openFile(uid: string, trigger?: HTMLElement): void {
+    if (!this.permissions.can('cards.openFile')) return;
+    this.fileTrigger = trigger ?? this.fileTrigger;
+    this.fileUid.set(uid);
   }
 
-  /** Vrai si la carte a un historique du porte-monnaie retiré (solde figé non nul, débits ou écritures). */
-  get hasLegacyWallet(): boolean {
-    const detail = this.selectedCardDetail();
-    return !!detail && (detail.balanceMillimes !== 0 || detail.transactionsCount > 0 || (this.selectedCardLedger()?.totalCount ?? 0) > 0);
+  closeFile(): void {
+    this.fileUid.set(null);
+    // Après une déclaration, la liste est relue : le bouton d'origine n'existe plus.
+    const target = this.fileTrigger?.isConnected ? this.fileTrigger : document.getElementById('cardSearchInput');
+    target?.focus();
+    this.fileTrigger = null;
   }
 
-  closeCardDetail(): void {
-    this.detailSub?.unsubscribe();
-    this.ledgerSub?.unsubscribe();
-    this.isLoadingDetail.set(false);
-    this.selectedCardDetail.set(null);
-    this.selectedCardLedger.set(null);
+  editFromFile({ card, declared }: CardEdit): void {
+    this.openEditModal(card, undefined, declared);
   }
 
   // --- Modale d'administration (statut et libellé) ---
-  openEditModal(card: TransitCard, triggerElement?: HTMLElement): void {
-    if (this.session.activeRole() !== 'ADMIN') {
+  openEditModal(card: TransitCard, triggerElement?: HTMLElement, statusLocked = false): void {
+    if (!this.permissions.can('cards.edit')) {
       this.notification.warning('Accès restreint', 'Le rôle Administrateur est requis pour modifier une carte.');
       return;
     }
@@ -396,6 +348,7 @@ export class CardsComponent implements OnInit, OnDestroy {
     this.lastFocusedElement = triggerElement || (document.activeElement as HTMLElement) || null;
     this.targetCardUid = card.uid;
     this.selectedCardForEdit.set(card);
+    this.statusLocked.set(statusLocked);
     this.editLabel = card.label || '';
     this.originalLabel = this.editLabel;
     this.editStatus = (card.status as CardStatus) || 'Active';
@@ -437,7 +390,7 @@ export class CardsComponent implements OnInit, OnDestroy {
   }
 
   submitCardUpdate(): void {
-    if (this.session.activeRole() !== 'ADMIN') {
+    if (!this.permissions.can('cards.edit')) {
       this.notification.warning('Accès restreint', 'Le rôle Administrateur est requis pour soumettre des modifications.');
       this.closeEditModal();
       return;
@@ -485,10 +438,6 @@ export class CardsComponent implements OnInit, OnDestroy {
           } catch {}
           this.lastFocusedElement = null;
         }
-
-        if (this.selectedCardDetail()?.uid === uid) {
-          this.openCardDetail({ uid, status: result.status, label: result.label });
-        }
       },
       error: (err: { status?: number; error?: { error?: string; message?: string } }) => {
         if (this.session.sessionVersion() !== expectedVersion) return;
@@ -496,7 +445,7 @@ export class CardsComponent implements OnInit, OnDestroy {
         const code = err?.error?.error;
 
         if (err?.status === 409 && code === 'card_declared_lost') {
-          this.modalErrorMessage.set('Carte déclarée perdue ou volée : l\'opposition est définitive, la carte ne peut pas être réactivée.');
+          this.modalErrorMessage.set('Carte déclarée perdue ou volée : c\'est définitif, elle ne peut pas être remise en service.');
           return;
         }
         if (err?.status === 404 && code === 'card_not_found') {

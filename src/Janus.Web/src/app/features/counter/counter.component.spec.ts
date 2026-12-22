@@ -719,6 +719,7 @@ describe('CounterComponent', () => {
       checkCard('BLOCKED');
       h.fail('GET', `/api/cards/${CARD}/holder`, 404, {});
       expect(h.one('#cardBlocked').textContent).toContain('bloquée par le responsable');
+      expect(h.one('#cardBlocked').textContent).toContain('il la déclare d\'abord ; vous pourrez ensuite la remplacer ici');
       expect(closed()).toBeTrue();
     });
 

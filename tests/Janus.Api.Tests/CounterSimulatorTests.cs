@@ -233,6 +233,36 @@ public sealed class CounterSimulatorTests : IAsyncDisposable
         Assert.Equal(before + 3, (await DemoSalesAsync(factory))[^1].SaleNumber);
     }
 
+    [Fact]
+    public async Task SimDemo20_ACardBlockedByTheManager_IsDeclaredThenReplacedAtTheCounter_AndNeverComesBack()
+    {
+        var (_, client) = Start();
+        var (blocked, _) = await IssueAndSellAsync(client);
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        await OkAsync(client, HttpMethod.Put, $"/api/cards/{blocked}", new { status = "Revoked", reason = "Signalée par le client" });
+        Assert.Equal((CardBlockStates.Blocked, true), await CheckAsync(client, blocked));
+        // Seulement bloquée : ni plan ni remplacement.
+        using (var plan = await SendAsync(client, HttpMethod.Get, $"/api/cards/{blocked}/replacement-plan"))
+            Assert.Equal(HttpStatusCode.Conflict, plan.StatusCode);
+        using (var refused = await SendAsync(client, HttpMethod.Post, Replacements, body: new { lostCardUid = blocked }))
+            Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+
+        await DeclareLostAsync(client, blocked);
+        Assert.Equal((CardBlockStates.Lost, true), await CheckAsync(client, blocked));
+        using (var lift = await SendAsync(client, HttpMethod.Put, $"/api/cards/{blocked}", body: new { status = "Active", reason = "Retrouvée" }))
+            Assert.Equal(HttpStatusCode.Conflict, lift.StatusCode);
+
+        var replacement = await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = blocked });
+        Assert.Equal("CARD_ISSUE, RECONSTITUTION, NEW_CARD_FEE", Describe(replacement));
+        await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
+        // Ce que lit la fiche : la nouvelle carte depuis l'ancienne, et l'ancienne depuis la vente de la nouvelle.
+        var issued = replacement.GetProperty("newCardUid").GetString();
+        var done = await OkAsync(client, HttpMethod.Get, $"/api/cards/{blocked}/replacement-plan");
+        Assert.Equal((issued, true, 0), (done.GetProperty("replacementCardUid").GetString(), done.GetProperty("newCardFeeCharged").GetBoolean(), done.GetProperty("contracts").GetArrayLength()));
+        var issue = (await OkAsync(client, HttpMethod.Get, $"/api/organizations/DEMO-TRANSIT/sales?type=CARD_ISSUE&cardUid={issued}")).GetProperty("items");
+        Assert.Equal(blocked, Assert.Single(issue.EnumerateArray()).GetProperty("replacedCardUid").GetString());
+    }
+
     // ---------------------------------------------------------------- carte bloquée (guichet guidé 1b-1)
 
     private static async Task<int> JournalLengthAsync(HttpClient client) =>

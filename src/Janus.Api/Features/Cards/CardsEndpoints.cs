@@ -66,6 +66,9 @@ public static class CardsEndpoints
 
             var (limit, offset) = OffsetRequest.FromQuery(http.Query, defaultLimit: 50, maxLimit: 100);
 
+            // Lot 2a : la fiche lit ensuite le client et les ventes de la carte par société, même pour une carte sans nom.
+            var organizationCode = await db.Organizations.AsNoTracking().Where(o => o.Id == card.OrganizationId).Select(o => o.Code).SingleAsync();
+
             var totalTxs = await db.FareTransactions.AsNoTracking().CountAsync(t => t.CardId == card.Id);
 
             var txs = await db.FareTransactions.AsNoTracking()
@@ -79,6 +82,7 @@ public static class CardsEndpoints
 
             return Results.Ok(new {
                 card.Uid,
+                organizationCode,
                 status = card.Status.ToString(),
                 card.Label,
                 card.BalanceMillimes,

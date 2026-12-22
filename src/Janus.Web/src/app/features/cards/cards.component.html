@@ -26,8 +26,8 @@
           [ngModel]="statusFilter()"
           (ngModelChange)="onStatusFilterChange($event)">
           <option value="ALL">Tous les statuts</option>
-          <option value="Active">Actives uniquement</option>
-          <option value="Revoked">Révoquées uniquement</option>
+          <option value="Active">En service</option>
+          <option value="Revoked">Bloquées, perdues ou volées</option>
         </select>
       </div>
 
@@ -111,10 +111,12 @@
                   </td>
                   <td class="text-right">
                     <div class="row-actions">
-                      <button type="button" class="btn btn-secondary btn-sm" (click)="openCardDetail(card)">
-                        <span>Fiche détaillée</span>
-                      </button>
-                      @if (session.activeRole() === 'ADMIN') {
+                      @if (permissions.can('cards.openFile')) {
+                        <button type="button" class="btn btn-secondary btn-sm open-file" (click)="openFile(card.uid, $any($event.currentTarget))">
+                          <span>Ouvrir la fiche</span>
+                        </button>
+                      }
+                      @if (permissions.can('cards.edit')) {
                         <button
                           type="button"
                           class="btn btn-primary btn-sm"
@@ -177,133 +179,10 @@
     </div>
   </div>
 
-  <!-- FICHE DÉTAILLÉE DE CARTE (PANNEAU MODAL ACCESSIBLE) -->
-  @if (selectedCardDetail()) {
-    <div class="modal-backdrop" (click)="closeCardDetail()">
-      <div
-        class="modal-dialog modal-lg"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="cardDetailTitle"
-        (click)="$event.stopPropagation()">
-        <div class="modal-header">
-          <div>
-            <h3 id="cardDetailTitle">Fiche détaillée du support RFID</h3>
-            <span class="modal-sub">UID : <code>{{ selectedCardDetail()!.uid }}</code></span>
-          </div>
-          <button type="button" class="close-btn" (click)="closeCardDetail()" aria-label="Fermer la fiche détaillée">✕</button>
-        </div>
-
-        <div class="modal-body">
-          <!-- Résumé carte -->
-          <div class="detail-summary-grid">
-            <div class="summary-box">
-              <span class="sum-label">Libellé</span>
-              <strong class="sum-val">{{ selectedCardDetail()!.label }}</strong>
-            </div>
-            <div class="summary-box">
-              <span class="sum-label">Statut</span>
-              <div class="mt-1"><app-badge [value]="selectedCardDetail()!.status"></app-badge></div>
-            </div>
-          </div>
-
-          <!-- Lot 7.3b (ADR-010, R3) : porte-monnaie retiré, historique figé en lecture seule -->
-          <div class="transactions-section legacy-wallet" data-testid="legacy-wallet">
-            <h4>Porte-monnaie historique (retiré, figé en lecture seule)</h4>
-            @if (isLoadingDetail()) {
-              <div class="loading-state"><p>Chargement de l'historique...</p></div>
-            } @else if (!hasLegacyWallet) {
-              <p class="text-muted text-center py-4" data-testid="no-legacy-wallet">Aucun historique de porte-monnaie : les droits de cette carte sont ses abonnements.</p>
-            } @else {
-              <div class="detail-summary-grid">
-                <div class="summary-box">
-                  <span class="sum-label">Solde historique figé</span>
-                  <strong class="sum-val" data-testid="frozen-balance">{{ selectedCardDetail()!.balanceMillimes | millimes }}</strong>
-                </div>
-                <div class="summary-box">
-                  <span class="sum-label">Débits historiques</span>
-                  <strong class="sum-val">{{ selectedCardDetail()!.transactionsCount }}</strong>
-                </div>
-                @if (selectedCardLedger(); as ledger) {
-                  <div class="summary-box">
-                    <span class="sum-label">Journal comptable</span>
-                    <strong class="sum-val" data-testid="ledger-balanced">{{ ledger.isBalanced ? 'Équilibré' : 'Écart détecté' }} ({{ ledger.totalCount }} écriture(s))</strong>
-                  </div>
-                }
-              </div>
-              <p class="field-hint">Le débit en ligne et la recharge ont été retirés : ce solde ne change plus et n'ouvre aucun droit.</p>
-            }
-            @if (selectedCardDetail()!.transactions.length > 0) {
-              <div class="table-container max-h-300">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Horodatage</th>
-                      <th>Borne</th>
-                      <th>Montant débité</th>
-                      <th>Solde après</th>
-                      <th>Event ID</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (tx of selectedCardDetail()!.transactions; track tx.id) {
-                      <tr>
-                        <td>{{ tx.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
-                        <td><code>{{ tx.terminalId }}</code></td>
-                        <td><strong class="text-danger">-{{ tx.amountMillimes | millimes }}</strong></td>
-                        <td>{{ tx.balanceAfterMillimes | millimes }}</td>
-                        <td><code class="text-dim">{{ tx.eventId | slice:0:8 }}...</code></td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            }
-            @if (selectedCardLedger(); as ledger) {
-              @if (ledger.items.length > 0) {
-                <div class="table-container max-h-300" data-testid="ledger-table">
-                  <table class="data-table">
-                    <thead>
-                      <tr>
-                        <th>Horodatage</th>
-                        <th>Type</th>
-                        <th>Montant</th>
-                        <th>Solde après</th>
-                        <th>Acteur</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (entry of ledger.items; track entry.id) {
-                        <tr>
-                          <td>{{ entry.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
-                          <td><code>{{ entry.entryType }}</code></td>
-                          <td>{{ entry.amountMillimes | millimes }}</td>
-                          <td>{{ entry.balanceAfterMillimes | millimes }}</td>
-                          <td>{{ entry.actor }}</td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              }
-            }
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" (click)="closeCardDetail()">Fermer</button>
-          @if (session.activeRole() === 'ADMIN') {
-            <button type="button" class="btn btn-primary" (click)="openEditModal(selectedCardDetail()!); closeCardDetail()">
-              Modifier cette carte
-            </button>
-          } @else {
-            <button type="button" class="btn btn-secondary btn-disabled-role" disabled title="Rôle Administrateur requis pour modifier une carte">
-              Modifier (Admin requis)
-            </button>
-          }
-        </div>
-      </div>
-    </div>
+  @if (fileUid(); as uid) {
+    @if (!showEditModal()) {
+      <app-card-file [uid]="uid" (closed)="closeFile()" (opened)="openFile($event)" (edited)="editFromFile($event)" (changed)="loadCards()"></app-card-file>
+    }
   }
 
   <!-- MODALE D'ADMINISTRATION (STATUT ET LIBELLÉ) -->
@@ -380,10 +259,14 @@
 
           <div class="form-group">
             <label class="form-label" for="cardStatusSelect">Statut d'exploitation</label>
-            <select id="cardStatusSelect" class="form-select" [(ngModel)]="editStatus">
-              <option value="Active">Active (Autorisée pour transport)</option>
-              <option value="Revoked">Révoquée (Mise en opposition / Bloquée)</option>
-            </select>
+            @if (statusLocked()) {
+              <p id="statusLocked">Déclarée perdue ou volée : cette carte ne peut plus être remise en service.</p>
+            } @else {
+              <select id="cardStatusSelect" class="form-select" [(ngModel)]="editStatus">
+                <option value="Active">En service</option>
+                <option value="Revoked">Bloquée</option>
+              </select>
+            }
           </div>
 
           <div class="form-group">
@@ -394,7 +277,7 @@
               id="cardReasonInput"
               type="text"
               class="form-input"
-              placeholder="Ex: Mise en opposition suite fraude, correction du libellé..."
+              placeholder="Ex : fraude, erreur corrigée, libellé à changer..."
               [(ngModel)]="editReason"
               required
               maxlength="256"
