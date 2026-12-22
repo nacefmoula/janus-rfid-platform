@@ -8,7 +8,7 @@ import { CounterStore } from '../shared/counter-store';
 import { IconComponent } from '../shared/icon.component';
 import { fullName } from '../shared/labels';
 
-const TITLES: Readonly<Record<Journey, string>> = { newCard: 'C\'est fait', renewal: 'Tarif renouvelé', sale: 'C\'est fait' };
+const TITLES: Readonly<Record<Exclude<Journey, 'loss'>, string>> = { newCard: 'C\'est fait', renewal: 'Tarif renouvelé', sale: 'C\'est fait' };
 
 @Component({
   selector: 'app-done-screen',
@@ -43,19 +43,7 @@ const TITLES: Readonly<Record<Journey, string>> = { newCard: 'C\'est fait', rene
       </div>
     </div>
   `,
-  styleUrl: '../shared/counter.shared.css',
-  styles: `
-    .page { display: flex; flex-wrap: wrap; align-items: center; gap: 40px 56px; max-width: 1240px; margin: 0 auto; padding: 48px 32px; }
-    .side { flex: 1 1 300px; max-width: 380px; }
-    .main-part { flex: 2 1 min(100%, 460px); }
-    h1 { font-size: 2.75rem; color: var(--color-success-text); }
-    .lead { font-size: 1.3125rem; }
-    ul { list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 1.1875rem; }
-    li { display: flex; gap: 12px; }
-    li app-icon { color: var(--color-success-text); }
-    li.wait, li.wait app-icon { color: var(--color-warning-text); }
-    @media (max-width: 640px) { .page { padding: 24px 16px; } }
-  `
+  styleUrls: ['../shared/counter.shared.css', './done-screen.css']
 })
 export class DoneScreenComponent implements AfterViewInit {
   readonly flow = inject(CounterFlow);

@@ -7,15 +7,20 @@ import { CardScreenComponent } from './screens/card-screen.component';
 import { DemoToolsComponent } from './screens/demo-tools.component';
 import { DoneScreenComponent } from './screens/done-screen.component';
 import { HomeComponent } from './screens/home.component';
+import { ReplacedScreenComponent } from './screens/replaced-screen.component';
 import { UnverifiedScreenComponent } from './screens/unverified-screen.component';
 import { CounterFlow } from './shared/counter-flow';
 import { CounterStore } from './shared/counter-store';
 import { IconComponent } from './shared/icon.component';
 import { longDay } from './shared/labels';
+import { LossFlow } from './shared/loss-flow';
 import { AgreementStepComponent } from './steps/agreement-step.component';
 import { ClientStepComponent } from './steps/client-step.component';
 import { ConfirmationStepComponent } from './steps/confirmation-step.component';
+import { DeclarationStepComponent } from './steps/declaration-step.component';
+import { LostCardStepComponent } from './steps/lost-card-step.component';
 import { PaymentStepComponent } from './steps/payment-step.component';
+import { ReplacementStepComponent } from './steps/replacement-step.component';
 import { SubscriptionStepComponent } from './steps/subscription-step.component';
 import { TariffStepComponent } from './steps/tariff-step.component';
 
@@ -27,10 +32,11 @@ import { TariffStepComponent } from './steps/tariff-step.component';
   selector: 'app-counter',
   standalone: true,
   imports: [
-    AgreementStepComponent, CardScreenComponent, ClientStepComponent, ConfirmationStepComponent, DemoToolsComponent, DoneScreenComponent,
-    HomeComponent, IconComponent, PaymentStepComponent, RouterLink, SubscriptionStepComponent, TariffStepComponent, UnverifiedScreenComponent
+    AgreementStepComponent, CardScreenComponent, ClientStepComponent, ConfirmationStepComponent, DeclarationStepComponent,
+    DemoToolsComponent, DoneScreenComponent, HomeComponent, IconComponent, LostCardStepComponent, PaymentStepComponent, ReplacedScreenComponent,
+    ReplacementStepComponent, RouterLink, SubscriptionStepComponent, TariffStepComponent, UnverifiedScreenComponent
   ],
-  providers: [CounterStore, CounterFlow],
+  providers: [CounterStore, CounterFlow, LossFlow],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './counter.component.html',
   styleUrls: ['./shared/counter.shared.css', './counter.component.css']

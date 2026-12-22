@@ -231,7 +231,9 @@ public sealed class CounterSaleService
 
     /// <summary>
     /// Reconstitue un abonnement de la carte perdue ou volée sur la carte de remplacement présente (ADR-010 §2.7) : à 0,
-    /// même produit, même emplacement, même dernière journée, à partir de la journée de la reconstitution.
+    /// même produit et même dernière journée, à partir de la journée de la reconstitution. L'emplacement d'origine est repris
+    /// s'il est libre ; sinon, le premier libre (guichet guidé 1b-2 : un abonnement a pu être vendu sur la nouvelle carte avant
+    /// la réception d'une vente en retard de l'ancienne). Carte pleine : refus <see cref="CounterRefusals.CardFull"/>.
     /// </summary>
     public CounterSaleOutcome Reconstitute(ReconstitutionRequest request, CounterCatalog catalog)
     {
@@ -246,10 +248,13 @@ public sealed class CounterSaleService
         var soldAt = Now();
         var saleDay = _clock.ServiceDayOf(soldAt);
         var product = catalog.Product(request.ProductCode);
+        var slot = SaleRules.IsSlotFree(Slots(card.Readout), request.ContractIndex, saleDay)
+            ? request.ContractIndex
+            : SaleRules.ChooseSlot(Slots(card.Readout), saleDay);
         var refusal = CheckCardAndCatalog(card.Readout, catalog, saleDay)
             ?? (product is null ? CounterRefusals.NotInGrid
                 : request.LastServiceDay < saleDay ? CounterRefusals.ContractEnded
-                : !SaleRules.IsSlotFree(Slots(card.Readout), request.ContractIndex, saleDay) ? CounterRefusals.SlotInUse
+                : slot is null ? CounterRefusals.CardFull
                 : null);
         if (refusal is not null)
         {
@@ -270,14 +275,14 @@ public sealed class CounterSaleService
             ProfileCode = profile.ProfileCode,
             ProfileLastServiceDay = profile.LastServiceDay,
             ProductCode = product!.Code,
-            ContractIndex = request.ContractIndex,
+            ContractIndex = slot,
             FirstServiceDay = first,
             LastServiceDay = request.LastServiceDay,
             OriginalSaleCounterCode = request.OriginalSale.EquipmentId,
             OriginalSaleNumber = request.OriginalSale.SaleNumber,
             AmountMillimes = 0,
         };
-        return WriteCard(card, draft, sale => (null, new SubscriptionContract(request.ContractIndex, product.Code, first,
+        return WriteCard(card, draft, sale => (null, new SubscriptionContract(slot!.Value, product.Code, first,
             request.LastServiceDay, product.Perimeter, product.Variant, sale)));
     }
 
@@ -383,6 +388,34 @@ public sealed class CounterSaleService
         if (!plan.NewCardFeeCharged && !HasConfirmed(e => e.Line.Type == SaleTypes.NewCardFee && e.Line.ReplacedCardUid == lost))
             outcomes.Add(ChargeNewCardFee(present, lost, catalog));
         return outcomes;
+    }
+
+    /// <summary>Carte perdue ou volée que cette carte remplace, d'après une émission confirmée au journal de ce guichet ; sinon null.</summary>
+    public string? ReplacedCardOf(string cardUid)
+    {
+        var uid = NormalizeUid(cardUid);
+        return _journal.Entries.LastOrDefault(e => e.Status == CounterJournalStatus.Confirmed
+            && e.Line.Type == SaleTypes.CardIssue && e.Line.CardUid == uid)?.Line.ReplacedCardUid;
+    }
+
+    /// <summary>Les frais du remplacement de cette carte perdue sont-ils confirmés au journal de ce guichet (dernière étape du passage) ?</summary>
+    public bool HasChargedNewCardFee(string lostCardUid)
+    {
+        var lost = NormalizeUid(lostCardUid);
+        return HasConfirmed(e => e.Line.Type == SaleTypes.NewCardFee && e.Line.ReplacedCardUid == lost);
+    }
+
+    /// <summary>
+    /// Reste-t-il quelque chose à faire sur cette carte de remplacement ? Lecture seule, avec les conditions de
+    /// <see cref="CompleteReplacement"/> : vrai exactement quand il aurait une vente à faire.
+    /// </summary>
+    public bool IsReplacementIncomplete(CounterReplacementPlan plan, string replacementCardUid)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var present = NormalizeUid(replacementCardUid);
+        return (!plan.NewCardFeeCharged && !HasChargedNewCardFee(plan.CardUid))
+            || plan.Contracts.Any(contract => !HasConfirmed(e => e.Line.Type == SaleTypes.Reconstitution && e.Line.CardUid == present
+                && e.Line.OriginalSaleCounterCode == contract.OriginalSale.EquipmentId && e.Line.OriginalSaleNumber == contract.OriginalSale.SaleNumber));
     }
 
     private bool HasConfirmed(Func<CounterJournalEntry, bool> predicate) =>

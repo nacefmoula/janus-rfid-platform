@@ -1,8 +1,10 @@
 using System.Globalization;
 using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
+using Janus.Api.Features.Cards;
 using Janus.Api.Security;
 using Janus.Domain;
+using Janus.Domain.Cards;
 using Janus.Domain.Organizations;
 using Janus.Domain.Sales;
 using Janus.Domain.Validations;
@@ -157,10 +159,19 @@ public static class SaleEndpoints
             return Results.NotFound(new { error = "holder_not_found" });
         var cards = await db.CardHolders.AsNoTracking()
             .Where(l => l.HolderId == holderId && l.OrganizationId == organization.Id)
-            .Join(db.Cards, l => l.CardId, c => c.Id, (l, c) => new { c.Uid, l.HolderId, l.SaleId, l.LinkedAt })
+            .Join(db.Cards, l => l.CardId, c => c.Id, (l, c) => new { c.Id, c.Uid, c.Status, l.HolderId, l.SaleId, l.LinkedAt })
             .OrderBy(x => x.LinkedAt)
             .ToListAsync(cancellationToken);
-        return Results.Ok(cards.Select(x => new CardHolderView(x.Uid, organization.Code, x.HolderId, x.SaleId, x.LinkedAt)).ToList());
+        int[] ids = [.. cards.Select(c => c.Id)];
+        var reasons = await db.CardLossDeclarations.AsNoTracking()
+            .Where(d => d.OrganizationId == organization.Id && ids.Contains(d.CardId))
+            .ToDictionaryAsync(d => d.CardId, d => new CardLossFact(d.Reason, d.DeclaredAt), cancellationToken);
+        var issued = await ReplacementPlans.IssuedAsync(db, organization.Id, [.. cards.Select(c => c.Uid)], cancellationToken);
+        // État actuel : le statut de la carte suffit, sans relire son historique.
+        string StateOf(int cardId, CardStatus status) => CardBlockRules.StateAt(DateTimeOffset.MaxValue,
+            [new CardStatusChange(DateTimeOffset.MinValue, 0, status == CardStatus.Revoked)], reasons.GetValueOrDefault(cardId));
+        return Results.Ok(cards.Select(x => new HolderCardView(x.Uid, organization.Code, x.HolderId, x.SaleId, x.LinkedAt,
+            StateOf(x.Id, x.Status), issued.GetValueOrDefault(x.Uid)?.CardUid)).ToList());
     }
 
     private static async Task<IResult> CardHolderAsync(string uid, JanusDbContext db, CancellationToken cancellationToken)

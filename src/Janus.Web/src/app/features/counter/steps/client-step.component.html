@@ -1,4 +1,5 @@
-<app-step heading="Qui est le client&nbsp;?" [hint]="asksClient() && !store.holder() ? 'On cherche d\'abord si la personne a déjà un dossier.' : ''"
+<app-step [heading]="replacing() ? 'Il faut un document valable' : 'Qui est le client\u00a0?'"
+  [hint]="replacing() ? 'Le document de l\'ancienne carte n\'est plus valable. Sans document, rien n\'est à payer : l\'ancienne carte reste bloquée, ses abonnements restent dus et le client peut revenir.' : asksClient() && !store.holder() ? 'On cherche d\'abord si la personne a déjà un dossier.' : ''"
   [primary]="primary()" [disabled]="blocked()" [problem]="error() || store.holderError()" (confirmed)="act()">
   @if (asksName()) {
     <div class="choices" id="naming">
@@ -47,6 +48,8 @@
           }
         </div>
       }
+    } @else if (readingHolder()) {
+      <p role="status" id="holderReading">Lecture du dossier du client…</p>
     } @else {
       <div class="row" id="identity">
         <label class="field">Nom

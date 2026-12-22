@@ -40,6 +40,10 @@
           <p class="note bad message" role="alert" id="loadError"><app-icon name="warning"></app-icon><span>{{ store.error() }}
             <button type="button" class="link" id="counterRetry" (click)="retry()">Réessayer</button></span></p>
         }
+        @if (store.lostSales(); as n) {
+          <p class="note bad message" role="alert" id="restarted"><app-icon name="warning"></app-icon><span>Le guichet de démonstration a redémarré : {{ n }} {{ n === 1 ? 'vente non envoyée' : 'ventes non envoyées' }} et les cartes virtuelles sont perdues. Ce qui a été encaissé pour elles n'est pas enregistré : prévenez le responsable.
+            <button type="button" class="link" id="restartRead" (click)="store.lostSales.set(0)">J'ai compris</button></span></p>
+        }
         @if (store.unverified() && (!store.busy() || flow.verifying())) {
           <app-unverified-screen></app-unverified-screen>
         } @else if (store.journal() && store.catalog()) {
@@ -47,6 +51,7 @@
             @case ('home') { <app-counter-home></app-counter-home> }
             @case ('card') { <app-card-screen></app-card-screen> }
             @case ('done') { <app-done-screen></app-done-screen> }
+            @case ('replaced') { <app-replaced-screen></app-replaced-screen> }
             @case ('journey') {
               @switch (flow.step()) {
                 @case ('tariff') { <app-tariff-step></app-tariff-step> }
@@ -55,6 +60,9 @@
                 @case ('confirmation') { <app-confirmation-step></app-confirmation-step> }
                 @case ('subscription') { <app-subscription-step></app-subscription-step> }
                 @case ('payment') { <app-payment-step></app-payment-step> }
+                @case ('lostCard') { <app-lost-card-step></app-lost-card-step> }
+                @case ('declaration') { <app-declaration-step></app-declaration-step> }
+                @case ('replacement') { <app-replacement-step></app-replacement-step> }
               }
             }
           }

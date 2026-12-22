@@ -15,7 +15,8 @@ public sealed record CounterCardCheckRequest(string? CardUid);
 /// <summary>État d'une carte vu par un guichet.</summary>
 /// <param name="CardUid">UID normalisé.</param>
 /// <param name="State">État maintenant (<see cref="CardBlockStates"/>).</param>
-public sealed record CounterCardCheckResponse(string CardUid, string State);
+/// <param name="ReplacementOf">Carte perdue ou volée que cette carte remplace, d'après son émission reçue ; sinon null (guichet guidé 1b-2).</param>
+public sealed record CounterCardCheckResponse(string CardUid, string State, string? ReplacementOf);
 
 /// <summary>
 /// État d'une carte lu par un guichet en ligne avant une vente (guichet guidé 1b-1) : utilisable, en opposition, déclarée
@@ -56,6 +57,11 @@ public static class CounterCardCheckEndpoints
         if (cardId is not { } id)
             return Results.NotFound(new { error = "card_not_found", message = "No card of this organization has this UID." });
         var state = await SaleBatchEndpoints.CardStateAtAsync(db, organizationId, id, uid, timeProvider.GetUtcNow());
-        return Results.Ok(new CounterCardCheckResponse(uid, state));
+        var replacementOf = await db.Sales.AsNoTracking()
+            .Where(s => s.CardId == id && s.OrganizationId == organizationId && s.Type == SaleTypes.CardIssue && s.ReplacedCardUid != null)
+            .OrderBy(s => s.Id)
+            .Select(s => s.ReplacedCardUid)
+            .FirstOrDefaultAsync(cancellationToken);
+        return Results.Ok(new CounterCardCheckResponse(uid, state, replacementOf));
     }
 }

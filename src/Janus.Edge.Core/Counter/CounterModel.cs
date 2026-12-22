@@ -73,8 +73,6 @@ public static class CounterRefusals
     public const string CardExpired = "CARD_EXPIRED";
     /// <summary>Aucun emplacement libre (G7).</summary>
     public const string CardFull = "CARD_FULL";
-    /// <summary>Emplacement demandé encore occupé par un contrat en cours ou à venir (G7).</summary>
-    public const string SlotInUse = "SLOT_IN_USE";
     /// <summary>Catalogue d'une journée future, ou sans grille.</summary>
     public const string CatalogNotUsable = "CATALOG_NOT_USABLE";
     /// <summary>Produit inconnu, ou couple produit et profil absent de la grille.</summary>
@@ -113,6 +111,11 @@ public static class CounterRefusals
     public const string CardDeclaredLost = "CARD_DECLARED_LOST";
     /// <summary>Carte en opposition sans déclaration, lue en ligne avant la vente (guichet guidé 1b-1) : voir le responsable.</summary>
     public const string CardBlocked = "CARD_BLOCKED";
+    /// <summary>
+    /// Carte de remplacement pas terminée (guichet guidé 1b-2) : reconstituer les abonnements et encaisser les frais avant de
+    /// vendre un abonnement. Un renouvellement de profil reste permis : il ne prend pas d'emplacement.
+    /// </summary>
+    public const string ReplacementIncomplete = "REPLACEMENT_INCOMPLETE";
 }
 
 /// <summary>Motifs d'abandon d'une vente en attente.</summary>
@@ -162,11 +165,11 @@ public sealed record ProfileRenewalRequest(string ProfileCode, CounterProof? Pro
 
 /// <summary>
 /// Abonnement à reconstituer sur la carte de remplacement présente (ADR-010 §2.7, plan de la plateforme, H10) : même
-/// produit, même emplacement et même dernière journée que le contrat d'origine.
+/// produit et même dernière journée que le contrat d'origine, au même emplacement s'il est libre, sinon au premier libre.
 /// </summary>
 /// <param name="OriginalSale">Vente qui a écrit ce contrat sur la carte perdue.</param>
 /// <param name="ProductCode">Produit.</param>
-/// <param name="ContractIndex">Emplacement.</param>
+/// <param name="ContractIndex">Emplacement d'origine.</param>
 /// <param name="OriginalFirstServiceDay">Première journée du contrat d'origine.</param>
 /// <param name="LastServiceDay">Dernière journée du contrat d'origine.</param>
 public sealed record ReconstitutionRequest(

@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.Claims;
+using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
 using Janus.Api.Security;
@@ -48,6 +50,9 @@ public static class CardLossEndpoints
             .RequireAuthorization(JanusPolicies.AdminOnly)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapGet("/api/cards/{uid}/replacement-plan", PlanAsync)
+            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet("/api/organizations/{organizationCode}/replacements/incomplete", IncompleteAsync)
             .RequireAuthorization(JanusPolicies.AdminOnly)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         return endpoints;
@@ -175,6 +180,18 @@ public static class CardLossEndpoints
         return plan is null
             ? Results.Conflict(new { error = "card_not_declared", message = "A replacement plan exists only for a card declared lost or stolen." })
             : Results.Ok(plan);
+    }
+
+    // Guichet guidé 1b-2 : le client suit nextAfter jusqu'à null, même après une page vide.
+    private static async Task<IResult> IncompleteAsync(string organizationCode, string? after, JanusDbContext db, ServiceDayClock clock, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
+        if (organization is null)
+            return error!;
+        var cursor = 0L;
+        if (!string.IsNullOrEmpty(after) && (!long.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out cursor) || cursor < 1))
+            return Results.BadRequest(new { error = "invalid_after", message = "after must be a positive identifier." });
+        return Results.Ok(await ReplacementPlans.IncompleteAsync(db, organization.Id, cursor, clock.ServiceDayOf(timeProvider.GetUtcNow()), cancellationToken));
     }
 
     /// <summary>UID normalisé (majuscules, sans espaces), ou null s'il est vide ou trop long.</summary>

@@ -1,6 +1,6 @@
 import { CounterCatalog, Holder } from '../../../core/models/counter.model';
 import { Product } from '../../../core/models/referential.model';
-import { usualPayments } from '../steps/payment-step.component';
+import { usualPayments } from '../steps/cash.component';
 import { coverage, fullName, longDay } from './labels';
 
 describe('textes du guichet', () => {

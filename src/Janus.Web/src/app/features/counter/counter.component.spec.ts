@@ -22,7 +22,7 @@ const sale = (saleNumber: number, type: string, cardUid = CARD, change: Partial<
 });
 const kept = (saleNumber: number, type: string, cardUid = CARD) => sale(saleNumber, type, cardUid, { upload: 'NotSent', uploadResult: null });
 const journal = (entries: CounterJournalEntry[] = [], change: object = {}) =>
-  ({ counterCode: 'COUNTER-DEMO-01', journalPublicKey: 'k', online: true, stopped: false, unsent: 0, cards: 1, entries, ...change });
+  ({ counterCode: 'COUNTER-DEMO-01', startedAt: 'T1', journalPublicKey: 'k', online: true, stopped: false, unsent: 0, cards: 1, entries, ...change });
 const ok = (entry: CounterJournalEntry) => ({ succeeded: true, refusal: null, equipmentFault: false, sale: entry, duplicate: false });
 const refused = (refusal: string) => ({ succeeded: false, refusal, equipmentFault: false, sale: null, duplicate: false });
 const profile = (profileCode: string, nature: string, name: string) => ({ profileCode, nature, status: 'ACTIVE', name });
@@ -141,7 +141,11 @@ describe('CounterComponent', () => {
     h = ReferentialHarness.create(CounterComponent);
   });
 
-  afterEach(() => h.http.verify());
+  afterEach(() => {
+    // La liste de l'accueil est vérifiée dans counter-loss.spec.ts.
+    h.http.match(r => r.url === `${BASE}/replacements/incomplete`);
+    h.http.verify();
+  });
 
   describe('ouverture', () => {
     it('devrait être servi par /counter et demander avant de quitter', async () => {

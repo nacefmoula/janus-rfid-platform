@@ -91,8 +91,14 @@ public sealed class DevelopmentCounterSimulator : IDisposable
             Platform = new SwitchablePlatform(platform);
             Service = new CounterSaleService(Reader, sam, journal, Personalizer, time, clock, Infrastructure.Persistence.DemoTerminalEnrollment.DemoCounterCode);
             Uploader = new CounterUploader(journal, Platform);
+            StartedAt = time.GetUtcNow();
         }
 
+        /// <summary>
+        /// Démarrage du guichet hébergé (premier usage après celui de l'API) : quand il change, les cartes virtuelles et les
+        /// ventes non envoyées d'avant sont perdues (guichet guidé 1b-2).
+        /// </summary>
+        public DateTimeOffset StartedAt { get; }
         /// <summary>SAM du guichet.</summary>
         public SoftwareCounterSam Sam { get; }
         /// <summary>Journal signé.</summary>
@@ -160,8 +166,8 @@ public sealed class DevelopmentCounterSimulator : IDisposable
             Offline ? throw new CounterPlatformUnavailableException() : inner.GetReplacementPlanAsync(cardUid, cancellationToken);
 
         /// <inheritdoc />
-        public Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken) =>
-            Offline ? throw new CounterPlatformUnavailableException() : inner.GetCardStateAsync(cardUid, cancellationToken);
+        public Task<CounterCardStatus?> GetCardStatusAsync(string cardUid, CancellationToken cancellationToken) =>
+            Offline ? throw new CounterPlatformUnavailableException() : inner.GetCardStatusAsync(cardUid, cancellationToken);
     }
 
     /// <summary>Exécute une opération du guichet, sous son verrou.</summary>

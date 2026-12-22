@@ -21,6 +21,9 @@ const ERRORS: Readonly<Record<string, string>> = {
   invalid_document_reference: 'Le numéro du document a de 1 à 32 caractères : lettres sans accent, chiffres, « - » et « / », en commençant par une lettre ou un chiffre.',
   invalid_issuer: 'Le nom de l\'établissement a au plus 80 caractères.',
   invalid_valid_until: 'La date de fin du document est obligatoire pour une gratuité, et elle seule.',
+  card_not_found: 'Aucune carte ne porte ce numéro. Vérifiez-le avec le client.',
+  replacement_card_mismatch: 'Cette carte a déjà été remplacée par une autre carte.',
+  replacement_plan_not_found: 'Cette carte n\'est pas déclarée perdue ou volée : elle ne peut pas être remplacée.',
   proof_expired: 'Ce document n\'est plus valable.'
 };
 
@@ -30,14 +33,17 @@ const REFUSALS: Readonly<Record<string, string>> = {
   CARD_NOT_BLANK: 'Cette carte a déjà servi. Prenez une carte neuve.',
   CARD_BLOCKED: 'Cette carte est bloquée par le responsable : rien n\'a été vendu. Adressez le client au responsable.',
   CARD_DECLARED_LOST: 'Cette carte a été déclarée perdue ou volée : rien n\'a été vendu. Le client a besoin d\'une carte de remplacement.',
+  ALREADY_REPLACED: 'Cette carte a déjà été remplacée.',
   CARD_AUTHENTICATION_FAILED: 'Cette carte n\'est pas reconnue. Ne vendez rien dessus.',
   CARD_DATA_INVALID: 'Le contenu de cette carte est illisible. Ne vendez rien dessus.',
   CARD_KEY_VERSION_UNSUPPORTED: 'Ce guichet ne sait pas lire cette carte. Prévenez votre responsable.',
   CARD_WRITE_INTERRUPTED: 'La carte a été retirée trop tôt. Reposez-la et prévenez votre responsable : la vente reste en attente.',
   CATALOG_NOT_USABLE: 'Aucun prix n\'est en vigueur aujourd\'hui. Prévenez votre responsable.',
+  CONTRACT_ENDED: 'Un abonnement à remettre vient de se terminer. Recommencez.',
   DURATION_NOT_ALLOWED: 'La durée de cet abonnement n\'est pas autorisée.',
   INVALID_CARD_LAST_SERVICE_DAY: 'La date de fin de la carte est invalide. Prévenez votre responsable.',
   JOURNAL_UNAVAILABLE: 'Ce guichet ne peut plus enregistrer : rien n\'a été vendu. Prévenez votre responsable.',
+  NO_REPLACEMENT_PROFILE: 'La vente de l\'ancienne carte n\'est pas encore reçue : elle ne peut pas être remplacée pour l\'instant.',
   NOT_IN_GRID: 'Cet abonnement n\'est pas vendu au tarif de cette carte.',
   PENDING_SALE: 'Une vente précédente n\'est pas terminée sur ce guichet. Prévenez votre responsable.',
   PROFILE_EXPIRED_AT_START: 'Le tarif de la carte sera terminé au premier jour choisi : renouvelez-le d\'abord.',
@@ -45,9 +51,10 @@ const REFUSALS: Readonly<Record<string, string>> = {
   PROOF_REQUIRED: 'Ce tarif demande un document en cours de validité.',
   QUOTE_CHANGED: 'Le prix ou la date de fin a changé : rien n\'a été vendu. Montrez le nouveau prix au client avant d\'encaisser.',
   SECURE_MODULE_UNAVAILABLE: 'Le module de sécurité du guichet ne répond pas. Prévenez votre responsable.',
-  SLOT_IN_USE: 'La place prévue sur la carte est déjà prise.',
+  REPLACEMENT_INCOMPLETE: 'Le remplacement de cette carte n\'est pas terminé : rien n\'a été vendu. Terminez-le avant de vendre un abonnement.',
   START_BEFORE_SALE_DAY: 'Le premier jour est déjà passé.',
-  START_OUT_OF_RANGE: 'Le premier jour est au plus tard dans 30 jours.'
+  START_OUT_OF_RANGE: 'Le premier jour est au plus tard dans 30 jours.',
+  WRONG_CARD: 'Ce n\'est pas la nouvelle carte de ce client.'
 };
 
 const WRITE_LABELS: Readonly<Record<string, string>> = {
@@ -55,7 +62,8 @@ const WRITE_LABELS: Readonly<Record<string, string>> = {
   SUBSCRIPTION: 'Abonnement',
   PROFILE_RENEWAL: 'Renouvellement de tarif',
   RECONSTITUTION: 'Reconstitution',
-  NEW_CARD_FEE: 'Frais de nouvelle carte'
+  NEW_CARD_FEE: 'Frais de nouvelle carte',
+  REPLACEMENT: 'Remplacement de carte'
 };
 
 /** Codes renvoyés avant toute vente : l'issue est connue, même avec un statut 5xx. */
@@ -74,6 +82,13 @@ export function counterErrorMessage(error: HttpErrorResponse): string {
   if (error.status === 401 || error.status === 403) return 'Cette action demande une session administrateur valide.';
   if (error.status === 429) return 'Trop de requêtes. Patientez un instant avant de réessayer.';
   return error.error?.message ?? `Le serveur a refusé la demande (HTTP ${error.status}).`;
+}
+
+/** Erreur d'un remplacement : la nouvelle carte virtuelle a pu disparaître avec le redémarrage de l'API. */
+export function replacementErrorMessage(error: HttpErrorResponse): string {
+  return codeOf(error) === 'card_not_in_simulator'
+    ? 'La nouvelle carte n\'existe plus dans la démonstration (API redémarrée). Ce remplacement ne peut pas être terminé ici.'
+    : counterErrorMessage(error);
 }
 
 export function refusalMessage(refusal: string | null): string {
@@ -104,6 +119,12 @@ export function newCardUid(): string {
 /** Numéro de carte à lire ou à recopier, par groupes de quatre : `04E5 D8EB 8A8B 7A`. */
 export function cardNumber(uid: string): string {
   return uid.replace(/(.{4})(?=.)/g, '$1 ');
+}
+
+/** Numéro saisi par l'agent, sans espaces ni tirets, en majuscules ; `null` s'il ne peut pas être un numéro de carte. */
+export function parseCardNumber(text: string): string | null {
+  const uid = text.replace(/[\s-]/g, '').toUpperCase();
+  return /^([0-9A-F]{2}){4,10}$/.test(uid) ? uid : null;
 }
 
 /** Fin du numéro de carte, pour la reconnaître à l'écran. */

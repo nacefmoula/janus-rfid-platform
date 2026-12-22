@@ -5,6 +5,8 @@ public sealed record LostCardSale
 {
     /// <summary>Identifiant de la vente enregistrée.</summary>
     public required long SaleId { get; init; }
+    /// <summary>Carte de la vente, pour trier les ventes de plusieurs cartes lues ensemble.</summary>
+    public int? CardId { get; init; }
     /// <summary>Guichet de la vente.</summary>
     public required string CounterCode { get; init; }
     /// <summary>Numéro de la vente.</summary>
@@ -58,7 +60,7 @@ public sealed record ReplacementProfile(
 /// <param name="OriginalSaleCounterCode">Guichet de la vente qui a écrit ce contrat sur la carte perdue.</param>
 /// <param name="OriginalSaleNumber">Numéro de cette vente.</param>
 /// <param name="ProductCode">Produit (inchangé).</param>
-/// <param name="ContractIndex">Emplacement (inchangé).</param>
+/// <param name="ContractIndex">Emplacement d'origine ; le guichet prend le premier libre s'il est occupé sur la nouvelle carte.</param>
 /// <param name="OriginalFirstServiceDay">Première journée du contrat d'origine.</param>
 /// <param name="FirstServiceDay">Première journée reconstituée : la plus tardive entre aujourd'hui et la première journée d'origine.</param>
 /// <param name="LastServiceDay">Dernière journée (inchangée).</param>

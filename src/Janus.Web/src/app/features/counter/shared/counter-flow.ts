@@ -1,6 +1,6 @@
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable, Subscription, finalize, map } from 'rxjs';
+import { Observable, Subject, Subscription, finalize, map } from 'rxjs';
 import { CounterApiService } from '../../../core/services/counter-api.service';
 import { CounterQuote, HolderProof, ProfileRequest, SaleRequest } from '../../../core/models/counter.model';
 import { Product } from '../../../core/models/referential.model';
@@ -9,14 +9,15 @@ import { counterErrorMessage, newCardUid, refusalMessage } from './counter-messa
 import { CounterStore, WriteResult } from './counter-store';
 
 /** Ce que veut le client. */
-export type Journey = 'newCard' | 'renewal' | 'sale';
-export type Step = 'tariff' | 'client' | 'agreement' | 'confirmation' | 'subscription' | 'payment';
-export type Screen = 'home' | 'card' | 'journey' | 'done';
+export type Journey = 'newCard' | 'renewal' | 'sale' | 'loss';
+export type Step = 'tariff' | 'client' | 'agreement' | 'confirmation' | 'subscription' | 'payment' | 'lostCard' | 'declaration' | 'replacement';
+export type Screen = 'home' | 'card' | 'journey' | 'done' | 'replaced';
 
 const STEPS: Readonly<Record<Journey, readonly Step[]>> = {
   newCard: ['tariff', 'client', 'agreement', 'subscription', 'payment'],
   renewal: ['tariff', 'client', 'confirmation'],
-  sale: ['subscription', 'payment']
+  sale: ['subscription', 'payment'],
+  loss: ['lostCard', 'declaration', 'client', 'replacement']
 };
 
 /** Devis affiché : exactement ce que la vente enverra. */
@@ -28,7 +29,7 @@ export interface DisplayedQuote {
 
 /** Opération terminée, à annoncer au client. */
 export interface Done {
-  journey: Journey;
+  journey: Exclude<Journey, 'loss'>;
   saleNumber: number | null;
   /** Abonnement vendu ; absent pour une carte seule ou un renouvellement. */
   sold: { name: string; lastDay: string; amountMillimes: number } | null;
@@ -48,6 +49,8 @@ export interface Offer {
 export class CounterFlow implements OnDestroy {
   private readonly api = inject(CounterApiService);
   private readonly store = inject(CounterStore);
+  /** Réponses effacées : le parcours de perte efface aussi les siennes. */
+  readonly restarted = new Subject<void>();
   private quoteReading?: Subscription;
   private writing?: Subscription;
   /** Suite de l'opération en cours, aussi pour une réponse retrouvée plus tard. */
@@ -59,7 +62,9 @@ export class CounterFlow implements OnDestroy {
   readonly screen = signal<Screen>('home');
   readonly journey = signal<Journey>('newCard');
   readonly step = signal<Step>('tariff');
-  readonly steps = computed(() => STEPS[this.journey()]);
+  /** Remplacement : l'ancien document n'est plus valable, l'étape du client en demande un autre. */
+  readonly asksDocument = signal(false);
+  readonly steps = computed(() => STEPS[this.journey()].filter(step => step !== 'client' || this.journey() !== 'loss' || this.asksDocument()));
   readonly error = signal<string | null>(null);
   readonly done = signal<Done | null>(null);
   readonly verifying = signal(false);
@@ -77,8 +82,8 @@ export class CounterFlow implements OnDestroy {
   readonly proof = computed<HolderProof | null>(() => this.needsProof()
     ? this.proofs().find(p => p.id === this.chosenProof()) ?? this.proofs().at(0) ?? null
     : null);
-  /** La carte du lecteur a déjà son client : il ne change plus. */
-  readonly holderFixed = computed(() => this.journey() === 'renewal' && !!this.store.cardHolderId());
+  /** La carte du lecteur, ou la carte perdue, a déjà son client : il ne change plus. */
+  readonly holderFixed = computed(() => this.journey() === 'loss' || (this.journey() === 'renewal' && !!this.store.cardHolderId()));
   /** Même tarif sans date de fin, et client déjà connu : il n'y a rien à renouveler. */
   readonly nothingToRenew = computed(() => this.journey() === 'renewal' && this.profile()?.nature === 'CIVIL'
     && this.holderFixed() && this.store.card()?.profile.profileCode === this.profileCode());
@@ -142,7 +147,7 @@ export class CounterFlow implements OnDestroy {
     if (this.store.locked()) return;
     this.reset();
     this.journey.set(journey);
-    if (journey === 'newCard') this.store.selectCard(null);
+    if (journey === 'newCard' || journey === 'loss') this.store.selectCard(null);
     else this.profileCode.set(this.store.card()?.profile.profileCode ?? null);
     this.step.set(this.steps()[0]);
     this.screen.set('journey');
@@ -160,9 +165,14 @@ export class CounterFlow implements OnDestroy {
       this.stopAtCard();
       return;
     }
+    // Une déclaration est définitive : la carte reste à remplacer, maintenant ou plus tard.
+    if (this.step() === 'replacement' || (this.journey() === 'loss' && this.step() === 'client')) {
+      this.home();
+      return;
+    }
     this.agreed.set(false);
     if (this.step() !== this.steps()[0]) this.go(-1);
-    else if (this.journey() === 'newCard') this.home();
+    else if (this.journey() === 'newCard' || this.journey() === 'loss') this.home();
     else this.showCard();
   }
 
@@ -266,7 +276,7 @@ export class CounterFlow implements OnDestroy {
     this.run(this.store.write('SUBSCRIPTION', sale, request => this.api.sell(request)), result => {
       if (result.done) {
         this.finish({
-          journey: this.journey(), saleNumber: result.saleNumber,
+          journey: this.journey() === 'newCard' ? 'newCard' : 'sale', saleNumber: result.saleNumber,
           sold: { name: offer.product.name, lastDay: sale.expectedLastServiceDay, amountMillimes: sale.expectedAmountMillimes }
         });
         return;
@@ -285,7 +295,8 @@ export class CounterFlow implements OnDestroy {
     this.writing = this.store.verify().pipe(finalize(() => this.verifying.set(false))).subscribe(result => this.conclude(result));
   }
 
-  private run(operation: Observable<WriteResult>, conclude: (result: WriteResult) => void): void {
+  /** Lance une opération ; `conclude` reçoit aussi sa réponse retrouvée plus tard. */
+  run(operation: Observable<WriteResult>, conclude: (result: WriteResult) => void): void {
     this.error.set(null);
     this.conclude = conclude;
     this.writing = operation.subscribe(result => conclude(result));
@@ -313,6 +324,8 @@ export class CounterFlow implements OnDestroy {
   }
 
   private reset(): void {
+    this.restarted.next();
+    this.asksDocument.set(false);
     this.dropQuote();
     this.error.set(null);
     this.done.set(null);

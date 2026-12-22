@@ -7,7 +7,8 @@ import { IconComponent } from './icon.component';
 import { fullName } from './labels';
 
 const STEP_NAMES: Readonly<Record<Step, string>> = {
-  tariff: 'Tarif', client: 'Client', agreement: 'Carte', confirmation: 'Validation', subscription: 'Abonnement', payment: 'Paiement'
+  tariff: 'Tarif', client: 'Client', agreement: 'Carte', confirmation: 'Validation', subscription: 'Abonnement', payment: 'Paiement',
+  lostCard: 'Carte', declaration: 'Déclaration', replacement: 'Remplacement'
 };
 
 /** Cadre d'une étape : où on en est, une question, ce qui est déjà décidé et un seul bouton principal. */
@@ -50,7 +51,7 @@ const STEP_NAMES: Readonly<Record<Step, string>> = {
       </div>
       <div class="actions">
         <button type="button" class="big" id="back" [disabled]="store.locked()" (click)="flow.back()">
-          @if (stopsAtCard()) { Terminer sans abonnement } @else { <app-icon name="back" [size]="22"></app-icon> Retour }
+          @if (stopsAtCard()) { Terminer sans abonnement } @else if (canReplaceLater()) { Remplacer plus tard } @else { <app-icon name="back" [size]="22"></app-icon> Retour }
         </button>
         <button type="submit" class="big main" id="primary" [disabled]="disabled() || store.locked()">{{ store.busy() ? 'Enregistrement…' : primary() }}</button>
       </div>
@@ -104,7 +105,9 @@ export class StepComponent implements AfterViewInit {
   readonly position = computed(() => this.flow.steps().indexOf(this.flow.step()));
   /** Une carte créée ne se défait pas : la seule autre issue est de s'arrêter là, avec le numéro de la carte. */
   readonly stopsAtCard = computed(() => this.flow.journey() === 'newCard' && this.flow.step() === 'subscription');
-  readonly canAbandon = computed(() => this.flow.journey() !== 'newCard' || !['subscription', 'payment'].includes(this.flow.step()));
+  /** Une carte déclarée ne se défait pas non plus : son remplacement peut attendre. */
+  readonly canReplaceLater = computed(() => this.flow.journey() === 'loss' && ['client', 'replacement'].includes(this.flow.step()));
+  readonly canAbandon = computed(() => !this.canReplaceLater() && (this.flow.journey() !== 'newCard' || !['subscription', 'payment'].includes(this.flow.step())));
 
   /** Réponses déjà données, dans l'ordre des questions. */
   readonly recap = computed<[string, string][]>(() => {
