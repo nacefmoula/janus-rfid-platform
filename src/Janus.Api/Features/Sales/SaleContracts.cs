@@ -126,6 +126,17 @@ public sealed record SaleAnomalyView(long Id, string CounterCode, string Type, l
 /// <summary>Lien carte-porteur vu par l'administrateur.</summary>
 public sealed record CardHolderView(string CardUid, string OrganizationCode, long HolderId, long SaleId, DateTimeOffset LinkedAt);
 
+/// <summary>Carte d'un porteur, avec ce qu'il faut pour la remplacer (guichet guidé 1b-2).</summary>
+/// <param name="CardUid">Carte.</param>
+/// <param name="OrganizationCode">Organisation.</param>
+/// <param name="HolderId">Porteur.</param>
+/// <param name="SaleId">Vente qui a posé le lien.</param>
+/// <param name="LinkedAt">Heure du lien.</param>
+/// <param name="State">État maintenant (<see cref="Domain.Cards.CardBlockStates"/>).</param>
+/// <param name="ReplacementCardUid">Carte de remplacement déjà émise, ou null.</param>
+public sealed record HolderCardView(
+    string CardUid, string OrganizationCode, long HolderId, long SaleId, DateTimeOffset LinkedAt, string State, string? ReplacementCardUid);
+
 /// <summary>Catalogue en vigueur vu par un guichet (G14) : de quoi vendre hors réseau, aucune donnée personnelle.</summary>
 public sealed record CounterCatalogDto(
     string OrganizationCode,

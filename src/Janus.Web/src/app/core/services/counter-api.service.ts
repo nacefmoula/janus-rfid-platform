@@ -4,7 +4,8 @@ import { Observable } from 'rxjs';
 import { SKIP_ERROR_TOAST_CONTEXT } from '../interceptors/error.interceptor';
 import {
   CardCheck, CardHolder, CardImage, CounterJournal, CounterOutcome, CounterQuote, CounterSyncResult, Holder, HolderCreateRequest,
-  HolderProof, HolderProofRequest, HolderSearchResult, Identified, ProfileRequest, QuoteRequest, SaleRequest
+  HolderProof, HolderProofRequest, HolderSearchResult, Identified, IncompleteReplacementPage, KnownCard, LossReason, ProfileRequest,
+  QuoteRequest, ReplacementPlan, ReplacementRequest, ReplacementResult, SaleRequest
 } from '../models/counter.model';
 
 const COUNTER = '/api/simulator/counter';
@@ -66,7 +67,7 @@ export class CounterApiService {
 
   /** Client lié à la carte ; 404 si la carte est sans nom ou encore inconnue de la plateforme. */
   getCardHolder(uid: string): Observable<CardHolder> {
-    return this.get<CardHolder>(`/api/cards/${encodeURIComponent(uid)}/holder`);
+    return this.get<CardHolder>(`${this.card(uid)}/holder`);
   }
 
   createHolder(organization: string, request: HolderCreateRequest): Observable<Holder> {
@@ -75,6 +76,38 @@ export class CounterApiService {
 
   addProof(organization: string, holderId: number, request: HolderProofRequest): Observable<HolderProof> {
     return this.post(`${this.holders(organization)}/${holderId}/proofs`, request);
+  }
+
+  getHolderCards(organization: string, holderId: number): Observable<KnownCard[]> {
+    return this.get<KnownCard[]>(`${this.holders(organization)}/${holderId}/cards`);
+  }
+
+  /** Carte connue de la plateforme ; 404 sinon. `Revoked` couvre l'opposition, la perte et le vol. */
+  getCardStatus(uid: string): Observable<{ status: string }> {
+    return this.get(this.card(uid));
+  }
+
+  /** Déclaration définitive : la carte ne fonctionnera plus jamais. */
+  declareLoss(uid: string, request: { reason: LossReason; requestId: string }): Observable<{ plan: ReplacementPlan }> {
+    return this.post(`${this.card(uid)}/loss-declarations`, request);
+  }
+
+  /** 409 `card_not_declared` si la carte n'est ni perdue ni volée. */
+  getReplacementPlan(uid: string): Observable<ReplacementPlan> {
+    return this.get<ReplacementPlan>(`${this.card(uid)}/replacement-plan`);
+  }
+
+  getIncompleteReplacements(organization: string, after: number | null): Observable<IncompleteReplacementPage> {
+    return this.get(`/api/organizations/${encodeURIComponent(organization)}/replacements/incomplete${after === null ? '' : `?after=${after}`}`);
+  }
+
+  /** Émet la carte de remplacement, remet les abonnements et encaisse les frais, ou termine un remplacement commencé. */
+  replaceCard(request: ReplacementRequest): Observable<ReplacementResult> {
+    return this.post(`${COUNTER}/replacements`, request);
+  }
+
+  private card(uid: string): string {
+    return `/api/cards/${encodeURIComponent(uid)}`;
   }
 
   private holders(organization: string): string {

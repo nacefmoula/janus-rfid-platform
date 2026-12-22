@@ -13,7 +13,7 @@ import { IconComponent } from '../shared/icon.component';
   template: `
     <div class="page stack" id="unverified" role="alert">
       <app-icon name="warning" [size]="88" [weight]="1.5"></app-icon>
-      <h1 #title tabindex="-1">{{ store.unverified()!.type === 'SUBSCRIPTION' ? 'N\\'encaissez pas une deuxième fois' : 'Ne recommencez pas' }}</h1>
+      <h1 #title tabindex="-1">{{ ['SUBSCRIPTION', 'REPLACEMENT'].includes(store.unverified()!.type) ? 'N\\'encaissez pas une deuxième fois' : 'Ne recommencez pas' }}</h1>
       <p class="lead">La connexion s'est coupée pendant l'opération « {{ writeLabel(store.unverified()!.type) }} ». On ne sait pas encore si elle est enregistrée. Laissez la carte sur le lecteur et vérifiez.</p>
       @if (flow.error()) { <p class="note bad" id="verifyError">{{ flow.error() }}</p> }
       <p class="note warn">Rien d'autre n'est possible avant cette vérification.</p>

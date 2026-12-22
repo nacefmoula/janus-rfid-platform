@@ -1,8 +1,11 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Janus.Api.Infrastructure.Persistence;
+using Janus.Api.Features.Cards;
 using Janus.CardSecurity;
 using Janus.Domain.Cards;
 using Janus.Domain.EdgeSync;
@@ -14,6 +17,7 @@ using Janus.Edge.Hardware;
 using Janus.Edge.Simulated;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 
 namespace Janus.Api.Tests;
@@ -182,8 +186,8 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
         public Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken) =>
             Offline ? throw new CounterPlatformUnavailableException() : inner.GetReplacementPlanAsync(cardUid, cancellationToken);
 
-        public Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken) =>
-            Offline ? throw new CounterPlatformUnavailableException() : inner.GetCardStateAsync(cardUid, cancellationToken);
+        public Task<CounterCardStatus?> GetCardStatusAsync(string cardUid, CancellationToken cancellationToken) =>
+            Offline ? throw new CounterPlatformUnavailableException() : inner.GetCardStatusAsync(cardUid, cancellationToken);
     }
 
     private async Task<List<Sale>> SalesOfAsync(string counterCode)
@@ -521,7 +525,7 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
         await DeclareAsync(lost.Uid);
         await SetStatusAsync(stolen.Uid, "Revoked");
         await DeclareAsync(stolen.Uid, "STOLEN");
-        async Task<string?> State(VirtualDesfireCard card) => await counter.Platform.GetCardStateAsync(card.Uid, CancellationToken.None);
+        async Task<string?> State(VirtualDesfireCard card) => (await counter.Platform.GetCardStatusAsync(card.Uid, CancellationToken.None))?.State;
         Assert.Equal(CardBlockStates.Usable, await State(usable));
         Assert.Equal(CardBlockStates.Blocked, await State(opposed));
         Assert.Equal(CardBlockStates.Lost, await State(lost));
@@ -532,7 +536,7 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
 
         // Autre organisation : 404, sans révéler l'existence de la carte. Borne et administrateur : 403. UID invalide : 400.
         var foreign = await CounterAsync(await OrganizationAsync());
-        Assert.Null(await foreign.Platform.GetCardStateAsync(lost.Uid, CancellationToken.None));
+        Assert.Null(await foreign.Platform.GetCardStatusAsync(lost.Uid, CancellationToken.None));
         var (_, terminalToken) = await TerminalAsync(org);
         foreach (var (token, body, expected) in new[]
         {
@@ -545,11 +549,11 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
             using var resp = await _client.SendAsync(req);
             Assert.Equal(expected, resp.StatusCode);
         }
-        await Assert.ThrowsAsync<CounterPlatformException>(() => counter.Platform.GetCardStateAsync("-BAD UID", CancellationToken.None));
+        await Assert.ThrowsAsync<CounterPlatformException>(() => counter.Platform.GetCardStatusAsync("-BAD UID", CancellationToken.None));
 
         // Hors réseau : l'état n'est pas lu, la vente reste permise.
         counter.Platform.Offline = true;
-        Assert.Equal(new CounterCardCheck(null, false), await CounterCardGuard.CheckAsync(counter.Platform, lost.Uid, CancellationToken.None));
+        Assert.Equal(new CounterCardCheck(null, false), await CounterCardGuard.CheckAsync(counter.Platform, counter.Service, lost.Uid, CancellationToken.None));
     }
 
     [Fact]
@@ -670,5 +674,196 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, planResp.StatusCode);
         foreach (var personal in new[] { "Ben Salah", "Amira", "2010-05-04", "CERT-", "lastName", "birthDate", "documentReference" })
             Assert.DoesNotContain(personal, text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ---------------------------------------------------------------- remplacements à terminer (guichet guidé 1b-2)
+
+    private async Task<JsonElement> JsonAsync(string url)
+    {
+        using var resp = await AdminAsync(HttpMethod.Get, url);
+        var text = await resp.Content.ReadAsStringAsync();
+        Assert.True(resp.StatusCode == HttpStatusCode.OK, $"{url}: {(int)resp.StatusCode} {text}");
+        using var doc = JsonDocument.Parse(text);
+        return doc.RootElement.Clone();
+    }
+
+    private async Task<string[]> IncompleteAsync(string org) =>
+        [.. (await JsonAsync($"/api/organizations/{org}/replacements/incomplete")).GetProperty("items").EnumerateArray().Select(i =>
+            $"{i.GetProperty("lostCardUid").GetString()}>{i.GetProperty("replacementCardUid").GetString()} {i.GetProperty("state").GetString()}"
+            + $" {i.GetProperty("contractsLeft").GetInt32()} {i.GetProperty("newCardFeeCharged").GetBoolean()} {i.GetProperty("unreceivedContracts").GetInt32()}")];
+
+    private static async Task<CounterReplacementPlan> PlanAsync(SimulatedCounter counter, string uid) =>
+        (await counter.Platform.GetReplacementPlanAsync(uid, CancellationToken.None))!;
+
+    [Fact]
+    public async Task SimCtr12_TheList_ShowsAReplacementUntilItIsFinished_AndTheHolderCards_ShowTheirStateAndReplacement()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var (holder, _, lost, _) = await LostSchoolCardAsync(org, counter, catalog);
+        await counter.Uploader.SyncAsync();
+        async Task<string[]> HolderCardsAsync() => [.. (await JsonAsync($"/api/organizations/{org}/holders/{holder}/cards")).EnumerateArray()
+            .Select(c => $"{c.GetProperty("cardUid").GetString()} {c.GetProperty("state").GetString()} {c.GetProperty("replacementCardUid").GetString() ?? "-"}")];
+        Assert.Equal([$"{lost.Uid} USABLE -"], await HolderCardsAsync());
+        await SetStatusAsync(lost.Uid, "Revoked");
+        Assert.Equal([$"{lost.Uid} BLOCKED -"], await HolderCardsAsync());
+
+        // Déclarée mais pas remplacée : son client est à recevoir, il n'y a rien « à terminer ».
+        await DeclareAsync(lost.Uid, "STOLEN");
+        Assert.Empty(await IncompleteAsync(org));
+        Assert.Equal([$"{lost.Uid} STOLEN -"], await HolderCardsAsync());
+
+        // Émission reçue seule, puis reconstitution, puis frais : la ligne reste jusqu'au bout.
+        var plan = await PlanAsync(counter, lost.Uid);
+        var newUid = EdgeBench.NewUid();
+        Assert.True(counter.Service.IssueReplacementCard(plan, newUid, catalog).Succeeded);
+        await counter.Uploader.SyncAsync();
+        Assert.Equal([$"{lost.Uid}>{newUid} READY 1 False 0"], await IncompleteAsync(org));
+        Assert.Equal([$"{lost.Uid} STOLEN {newUid}", $"{newUid} USABLE -"], await HolderCardsAsync());
+
+        // Un autre guichet, qui n'a rien au journal, apprend de la plateforme que la carte n'est pas terminée.
+        var other = await CounterAsync(org);
+        Assert.Equal(new CounterCardCheck(CardBlockStates.Usable, true, lost.Uid, true),
+            await CounterCardGuard.CheckAsync(other.Platform, other.Service, newUid, CancellationToken.None));
+
+        counter.Reader.Present(counter.Personalizer.Issued[newUid]);
+        Assert.True(counter.Service.Reconstitute(Assert.Single(plan.Contracts), catalog).Succeeded);
+        await counter.Uploader.SyncAsync();
+        Assert.Equal([$"{lost.Uid}>{newUid} READY 0 False 0"], await IncompleteAsync(org));
+        Assert.True(counter.Service.ChargeNewCardFee(newUid, lost.Uid, catalog).Succeeded);
+        await counter.Uploader.SyncAsync();
+        Assert.Empty(await IncompleteAsync(org));
+        Assert.Equal(new CounterCardCheck(CardBlockStates.Usable, true, lost.Uid),
+            await CounterCardGuard.CheckAsync(other.Platform, other.Service, newUid, CancellationToken.None));
+        Assert.Empty(await SaleAnomaliesOfAsync(counter.Code));
+    }
+
+    [Fact]
+    public async Task SimCtr13_AMissingSale_IsWaiting_AndBlocksNothing_ThenBecomesReadyWhenItArrives()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var second = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        var lost = counter.Issue(catalog, EdgeBench.NewUid());
+        await counter.Uploader.SyncAsync();
+        counter.Sell(lost, catalog); // pas envoyée
+        var (terminalCode, terminalToken) = await TerminalAsync(org);
+        var passage = new EdgeBench(terminalCode, _factory.SimulatedTime.GetUtcNow().AddMinutes(10)).Tap(lost);
+        _factory.SimulatedTime.Advance(TimeSpan.FromMinutes(15));
+        await PostPassagesAsync(terminalToken, passage);
+        await DeclareAsync(lost.Uid);
+
+        var newUid = EdgeBench.NewUid();
+        var plan = await PlanAsync(second, lost.Uid);
+        Assert.True(second.Service.IssueReplacementCard(plan, newUid, catalog).Succeeded);
+        var card = second.Personalizer.Issued[newUid];
+        second.Reader.Present(card);
+        Assert.All(second.Service.CompleteReplacement(plan, catalog), o => Assert.True(o.Succeeded, o.Refusal));
+        // Le remplacement terminé d'une autre carte n'attend pas la vente manquante de celle-ci.
+        var other = second.Issue(catalog, EdgeBench.NewUid());
+        await second.Uploader.SyncAsync();
+        await DeclareAsync(other.Uid);
+        var otherUid = EdgeBench.NewUid();
+        var otherPlan = await PlanAsync(second, other.Uid);
+        Assert.True(second.Service.IssueReplacementCard(otherPlan, otherUid, catalog).Succeeded);
+        second.Reader.Present(second.Personalizer.Issued[otherUid]);
+        Assert.All(second.Service.CompleteReplacement(otherPlan, catalog), o => Assert.True(o.Succeeded, o.Refusal));
+        await second.Uploader.SyncAsync();
+        Assert.Equal([$"{lost.Uid}>{newUid} WAITING 0 True 1"], await IncompleteAsync(org));
+        async Task<string?> RefusalAsync() => CounterCardGuard.SubscriptionRefusal(await CounterCardGuard.CheckAsync(second.Platform, second.Service, newUid, CancellationToken.None));
+        Assert.Null(await RefusalAsync());
+
+        await counter.Uploader.SyncAsync();
+        Assert.Equal([$"{lost.Uid}>{newUid} READY 1 True 0"], await IncompleteAsync(org));
+        Assert.Equal(CounterRefusals.ReplacementIncomplete, await RefusalAsync());
+
+        // Autre organisation : rien de celle-ci. Borne et guichet : 403. Curseur illisible : 400. Organisation inconnue : 404.
+        Assert.Empty(await IncompleteAsync(await OrganizationAsync()));
+        var url = $"/api/organizations/{org}/replacements/incomplete";
+        using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+        {
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", terminalToken);
+            using var resp = await _client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+        }
+        foreach (var after in new[] { "x", "0", "-1", "99999999999999999999" })
+        {
+            using var bad = await AdminAsync(HttpMethod.Get, $"{url}?after={after}");
+            Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        }
+        using var unknown = await AdminAsync(HttpMethod.Get, "/api/organizations/NOPE-1/replacements/incomplete");
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    /// <summary>Compte les commandes SQL d'un contexte.</summary>
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task SimCtr14_AnEmptyPage_CanHaveANextOne_AndTheNumberOfQueries_DoesNotDependOnTheNumberOfDeclarations()
+    {
+        var org = await OrganizationAsync();
+        var counter = await CounterAsync(org);
+        var catalog = await counter.Platform.GetCatalogAsync(null, CancellationToken.None);
+        int organizationId;
+        await using (var db = _factory.CreateDbContext())
+        {
+            organizationId = await db.Organizations.Where(o => o.Code == org).Select(o => o.Id).SingleAsync();
+            // Une page pleine de cartes déclarées et jamais remplacées.
+            var cards = Enumerable.Range(0, ReplacementPlans.PageSize)
+                .Select(_ => new TransitCard { OrganizationId = organizationId, Uid = EdgeBench.NewUid(), Status = CardStatus.Revoked, Label = "Perdue" }).ToList();
+            db.Cards.AddRange(cards);
+            await db.SaveChangesAsync();
+            db.CardLossDeclarations.AddRange(cards.Select(c => new CardLossDeclaration
+            {
+                OrganizationId = organizationId, CardId = c.Id, Reason = CardLossReasons.Lost, RequestId = Guid.NewGuid(),
+                DeclaredAt = _factory.SimulatedTime.GetUtcNow(), ServiceDay = Today, Actor = "test",
+            }));
+            await db.SaveChangesAsync();
+        }
+        var url = $"/api/organizations/{org}/replacements/incomplete";
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(url)).GetProperty("nextAfter").ValueKind); // page pleine, rien après
+
+        async Task ReplaceAsync()
+        {
+            var lost = counter.Issue(catalog, EdgeBench.NewUid());
+            counter.Sell(lost, catalog);
+            await counter.Uploader.SyncAsync();
+            await DeclareAsync(lost.Uid);
+            Assert.True(counter.Service.IssueReplacementCard(await PlanAsync(counter, lost.Uid), EdgeBench.NewUid(), catalog).Succeeded);
+            await counter.Uploader.SyncAsync();
+        }
+        async Task<(int Items, int Queries)> SecondPageAsync(long after)
+        {
+            var commands = new CommandCounter();
+            await using var db = new JanusDbContext(new DbContextOptionsBuilder<JanusDbContext>()
+                .UseNpgsql(_factory.RuntimeConnectionString).AddInterceptors(commands).Options);
+            var page = await ReplacementPlans.IncompleteAsync(db, organizationId, after, Today, CancellationToken.None);
+            Assert.Null(page.NextAfter);
+            return (page.Items.Count, commands.Count);
+        }
+
+        await ReplaceAsync();
+        var first = await JsonAsync(url);
+        Assert.Equal(0, first.GetProperty("items").GetArrayLength());
+        var next = first.GetProperty("nextAfter").GetInt64();
+        Assert.Equal(1, (await JsonAsync($"{url}?after={next}")).GetProperty("items").GetArrayLength());
+
+        var one = await SecondPageAsync(next);
+        for (var i = 0; i < 4; i++)
+            await ReplaceAsync();
+        Assert.Equal((1, 5), one);
+        Assert.Equal((5, 5), await SecondPageAsync(next));
     }
 }

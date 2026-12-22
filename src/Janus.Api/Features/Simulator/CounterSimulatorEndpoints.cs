@@ -131,8 +131,8 @@ public static class CounterSimulatorEndpoints
             return Task.FromResult(Bad("invalid_card_uid", "cardUid must be 4 to 10 bytes in hexadecimal."));
         return GuardAsync(simulator, async state =>
         {
-            var check = await CounterCardGuard.CheckAsync(state.Platform, uid, ct);
-            return Results.Ok(new { cardUid = uid, state = check.State, @checked = check.Checked });
+            var check = await CounterCardGuard.CheckAsync(state.Platform, state.Service, uid, ct);
+            return Results.Ok(new { cardUid = uid, state = check.State, @checked = check.Checked, replacementOf = check.ReplacementOf, replacementIncomplete = check.ReplacementIncomplete });
         }, ct);
     }
 
@@ -141,7 +141,7 @@ public static class CounterSimulatorEndpoints
         if (request?.ProductCode is not { Length: > 0 } product || Normalize(request.CardUid) is not { } uid)
             return Task.FromResult(Bad("invalid_request", "cardUid and productCode are required."));
         return WithCardAsync(simulator, uid, async (state, catalog) =>
-            await CardRefusalAsync(state, uid, ct) is { } refusal
+            CounterCardGuard.SubscriptionRefusal(await CounterCardGuard.CheckAsync(state.Platform, state.Service, uid, ct)) is { } refusal
                 ? Results.Ok(new CounterQuote { Refusal = refusal })
                 : Results.Ok(state.Service.QuoteSubscription(new SubscriptionRequest(product.Trim().ToUpperInvariant(), request.FirstServiceDay), catalog)), ct);
     }
@@ -154,7 +154,7 @@ public static class CounterSimulatorEndpoints
         if (InvalidRequestId(request.RequestId) is { } idError)
             return Task.FromResult(idError);
         var demand = request with { CardUid = uid, ProductCode = product.Trim().ToUpperInvariant() };
-        return OnceWithCardAsync(simulator, demand, demand.RequestId!.Value, uid, (state, catalog) =>
+        return OnceWithCardAsync(simulator, demand, demand.RequestId!.Value, uid, CounterCardGuard.SubscriptionRefusal, (state, catalog) =>
             state.Service.SellSubscription(new SubscriptionRequest(demand.ProductCode, demand.FirstServiceDay), catalog, amount, last), ct);
     }
 
@@ -167,7 +167,7 @@ public static class CounterSimulatorEndpoints
         if (InvalidRequestId(request.RequestId) is { } idError)
             return Task.FromResult(idError);
         var demand = request with { CardUid = uid, ProfileCode = profile.Trim().ToUpperInvariant() };
-        return OnceWithCardAsync(simulator, demand, demand.RequestId!.Value, uid, (state, catalog) =>
+        return OnceWithCardAsync(simulator, demand, demand.RequestId!.Value, uid, CounterCardGuard.RenewalRefusal, (state, catalog) =>
             state.Service.RenewProfile(new ProfileRenewalRequest(demand.ProfileCode, proof, demand.HolderId), catalog), ct);
     }
 
@@ -258,6 +258,7 @@ public static class CounterSimulatorEndpoints
         GuardAsync(simulator, state => Task.FromResult(Results.Ok(new
         {
             counterCode = state.Service.CounterCode,
+            startedAt = state.StartedAt,
             journalPublicKey = state.Sam.JournalPublicKey,
             online = !state.Platform.Offline,
             origin = new { state.Journal.Origin.SaleNumber, state.Journal.Origin.LineHash },
@@ -291,18 +292,14 @@ public static class CounterSimulatorEndpoints
     private static IResult Respond(object demand, string uid, SimulatorOutcomeDto outcome) =>
         demand is SimulatorIssueRequest ? Results.Ok(new { cardUid = uid, outcome }) : Results.Ok(outcome);
 
+    // Guichet guidé (1b-1, 1b-2) : la carte est contrôlée avant toute écriture, après la recherche d'une demande déjà aboutie.
     private static Task<IResult> OnceWithCardAsync(DevelopmentCounterSimulator simulator, object demand, Guid requestId, string uid,
-        Func<DevelopmentCounterSimulator.State, CounterCatalog, CounterSaleOutcome> operation, CancellationToken ct) =>
+        Func<CounterCardCheck, string?> refusalFor, Func<DevelopmentCounterSimulator.State, CounterCatalog, CounterSaleOutcome> operation, CancellationToken ct) =>
         WithCardAsync(simulator, uid, async (state, catalog) =>
-                await CardRefusalAsync(state, uid, ct) is { } refusal
+                refusalFor(await CounterCardGuard.CheckAsync(state.Platform, state.Service, uid, ct)) is { } refusal
                     ? Respond(demand, uid, new SimulatorOutcomeDto(false, refusal, false, null))
                     : Complete(state, demand, requestId, uid, operation(state, catalog)), ct,
             state => Replay(state, demand, requestId));
-
-    // Guichet guidé 1b-1 : en ligne, le logiciel du guichet lit l'état de la carte à la plateforme (vraie route du guichet)
-    // et refuse avant d'écrire ; hors réseau, il vend (la plateforme relèvera SALE_CARD_BLOCKED si besoin).
-    private static async Task<string?> CardRefusalAsync(DevelopmentCounterSimulator.State state, string uid, CancellationToken ct) =>
-        CounterCardGuard.RefusalFor(await CounterCardGuard.CheckAsync(state.Platform, uid, ct));
 
     private static Task<IResult> WithCardAsync(DevelopmentCounterSimulator simulator, string uid, Func<DevelopmentCounterSimulator.State, CounterCatalog, Task<IResult>> operation, CancellationToken ct,
         Func<DevelopmentCounterSimulator.State, IResult?>? before = null) =>

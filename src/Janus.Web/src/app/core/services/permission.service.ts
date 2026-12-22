@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { SessionService, UserRole } from './session.service';
 
 /** Actions que l'écran propose ou cache selon le rôle. */
-export type Permission = 'counter.sell' | 'counter.demoTools';
+export type Permission = 'counter.sell' | 'counter.declareLoss' | 'counter.demoTools';
 
 /**
  * Seul endroit où l'écran associe un rôle à ses actions : ajouter un rôle ne change que cette table. Elle évite de montrer
@@ -11,7 +11,7 @@ export type Permission = 'counter.sell' | 'counter.demoTools';
 const RIGHTS: Readonly<Record<UserRole, readonly Permission[]>> = {
   ANONYMOUS: [],
   TERMINAL: [],
-  ADMIN: ['counter.sell', 'counter.demoTools']
+  ADMIN: ['counter.sell', 'counter.declareLoss', 'counter.demoTools']
 };
 
 @Injectable({

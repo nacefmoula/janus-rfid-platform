@@ -89,7 +89,7 @@ public sealed class HttpCounterPlatform : ICounterPlatform
     }
 
     /// <inheritdoc />
-    public async Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken)
+    public async Task<CounterCardStatus?> GetCardStatusAsync(string cardUid, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cardUid);
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(CardCheckPath, UriKind.Relative))
@@ -98,7 +98,8 @@ public sealed class HttpCounterPlatform : ICounterPlatform
         };
         try
         {
-            return (await SendAsync<CardCheckBody>(request, cancellationToken).ConfigureAwait(false)).State;
+            var body = await SendAsync<CardCheckBody>(request, cancellationToken).ConfigureAwait(false);
+            return new CounterCardStatus(body.State, body.ReplacementOf);
         }
         catch (CounterPlatformException ex) when (ex.StatusCode == (int)HttpStatusCode.NotFound)
         {
@@ -184,7 +185,7 @@ public sealed class HttpCounterPlatform : ICounterPlatform
 
     private sealed record PlanRequestBody(string CardUid);
 
-    private sealed record CardCheckBody(string CardUid, string State);
+    private sealed record CardCheckBody(string CardUid, string State, string? ReplacementOf);
 
     private sealed record PlanBody(
         string CardUid, PlanProfileBody? Profile, IReadOnlyList<PlanContractBody> Contracts, int? NewCardFeeMillimes, bool NewCardFeeCharged,

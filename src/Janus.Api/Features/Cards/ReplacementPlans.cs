@@ -62,9 +62,34 @@ public sealed record ReplacementPlanDto(
     int AlreadyReconstituted,
     int UnreceivedContracts);
 
+/// <summary>Remplacement à terminer (guichet guidé 1b-2) ; aucune donnée de porteur.</summary>
+/// <param name="LostCardUid">Carte perdue ou volée.</param>
+/// <param name="Reason">Motif de la déclaration.</param>
+/// <param name="DeclaredAt">Heure de la déclaration.</param>
+/// <param name="ReplacementCardUid">Carte de remplacement émise.</param>
+/// <param name="State">État (<see cref="ReplacementProgress"/>).</param>
+/// <param name="ContractsLeft">Abonnements à reconstituer.</param>
+/// <param name="NewCardFeeCharged">Frais de nouvelle carte encaissés.</param>
+/// <param name="UnreceivedContracts">Contrats dont la vente n'est pas encore reçue.</param>
+public sealed record IncompleteReplacementDto(
+    string LostCardUid, string Reason, DateTimeOffset DeclaredAt, string ReplacementCardUid, string State, int ContractsLeft, bool NewCardFeeCharged, int UnreceivedContracts);
+
+/// <summary>Page de la liste : elle peut être vide et avoir une suite.</summary>
+/// <param name="Items">Remplacements à terminer parmi les déclarations parcourues.</param>
+/// <param name="NextAfter">Valeur de <c>after</c> pour la page suivante, ou null après la dernière déclaration.</param>
+public sealed record IncompleteReplacementsDto(IReadOnlyList<IncompleteReplacementDto> Items, long? NextAfter);
+
 /// <summary>Chargement des faits et calcul du plan de reconstitution (règle <see cref="ReplacementPlanner"/> du domaine).</summary>
 public static class ReplacementPlans
 {
+    /// <summary>Déclarations parcourues par page de la liste des remplacements à terminer.</summary>
+    public const int PageSize = 200;
+
+    /// <summary>Ce que la plateforme a reçu du remplacement d'une carte perdue.</summary>
+    /// <param name="CardUid">Carte de remplacement émise, ou null (frais reçus sans émission).</param>
+    /// <param name="FeeCharged">Frais de nouvelle carte encaissés.</param>
+    internal sealed record IssuedReplacement(string? CardUid, bool FeeCharged);
+
     /// <summary>
     /// Plan de la carte déclarée <paramref name="cardId"/> de l'organisation <paramref name="organizationId"/> ; null si la
     /// carte n'est pas déclarée perdue ou volée.
@@ -80,12 +105,85 @@ public static class ReplacementPlans
             return null;
         var uid = await db.Cards.AsNoTracking().Where(c => c.Id == cardId).Select(c => c.Uid).SingleAsync(cancellationToken);
 
-        // Seules les ventes enregistrées comptent : une vente refusée (signature, chaîne, format) n'est jamais stockée.
+        var sales = await SalesAsync(db, organizationId, [cardId], cancellationToken);
+        var reconstituted = await ReconstitutedAsync(db, organizationId, sales, cancellationToken);
+        var linkedHolder = await db.CardHolders.AsNoTracking().Where(l => l.CardId == cardId).Select(l => (long?)l.HolderId).SingleOrDefaultAsync(cancellationToken);
+        var proof = await ProofFactAsync(db, organizationId, sales, today, cancellationToken);
+        var plan = ReplacementPlanner.Plan(today, sales, reconstituted, linkedHolder, proof);
+
+        var grids = await db.PriceGrids.AsNoTracking().Where(g => g.OrganizationId == organizationId && g.EffectiveFrom <= today).ToListAsync(cancellationToken);
+        var grid = VersionSchedule.InEffect(grids, today);
+        var issued = (await IssuedAsync(db, organizationId, [uid], cancellationToken)).GetValueOrDefault(uid);
+        var unreceived = (await UnreceivedAsync(db, organizationId, [cardId], cancellationToken)).GetValueOrDefault(cardId);
+
+        var profile = plan.Profile is not { } p ? null
+            : new ReplacementProfileDto(p.ProfileCode, p.ProfileLastServiceDay, p.CardLastServiceDay, p.HolderId, p.ProofId, p.ProofLastValidDay);
+        return new ReplacementPlanDto(uid, declaration.Reason, declaration.DeclaredAt, today, profile,
+            [.. plan.Contracts.Select(c => new ReplacementContractDto(c.OriginalSaleCounterCode, c.OriginalSaleNumber, c.ProductCode,
+                c.ContractIndex, c.OriginalFirstServiceDay, c.FirstServiceDay, c.LastServiceDay))],
+            grid?.NewCardFeeMillimes, grid?.Version, issued?.FeeCharged ?? false, issued?.CardUid, plan.EndedContracts, plan.AlreadyReconstituted, unreceived);
+    }
+
+    /// <summary>
+    /// Remplacements à terminer de l'organisation (guichet guidé 1b-2), dans l'ordre des déclarations. Une page parcourt au
+    /// plus <see cref="PageSize"/> déclarations en un nombre fixe de requêtes, sans charger de plan complet : ni profil, ni
+    /// justificatif, ni grille. La règle est celle du plan (<see cref="ReplacementPlanner"/>), sur les mêmes faits.
+    /// </summary>
+    public static async Task<IncompleteReplacementsDto> IncompleteAsync(JanusDbContext db, int organizationId, long after, DateOnly today, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var page = await db.CardLossDeclarations.AsNoTracking()
+            .Where(d => d.OrganizationId == organizationId && d.Id > after)
+            .OrderBy(d => d.Id)
+            .Take(PageSize + 1)
+            .Join(db.Cards, d => d.CardId, c => c.Id, (d, c) => new { d.Id, d.CardId, c.Uid, d.Reason, d.DeclaredAt })
+            .OrderBy(d => d.Id)
+            .ToListAsync(cancellationToken);
+        var nextAfter = page.Count > PageSize ? page[PageSize - 1].Id : (long?)null;
+        var declared = page.Take(PageSize).ToList();
+
+        // Une carte perdue sans carte de remplacement n'est pas « à terminer » : son client est à recevoir (fiche du client).
+        var issued = await IssuedAsync(db, organizationId, [.. declared.Select(d => d.Uid)], cancellationToken);
+        var replaced = declared.Where(d => issued.GetValueOrDefault(d.Uid)?.CardUid is not null).ToList();
+        int[] cardIds = [.. replaced.Select(d => d.CardId)];
+        var sales = await SalesAsync(db, organizationId, cardIds, cancellationToken);
+        var reconstituted = await ReconstitutedAsync(db, organizationId, sales, cancellationToken);
+        var unreceived = await UnreceivedAsync(db, organizationId, cardIds, cancellationToken);
+        var byCard = sales.ToLookup(s => s.CardId);
+
+        var items = new List<IncompleteReplacementDto>();
+        foreach (var d in replaced)
+        {
+            var (newUid, feeCharged) = issued[d.Uid];
+            var contracts = ReplacementPlanner.Plan(today, byCard[d.CardId], reconstituted, linkedHolderId: null, proof: null).Contracts.Count;
+            var missing = unreceived.GetValueOrDefault(d.CardId);
+            if (ReplacementProgress.Of(contracts, feeCharged, missing) is { } state)
+                items.Add(new IncompleteReplacementDto(d.Uid, d.Reason, d.DeclaredAt, newUid!, state, contracts, feeCharged, missing));
+        }
+        return new IncompleteReplacementsDto(items, nextAfter);
+    }
+
+    /// <summary>Carte de remplacement déjà émise pour chaque carte perdue (vente reçue), et frais déjà encaissés.</summary>
+    internal static async Task<Dictionary<string, IssuedReplacement>> IssuedAsync(JanusDbContext db, int organizationId, IReadOnlyList<string> lostUids, CancellationToken cancellationToken)
+    {
         var sales = await db.Sales.AsNoTracking()
-            .Where(s => s.OrganizationId == organizationId && s.CardId == cardId)
+            .Where(s => s.OrganizationId == organizationId && s.ReplacedCardUid != null && lostUids.Contains(s.ReplacedCardUid)
+                && (s.Type == SaleTypes.CardIssue || s.Type == SaleTypes.NewCardFee))
+            .OrderBy(s => s.Id)
+            .Select(s => new { Lost = s.ReplacedCardUid!, s.Type, s.CardUid })
+            .ToListAsync(cancellationToken);
+        return sales.GroupBy(s => s.Lost).ToDictionary(g => g.Key, g => new IssuedReplacement(
+            g.FirstOrDefault(s => s.Type == SaleTypes.CardIssue)?.CardUid, g.Any(s => s.Type == SaleTypes.NewCardFee)));
+    }
+
+    // Seules les ventes enregistrées comptent : une vente refusée (signature, chaîne, format) n'est jamais stockée.
+    private static Task<List<LostCardSale>> SalesAsync(JanusDbContext db, int organizationId, int[] cardIds, CancellationToken cancellationToken) =>
+        db.Sales.AsNoTracking()
+            .Where(s => s.OrganizationId == organizationId && s.CardId != null && cardIds.Contains(s.CardId.Value))
             .Select(s => new LostCardSale
             {
                 SaleId = s.Id,
+                CardId = s.CardId,
                 CounterCode = s.CounterCode,
                 SaleNumber = s.SaleNumber,
                 Type = s.Type,
@@ -101,37 +199,28 @@ public static class ReplacementPlans
                 LastServiceDay = s.LastServiceDay,
             })
             .ToListAsync(cancellationToken);
+
+    private static async Task<HashSet<long>> ReconstitutedAsync(JanusDbContext db, int organizationId, IEnumerable<LostCardSale> sales, CancellationToken cancellationToken)
+    {
         var saleIds = sales.Select(s => s.SaleId).ToList();
-        var reconstituted = (await db.Sales.AsNoTracking()
+        return (await db.Sales.AsNoTracking()
                 .Where(r => r.OrganizationId == organizationId && r.OriginalSaleId != null && saleIds.Contains(r.OriginalSaleId.Value))
                 .Select(r => r.OriginalSaleId!.Value)
                 .ToListAsync(cancellationToken))
             .ToHashSet();
-        var linkedHolder = await db.CardHolders.AsNoTracking().Where(l => l.CardId == cardId).Select(l => (long?)l.HolderId).SingleOrDefaultAsync(cancellationToken);
-        var proof = await ProofFactAsync(db, organizationId, sales, today, cancellationToken);
-        var plan = ReplacementPlanner.Plan(today, sales, reconstituted, linkedHolder, proof);
+    }
 
-        var grids = await db.PriceGrids.AsNoTracking().Where(g => g.OrganizationId == organizationId && g.EffectiveFrom <= today).ToListAsync(cancellationToken);
-        var grid = VersionSchedule.InEffect(grids, today);
-        var feeCharged = await db.Sales.AsNoTracking()
-            .AnyAsync(s => s.OrganizationId == organizationId && s.Type == SaleTypes.NewCardFee && s.ReplacedCardUid == uid, cancellationToken);
-        var replacement = await db.Sales.AsNoTracking()
-            .Where(s => s.OrganizationId == organizationId && s.Type == SaleTypes.CardIssue && s.ReplacedCardUid == uid)
-            .OrderBy(s => s.Id).Select(s => s.CardUid).FirstOrDefaultAsync(cancellationToken);
-        var unreceived = await db.EdgePassages.AsNoTracking()
-            .Where(p => p.OrganizationId == organizationId && p.CardId == cardId && p.FormatVersion == 2
+    // Contrats vus dans des passages de chaque carte, dont la vente n'est pas encore reçue (ADR-010 §6.4).
+    private static async Task<Dictionary<int, int>> UnreceivedAsync(JanusDbContext db, int organizationId, int[] cardIds, CancellationToken cancellationToken)
+    {
+        var contracts = await db.EdgePassages.AsNoTracking()
+            .Where(p => p.OrganizationId == organizationId && p.CardId != null && cardIds.Contains(p.CardId.Value) && p.FormatVersion == 2
                 && p.ContractSaleEquipmentId != null && p.ContractSaleNumber != null
                 && !db.Sales.Any(s => s.OrganizationId == organizationId && s.CounterCode == p.ContractSaleEquipmentId && s.SaleNumber == p.ContractSaleNumber))
-            .Select(p => new { p.ContractSaleEquipmentId, p.ContractSaleNumber })
+            .Select(p => new { CardId = p.CardId!.Value, p.ContractSaleEquipmentId, p.ContractSaleNumber })
             .Distinct()
-            .CountAsync(cancellationToken);
-
-        var profile = plan.Profile is not { } p ? null
-            : new ReplacementProfileDto(p.ProfileCode, p.ProfileLastServiceDay, p.CardLastServiceDay, p.HolderId, p.ProofId, p.ProofLastValidDay);
-        return new ReplacementPlanDto(uid, declaration.Reason, declaration.DeclaredAt, today, profile,
-            [.. plan.Contracts.Select(c => new ReplacementContractDto(c.OriginalSaleCounterCode, c.OriginalSaleNumber, c.ProductCode,
-                c.ContractIndex, c.OriginalFirstServiceDay, c.FirstServiceDay, c.LastServiceDay))],
-            grid?.NewCardFeeMillimes, grid?.Version, feeCharged, replacement, plan.EndedContracts, plan.AlreadyReconstituted, unreceived);
+            .ToListAsync(cancellationToken);
+        return contracts.GroupBy(c => c.CardId).ToDictionary(g => g.Key, g => g.Count());
     }
 
     // Justificatif de la dernière attribution, vu aujourd'hui (HolderProofRules.Justifies) : retiré, expiré, porteur effacé

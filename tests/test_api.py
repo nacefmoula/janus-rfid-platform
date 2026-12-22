@@ -1234,15 +1234,36 @@ class ApiTests(unittest.TestCase):
         uid = issue_card()
         counter_token = CardIssuer._instance.token
         url = "/api/counters/me/card-checks"
-        self.assertEqual(call(url, "POST", {"cardUid": uid}, token=counter_token), (200, {"cardUid": uid, "state": "USABLE"}))
+        self.assertEqual(call(url, "POST", {"cardUid": uid}, token=counter_token), (200, {"cardUid": uid, "state": "USABLE", "replacementOf": None}))
         self.assertEqual(call(url, "POST", {"cardUid": uid}, token=TERMINAL_TOKEN)[0], 403)
         self.assertEqual(call(url, "POST", {"cardUid": uid}, token=ADMIN_TOKEN)[0], 403)
         self.assertEqual(call(url, "POST", {"cardUid": "04" + uuid.uuid4().hex[:12].upper()}, token=counter_token)[0], 404)
         s_dec, b_dec = call(f"/api/cards/{uid}/loss-declarations", "POST", {"reason": "STOLEN", "requestId": str(uuid.uuid4())}, token=ADMIN_TOKEN)
         self.assertEqual(s_dec, 201, b_dec)
-        self.assertEqual(call(url, "POST", {"cardUid": uid}, token=counter_token), (200, {"cardUid": uid, "state": "STOLEN"}))
+        self.assertEqual(call(url, "POST", {"cardUid": uid}, token=counter_token), (200, {"cardUid": uid, "state": "STOLEN", "replacementOf": None}))
         s_sim, b_sim = call("/api/simulator/counter/card-checks", "POST", {"cardUid": uid}, token=ADMIN_TOKEN)
         self.assertEqual((s_sim, b_sim.get("state"), b_sim.get("checked")), (200, "STOLEN", True), b_sim)
+
+    def test_50_incomplete_replacements(self):
+        """50. Guichet guidé 1b-2 : la liste des remplacements à terminer est réservée à l'administrateur ; elle se lit en
+        suivant nextAfter jusqu'au bout, et une carte déclarée mais pas encore remplacée n'y figure pas."""
+        uid = issue_card()
+        s_dec, b_dec = call(f"/api/cards/{uid}/loss-declarations", "POST", {"reason": "LOST", "requestId": str(uuid.uuid4())}, token=ADMIN_TOKEN)
+        self.assertEqual(s_dec, 201, b_dec)
+        url = "/api/organizations/DEMO-TRANSIT/replacements/incomplete"
+        self.assertEqual(call(url, token=TERMINAL_TOKEN)[0], 403)
+        self.assertEqual(call(f"{url}?after=x", token=ADMIN_TOKEN)[0], 400)
+        after, seen = None, []
+        while True:
+            status, page = call(url if after is None else f"{url}?after={after}", token=ADMIN_TOKEN)
+            self.assertEqual(status, 200, page)
+            seen += page["items"]
+            if page["nextAfter"] is None:
+                break
+            self.assertGreater(page["nextAfter"], after or 0)
+            after = page["nextAfter"]
+        self.assertNotIn(uid, [item["lostCardUid"] for item in seen])
+        self.assertTrue({item["state"] for item in seen} <= {"READY", "WAITING"}, seen)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

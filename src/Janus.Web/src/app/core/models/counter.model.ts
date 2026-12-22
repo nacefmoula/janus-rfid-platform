@@ -19,6 +19,8 @@ export interface CounterJournalEntry {
 
 export interface CounterJournal {
   counterCode: string;
+  /** Démarrage du guichet de démonstration : s'il change, les cartes et le journal ont été perdus. */
+  startedAt: string;
   journalPublicKey: string;
   online: boolean;
   stopped: boolean;
@@ -156,9 +158,73 @@ export interface CardCheck {
   cardUid: string;
   state: CardState | null;
   checked: boolean;
+  /** Carte perdue ou volée que celle-ci remplace. */
+  replacementOf: string | null;
+  /** Remplacement à terminer avant de vendre un abonnement (guichet guidé 1b-2). */
+  replacementIncomplete: boolean;
 }
 
 /** Client auquel une carte est liée. */
 export interface CardHolder {
   holderId: number;
+}
+
+export type LossReason = 'LOST' | 'STOLEN';
+
+/** Carte connue de la plateforme, avec sa carte de remplacement si elle est déjà émise. */
+export interface KnownCard {
+  cardUid: string;
+  state: CardState;
+  replacementCardUid: string | null;
+}
+
+export interface ReplacementContract {
+  productCode: string;
+  firstServiceDay: string;
+  lastServiceDay: string;
+}
+
+/** Ce qu'il faut remettre sur la carte de remplacement, calculé par la plateforme (lot 7.2b-2). */
+export interface ReplacementPlan {
+  cardUid: string;
+  reason: LossReason;
+  /** `proofId` nul pour un tarif avec document : le document n'est plus valable. */
+  profile: { profileCode: string; holderId: number | null; proofId: number | null } | null;
+  contracts: ReplacementContract[];
+  /** Nul sans grille de prix en vigueur. */
+  newCardFeeMillimes: number | null;
+  newCardFeeCharged: boolean;
+  replacementCardUid: string | null;
+  unreceivedContracts: number;
+}
+
+/** Remplacement commencé : `READY` peut être terminé, `WAITING` attend une vente d'un autre guichet. */
+export interface IncompleteReplacement {
+  lostCardUid: string;
+  replacementCardUid: string;
+  state: 'READY' | 'WAITING';
+}
+
+/** Page de la liste : elle peut être vide et avoir une suite. */
+export interface IncompleteReplacementPage {
+  items: IncompleteReplacement[];
+  nextAfter: number | null;
+}
+
+/** La carte perdue suffit à reconnaître la demande : la renvoyer reprend le même remplacement. */
+export interface ReplacementRequest {
+  lostCardUid: string;
+  newCardUid: string;
+  holderId: number | null;
+  proofId: number | null;
+  proofLastValidDay: string | null;
+}
+
+export interface ReplacementResult {
+  /** Nul si la carte de remplacement n'a pas été émise. */
+  newCardUid: string | null;
+  resumed: boolean;
+  unreceivedContracts: number;
+  /** Une issue par opération faite cette fois ; la dernière est le refus s'il y en a un. */
+  outcomes: CounterOutcome[];
 }

@@ -6,6 +6,7 @@ import { CounterFlow } from '../shared/counter-flow';
 import { CounterStore } from '../shared/counter-store';
 import { IconComponent } from '../shared/icon.component';
 import { fullName } from '../shared/labels';
+import { LossFlow } from '../shared/loss-flow';
 
 /** La carte que le client a posée : à qui elle est, ce qu'elle contient et ce qu'on peut faire. */
 @Component({
@@ -26,6 +27,7 @@ import { fullName } from '../shared/labels';
 export class CardScreenComponent {
   readonly flow = inject(CounterFlow);
   readonly store = inject(CounterStore);
+  readonly loss = inject(LossFlow);
   readonly formatDay = formatDay;
 
   private readonly today = computed(() => this.store.catalog()!.serviceDay);
@@ -41,6 +43,9 @@ export class CardScreenComponent {
   });
   /** Vente possible : état de la carte lu (ou inconnu hors réseau) et carte ni perdue, ni volée, ni bloquée. */
   readonly saleOpen = computed(() => this.store.cardCheck() !== null && !this.store.cardBlocked());
+  /** Il manque un abonnement ou les frais sur cette carte de remplacement : un nouvel abonnement prendrait sa place. */
+  readonly replacementLeft = computed(() => this.store.cardCheck()?.replacementIncomplete === true && !this.store.cardBlocked());
+  readonly declared = computed(() => ['LOST', 'STOLEN'].includes(this.store.cardCheck()?.state ?? ''));
   readonly blockedText = computed(() => {
     switch (this.store.cardCheck()?.state) {
       case 'LOST': return 'Cette carte a été déclarée perdue. Aucune vente n\'est possible dessus : le client a besoin d\'une carte de remplacement.';

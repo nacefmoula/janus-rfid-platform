@@ -433,7 +433,7 @@ public sealed class CounterTests : IDisposable
 
         Assert.Equal(Today.AddDays(12), future.Entry!.Line.FirstServiceDay);
         Assert.Equal(CounterRefusals.ContractEnded, ended.Refusal);
-        Assert.Equal(CounterRefusals.SlotInUse, busySlot.Refusal);
+        Assert.Equal(0, busySlot.Entry!.Line.ContractIndex); // emplacement 1 pris : le premier libre
     }
 
     // ------------------------------------------------------------------ chaîne et envoi (H5)
@@ -708,8 +708,8 @@ internal sealed class FakeCounterPlatform : ICounterPlatform
     public Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken) =>
         Offline ? throw new CounterPlatformUnavailableException() : Task.FromResult(Plans.GetValueOrDefault(cardUid));
 
-    public Dictionary<string, string> CardStates { get; } = [];
+    public Dictionary<string, CounterCardStatus> Cards { get; } = [];
 
-    public Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken) =>
-        Offline ? throw new CounterPlatformUnavailableException() : Task.FromResult(CardStates.GetValueOrDefault(cardUid));
+    public Task<CounterCardStatus?> GetCardStatusAsync(string cardUid, CancellationToken cancellationToken) =>
+        Offline ? throw new CounterPlatformUnavailableException() : Task.FromResult(Cards.GetValueOrDefault(cardUid));
 }

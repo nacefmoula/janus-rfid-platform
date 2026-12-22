@@ -66,7 +66,10 @@ export class ClientStepComponent {
     return this.writesDocument() ? 'document' : 'next';
   });
   readonly primary = computed(() => TASKS[this.task()]);
-  readonly blocked = computed(() => this.busy() || this.task() === 'pick' || (this.task() === 'next' && !this.flow.clientReady()));
+  /** Le client de la carte est imposé, mais son dossier n'est pas encore lu : il ne se cherche pas. */
+  readonly readingHolder = computed(() => this.flow.holderFixed() && !this.store.holder());
+  readonly replacing = computed(() => this.flow.journey() === 'loss');
+  readonly blocked = computed(() => this.busy() || this.readingHolder() || this.task() === 'pick' || (this.task() === 'next' && !this.flow.clientReady()));
 
   private holderRequest = crypto.randomUUID();
   private documentRequest = crypto.randomUUID();

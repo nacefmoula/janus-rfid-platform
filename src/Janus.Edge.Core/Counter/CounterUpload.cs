@@ -10,6 +10,11 @@ namespace Janus.Edge.Counter;
 /// <param name="Reason">Motif d'un refus.</param>
 public sealed record CounterSaleResult(long SaleNumber, string Result, IReadOnlyList<string> Anomalies, string? Reason);
 
+/// <summary>Carte vue par la plateforme.</summary>
+/// <param name="State">État maintenant (<see cref="Domain.Cards.CardBlockStates"/>).</param>
+/// <param name="ReplacementOf">Carte perdue ou volée que cette carte remplace, d'après son émission reçue ; sinon null.</param>
+public sealed record CounterCardStatus(string State, string? ReplacementOf = null);
+
 /// <summary>
 /// Plateforme vue par le guichet (G14, étendu par H11) : le catalogue en vigueur, la réception des lots de ventes et le
 /// plan de reconstitution d'une carte déclarée perdue ou volée, rien d'autre.
@@ -32,11 +37,11 @@ public interface ICounterPlatform
     Task<CounterReplacementPlan?> GetReplacementPlanAsync(string cardUid, CancellationToken cancellationToken);
 
     /// <summary>
-    /// État d'une carte de l'organisation maintenant (<see cref="Domain.Cards.CardBlockStates"/>, guichet guidé 1b-1) ; null si
+    /// Carte de l'organisation maintenant : son état et la carte qu'elle remplace (guichet guidé, 1b-1 et 1b-2) ; null si
     /// la plateforme ne connaît aucune carte de l'organisation sous cet UID (par exemple émise ici et pas encore envoyée).
     /// </summary>
     /// <exception cref="CounterPlatformUnavailableException">Réseau ou plateforme indisponible : l'état n'est pas connu.</exception>
-    Task<string?> GetCardStateAsync(string cardUid, CancellationToken cancellationToken);
+    Task<CounterCardStatus?> GetCardStatusAsync(string cardUid, CancellationToken cancellationToken);
 }
 
 /// <summary>Réseau ou plateforme indisponible : le guichet continue de vendre et renverra plus tard.</summary>
