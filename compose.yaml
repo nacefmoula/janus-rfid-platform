@@ -74,6 +74,11 @@ services:
       TerminalAuth__DemoToken: ${TERMINAL_DEMO_TOKEN:-dev-terminal-token-change-me}
       AdminAuth__DemoToken: ${ADMIN_DEMO_TOKEN:-dev-admin-token-change-me}
       MetricsAuth__ScrapeToken: ${METRICS_SCRAPE_TOKEN:-dev-metrics-scrape-token-change-me}
+      # ADR-011 : comptes nominatifs. Le mot de passe de démonstration crée un compte par rôle, en Development seulement :
+      # ailleurs l'API refuse de démarrer s'il est donné, ou si ACCOUNTS_SECRET_KEY (32 octets en base64) manque.
+      Accounts__DemoPassword: ${ACCOUNTS_DEMO_PASSWORD-demo-grand-tunis-2026}
+      Accounts__SecretKey: ${ACCOUNTS_SECRET_KEY:-}
+      AdminAuth__Enabled: ${ADMIN_TOKEN_ENABLED:-true}
       # LOT-6A.1 : clés de sceau des cartes. « Simulation » = clés de test publiques, refusées hors Development
       # (l'API ne démarre pas) ; vide = aucune clé, la réception des lots de bornes répond 503.
       CardSecurity__Mode: ${CARD_SECURITY_MODE-Simulation}
@@ -92,6 +97,7 @@ services:
       RateLimiting__AdminPermitLimit: ${ADMIN_PERMIT_LIMIT:-15}
       RateLimiting__CardsReadPermitLimit: ${CARDS_READ_PERMIT_LIMIT:-60}
       RateLimiting__AnonymousPermitLimit: ${ANONYMOUS_PERMIT_LIMIT:-30}
+      RateLimiting__LoginPermitLimit: ${LOGIN_PERMIT_LIMIT:-30}
       ReverseProxy__TrustedProxies: ${TRUSTED_PROXIES:-172.28.0.10}
       ReverseProxy__TrustedNetworks: ${TRUSTED_NETWORKS:-}
     ports: ["127.0.0.1:5080:8080"]

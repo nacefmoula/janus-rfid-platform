@@ -717,6 +717,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
                     ["ConnectionStrings:JanusDb"] = new NpgsqlConnectionStringBuilder(_factory.RuntimeConnectionString) { Username = role, Password = secret }.ConnectionString,
                     ["ConnectionStrings:MigrationDb"] = "",
                     ["AdminAuth:DemoToken"] = adminToken,
+                    ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
                     ["MetricsAuth:ScrapeToken"] = "prod-scrape-" + Guid.NewGuid().ToString("N"),
                     ["TerminalAuth:DemoToken"] = staticTerminalToken
                 }));

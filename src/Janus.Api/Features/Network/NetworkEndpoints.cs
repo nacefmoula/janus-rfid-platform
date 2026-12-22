@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain.Network;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
@@ -18,19 +19,19 @@ public static class NetworkEndpoints
     public static IEndpointRouteBuilder MapNetworkEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/organizations/{organizationCode}/lines", CreateLineAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapGet("/api/organizations/{organizationCode}/lines", ListLinesAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapGet("/api/organizations/{organizationCode}/lines/{lineCode}/versions", ListVersionsAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapPost("/api/organizations/{organizationCode}/lines/{lineCode}/versions", PublishVersionAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         return endpoints;

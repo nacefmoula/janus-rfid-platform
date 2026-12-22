@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain.Catalog;
 using Janus.Domain.Network;
 using Microsoft.EntityFrameworkCore;
@@ -18,15 +19,15 @@ public static class ProductEndpoints
     public static IEndpointRouteBuilder MapProductEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/organizations/{organizationCode}/products", CreateAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapGet("/api/organizations/{organizationCode}/products", ListAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapGet("/api/organizations/{organizationCode}/products/{productCode}", GetAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         return endpoints;

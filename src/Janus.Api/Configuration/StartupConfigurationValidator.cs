@@ -76,6 +76,9 @@ public static class StartupConfigurationValidator
 
             // LOT-7.2c : durée de conservation des porteurs (G10), bornée et jamais corrigée en silence.
             HolderRetentionConfiguration.Read(configuration);
+
+            // ADR-011 : clé des seconds facteurs, second facteur obligatoire et comptes de démonstration.
+            AccountsConfiguration.Read(configuration, environment);
         }
 
         return new StartupMode(migrateOnly, skipMigration);
@@ -92,7 +95,9 @@ public static class StartupConfigurationValidator
         // pour authentifier et n'est donc plus exigé. En Development, ces jetons servent uniquement à enrôler les bornes de démo.
         if (!isDev)
         {
-            EnsureStrongToken(adminToken, "AdminAuth:DemoToken");
+            // ADR-011 : le jeton d'administration peut être coupé ; il n'est alors ni exigé ni accepté.
+            if (AccountsConfiguration.IsAdminTokenEnabled(configuration))
+                EnsureStrongToken(adminToken, "AdminAuth:DemoToken");
             EnsureStrongToken(scrapeToken, "MetricsAuth:ScrapeToken");
         }
 

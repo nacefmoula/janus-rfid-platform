@@ -70,6 +70,7 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
             ["TerminalAuth:DemoToken"] = "prod-t1-" + Guid.NewGuid().ToString("N"),
             ["TerminalAuth:Terminal2Token"] = "prod-t2-" + Guid.NewGuid().ToString("N"),
             ["AdminAuth:DemoToken"] = "prod-adm-" + Guid.NewGuid().ToString("N"),
+            ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
             ["MetricsAuth:ScrapeToken"] = "prod-scr-" + Guid.NewGuid().ToString("N"),
             // Lot 7.2c : pas de passage de purge au démarrage (aucune base derrière ces fabriques).
             ["Holders:PurgeIntervalHours"] = "0"
@@ -103,6 +104,26 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
         using var client = factory.CreateClient();
 
         Assert.NotNull(client);
+    }
+
+    [Theory]
+    [InlineData("Accounts:SecretKey", null)]
+    [InlineData("Accounts:SecretKey", " ")]
+    [InlineData("Accounts:SecretKey", "pas du base64")]
+    [InlineData("Accounts:SecretKey", "AAAA")]
+    [InlineData("Accounts:SecondFactorRequired", "false")]
+    [InlineData("Accounts:DemoPassword", "demo-grand-tunis-2026")]
+    public void ACC28_ProductionStartup_RefusesAWeakAccountConfiguration(string key, string? value)
+    {
+        using var factory = ProductionFactory(new Dictionary<string, string?> { [key] = value });
+        Assert.Contains(key, Assert.ThrowsAny<Exception>(() => factory.CreateClient()).ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ACC29_Production_HasNoDemoAccountsRoute()
+    {
+        using var factory = ProductionFactory();
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await factory.CreateClient().GetAsync("/api/session/demo-accounts")).StatusCode);
     }
 
     [Theory]

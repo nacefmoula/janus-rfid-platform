@@ -4,6 +4,7 @@ using Janus.Api.Configuration;
 using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain.Catalog;
 using Janus.Domain.Holders;
 using Janus.Domain.Network;
@@ -29,15 +30,15 @@ public static class HolderEndpoints
     /// <summary>Enregistre les routes de la fonctionnalité.</summary>
     public static IEndpointRouteBuilder MapHolderEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost(Base, CreateAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapPost(Base + "/search", SearchAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapGet(Base + "/{holderId:long}", GetAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapPut(Base + "/{holderId:long}/identity", RectifyAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapPost(Base + "/{holderId:long}/proofs", AddProofAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapPost(Base + "/{holderId:long}/proofs/{proofId:long}/withdrawal", WithdrawProofAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapPost(Base + "/{holderId:long}/erasure", EraseAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapGet(Base + "/purge-preview", PurgePreviewAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapGet(Base + "/{holderId:long}/audit", AuditAsync).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapPost(Base, CreateAsync).RequireAuthorization(AccountPermissions.HoldersManage).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapPost(Base + "/search", SearchAsync).RequireAuthorization(AccountPermissions.HoldersManage).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet(Base + "/{holderId:long}", GetAsync).RequireAuthorization(AccountPermissions.HoldersManage).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapPut(Base + "/{holderId:long}/identity", RectifyAsync).RequireAuthorization(AccountPermissions.HoldersManage).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapPost(Base + "/{holderId:long}/proofs", AddProofAsync).RequireAuthorization(AccountPermissions.HoldersManage).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapPost(Base + "/{holderId:long}/proofs/{proofId:long}/withdrawal", WithdrawProofAsync).RequireAuthorization(AccountPermissions.HoldersManage).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapPost(Base + "/{holderId:long}/erasure", EraseAsync).RequireAuthorization(AccountPermissions.HoldersErase).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet(Base + "/purge-preview", PurgePreviewAsync).RequireAuthorization(AccountPermissions.HoldersErase).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet(Base + "/{holderId:long}/audit", AuditAsync).RequireAuthorization(AccountPermissions.HoldersErase).RequireRateLimiting(JanusRateLimitPolicies.Admin);
         return endpoints;
     }
 

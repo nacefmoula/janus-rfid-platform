@@ -1,3 +1,4 @@
+using Janus.Domain.Accounts;
 using Janus.Domain.Cards;
 using Janus.Domain.Catalog;
 using Janus.Domain.EdgeSync;
@@ -77,6 +78,12 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<CardHolder> CardHolders => Set<CardHolder>();
     /// <summary>Déclarations de perte ou de vol (lot 7.2b-2, en ajout seul, une par carte).</summary>
     public DbSet<CardLossDeclaration> CardLossDeclarations => Set<CardLossDeclaration>();
+    /// <summary>Comptes nominatifs (ADR-011) : jamais supprimés ni réattribués.</summary>
+    public DbSet<Account> Accounts => Set<Account>();
+    /// <summary>Sessions des comptes (ADR-011) : empreinte du jeton uniquement.</summary>
+    public DbSet<AccountSession> AccountSessions => Set<AccountSession>();
+    /// <summary>Journal des comptes (ADR-011, ajout seul).</summary>
+    public DbSet<AccountAuditLog> AccountAuditLogs => Set<AccountAuditLog>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain;
 using Janus.Domain.EdgeSync;
 using Microsoft.EntityFrameworkCore;
@@ -35,7 +36,7 @@ public static class EdgeAnomalyEndpoints
     public static IEndpointRouteBuilder MapEdgeAnomalyEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/edge-anomalies", ListAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.AnomaliesRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         return endpoints;
     }
@@ -61,7 +62,7 @@ public static class EdgeAnomalyEndpoints
         if (from > to)
             return Invalid("invalid_period", "from must not be after to.");
 
-        var anomalies = db.EdgeAnomalies.AsNoTracking();
+        var anomalies = db.EdgeAnomalies.AsNoTracking().VisibleTo(http.HttpContext.User);
         if (type.Length > 0)
             anomalies = anomalies.Where(a => a.Type == type);
         if (cardUid.Length > 0)

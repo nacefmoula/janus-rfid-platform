@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain.Sales;
 using Janus.Domain.Subscriptions;
 using Janus.Edge.Counter;
@@ -48,7 +49,7 @@ public static class CounterSimulatorEndpoints
         if (!CounterSimulatorServiceCollectionExtensions.IsEnabled(environment, configuration))
             return endpoints;
         var group = endpoints.MapGroup("/api/simulator")
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.CounterOperate)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         group.MapPost("/counter/cards", IssueAsync);
         group.MapGet("/cards/{uid}/image", ImageAsync);

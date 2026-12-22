@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Janus.Api.Configuration;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain;
 using Janus.Domain.Organizations;
 using Janus.Domain.Sales;
@@ -21,15 +22,15 @@ public static class TerminalEndpoints
     public static IEndpointRouteBuilder MapTerminalEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/organizations/{organizationCode}/terminals", EnrollAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.EquipmentManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapGet("/api/organizations/{organizationCode}/terminals", ListAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.EquipmentManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapPost("/api/terminals/{terminalCode}/revocation", RevokeAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.EquipmentManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         return endpoints;
@@ -167,7 +168,7 @@ public static class TerminalEndpoints
         {
             // Verrou de ligne : deux révocations concurrentes sont sérialisées, la seconde voit l'état révoqué.
             var terminal = await db.Terminals.FromSqlInterpolated($"SELECT * FROM \"Terminals\" WHERE \"Code\" = {code} FOR UPDATE").SingleOrDefaultAsync(cancellationToken);
-            if (terminal is null)
+            if (terminal is null || !JanusClaims.CanSee(user, terminal.OrganizationId))
                 return Results.NotFound(new { error = "terminal_not_found" });
             if (terminal.Status == TerminalStatus.Revoked)
                 return Results.Conflict(new { error = "terminal_already_revoked", message = "This terminal is already revoked; revocation is irreversible." });

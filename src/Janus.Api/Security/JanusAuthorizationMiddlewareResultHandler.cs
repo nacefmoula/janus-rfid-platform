@@ -43,7 +43,8 @@ public class JanusAuthorizationMiddlewareResultHandler : IAuthorizationMiddlewar
             {
                 "revoked_token" => ("revoked_token", "This terminal has been revoked."),
                 "expired_token" => ("expired_token", "This terminal token has expired. Enroll the terminal again."),
-                "organization_suspended" => ("organization_suspended", "The organization of this terminal is suspended."),
+                "organization_suspended" => ("organization_suspended", "This organization is suspended."),
+                "session_ended" => ("session_ended", "This session has ended. Sign in again."),
                 _ => ("unauthorized", "Valid authentication credential required.")
             };
 
@@ -61,6 +62,14 @@ public class JanusAuthorizationMiddlewareResultHandler : IAuthorizationMiddlewar
 
             _logger.LogWarning("Authorization denial: user {User} denied on endpoint {Endpoint}",
                 context.User.Identity?.Name ?? "anonymous", normalizedEndpoint);
+
+            // ADR-011 : mot de passe provisoire ou second facteur à activer ; la page conduit la personne à cette étape.
+            if (context.User.FindFirst(JanusClaims.PendingStep)?.Value is { } pendingStep)
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(new { error = pendingStep, message = "Finish securing this account before using the application." }, context.RequestAborted);
+                return;
+            }
 
             string message = normalizedEndpoint switch
             {

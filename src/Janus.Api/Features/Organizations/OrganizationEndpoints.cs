@@ -1,5 +1,6 @@
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain;
 using Janus.Domain.Organizations;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,7 @@ public static class OrganizationEndpoints
     public static IEndpointRouteBuilder MapOrganizationEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/organizations", CreateAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.OrganizationsManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapGet("/api/organizations", async (JanusDbContext db) =>
@@ -21,7 +22,7 @@ public static class OrganizationEndpoints
                 .OrderBy(o => o.Code)
                 .Select(o => new OrganizationDto(o.Code, o.Name, o.Status.ToString(), o.CreatedAt))
                 .ToListAsync()))
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.OrganizationsManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         return endpoints;
