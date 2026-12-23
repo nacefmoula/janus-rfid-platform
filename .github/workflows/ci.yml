@@ -71,6 +71,13 @@ jobs:
           npm test -- --watch=false --code-coverage
           sed -i 's|^SF:src/|SF:src/Janus.Web/src/|' coverage/janus.web/lcov.info
 
+      - name: Run build script tests (node --test) with code coverage
+        run: |
+          node --test --experimental-test-coverage \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination=scripts-lcov.info tests/web/*.test.mjs
+          cat scripts-lcov.info >> src/Janus.Web/coverage/janus.web/lcov.info
+
       - name: Upload frontend code coverage artifact (LCOV)
         uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
         with:

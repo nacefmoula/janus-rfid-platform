@@ -6,8 +6,12 @@ WORKDIR /app
 
 # Dépendances : toujours celles de package-lock.json. Le node_modules du poste n'entre pas dans l'image (.dockerignore) :
 # il peut dater d'une autre version ou d'un autre système.
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+# Une connexion instable ne fait pas tout recommencer : les paquets reçus restent dans le cache de construction, d'un essai à l'autre.
+COPY package.json package-lock.json scripts/check-packages.mjs ./
+RUN --mount=type=cache,target=/root/.npm \
+    n=0; until npm ci --ignore-scripts --prefer-offline --no-audit --no-fund --maxsockets=5 && node check-packages.mjs; do \
+      n=$((n + 1)); [ "$n" -lt 10 ] || exit 1; echo "Téléchargement interrompu, nouvel essai ($n)."; sleep 5; \
+    done
 
 # Sources
 COPY . .
@@ -21,8 +25,7 @@ RUN npm run build -- --configuration production
 FROM nginx:1.30-alpine AS runtime
 
 # Préparation des répertoires d'exécution, mise à jour de sécurité des paquets OS Alpine et permissions non-root
-RUN apk update && \
-    apk upgrade --no-cache && \
+RUN n=0; until apk upgrade --no-cache; do n=$((n + 1)); [ "$n" -lt 10 ] || exit 1; sleep 5; done; \
     touch /run/nginx.pid && \
     chown -R nginx:nginx /run/nginx.pid /var/cache/nginx /var/log/nginx
 
