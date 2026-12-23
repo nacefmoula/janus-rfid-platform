@@ -6,7 +6,7 @@ set -euo pipefail
 
 dotnet=false web=false mobile=false stack=false
 
-if [ -z "${1:-}" ]; then
+if [[ -z "${1:-}" ]]; then
   dotnet=true web=true mobile=true stack=true
 else
   while IFS= read -r file; do

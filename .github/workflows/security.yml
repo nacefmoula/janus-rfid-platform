@@ -109,7 +109,7 @@ jobs:
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: Look for weaknesses an attacker of the pipeline would use
         run: |
-          pip install --quiet --require-hashes -r .github/requirements-ci.txt
+          pip install --quiet --only-binary :all: --require-hashes -r .github/requirements-ci.txt
           zizmor --offline --min-severity medium .github
       - name: Check the scripts
         run: git ls-files '*.sh' | xargs shellcheck --severity=warning

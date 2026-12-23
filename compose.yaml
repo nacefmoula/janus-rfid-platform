@@ -248,7 +248,7 @@ services:
       - janus_prometheus_data:/prometheus
     secrets:
       - metrics_token
-    read_only: true
+    # Pas de système de fichiers en lecture seule : Docker Compose y écrit le secret au démarrage.
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     ports: ["127.0.0.1:9090:9090"]
