@@ -154,7 +154,7 @@ public static class CardLossEndpoints
                 return FinancialStep.Commit(() =>
                 {
                     CardLossMetrics.RecordOpposition(reason);
-                    // Sans UID de carte (donnée pseudonyme, README §16, risque 14) : le requestId retrouve la déclaration.
+                    // Sans UID de carte (donnée pseudonyme, REGLES_METIER §8.9) : le requestId retrouve la déclaration.
                     if (logger.IsEnabled(LogLevel.Information))
                         logger.LogInformation("Card declared lost or stolen: reason={Reason}, requestId={RequestId}, actor={Actor}", reason, requestId, actor);
                     return Results.Created($"/api/cards/{normalized}/replacement-plan",

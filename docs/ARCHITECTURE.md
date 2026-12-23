@@ -1,127 +1,125 @@
-# JANUS — Architecture technique
+# Janus : architecture technique
 
-> **État :** `main` au commit `e301a0b` (lot 5S.3c, PR #38), décembre 2026.
+> **État :** refonte complète, décembre 2026 ([plan](PLAN_REFONTE.md)).
 > **Public :** ingénieurs qui reprennent le projet, jury, futurs exploitants.
 > **Principe de lecture :** chaque choix est suivi de sa **raison**. Les décisions structurantes ont un ADR dans [`docs/adr/`](adr/README.md).
-> Les règles métier sont dans [REGLES_METIER.md](REGLES_METIER.md) ; l'état, les risques et la feuille de route dans [ANALYSE_PROJET.md](ANALYSE_PROJET.md).
+> Les règles métier sont dans [REGLES_METIER.md](REGLES_METIER.md) ; l'état, les risques et la suite dans [ANALYSE_PROJET.md](ANALYSE_PROJET.md).
 
 ---
 
 ## 1. Vue d'ensemble
 
-JANUS est une plateforme de cartes sans contact, d'accès et de paiement. Le premier module livré est la **billettique de transport** : une borne présente l'UID d'une carte, le serveur décide, débite le porte-monnaie et trace tout. Les bornes et les cartes sont **simulées** (scripts Python et simulateur Angular) ; DESFire EV3 est prévu.
+Janus est une plateforme de billettique de transport. Les abonnements sont vendus au guichet et écrits sur la carte ; la borne décide seule, sans réseau, puis envoie ses passages ; la plateforme vérifie, règle, montre et comptabilise. Les cartes, les lecteurs et les modules de sécurité sont **simulés** (`Janus.Edge.Core`).
 
 ```mermaid
 flowchart LR
-    subgraph Clients
-        T[Borne simulée<br/>Python / simulateur Angular]
-        A[Administrateur<br/>SPA Angular]
-        P[Prometheus]
+    subgraph Personnes
+        N[Responsable, guichet, comptable,<br/>contrôleur, voyageur, plateforme]
+    end
+    subgraph Équipements
+        E[Borne ou guichet<br/>certificat et jeton]
     end
     subgraph Réseau frontend
-        W[Nginx + SPA<br/>:4280]
+        W[nginx et site Angular<br/>8080 local, 8443 HTTPS, 8444 équipements]
+        P[Prometheus, Grafana]
     end
     subgraph API["Janus.Api (ASP.NET Core 10)"]
-        MW[Pipeline : erreurs, routage, en-têtes proxy,<br/>authentification, limitation de débit, autorisation]
-        F[Features : Validations, Wallet, Cards, Terminals,<br/>Organizations, Dashboard, Simulator, Health]
-        R[FinancialTransactionRunner]
-        D[Janus.Domain<br/>règles pures]
+        MW[Pipeline : erreurs, en-têtes, routage, certificat,<br/>proxy, identité, débit, droits, session]
+        F[Features : une tranche par fonctionnalité]
+        D[Janus.Domain : règles pures]
     end
     subgraph Réseau backend
-        PG[(PostgreSQL 18)]
-        M[db-migrator<br/>one-shot, rôle janus_app]
+        PG[(PostgreSQL 18, TLS)]
+        M[db-migrator<br/>une fois, rôle janus_app]
     end
-    T -->|Bearer jeton de borne| API
-    A --> W --> API
-    P -->|Bearer dédié| API
-    MW --> F --> R --> PG
-    F --> D
-    M -->|DDL + droits| PG
-    API -->|DML minimal, rôle janus_runtime| PG
+    N -->|HTTPS, cookie| W
+    E -->|TLS mutuel, jeton| W
+    W --> MW --> F --> D
+    P -->|jeton dédié| MW
+    F -->|rôle janus_runtime| PG
+    M -->|schéma et droits| PG
 ```
 
 ## 2. Pile technique et raisons
 
 | Composant | Choix | Raison |
 |---|---|---|
-| Backend | ASP.NET Core 10, Minimal APIs, C# | Performances, typage fort, un seul langage pour le domaine, l'API et la future borne `Janus.Edge`. |
-| ORM | EF Core 10 + Npgsql | Migrations versionnées ; le SQL brut reste possible pour les verrous (`FOR UPDATE`) et les triggers. |
-| Base | PostgreSQL 18 | Transactions, verrous de ligne, contraintes `CHECK`, triggers, droits par colonne et RLS (prévue) : la base porte une partie des garanties. |
-| Front | Angular 22.3, TypeScript 6, builders `@angular/build` | Composants standalone ; le bundler a quitté webpack au lot 5S.2 pour réduire la surface de dépendances vulnérables. |
-| Observabilité | OpenTelemetry, Prometheus v2.54.1, Grafana 11.2.0 | Standard ouvert ; métriques à cardinalité bornée. |
-| Conteneurs | Docker Compose, images non-root, `init: true` | Reproductibilité ; PID 1 correct pour les signaux. |
-| CI | GitHub Actions, Trivy, SonarCloud | Voir §10. |
+| Backend | ASP.NET Core 10, Minimal APIs, C# | Typage fort et un seul langage pour le domaine, l'API, la borne et le guichet |
+| ORM | EF Core 10 et Npgsql | Migrations versionnées ; le SQL direct reste possible pour les verrous, les déclencheurs et les agrégats |
+| Base | PostgreSQL 18 | Transactions, verrous de ligne, contraintes, déclencheurs et droits par colonne : la base porte une partie des garanties |
+| Site | Angular 22, TypeScript 6, signaux | Composants autonomes chargés à la demande, par rôle |
+| 3D | three.js, chargé après la première page | La page de connexion s'affiche sans moteur 3D ; sans WebGL, une image et le plan la remplacent |
+| Entrée | nginx 1.30 sans privilège | Termine TLS, sépare le site et les équipements, vérifie les certificats clients |
+| Supervision | OpenTelemetry, Prometheus 2.54, Grafana 11.2 | Standard ouvert ; étiquettes à cardinalité bornée |
+| CI | GitHub Actions, Trivy, SonarCloud | Voir §10 |
 
 ## 3. Organisation du code
 
 ```text
 src/
-├── Janus.Domain/            # Règles métier pures, aucune dépendance d'infrastructure
-│   ├── Cards/               # TransitCard (statut, libellé, solde historique figé), CardStatus, CardOrganizationPolicy, CardAuditLog
-│   ├── Wallet/              # Historique figé du porte-monnaie retiré (lot 7.3b) : WalletLedgerEntry, LedgerEntryTypes, LedgerIdempotencyKeys, FareTransaction
-│   ├── Validations/         # ValidationPayloadFingerprint (format figé), ValidationEvent, NormalizeCardUid ; décision en ligne retirée au lot 7.3b
-│   ├── Organizations/       # Organization, OrganizationCodes, OrganizationDefaults (DEMO-TRANSIT, Id 1)
-│   ├── Terminals/           # Terminal, TerminalToken, TerminalAccessPolicy, TerminalTokenLifetime, audit
-│   ├── Subscriptions/       # Abonnements (ADR-010, lot 7.0a, branché au 7.0b) : ServiceDayClock, HolidayCalendar, contrats, profils, SubscriptionValidationPolicy (6 étapes)
-│   ├── Offline/             # CardLayout (capacités de la carte), CardCounterPolicy (compteur qui recule) ; règle porte-monnaie retirée au lot 7.0b
-│   ├── Network/             # Référentiel du réseau (lot 7.1a) : NetworkCodes, LineVersionRules (version en vigueur, section par défaut), HolidaySchedule (journal des fériés), ReferentialChangeWindow, VersionSchedule
-│   ├── Catalog/             # Catalogue (lot 7.1b) : ProfileRules et ProfileEndRule (fin d'un profil), ProductRules (périmètre), PriceGridRules (prix et frais)
-│   ├── Holders/             # Porteurs et justificatifs (lot 7.1c) : HolderIdentityRules (identité minimale), HolderProofRules (référence, durée justifiée), codes motifs fermés
-│   ├── EdgeSync/            # Réception des lots (6A.1, contrat v2 au 7.0b) : EdgePassageRules, EdgeDecisionFingerprint v2 ; règlement sans argent : EdgeSettlementPlanner, entités
-│   └── JanusSchemaLimits.cs # Longueurs maximales partagées entre persistance et validation d'entrée
+├── Janus.Domain/            Règles métier pures : aucune dépendance d'infrastructure
+│   ├── Accounts/            Comptes, rôles et droits, mots de passe, codes à usage unique, attente après échecs
+│   ├── Accounting/          Étalement, partages exacts, écritures équilibrées, règles d'un mois
+│   ├── Tills/, Field/       Caisse comptée à l'aveugle ; contrôles, constats et messages du terrain
+│   ├── Subscriptions/       Journée de service, jours fériés, contrats, règle de validation en six étapes
+│   ├── Sales/               Ligne de vente signée (format figé), continuité, inspection, remplacement
+│   ├── EdgeSync/            Passages reçus : forme, contrôles, règlement par le compteur de la carte
+│   ├── Network/, Catalog/   Lignes, fériés, profils, produits, grilles : versions datées
+│   ├── Holders/             Clients et justificatifs, conservation et effacement
+│   ├── Organizations/, Terminals/   Sociétés, équipements, identifiants et leur renouvellement
+│   └── Cards/, Validations/, Offline/, Wallet/   Carte, passages, compteurs ; ancien porte-monnaie figé
+├── Janus.CardSecurity/      AES-CMAC, clés diversifiées (AN10922), sceaux de la carte
+├── Janus.Edge.Core/         Borne et guichet : ports matériels, passage, vente, journal, identité, envoi, matériel simulé
 ├── Janus.Api/
-│   ├── Program.cs           # Racine de composition (52 lignes)
-│   ├── Features/<Nom>/      # Endpoints + contrats, un dossier par fonctionnalité
-│   ├── Infrastructure/      # Persistence (DbContext, runner, migrations, seed), ErrorHandling
-│   ├── Security/            # Auth des jetons, politiques, limitation de débit, provisionneur PostgreSQL
-│   ├── Configuration/       # Lecture bornée de la configuration, validation fail-fast au démarrage
-│   ├── Observability/       # JanusMetrics, export Prometheus authentifié
-│   └── Migrations/          # 17 migrations EF Core
-├── Janus.CardSecurity/      # Cryptographie de carte partagée : AES-CMAC (RFC 4493), diversification AN10922, clés et sceau JANUS
-├── Janus.Edge.Core/         # Borne (lots 6.0b-6.0c) : ports matériels, PassageProcessor, carte DESFire virtuelle, SAM logiciel
-│   ├── Hardware/            # ICardReader, ISecureModule, IPassengerSignal, IEventJournal
-│   ├── Processing/          # PassageProcessor : décision, journal « en cours », écriture carte, confirmation, signal
-│   └── Simulated/           # VirtualDesfireCard, SoftwareSam, SimulatedCardReader, InMemoryEventJournal (+ pannes injectables)
-└── Janus.Web/               # SPA Angular : dashboard, cartes, référentiel, audit, guichet et borne de démonstration
-tests/                       # Janus.Domain.Tests, Janus.Edge.Conformance (kit), Janus.Edge.Tests, Janus.Api.Tests (PostgreSQL réel), test_api.py, verify_metrics.py
-simulator/                   # demo_scenario.py (scénario de bout en bout, guichet et borne de démonstration)
-monitoring/                  # Prometheus, Grafana (dashboard provisionné)
-scripts/                     # init-postgres-least-privilege.sh
+│   ├── Program.cs           Racine de composition
+│   ├── Features/<Nom>/      Routes et contrats d'une fonctionnalité
+│   ├── Infrastructure/      Base, transactions, migrations, erreurs
+│   ├── Security/            Identités, droits, débit, certificats, signature des listes, provisionnement PostgreSQL
+│   ├── Configuration/       Lecture bornée, refus de démarrer sur une configuration dangereuse
+│   └── Migrations/          23 migrations
+└── Janus.Web/
+    ├── nginx/               Trois entrées, en-têtes de sécurité, relais vers l'API
+    └── src/app/
+        ├── core/            Session, appels à l'API, gardes, formats
+        ├── shell/           Deux cadres : bureau, et poche pour le contrôleur et le voyageur
+        ├── features/        Un dossier par écran
+        ├── city/, objects/  Ville et objets en 3D (carte, lecteur, borne)
+        └── shared/          Boîtes de dialogue, graphiques, composants communs
+tests/                       Domaine, borne (avec kit de conformité), API sur vraie base, HTTP, transport, métriques
+scripts/                     Rôles de la base, certificats, sauvegarde, essai de restauration
 ```
 
-**Règle de dépendance :** `Janus.Domain` et `Janus.CardSecurity` ne référencent rien ; `Janus.Api` et `Janus.Edge.Core` référencent ces deux projets, jamais l'un l'autre (le sceau de carte est ainsi calculé par la borne et vérifié par la plateforme avec le même code) ; `Janus.Web` ne parle à l'API que par HTTP. Raison : le domaine doit pouvoir être exécuté ailleurs (tests sans base, et demain la borne autonome). Voir [ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md).
+**Règle de dépendance :** `Janus.Domain` et `Janus.CardSecurity` ne référencent rien ; `Janus.Api` et `Janus.Edge.Core` les référencent, jamais l'un l'autre ; `Janus.Web` ne parle à l'API que par HTTP. Raison : la règle de validation et le sceau de la carte sont le même code sur la borne, dans l'outil du contrôleur et sur la plateforme ([ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md)).
 
 ## 4. Pipeline HTTP
 
-Ordre strict (modifié uniquement avec un test) : **gestionnaire d'exceptions → routage → en-têtes de proxy → authentification → limitation de débit → autorisation**.
+Ordre strict, modifié uniquement avec un test : **erreurs → en-têtes de réponse → routage → certificat client → en-têtes de proxy → identité → débit → droits → garde de session**.
 
-- **Gestionnaire d'exceptions :** toute exception non gérée donne un 500 JSON générique avec `traceId`, jamais de pile ni de chaîne de connexion.
-- **En-têtes de proxy (`X-Forwarded-*`) :** activés seulement si des proxies de confiance sont configurés (`ReverseProxy:TrustedProxies/TrustedNetworks`), avec `ForwardLimit = 1`. Raison : empêcher un client d'usurper son IP pour contourner la limitation de débit. Nginx écrase `X-Forwarded-For` avec `$remote_addr`.
-- **Authentification avant limitation de débit :** les limiteurs sont partitionnés **par identité authentifiée**. Les requêtes anonymes partagent un quota par IP.
-- **Limitation de débit :**
+- **Erreurs.** Toute exception donne un 500 JSON générique avec `traceId`, jamais de pile. Une base saturée ou injoignable donne `503 database_busy` avec `Retry-After`. Un JSON illisible, ou un texte avec un caractère nul, donne 400.
+- **Certificat client.** Lu dans l'en-tête posé par nginx, seulement si la connexion vient du proxy de confiance ; retiré de toute autre requête ([ADR-012](adr/ADR-012-transport-et-identite-des-equipements.md) §2.4).
+- **En-têtes de proxy.** Pris en compte pour les seuls proxys configurés, un seul saut. Raison : empêcher un client de choisir son adresse pour contourner la limite de débit.
+- **Débit.** Après l'identité, donc par personne ou par équipement :
 
-| Politique | Partition | Défaut |
+| Limite | Par | Défaut |
 |---|---|---|
-| Globale (anonyme) | IP | 30 req/s, fenêtre glissante |
-| `ValidationsPolicy` | borne | seau de jetons : 30 req/s, rafale de 60 (absorbe la reprise d'un tampon hors ligne) |
-| `AdminPolicy` | identité admin | 15 req/s |
-| `CardsReadPolicy` | identité | 60 req/s |
+| Sans identité | adresse | 30 par seconde |
+| Connexion | adresse | 30 par minute |
+| Écritures et lectures d'administration | identité | 15 par seconde |
+| Lecture des cartes | identité | 60 par seconde |
+| Événements envoyés par lot | équipement | un jeton par événement |
 
-Les valeurs se règlent par configuration. Le rejet est un 429 JSON `rate_limit_exceeded`.
+- **Garde de session.** Refuse une écriture faite avec le cookie sans jeton anti-CSRF ou venue d'un autre site, et toute adresse d'une autre société. Un compte dont le mot de passe est provisoire, ou dont la double vérification manque, n'a aucun droit avant de les avoir réglés.
 
-## 5. Authentification et autorisation
+## 5. Identités et droits
 
 | Identité | Mécanisme | Droits |
 |---|---|---|
-| **Borne** | Jeton opaque `jt_…` recherché par son **empreinte SHA-256** dans `Terminals`, sans cache. Contrôle de révocation, d'expiration et de suspension d'organisation. | rôle `Terminal` : `validations:create`, `cards:read`. Le principal porte `OrganizationId` et le code de la borne. |
-| **Administrateur de plateforme** | Jeton statique de configuration, comparé en **temps constant** (`CryptographicOperations.FixedTimeEquals`). | rôle `Admin` : `cards:admin`, `cards:read`, `audit:read`, `metrics:scrape`, `dashboard:read`. |
-| **Collecteur Prometheus** | Jeton statique dédié. | `metrics:scrape` uniquement. |
+| **Personne** | Compte nominatif, session en base, cookie `__Host-janus` ([ADR-011](adr/ADR-011-comptes-nominatifs-et-sessions.md)) | Un rôle sur six ; la table des droits est dans `AccountPermissions` et nulle part ailleurs |
+| **Borne, guichet** | Certificat client et jeton opaque, liés l'un à l'autre ([ADR-005](adr/ADR-005-organisations-et-bornes-enrolees.md), [ADR-012](adr/ADR-012-transport-et-identite-des-equipements.md)) | Ses propres routes « me » : envoyer, lire ses listes ou son catalogue, renouveler ses identifiants |
+| **Automatisation** | Jeton de configuration, coupé en production une fois le premier compte créé | Administration, pour les tests et le premier compte |
+| **Prometheus** | Jeton dédié | `/metrics` seulement |
 
-Politiques : `TerminalOnly`, `AdminOnly`, `CardsRead`, `DashboardRead` (Admin), `AuditRead` (Admin), `MetricsScrape`. La synthèse financière (`/api/dashboard/summary`) est réservée aux administrateurs : **les bornes ne voient jamais de soldes ni d'agrégats financiers** (lot 3C).
-
-Les échecs d'authentification et d'autorisation incrémentent des métriques à raisons bornées et sont journalisés en Warning, sans secret. Les messages 401/403 sont des JSON contextualisés.
-
-**Pourquoi deux mécanismes ?** Les bornes sont nombreuses, enrôlées dynamiquement et doivent se révoquer instantanément : elles vivent en base. L'administrateur et le collecteur sont des identités de plateforme, peu nombreuses : un secret de configuration suffit **pour l'instant** ; le remplacement par des opérateurs nominatifs est le lot 5B ([ADR-007](adr/ADR-007-isolation-multi-organisation-rls.md)).
+Chaque route demande un droit nommé, jamais un rôle. Un test parcourt toutes les routes montées avec chaque rôle : une route ajoutée sans droit fait échouer la construction. Une adresse qui nomme une autre société répond comme une société inexistante. **Les bornes ne voient jamais un montant ni un nom.**
 
 ## 6. Modèle de données
 
@@ -166,6 +164,20 @@ erDiagram
     Cards ||--o| CardHolders : "un porteur par carte"
     Holders ||--o{ CardHolders : "(HolderId, OrganizationId) FK composite"
     Sales |o--o| EdgeSettlements : "SaleId, écriture carte réglée"
+    Organizations |o--o{ Accounts : "OrganizationId, NULL pour la plateforme"
+    Accounts ||--o{ AccountSessions : "AccountId"
+    Accounts ||--o{ AccountAuditLogs : "AccountId"
+    Holders |o--o| Accounts : "HolderId, voyageur"
+    Terminals ||--o{ EquipmentCredentials : "TerminalId"
+    Terminals ||--o{ TillOpenings : "guichet"
+    TillOpenings ||--o| TillClosings : "OpeningId"
+    TillClosings ||--o| TillReviews : "ClosingId"
+    TillClosings ||--o| BankDepositTills : "ClosingId"
+    BankDeposits ||--o{ BankDepositTills : "DepositId"
+    BankLines ||--o{ BankMatches : "BankLineId"
+    AccountingMonths ||--o{ AccountingEntries : "MonthId"
+    Accounts ||--o{ InspectionChecks : "contrôleur"
+    InspectionChecks |o--o| FieldReports : "CheckId"
 ```
 
 | Table | Rôle | Garanties en base |
@@ -199,6 +211,19 @@ erDiagram
 | `SaleBatches` | Lots de ventes reçus et leurs résultats, pour le rejeu | Append-only (triggers), unique `(CounterId, BatchId)` |
 | `SaleAnomalies` | Refus et anomalies des ventes | Append-only (triggers), type fermé |
 | `CardHolders` | Lien carte-porteur, posé une fois | Append-only (triggers), unique `CardId`, FK composites |
+| `CardLossDeclarations` | Perte ou vol d'une carte | Append-only (triggers), une déclaration par carte |
+| `Accounts` | Comptes nominatifs | Identifiant, rôle et société immuables ; jamais supprimé ; seules les colonnes d'état et d'accès changent |
+| `AccountSessions` | Sessions : empreinte du jeton seulement | Une session fermée ne se rouvre pas |
+| `AccountAuditLogs` | Qui a créé, coupé ou remis à zéro un compte | Append-only (triggers) |
+| `EquipmentCredentials` | Jeton et certificat remis à un équipement : empreintes | Append-only (triggers) ; le suivant remplace |
+| `OrganizationStatusChanges` | Suspensions et réactivations, avec leur motif | Append-only (triggers) |
+| `SalePayments` | Espèces ou carte bancaire, à côté de la vente signée | Append-only (triggers), un moyen par vente |
+| `TillOpenings`, `TillClosings` | Fond, compté et attendu | Append-only (triggers), une fermeture par ouverture |
+| `TillReviews`, `BankDeposits`, `BankDepositTills` | Validation et remise en banque | Append-only (triggers), une caisse dans une seule remise |
+| `BankLines`, `BankMatches` | Relevé importé et rapprochements | Référence unique ; un rapprochement s'annule avec un motif, il ne s'efface pas |
+| `AccountingSettings` | Comptes et TVA de la société | Append-only (triggers), versionné |
+| `AccountingMonths`, `AccountingEntries` | Mois fermé et ses écritures | Append-only (triggers), empreinte chaînée au mois précédent |
+| `InspectionChecks`, `FieldReports`, `FieldMessages` | Contrôles, constats, pannes, messages | Append-only (triggers), sans nom de voyageur |
 
 **Décisions de modélisation**
 
@@ -206,60 +231,24 @@ erDiagram
 - **Pas de clé étrangère de `Validations` vers `Cards`** : la validation d'une carte inconnue doit pouvoir être enregistrée (`UNKNOWN_CARD`) sans carte.
 - **Statuts stockés en entier** avec `CHECK` pour les tables récentes (`Terminals`, `Organizations`).
 - **`Validations.ReceivedAt`** (horloge serveur) est la référence de l'anti-passback ; `OccurredAt` (déclaré par la borne) est informatif.
-- **Référentiel versionné, jamais réécrit (lot 7.1a).** Une modification d'une ligne est une nouvelle version, qui prend effet au plus tôt à la journée de service suivante ; le calendrier des fériés est le résultat d'un journal. Raison : les journées déjà commencées restent jugées avec le référentiel qui était en vigueur, et l'historique sert de base au paquet descendant signé du lot 7.4. Les publications d'une organisation sont sérialisées par un verrou consultatif transactionnel `(20261209, OrganizationId)` ; une version de base (`baseVersion`) refuse les publications faites sur un état dépassé (`409 stale_version`).
+- **Référentiel versionné, jamais réécrit (lot 7.1a).** Une modification d'une ligne est une nouvelle version, qui prend effet au plus tôt à la journée de service suivante ; le calendrier des fériés est le résultat d'un journal. Raison : les journées déjà commencées restent jugées avec le référentiel qui était en vigueur, et l'historique sert de base aux listes signées des bornes. Les publications d'une organisation sont sérialisées par un verrou consultatif transactionnel `(20261209, OrganizationId)` ; une version de base (`baseVersion`) refuse les publications faites sur un état dépassé (`409 stale_version`).
 - **Porteurs : la seule exception à l'ajout seul (lot 7.1c).** La loi organique n° 2004-63 donne un droit de rectification et impose de détruire les données personnelles quand le but est atteint : une table en ajout seul ne le permet pas. L'identité d'un porteur et la référence de ses justificatifs sont donc modifiables, mais seulement par les colonnes listées dans `v_column_updates`, et des triggers limitent ces modifications à la rectification (révision + 1) et à l'effacement (définitif). Tout le reste (retraits, audit) reste en ajout seul, et l'audit ne contient aucune valeur personnelle. Les écritures d'un porteur verrouillent sa ligne (`SELECT ... FOR UPDATE`) au lieu du verrou de l'organisation.
 - **Catalogue versionné, prix jamais rétroactifs (lot 7.1b).** Profils et grilles de prix suivent la même règle (version datée, au plus tôt le lendemain, même verrou consultatif) ; un produit ne change jamais. Le périmètre d'un produit cite lignes et sections **par leur code** et est vérifié contre la dernière version publiée de chaque ligne : une section retirée plus tard n'invalide aucun produit ni aucun abonnement vendu. Le plafond de 1 000 TND d'un prix est un contrôle contre la faute de frappe, doublé d'une contrainte `CHECK`.
 
 ## 7. Cycle de vie du schéma et des droits
 
-1. `db` démarre ; `scripts/init-postgres-least-privilege.sh` crée le rôle runtime à la première initialisation.
+0. `certificates` crée les autorités et les certificats manquants, dans des volumes séparés.
+1. `db` démarre avec TLS ; à la première initialisation, `scripts/init-postgres-least-privilege.sh` crée le rôle des migrations (propriétaire, sans administration) et le rôle de l'API.
 2. `db-migrator` (rôle `janus_app`) applique les migrations sous verrou consultatif, puis ré-applique de façon idempotente les triggers et les droits (`PostgresLeastPrivilegeProvisioner`), puis termine (code 0 ou 1).
 3. `api` ne démarre qu'après le succès du migrateur et se connecte avec `janus_runtime`.
 
 Détails et raisons : [ADR-004](adr/ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md).
 
-**Les 17 migrations** : `InitialCreate`, `AddFareTransactionsAndBalance`, `AddCardAuditLogs`, `AddAntiPassbackIndexOnValidations`, `AddCheckConstraintBalanceNonNegative`, `AddCardAuditLogsProtectionTrigger`, `AddWalletLedger` (reprise des soldes en `OPENING_BALANCE`), `AddOrganizationsAndTerminals` (organisation de reprise, `OrganizationId` partout sans `UPDATE`, FK composites, triggers), `AddEdgeBatchReception` (lot 6A.1), `AddEdgeSettlement` (lot 6A.2), `EdgePassagesContractV2` (lot 7.0b, historique v1 conservé), `AddNetworkReferential` (lot 7.1a), `AddCatalogAndPrices` (lot 7.1b), `AddHoldersAndProofs` (lot 7.1c), `AddCountersAndSales` (lot 7.2a), `AddCardLossDeclarations` (lot 7.2b-2) et `FreezeLegacyWallet` (lot 7.3b : journal et débits historiques en lecture seule, solde figé). Détail de chacune : README §7.3.
+**Les 23 migrations** sont dans `src/Janus.Api/Migrations`. Une migration est additive ou refuse de s'appliquer si elle perdrait une donnée ; la dernière étape de chaque exécution ré-applique droits et déclencheurs. Le détail des dix-sept premières est dans l'[historique technique](HISTORIQUE_TECHNIQUE.md) §7.3 ; la refonte ajoute les comptes, les statistiques de passages, le terrain, les caisses et la comptabilité, la plateforme et les identifiants d'équipement.
 
 ## 8. Flux principaux
 
-### 8.1 Validation d'un passage (retirée au lot 7.3b)
-
-> **Historique.** `POST /api/validations` est retirée au lot 7.3b (ADR-010 §10.4) : la borne décide hors ligne (§8.1 bis) et envoie ses passages par lots. Le diagramme ci-dessous décrit le flux tel qu'il existait jusqu'au lot 7.3a.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant B as Borne
-    participant MW as Pipeline
-    participant V as ValidationEndpoints
-    participant R as FinancialTransactionRunner
-    participant PG as PostgreSQL
-
-    B->>MW: POST /api/validations (Bearer jt_…)
-    MW->>PG: empreinte du jeton → borne, organisation, statut
-    MW->>MW: limitation de débit (par borne), autorisation
-    MW->>V: requête
-    V->>V: forme (eventId, cardUid, eventType), tarif, UID normalisé, empreinte SHA-256
-    V->>R: FinancialOperation
-    R->>PG: pré-contrôle idempotence (TerminalId, EventId)
-    alt déjà connu
-        R-->>B: 200 duplicate=true (même empreinte) ou 409
-    else nouveau
-        R->>PG: BEGIN + lock_timeout/statement_timeout
-        R->>PG: SELECT carte WHERE Uid ET OrganizationId FOR UPDATE
-        R->>PG: anti-passback (validation acceptée récente, même borne)
-        R->>R: ValidationPolicy.Decide
-        opt accepté
-            R->>PG: carte.Debit + FareTransactions + WalletLedgerEntries (fare:…)
-        end
-        R->>PG: INSERT Validations (toujours) puis COMMIT
-        R-->>B: 200 {decision, reason, balanceMillimes, amountDebited}
-    end
-```
-
-Une carte d'une autre organisation est traitée comme inconnue. En cas d'échec autour du `COMMIT`, voir la réconciliation ([ADR-002](adr/ADR-002-ecritures-financieres-transactionnelles.md) §2.3).
-
-### 8.1 bis Passage sur une borne autonome (lot 6.0b, simulé)
+### 8.1 Passage sur la borne, sans réseau
 
 `PassageProcessor` déroule un passage sans réseau (ADR-009 §2.2) :
 
@@ -278,7 +267,7 @@ La borne enregistre le plus grand compteur vu par carte, lu ou issu d'une preuve
 
 **Kit de conformité (lots 6.0c et 7.0b).** `tests/Janus.Edge.Conformance` contient les cas d'erreur volontaires (K01 à K10 et K13 à K20, voir [REGLES_METIER §8.3](REGLES_METIER.md)) écrits contre `IConformanceTestBed` : lecteur, SAM, émission et inspection des cartes, injections (carte retirée, clone sans clés, état antérieur restauré, SAM absent, contrat ou profil falsifié, contrat transplanté), historique des compteurs. Le journal, le signal et l'horloge appartiennent au kit. `Janus.Edge.Tests` l'exécute sur le banc simulé ; le lot 6E ajoutera un banc PC/SC qui rejouera les mêmes cas.
 
-### 8.1 ter Réception d'un lot de passages (lot 6A.1)
+### 8.2 Réception d'un lot de passages
 
 `POST /api/terminals/me/validation-batches` (`EdgeBatchEndpoints`, politique `TerminalOnly`) :
 
@@ -291,9 +280,9 @@ La borne enregistre le plus grand compteur vu par carte, lu ou issu d'une preuve
 
 Une erreur de transaction non récupérable (`503`) interrompt le lot entier ; les événements déjà enregistrés reviendront en `DUPLICATE` au rejeu.
 
-7. lots 6A.2 et 7.0b : `EdgeSettlementService.SettleBatchAsync` règle ensuite chaque carte touchée, sans argent (voir §8.1 quater). La réponse est celle de l'étape 6, et un règlement en échec ne la change pas.
+7. lots 6A.2 et 7.0b : `EdgeSettlementService.SettleBatchAsync` règle ensuite chaque carte touchée, sans argent (voir §8.3). La réponse est celle de l'étape 6, et un règlement en échec ne la change pas.
 
-### 8.1 quater Règlement d'une carte (lot 6A.2, sans argent depuis le lot 7.0b)
+### 8.3 Règlement d'une carte par son compteur
 
 `EdgeSettlementService.SettleCardAsync`, une `FinancialOperation` par carte :
 
@@ -304,55 +293,68 @@ Une erreur de transaction non récupérable (`503`) interrompt le lot entier ; l
 
 Les index uniques de `EdgeSettlements` (passage, compteur, trou) servent de second filet. `EdgeSettlementSweeper` (`BackgroundService`, toutes les `EdgeSettlement__SweepIntervalMinutes` minutes) appelle `SweepAsync`, qui règle au plus 1 000 cartes en attente par passage.
 
-### 8.2 Recharge (retirée au lot 7.3b)
+### 8.4 Publication du réseau et des tarifs
 
-`POST /api/cards/{uid}/credits` (crédit delta idempotent par `operationId`, [ADR-003](adr/ADR-003-journal-comptable-append-only.md)) est retirée au lot 7.3b. Le journal `WalletLedgerEntries` et `FareTransactions` restent lisibles (`GET /api/cards/{uid}/ledger`, administrateur) et sont gelés : lecture seule pour `janus_runtime` (`v_read_only_tables` du provisionneur et du script d'initialisation) et déclencheurs `trg_freeze_*` pour tous les rôles.
+`POST /api/organizations/{code}/lines` (puis `…/lines/{lineCode}/versions`), `POST /api/organizations/{code}/holidays` (puis `…/{day}/move` et `…/{day}/removal`), `…/profiles`, `…/products` et `…/price-grids`, droit `referential:manage` : validation par `LineVersionRules`, `HolidaySchedule`, `ProfileRules`, `ProductRules` ou `PriceGridRules` dans `Janus.Domain` (journée en cours donnée par `ServiceDayClock`), puis transaction courte (`ReferentialTransaction`) qui prend le verrou consultatif de l'organisation, relit l'état (dernière version, calendrier courant), refuse ou insère, et valide. La borne reçoit les jours fériés et la fin de la journée de service dans ses listes signées (§8.8).
 
-### 8.3 Publication du référentiel et du catalogue (lots 7.1a et 7.1b)
+### 8.5 Clients et justificatifs
 
-`POST /api/organizations/{code}/lines` (puis `…/lines/{lineCode}/versions`), `POST /api/organizations/{code}/holidays` (puis `…/{day}/move` et `…/{day}/removal`), et depuis le lot 7.1b `…/profiles`, `…/products` et `…/price-grids`, administrateur seul : validation par `LineVersionRules`, `HolidaySchedule`, `ProfileRules`, `ProductRules` ou `PriceGridRules` dans `Janus.Domain` (journée en cours donnée par `ServiceDayClock`), puis transaction courte (`ReferentialTransaction`) qui prend le verrou consultatif de l'organisation, relit l'état (dernière version, calendrier courant), refuse ou insère, et valide. Les bornes ne lisent pas encore ce référentiel : il descendra dans le paquet signé du lot 7.4.
+`POST /api/organizations/{code}/holders` (création), `…/holders/search` (recherche, nom dans le corps), `PUT …/holders/{id}/identity` (rectification), `POST …/holders/{id}/proofs`, `…/proofs/{proofId}/withdrawal` (droit `holders:manage`) et `…/holders/{id}/erasure` (droit `holders:erase`) : validation par `HolderIdentityRules` et `HolderProofRules` dans `Janus.Domain`, puis transaction courte (`ReferentialTransaction` sans le verrou de l'organisation) qui verrouille la ligne du porteur, relit son état (effacé, révision), refuse ou écrit, et ajoute la ligne d'audit. L'effacement écrit d'abord le porteur, puis ses justificatifs : le trigger n'accepte l'effacement d'une référence que pour un porteur déjà effacé.
 
-### 8.3 bis Porteurs et justificatifs (lot 7.1c)
-
-`POST /api/organizations/{code}/holders` (création), `…/holders/search` (recherche, nom dans le corps), `PUT …/holders/{id}/identity` (rectification), `POST …/holders/{id}/proofs`, `…/proofs/{proofId}/withdrawal` et `…/holders/{id}/erasure`, administrateur seul : validation par `HolderIdentityRules` et `HolderProofRules` dans `Janus.Domain`, puis transaction courte (`ReferentialTransaction` sans le verrou de l'organisation) qui verrouille la ligne du porteur, relit son état (effacé, révision), refuse ou écrit, et ajoute la ligne d'audit. L'effacement écrit d'abord le porteur, puis ses justificatifs : le trigger n'accepte l'effacement d'une référence que pour un porteur déjà effacé.
-
-### 8.3 ter Vente au guichet (lot 7.2a)
+### 8.6 Vente au guichet
 
 `POST /api/counters/me/sale-batches` (rôle `Counter`) : le guichet est relu depuis son jeton (type `COUNTER`, clé publique du journal), le corps est lu avec une taille bornée, un lot déjà reçu est rejoué depuis `SaleBatches`. Les ventes sont traitées par numéro croissant : forme et signature (`SaleJournalFormat`, sans transaction ; un refus écrit seulement une `SaleAnomalies`), puis une opération `FinancialTransactionRunner` par vente : verrou consultatif du guichet, vente déjà reçue (`DUPLICATE` ou `CONFLICT`), chaînage (`SaleSequenceRules`), références de la même organisation, verrou de la carte (`FOR NO KEY UPDATE`), faits relus (profil, produit, grille, justificatif, lien, emplacements, vente d'origine), décision de `SaleInspector` dans `Janus.Domain`, puis écriture de `Cards` (émission), `Sales`, `CardHolders` et `SaleAnomalies`. Le lot est enregistré, puis chaque carte écrite par une vente au sceau valide est réglée (`EdgeSettlementService`, ventes et passages dans une même suite). La tâche périodique de règlement lève aussi `CONTRACT_WITHOUT_SALE` (`ContractWithoutSaleDetector`, une instruction `INSERT … SELECT … ON CONFLICT DO NOTHING`).
 
 Le guichet de démonstration (`/api/simulator/counter/cards`, `/sales`, `/profile-renewals`) exige en plus un `requestId` par demande : renvoyée par le navigateur après une coupure, elle rend la vente déjà faite (`duplicate: true`). Les identifiants sont en mémoire, sous le verrou du guichet, et perdus au redémarrage comme les cartes virtuelles.
 
-### 8.4 Enrôlement et révocation d'une borne
+### 8.7 Enrôlement, identifiants et révocation d'un équipement
 
-`POST /api/organizations/{code}/terminals` génère le jeton, écrit l'empreinte, l'audit et renvoie le jeton **une seule fois**. `POST /api/terminals/{code}/revocation` verrouille la ligne, révoque et audite, avec un motif obligatoire ([ADR-005](adr/ADR-005-organisations-et-bornes-enrolees.md)).
+`POST /api/organizations/{code}/terminals` génère un jeton, n'en garde que l'empreinte et le montre **une seule fois**. L'équipement tire ensuite sa clé privée et échange ce jeton contre un certificat et un nouveau jeton (`POST /api/equipment/me/credentials`) ; il recommence seul aux deux tiers de leur vie. Un responsable peut donner une nouvelle clé (`POST /api/terminals/{code}/credentials`) ou révoquer pour de bon (`…/revocation`), avec un motif ([ADR-012](adr/ADR-012-transport-et-identite-des-equipements.md)).
+
+### 8.8 Listes signées des bornes
+
+`GET /api/terminals/me/lists` remet un instantané signé (ES256) : cartes bloquées, équipements révoqués, jours fériés, fin de la journée. La borne refuse une signature inconnue, une autre société ou une version plus ancienne que la sienne.
+
+### 8.9 Connexion
+
+`POST /api/session` : limite par adresse, attente éventuelle du compte, calcul de l'empreinte du mot de passe **même pour un compte inconnu**, code à usage unique si le rôle le demande, puis nouvelle session et cookie. L'API relit la session à chaque requête : désactiver un compte ou suspendre sa société coupe aussitôt.
+
+### 8.10 Statistiques de passages
+
+`GET …/passages/statistics` agrège les passages réels en une lecture : heures, lignes, sections, titres, refus, jours, comparaison à une période antérieure. `…/passages/live` donne la journée en cours, la dernière heure, la même heure une semaine plus tôt et l'arrêt du dernier passage de chaque borne. Sur la carte, un véhicule est une borne réelle posée à cet arrêt : rien n'est simulé entre deux passages.
+
+### 8.11 Caisse, banque et mois
+
+Ouverture avec fond → ventes et moyens de paiement → fermeture comptée à l'aveugle → validation du comptable → remise en banque → relevé importé → rapprochement → fermeture du mois, qui enregistre des écritures équilibrées et chaînées. Tout montant vient des ventes signées ([ADR-013](adr/ADR-013-comptabilite-calculee-des-ventes-signees.md)).
+
+### 8.12 Contrôle à bord et espace du voyageur
+
+`POST /api/inspection/checks` applique la règle de la borne à une carte lue, sans l'écrire et sans rendre de nom. L'espace du voyageur (`/api/traveller/*`) déduit la personne du compte, jamais de la demande ; le numéro d'une carte déclarée perdue est dans le corps, pas dans l'adresse.
 
 ## 9. Observabilité
 
-Métriques OpenTelemetry exposées sur `/metrics` (jeton dédié) et collectées toutes les 2 s :
+Métriques OpenTelemetry sur `/metrics` (jeton dédié), collectées par Prometheus :
 
-| Métrique | Labels | Usage |
-|---|---|---|
-| `janus_validations_total` | `decision`, `reason`, `duplicate` | Volume et motifs de refus |
-| `janus_validation_duration_seconds` | `decision` | Latence |
-| `janus_fare_amount_millimes_total` | aucun | Recettes |
-| `janus_security_auth_failures_total` | `endpoint` normalisé, `reason` | Attaques et jetons invalides |
-| `janus_security_authz_denials_total` | `endpoint`, `policy` | Accès refusés |
-| `janus_db_transaction_events_total` | `operation`, `outcome` | Conflits, retries, commits ambigus récupérés |
-| `janus_edge_batch_events_total` | `result` | Événements reçus par lot, par résultat |
-| `janus_edge_anomalies_total` | `type` | Anomalies de réception, par type |
+| Métrique | Usage |
+|---|---|
+| `janus_edge_batch_events_total`, `janus_edge_settlements_total`, `janus_edge_anomalies_total` | Passages reçus, réglés, anomalies par type |
+| `janus_sales_total`, `janus_sale_amount_millimes_total` | Ventes reçues et montants |
+| `janus_card_oppositions_total`, `janus_holders_purged_total` | Pertes déclarées, clients effacés en fin de conservation |
+| `janus_security_auth_failures_total`, `janus_security_authz_denials_total` | Identités et droits refusés, par raison |
+| `janus_db_transaction_events_total` | Conflits, nouvelles tentatives, validations ambiguës retrouvées |
 
-**Cardinalité bornée :** jamais d'UID de carte, d'`eventId`, d'`operationId` ni de code de borne en label (le nombre de bornes n'est plus borné depuis le lot 5A). `SecurityPathHelper` ramène tout chemin à une liste fermée, et `tests/verify_metrics.py` vérifie l'absence de ces labels. Le suivi par borne se fait en SQL.
+**Cardinalité bornée :** jamais de numéro de carte, de code d'équipement ni d'identifiant en étiquette. `SecurityPathHelper` ramène tout chemin à une liste fermée, et `tests/verify_metrics.py` le vérifie. Le suivi par équipement se fait dans l'application.
 
-Le compteur `conflictValidations` du tableau de bord est **statique en mémoire** (faux en multi-instance, remis à zéro au redémarrage) : dette connue, la source fiable est la métrique Prometheus.
+**Journaux :** ni nom, ni numéro de carte, ni secret. Le journal d'accès de nginx masque la carte dans l'adresse.
 
-Sondes : `/health` (sans dépendance), `/health/live`, `/health/ready` (connexion à PostgreSQL, timeout de 2 s).
+Sondes : `/health` (sans dépendance), `/health/live`, `/health/ready` (base joignable).
 
-## 10. Déploiement local et CI
+## 10. Déploiement et CI
 
-**Compose (6 services, 2 réseaux)** : `db`, `db-migrator`, `api`, `web`, `prometheus`, `grafana`. Réseaux `backend_net` (base) et `frontend_net`. Ports exposés sur `127.0.0.1` sauf le web (`:4280`). Limites CPU et mémoire par service. Le jeton de Prometheus passe par un secret Docker (`bearer_token_file`).
+**Compose.** `certificates` (une fois), `db`, `db-migrator` (une fois), `api`, `web`, `prometheus`, `grafana`, et à la demande `backup` et `restore-check`. Deux réseaux : la base n'est pas joignable depuis celui du site. Tous les ports locaux sont sur `127.0.0.1`. En production, `compose.production.yaml` retire ceux de la base et de l'API et n'a aucun secret par défaut ([DEPLOIEMENT](DEPLOIEMENT.md)).
 
-**CI (`.github/workflows/ci.yml`, 5 jobs)** : 1. build .NET Release et tests de domaine ; 2. tests Angular (Chrome sans interface) et build de production ; 3. intégration (pile compose isolée, `dotnet test`, `test_api.py`, `demo_scenario.py`, `verify_metrics.py`) ; 4. Trivy sur les deux images (bloque sur les failles CRITICAL corrigeables) ; 5. SonarCloud (ignoré si le jeton est absent). Actions épinglées par SHA.
+**CI (`.github/workflows/ci.yml`).** 1. construction .NET, domaine et borne ; 2. tests et construction du site ; 3. pile locale, tests d'API, HTTP, scénario, métriques ; 3b. pile de production avec des secrets tirés au hasard, attaquée de l'extérieur, sauvegarde et restauration ; 4. analyse des images (Trivy) ; 5. SonarCloud. Les actions sont épinglées par empreinte.
 
 ## 11. Limites techniques actuelles
 
-Voir le détail et les priorités dans [ANALYSE_PROJET.md](ANALYSE_PROJET.md) §6. En résumé : pas de TLS, administrateur unique et statique, rôle de migration superutilisateur dans l'image locale, isolation applicative seulement (pas de RLS), cartes et lecteurs simulés, un aller-retour serveur par passage.
+Le détail et les priorités sont dans [ANALYSE_PROJET.md](ANALYSE_PROJET.md). En résumé : carte, lecteur et module de sécurité simulés ; isolation entre sociétés faite par l'application et ses tests, pas par la base ; clés d'autorité dans des fichiers, pas dans un module matériel ; journaux d'audit pas encore copiés vers un stockage extérieur non modifiable ; une seule instance de base.

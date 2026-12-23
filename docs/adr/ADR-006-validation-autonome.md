@@ -10,7 +10,7 @@
 ## 1. Contexte et modèle retenu
 
 ### 1.1 Aujourd'hui (vérifié dans le code)
-- La borne envoie chaque passage à `POST /api/validations` ([`ValidationEndpoints.cs`](../../src/Janus.Api/Features/Validations/ValidationEndpoints.cs)). Le serveur décide **sous verrou de ligne** (`SELECT … FOR UPDATE` sur `Cards`) avec [`ValidationPolicy.Decide`](../../src/Janus.Domain/Validations/ValidationPolicy.cs) (ordre : carte inconnue, révoquée, anti-repassage, solde insuffisant, acceptation), débite et écrit `Validations`, `FareTransactions` et `WalletLedgerEntries` (`fare:{terminal}:{eventId}`) dans la même transaction.
+- La borne envoie chaque passage à `POST /api/validations` (`ValidationEndpoints.cs`). Le serveur décide **sous verrou de ligne** (`SELECT … FOR UPDATE` sur `Cards`) avec [`ValidationPolicy.Decide`](../../src/Janus.Domain/Validations/ValidationPolicy.cs) (ordre : carte inconnue, révoquée, anti-repassage, solde insuffisant, acceptation), débite et écrit `Validations`, `FareTransactions` et `WalletLedgerEntries` (`fare:{terminal}:{eventId}`) dans la même transaction.
 - L'anti-repassage compare l'horloge **serveur** (`ReceivedAt`) sur la **même borne** (fenêtre de 30 s par défaut).
 - Le solde ne peut jamais être négatif : `CK_Cards_BalanceMillimes_NonNegative`, `CK_WalletLedgerEntries_BalanceAfterNonNegative` et `TransitCard.Debit` (exception si solde insuffisant).
 - Sans réseau, aucune validation n'est possible : c'est ce que la direction veut changer.
@@ -170,7 +170,7 @@ La réponse renvoie aussi `latestListVersion` et `serverTime`, pour que la borne
 - **d3. Intermédiaire :** acceptation seulement si le format de l'UID est plausible et dans la limite d'un budget de N cartes inconnues par borne et par période.
 
 ### 4e. *(nouveau, conflit avec une règle existante)* Les bornes connaîtraient des soldes
-La règle actuelle « *les terminaux ne voient jamais de soldes* » (CLAUDE.md, lot 3C) contredit l'option B si l'on descend des soldes. Options :
+La règle actuelle « *les terminaux ne voient jamais de soldes* » (lot 3C) contredit l'option B si l'on descend des soldes. Options :
 - **e1.** descendre une **allocation hors ligne** calculée par le serveur (ex. `min(solde, 3 tarifs)` exprimée en nombre de trajets) et non le solde : la règle est presque respectée et l'exposition par carte reste bornée ;
 - **e2.** descendre le solde exact : la règle est assouplie, avec un risque si une borne est volée (données financières de toute l'organisation) ;
 - **e3.** liste noire seule (révocations) + acceptation de toute carte connue : l'exposition est maximale.
@@ -255,4 +255,4 @@ La règle actuelle « *les terminaux ne voient jamais de soldes* » (CLAUDE.md, 
 ## 8. Conséquences
 - **Positives :** les bornes fonctionnent sans réseau ; la règle de décision reste partagée et testée une seule fois ; l'idempotence et le journal comptable existants absorbent les rejeux ; l'architecture est prête pour l'option A.
 - **Négatives :** acceptation d'un risque de double dépense borné et mesuré ; complexité nouvelle (versionnement des listes, signature, logiciel embarqué) ; un invariant ou une règle existante est assoupli selon les choix §4a et §4e.
-- **Documentation à mettre à jour lors de l'implémentation :** README §1.3, §6.1, §7, §8, §9, §16 ; CLAUDE.md, pour la règle sur les soldes vus par les bornes et les contraintes de solde.
+- **Documentation à mettre à jour lors de l'implémentation :** README §1.3, §6.1, §7, §8, §9, §16, dont la règle sur les soldes vus par les bornes et les contraintes de solde.

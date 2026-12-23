@@ -21,7 +21,7 @@ Jusqu'au lot 3D, toute l'API tenait dans un seul fichier `Program.cs` de 1 638 l
    - les formats contractuels : `ValidationPayloadFingerprint`, `LedgerIdempotencyKeys`, `TerminalToken`, `OrganizationDefaults` ;
    - les bornes de schéma partagées : `JanusSchemaLimits`.
 3. **`Janus.Api` : orchestration uniquement.** `Program.cs` est une racine de composition de 44 lignes. Chaque fonctionnalité a son dossier `Features/<Nom>/` (endpoints et contrats). L'infrastructure est isolée dans `Infrastructure/Persistence`, `Security`, `Observability` et `Configuration`.
-4. **Règle d'équipe :** « règle métier = code dans `Janus.Domain` + test unitaire ; les endpoints ne font qu'orchestrer ». Elle figure dans `CLAUDE.md`.
+4. **Règle d'équipe :** « règle métier = code dans `Janus.Domain` + test unitaire ; les endpoints ne font qu'orchestrer ».
 5. **`TreatWarningsAsErrors`** dans `Directory.Build.props`, pour que la qualité du code soit imposée par le compilateur.
 
 ## 3. Alternatives écartées

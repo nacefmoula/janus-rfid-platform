@@ -167,7 +167,7 @@ jobs:
             exit 1
           fi
 
-      - name: Verify Janus Web Demonstrator availability
+      - name: Verify Janus Web availability
         run: |
           echo "Attente de la disponibilité du frontend Janus Web sur http://localhost:4280..."
           web_ready=false
@@ -194,7 +194,7 @@ jobs:
         run: |
           dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj --configuration Release --logger "console;verbosity=detailed"
 
-      - name: Run 41 Integration Tests (test_api.py)
+      - name: Run HTTP Integration Tests (test_api.py)
         run: |
           python3 tests/test_api.py
 
