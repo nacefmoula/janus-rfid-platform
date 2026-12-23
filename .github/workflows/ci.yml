@@ -144,16 +144,19 @@ jobs:
         run: |
           (cd packages/janus_core && dart test)
           (cd packages/janus_device && flutter test)
+          (cd packages/janus_scanner && flutter test)
 
       - name: Test the applications (functions, accessibility, reference pictures)
         working-directory: mobile
         run: for app in apps/*/; do (cd "$app" && flutter test); done
 
-      - name: Build a trial APK and test the Android code
-        working-directory: mobile/apps/controle
-        run: |
-          flutter build apk --release --target-platform android-arm64 --dart-define-from-file=../../env.exemple.json
-          cd android && ./gradlew :janus_device:testDebugUnitTest
+      - name: Build the trial APKs
+        working-directory: mobile
+        run: for app in apps/*/; do (cd "$app" && flutter build apk --release --target-platform android-arm64 --dart-define-from-file=../../env.exemple.json); done
+
+      - name: Test the Android code
+        working-directory: mobile/apps/voyageur/android
+        run: ./gradlew :janus_device:testDebugUnitTest :janus_scanner:testDebugUnitTest
 
       - name: Keep the differences when a reference picture changed
         if: failure()

@@ -2,11 +2,11 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import qrcode from 'qrcode-generator';
 import { landingPath } from '../../core/guards/session.guards';
 import { SecondFactorEnrollment } from '../../core/models/session.model';
 import { NotificationService } from '../../core/services/notification.service';
 import { SessionService } from '../../core/services/session.service';
+import { QrComponent } from '../../shared/components/qr/qr.component';
 import { AccountFrameComponent } from './account-frame.component';
 
 const MESSAGES: Readonly<Record<string, string>> = {
@@ -16,30 +16,17 @@ const MESSAGES: Readonly<Record<string, string>> = {
   invalid_second_factor_code: 'Ce code n’est pas valable. Vérifiez l’heure du téléphone, puis attendez le code suivant.'
 };
 
-/** Dessin du code QR, calculé dans la page : la clé secrète ne part vers aucun service. */
-export function qrPath(text: string): { path: string; size: number } {
-  const code = qrcode(0, 'M');
-  code.addData(text);
-  code.make();
-  const count = code.getModuleCount();
-  let path = '';
-  for (let row = 0; row < count; row++) for (let column = 0; column < count; column++) if (code.isDark(row, column)) path += `M${column} ${row}h1v1h-1z`;
-  return { path, size: count };
-}
-
 /** Double vérification : une application du téléphone donne un code, demandé à chaque connexion. */
 @Component({
   selector: 'app-second-factor',
-  imports: [ReactiveFormsModule, AccountFrameComponent],
+  imports: [ReactiveFormsModule, AccountFrameComponent, QrComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-account-frame title="Double vérification" [back]="mandatory() ? '' : '/compte'">
       <form [formGroup]="form" (ngSubmit)="submit()">
         @if (enrollment(); as key) {
           <p>Scannez ce code avec une application d’authentification, puis saisissez le nombre à 6 chiffres qu’elle affiche.</p>
-          <svg [attr.viewBox]="'-2 -2 ' + (qr()!.size + 4) + ' ' + (qr()!.size + 4)" role="img" aria-label="Code à scanner avec le téléphone" shape-rendering="crispEdges">
-            <path [attr.d]="qr()!.path" />
-          </svg>
+          <app-qr [text]="key.uri" label="Code à scanner avec le téléphone" />
           <details>
             <summary>Je ne peux pas scanner</summary>
             <p>Saisissez cette clé dans l’application :</p>
@@ -69,9 +56,8 @@ export function qrPath(text: string): { path: string; size: number } {
     .field {
       width: 100%;
     }
-    svg {
+    app-qr {
       width: min(240px, 100%);
-      fill: var(--ink);
     }
     summary {
       color: var(--link);
@@ -99,7 +85,6 @@ export class SecondFactorComponent {
   readonly mandatory = computed(() => this.session.account()?.pendingStep === 'second_factor_required');
   readonly form = inject(FormBuilder).nonNullable.group({ password: '', code: '' });
   readonly enrollment = signal<SecondFactorEnrollment | null>(null);
-  readonly qr = computed(() => (this.enrollment() ? qrPath(this.enrollment()!.uri) : null));
   readonly grouped = computed(() => this.enrollment()?.secret.match(/.{1,4}/g)?.join(' ') ?? '');
   readonly busy = signal(false);
   readonly error = signal('');

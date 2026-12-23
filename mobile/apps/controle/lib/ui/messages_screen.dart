@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/inspection.dart';
 import '../src/l10n/texts.dart';
-import 'tunis_time.dart';
 
 /// Consignes du responsable, la plus récente d'abord. Ce qui vient d'arriver est marqué.
 class MessagesScreen extends StatelessWidget {

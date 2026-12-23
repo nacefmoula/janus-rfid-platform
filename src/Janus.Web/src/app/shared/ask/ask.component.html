@@ -11,6 +11,11 @@
           <button type="button" class="btn btn-sm" (click)="copy(q.secret)">{{ copied() ? 'Copié' : 'Copier' }}</button>
         }
       }
+      @if (q.scan; as scan) {
+        @defer (on immediate) {
+          <app-qr [text]="scan.text" [label]="scan.label" />
+        }
+      }
       @for (field of q.fields ?? []; track field.id) {
         @if (field.type === 'check') {
           <label class="check"><input type="checkbox" [name]="field.id" required /> <span>{{ field.label }}</span></label>

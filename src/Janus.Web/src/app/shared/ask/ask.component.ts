@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
 import { apiErrorMessage } from '../../core/utils/api-errors';
+import { QrComponent } from '../components/qr/qr.component';
 import { AskField, AskService } from './ask.service';
 
 /** La fenêtre des questions, posée une fois à la racine. Échap, « Annuler » et la croix du navigateur valent renoncement. */
 @Component({
   selector: 'app-ask',
+  imports: [QrComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './ask.component.html',
   styleUrl: './ask.component.css'

@@ -77,12 +77,10 @@
   "@devicesSeen": {
     "placeholders": {
       "date": {
-        "type": "DateTime",
-        "format": "yMd"
+        "type": "String"
       },
       "time": {
-        "type": "DateTime",
-        "format": "Hm"
+        "type": "String"
       }
     }
   },

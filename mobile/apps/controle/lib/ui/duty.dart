@@ -46,10 +46,10 @@ class Duty extends ChangeNotifier {
   /// Ouvre le service : d'abord ce que le téléphone sait, puis le serveur.
   Future<void> start() async {
     _place = await _inspections.savedPlace();
-    if (await _inspections.savedNetwork() case final saved?) {
-      _lines = saved.value;
-      _ready = true;
-    }
+    // Rien de gardé : la personne vient d'arriver, et les lignes de la précédente ne sont pas les siennes.
+    final saved = await _inspections.savedNetwork();
+    _lines = saved?.value ?? const [];
+    _ready = saved != null;
     _announce();
     await refresh();
     _timer?.cancel();

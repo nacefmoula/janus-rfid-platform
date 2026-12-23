@@ -9,7 +9,6 @@ import '../data/inspection.dart';
 import '../src/l10n/texts.dart';
 import 'advice.dart';
 import 'scope.dart';
-import 'tunis_time.dart';
 import 'verdict_view.dart';
 
 /// La journée : ce que le serveur a reçu, et ce qui a été fait sans réseau avec sa réponse.

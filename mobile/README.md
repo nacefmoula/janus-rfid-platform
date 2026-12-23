@@ -5,25 +5,29 @@ Deux applications Android en Flutter, un seul espace de travail. Décisions : [A
 | Dossier | Contenu |
 |---|---|
 | `apps/controle` | **Janus Contrôle** : lire une carte, montrer la réponse, dresser un constat, signaler, avec ou sans réseau |
+| `apps/voyageur` | **Janus Voyageur** : sa carte, ses trajets, les lignes, les rappels, la perte. Français et arabe |
 | `packages/janus_core` | Client de l'API, preuve signée, session, dernières données, file d'envoi. Dart pur |
 | `packages/janus_device` | Coffre matériel, mémoire chiffrée, lecteur sans contact (Kotlin) |
+| `packages/janus_scanner` | Lecture du code QR remis au guichet pour le premier accès (Kotlin) |
 | `packages/janus_ui` | Couleurs, polices, composants, écrans du compte |
 | `packages/janus_testing` | Doublures des tests. Jamais dans une application |
 
 ## Démarrer
 
-Il faut Flutter 3.50 et Android Studio (SDK 36). La pile locale de Janus doit tourner (`docker compose up`, à la racine du dépôt).
+Il faut Flutter 3.50 et Android Studio (SDK 37). La pile locale de Janus doit tourner (`docker compose up`, à la racine du dépôt).
 
 ```bash
 cd mobile
 flutter pub get
-cd apps/controle
+cd apps/controle          # ou apps/voyageur
 flutter run --dart-define-from-file=../../env.essai.json
 ```
 
 `env.essai.json` vise l'émulateur : `10.0.2.2` y désigne votre ordinateur. Sur un vrai téléphone branché en USB, gardez le même fichier et lancez une fois `adb reverse tcp:4280 tcp:4280`, avec `"JANUS_SERVER": "http://127.0.0.1:4280"` dans votre copie (`env.moi.json`, ignorée par git).
 
 **Sans carte ni lecteur :** `JANUS_SIMULATION` affiche les cartes de démonstration du serveur, à « approcher » d'un doigt, et le compte de démonstration à la connexion.
+
+**Premier accès d'un voyageur :** le guichet ouvre l'accès depuis le dossier du client. L'identifiant et le mot de passe provisoire s'affichent une fois, avec un code QR que l'application lit. Le code ne contient pas d'adresse.
 
 **Avec une vraie carte sans contact** à numéro fixe : enregistrez-la au guichet de démonstration avec son numéro, puis construisez avec `"JANUS_SIMULATION": false`.
 
@@ -45,9 +49,12 @@ dart format --output=none --set-exit-if-changed -l 120 .
 flutter analyze
 (cd packages/janus_core && dart test)        # client, session, file d'envoi
 (cd packages/janus_device && flutter test)   # mémoire chiffrée, `kill -9`, autorité du serveur
+(cd packages/janus_scanner && flutter test)  # contenu du code QR
 (cd apps/controle && flutter test)           # chaque fonction, accessibilité, images de référence
+(cd apps/voyageur && flutter test)           # de même, en français et en arabe
 (cd apps/controle && JANUS_CONTRACT_SERVER=http://127.0.0.1:5080 flutter test test_contract)  # contre la vraie API
-(cd apps/controle/android && ./gradlew :janus_device:testDebugUnitTest)                       # Kotlin
+(cd apps/voyageur && JANUS_CONTRACT_SERVER=http://127.0.0.1:5080 flutter test test_contract)
+(cd apps/voyageur/android && ./gradlew :janus_device:testDebugUnitTest :janus_scanner:testDebugUnitTest)  # Kotlin
 ```
 
 Une image de référence qui change se vérifie à l'œil, puis se remplace avec `flutter test --update-goldens`. Elles se comparent sous Linux, comme dans la CI.
