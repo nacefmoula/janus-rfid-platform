@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Janus.Api.Features.Cards;
 using Janus.Api.Features.Network;
 using Janus.Api.Features.Passages;
@@ -35,6 +37,8 @@ public static class InspectionEndpoints
         group.MapGet("/checks", DayAsync);
         group.MapPost("/reports", ReportAsync);
         group.MapGet("/messages", MessagesAsync);
+        group.MapGet("/blocked-cards", BlockedCardsAsync);
+        group.MapGet("/network", NetworkAsync);
         return endpoints;
     }
 
@@ -48,7 +52,9 @@ public static class InspectionEndpoints
         var uid = CardLossEndpoints.NormalizeUid(request.CardUid);
         if (uid is null || !SaleJournalFormat.IsValidCardUid(uid))
             return Invalid("invalid_card_uid", "cardUid is required.");
-        var now = timeProvider.GetUtcNow();
+        var received = timeProvider.GetUtcNow();
+        if (FieldTime.Resolve(request.OccurredAt, received) is not { } now)
+            return InvalidTime();
         var today = clock.ServiceDayOf(now);
         var (place, placeError) = await FindPlaceAsync(db, organizationId, request.LineCode, request.SectionCode, today, cancellationToken);
         if (placeError is not null)
@@ -59,31 +65,33 @@ public static class InspectionEndpoints
         if (existing is not null && (existing.CardUid != uid || existing.LineCode != line || existing.SectionCode != section))
             return RequestConflict();
 
-        var decision = await DecideAsync(db, organizationId, uid, line, section, now, cancellationToken);
+        var decision = await DecideAsync(db, organizationId, uid, line, section, now, deferred: now != received, cancellationToken);
         var check = existing;
         if (check is null)
         {
             (check, _) = await db.InsertOrFindAsync(new InspectionCheck
             {
                 OrganizationId = organizationId, RequestId = request.RequestId, AccountId = accountId, CheckedAt = now, ServiceDay = today,
-                LineCode = line, SectionCode = section, CardUid = uid, Accepted = decision.Accepted, Reason = decision.Reason
+                LineCode = line, SectionCode = section, CardUid = uid, Accepted = decision.Accepted, Reason = decision.Reason,
+                ReceivedAt = now == received ? null : received
             }, () => db.InspectionChecks.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == accountId && c.RequestId == request.RequestId, CancellationToken.None));
         }
         return Results.Ok(new InspectionCheckResponse(check.Id, check.CheckedAt, uid, line, section, check.Accepted, check.Reason,
-            decision.ProductName, decision.LastServiceDay, decision.ProfileName, decision.LastPassage));
+            decision.ProductName, decision.LastServiceDay, decision.ProfileName, decision.ProfileNature, decision.LastPassage));
     }
 
-    private sealed record Decision(bool Accepted, string Reason, string? ProductName = null, DateOnly? LastServiceDay = null, string? ProfileName = null, InspectionPassage? LastPassage = null);
+    private sealed record Decision(bool Accepted, string Reason, string? ProductName = null, DateOnly? LastServiceDay = null, string? ProfileName = null, string? ProfileNature = null, InspectionPassage? LastPassage = null);
 
     private static async Task<Decision> DecideAsync(
-        JanusDbContext db, int organizationId, string uid, string line, string section, DateTimeOffset now, CancellationToken cancellationToken)
+        JanusDbContext db, int organizationId, string uid, string line, string section, DateTimeOffset now, bool deferred, CancellationToken cancellationToken)
     {
         var cardId = await db.Cards.AsNoTracking().Where(c => c.Uid == uid && c.OrganizationId == organizationId).Select(c => (int?)c.Id).SingleOrDefaultAsync(cancellationToken);
         // Une carte inconnue ou d'une autre société donne la même réponse : son existence n'est pas révélée.
         if (cardId is not { } id)
             return new Decision(false, SubscriptionValidationReasons.CardNotAuthenticated);
         var settings = SubscriptionRuleSettings.Default();
-        var contents = await CardContents.ReadAsync(db, organizationId, uid, cancellationToken);
+        // Contrôle envoyé plus tard : un titre acheté depuis ne le rend pas valable. En direct, l'horloge d'un guichet peut avancer.
+        var contents = await CardContents.ReadAsync(db, organizationId, uid, cancellationToken, soldUntil: deferred ? now : null);
         var state = await SaleBatchEndpoints.CardStateAtAsync(db, organizationId, id, uid, now);
         var holidays = HolidaySchedule.ToCalendar(await db.PublicHolidayEvents.AsNoTracking().Where(h => h.OrganizationId == organizationId).OrderBy(h => h.Id).ToListAsync(cancellationToken));
         var result = SubscriptionValidationPolicy.Decide(
@@ -93,17 +101,18 @@ public static class InspectionEndpoints
             settings, lastKnownCardCounter: null);
 
         var today = settings.ServiceDay.ServiceDayOf(now);
-        var profileName = contents.ProfileCode is null ? null : await db.ProfileVersions.AsNoTracking()
-            .Where(v => v.OrganizationId == organizationId && v.EffectiveFrom <= today && db.Profiles.Any(p => p.Id == v.ProfileId && p.Code == contents.ProfileCode))
-            .OrderByDescending(v => v.Version).Select(v => v.Name).FirstOrDefaultAsync(cancellationToken);
+        var profile = contents.ProfileCode is null ? null : await db.ProfileVersions.AsNoTracking()
+            .Where(v => v.OrganizationId == organizationId && v.EffectiveFrom <= today)
+            .Join(db.Profiles.Where(p => p.Code == contents.ProfileCode), v => v.ProfileId, p => p.Id, (v, p) => new { v.Version, v.Name, p.Nature })
+            .OrderByDescending(v => v.Version).FirstOrDefaultAsync(cancellationToken);
         var passage = await db.EdgePassages.AsNoTracking().Accepted()
-            .Where(p => p.OrganizationId == organizationId && p.CardId == id && p.ServiceDay == today)
+            .Where(p => p.OrganizationId == organizationId && p.CardId == id && p.ServiceDay == today && (!deferred || (p.CorrectedOccurredAt ?? p.OccurredAt) <= now))
             .OrderByDescending(p => p.CorrectedOccurredAt ?? p.OccurredAt)
             .Select(p => new InspectionPassage(p.CorrectedOccurredAt ?? p.OccurredAt, p.LineId, p.SectionId!))
             .FirstOrDefaultAsync(cancellationToken);
         // Le titre retenu, ou à défaut celui qui va le plus loin : il explique le refus au contrôleur.
         var contract = contents.Contracts.FirstOrDefault(c => c.Slot == result.ContractIndex) ?? contents.Contracts.MaxBy(c => c.LastServiceDay);
-        return new Decision(result.IsAccepted, result.Reason, contract?.ProductName, contract?.LastServiceDay, profileName, passage);
+        return new Decision(result.IsAccepted, result.Reason, contract?.ProductName, contract?.LastServiceDay, profile?.Name, profile?.Nature, passage);
     }
 
     private static async Task<IResult> DayAsync(ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
@@ -131,7 +140,9 @@ public static class InspectionEndpoints
             return Invalid("invalid_kind", $"kind must be one of: {string.Join(", ", FieldReportKinds.All)}.");
         if (!ShortText.TryRead(request.Note, FieldReport.NoteMaxLength, out var note) || (request.Kind == FieldReportKinds.Other && note is null))
             return Invalid("invalid_note", $"note has at most {FieldReport.NoteMaxLength} characters and is required for {FieldReportKinds.Other}.");
-        var now = timeProvider.GetUtcNow();
+        var received = timeProvider.GetUtcNow();
+        if (FieldTime.Resolve(request.OccurredAt, received) is not { } now)
+            return InvalidTime();
         var today = clock.ServiceDayOf(now);
 
         string line;
@@ -159,7 +170,7 @@ public static class InspectionEndpoints
         var (report, created) = await db.InsertOrFindAsync(new FieldReport
         {
             OrganizationId = organizationId, RequestId = request.RequestId, AccountId = accountId, CheckId = request.CheckId, Category = category, Kind = request.Kind!,
-            LineCode = line, SectionCode = section, Note = note, ServiceDay = today, ReportedAt = now, CreatedBy = ReferentialTransaction.ActorOf(user)
+            LineCode = line, SectionCode = section, Note = note, ServiceDay = today, ReportedAt = now, ReceivedAt = now == received ? null : received, CreatedBy = ReferentialTransaction.ActorOf(user)
         }, () => db.FieldReports.AsNoTracking().SingleOrDefaultAsync(r => r.AccountId == accountId && r.RequestId == request.RequestId, CancellationToken.None));
         if (!created && (report.Kind != request.Kind || report.CheckId != request.CheckId || report.Note != note))
             return RequestConflict();
@@ -201,6 +212,33 @@ public static class InspectionEndpoints
 
     private static (int OrganizationId, long AccountId)? Identity(ClaimsPrincipal user) =>
         JanusClaims.GetOrganizationId(user) is { } organizationId && JanusClaims.GetAccountId(user) is { } accountId ? (organizationId, accountId) : null;
+
+    /// <summary>
+    /// Cartes bloquées de la société, pour un contrôle sans réseau : des numéros seulement, ni nom ni titre. L'étiquette évite de
+    /// renvoyer une liste que le téléphone a déjà.
+    /// </summary>
+    private static async Task<IResult> BlockedCardsAsync(HttpContext http, ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        if (Identity(user) is not var (organizationId, _))
+            return Forbidden();
+        var cards = await db.Cards.AsNoTracking().Where(c => c.OrganizationId == organizationId && c.Status == CardStatus.Revoked)
+            .OrderBy(c => c.Uid).Select(c => c.Uid).ToListAsync(cancellationToken);
+        var tag = $"\"{Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(string.Join('\n', cards))))}\"";
+        http.Response.Headers.ETag = tag;
+        http.Response.Headers.CacheControl = "private, no-cache";
+        return http.Request.Headers.IfNoneMatch == tag
+            ? Results.StatusCode(StatusCodes.Status304NotModified)
+            : Results.Ok(new BlockedCardsResponse(timeProvider.GetUtcNow(), cards));
+    }
+
+    /// <summary>Lignes et arrêts du jour : l'application du contrôleur n'a besoin ni du code de sa société, ni des versions futures.</summary>
+    private static async Task<IResult> NetworkAsync(ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken) =>
+        Identity(user) is var (organizationId, _)
+            ? Results.Ok(await ServiceNetwork.ReadAsync(db, organizationId, clock.ServiceDayOf(timeProvider.GetUtcNow()), cancellationToken))
+            : Forbidden();
+
+    private static IResult InvalidTime() =>
+        Invalid("invalid_occurred_at", $"occurredAt must be within the last {FieldTime.MaxAge.TotalHours:0} hours, and not in the future.");
 
     private static IResult Invalid(string error, string message) => Results.BadRequest(new { error, message });
 

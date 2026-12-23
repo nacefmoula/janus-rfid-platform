@@ -70,13 +70,14 @@ docs                     Architecture, règles, décisions, déploiement, rappor
 | Sujet | Ce qui est en place |
 |---|---|
 | Comptes | Mots de passe de 15 caractères au moins (PBKDF2-SHA512, 220 000 tours), double vérification pour les rôles sensibles, attente croissante après cinq échecs, sessions révocables |
+| Téléphones | Session liée à une clé gardée dans le matériel de l'appareil : un jeton volé ne sert à rien ; appareils visibles et coupés à distance |
 | Navigateur | Cookie `__Host-` illisible par la page, protection contre les requêtes forgées, politique de contenu sans script en ligne, Trusted Types |
 | Équipements | TLS mutuel : certificat **et** jeton, liés l'un à l'autre, renouvelés seuls ; listes signées pour les bornes |
 | Base | TLS vérifié, trois rôles séparés, ventes et journaux en ajout seul, droits de modification colonne par colonne |
 | Conteneurs | Lecture seule, sans privilège ni capacité inutile, images analysées à chaque changement |
 | Sauvegardes | Chiffrées pour une clé gardée ailleurs, restauration vérifiée table par table |
 
-Décisions et limites : [ADR-011](docs/adr/ADR-011-comptes-nominatifs-et-sessions.md), [ADR-012](docs/adr/ADR-012-transport-et-identite-des-equipements.md). Contrôles et défauts trouvés : [rapport de vérification](docs/RAPPORT_VERIFICATION.md).
+Décisions et limites : [ADR-011](docs/adr/ADR-011-comptes-nominatifs-et-sessions.md), [ADR-012](docs/adr/ADR-012-transport-et-identite-des-equipements.md), [ADR-014](docs/adr/ADR-014-applications-mobiles.md). Contrôles et défauts trouvés : [rapport de vérification](docs/RAPPORT_VERIFICATION.md).
 
 ## Tester
 
@@ -99,10 +100,10 @@ python3 tests/test_transport_security.py
 
 | Suite | Tests |
 |---|---:|
-| Règles métier | 648 |
+| Règles métier | 659 |
 | Borne et guichet | 216 |
-| API sur PostgreSQL | 471 |
-| Site | 428 |
+| API sur PostgreSQL | 493 |
+| Site | 430 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |
 

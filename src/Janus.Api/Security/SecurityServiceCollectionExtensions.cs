@@ -40,6 +40,7 @@ public static class SecurityServiceCollectionExtensions
         services.AddSingleton(provider => EquipmentTlsConfiguration.Read(provider.GetRequiredService<IConfiguration>(), provider.GetRequiredService<IHostEnvironment>()));
         services.AddSingleton<EquipmentCertificateAuthority>();
         services.AddSingleton<ListSigner>();
+        services.AddSingleton<DeviceProofGuard>();
         services.AddSingleton<PasswordVerifier>();
         services.AddScoped<AccountSessionAuthenticator>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, JanusAuthorizationMiddlewareResultHandler>();

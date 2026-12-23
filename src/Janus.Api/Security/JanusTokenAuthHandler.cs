@@ -24,12 +24,16 @@ namespace Janus.Api.Security;
 /// est effective dès son COMMIT), puis règle <see cref="TerminalAccessPolicy"/> (révocation, expiration, organisation suspendue) et
 /// règle <see cref="EquipmentCredentialPolicy"/> (ADR-012 : le certificat client qui va avec le jeton).
 /// Comptes (ADR-011) : sans en-tête Authorization, la session du cookie est reconnue par <see cref="AccountSessionAuthenticator"/>.
+/// Applications mobiles (ADR-014) : « DPoP » et une preuve signée par la clé du téléphone (<see cref="DeviceProofGuard"/>).
 /// L'authentification a lieu avant la transaction financière : une requête authentifiée juste avant une révocation peut encore aboutir.
 /// </summary>
 public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {
     public const string SchemeName = "JanusToken";
     public const string AuthFailureRecordedItemKey = "JanusAuthFailureRecorded";
+
+    /// <summary>Schéma de l'en-tête Authorization d'une application mobile (RFC 9449).</summary>
+    private const string DeviceScheme = "DPoP ";
 
     /// <summary>Droits du jeton d'administration : tous ceux des comptes, sauf ceux d'une personne sur son propre compte.</summary>
     private static readonly string[] AdminPermissions =
@@ -59,7 +63,11 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         // Un en-tête Authorization l'emporte toujours : un équipement ou un script n'utilise jamais le cookie d'une personne.
         if (string.IsNullOrWhiteSpace(Request.Headers.Authorization) && SessionCookie.Read(Request) is { } sessionToken)
         {
-            return await AuthenticateSessionAsync(sessionToken);
+            return await AuthenticateSessionAsync(sessionToken, keyThumbprint: null);
+        }
+        if (Request.Headers.Authorization is [{ } deviceHeader] && deviceHeader.StartsWith(DeviceScheme, StringComparison.OrdinalIgnoreCase))
+        {
+            return await AuthenticateDeviceAsync(deviceHeader[DeviceScheme.Length..].Trim());
         }
 
         var staticResult = AuthenticateStaticOrRejectMalformed(out var suppliedToken);
@@ -71,16 +79,33 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         return await AuthenticateTerminalAsync(suppliedToken!);
     }
 
-    private async Task<AuthenticateResult> AuthenticateSessionAsync(string sessionToken)
+    private async Task<AuthenticateResult> AuthenticateSessionAsync(string sessionToken, string? keyThumbprint)
     {
         var authenticator = Context.RequestServices.GetRequiredService<AccountSessionAuthenticator>();
-        var (principal, refusal) = await authenticator.AuthenticateAsync(sessionToken, SchemeName, Context.RequestAborted);
-        if (principal is not null)
-        {
-            return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
-        }
+        var (principal, refusal) = await authenticator.AuthenticateAsync(sessionToken, keyThumbprint, SchemeName, Context.RequestAborted);
+        return principal is not null ? AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName)) : RefuseSession(refusal!);
+    }
 
-        RecordAuthFailure(SecurityPathHelper.NormalizeEndpoint(Request.Path), refusal!, "account session refused");
+    /// <summary>Session d'une application mobile (ADR-014) : le jeton, et la preuve signée par la clé du téléphone.</summary>
+    private async Task<AuthenticateResult> AuthenticateDeviceAsync(string token)
+    {
+        var guard = Context.RequestServices.GetRequiredService<DeviceProofGuard>();
+        if (!SessionToken.HasValidShape(token, SessionToken.MobilePrefix))
+        {
+            return RefuseSession("invalid_token");
+        }
+        var (proof, refusal) = guard.Check(Request, token);
+        if (proof is null)
+        {
+            return RefuseSession(refusal!);
+        }
+        var result = await AuthenticateSessionAsync(token, proof.KeyThumbprint);
+        return !result.Succeeded || guard.Accept(proof) ? result : RefuseSession(DeviceProofGuard.Replayed);
+    }
+
+    private AuthenticateResult RefuseSession(string reason)
+    {
+        RecordAuthFailure(SecurityPathHelper.NormalizeEndpoint(Request.Path), reason, "account session refused");
         return AuthenticateResult.Fail("Session refused.");
     }
 

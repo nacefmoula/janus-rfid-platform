@@ -18,14 +18,16 @@ internal sealed record CardContentsData(
 
 /// <summary>
 /// Contenu d'une carte reconstitué des ventes signées : pour chaque emplacement, la dernière vente qui l'a écrit. La carte n'est
-/// pas lue ; ce qui n'est pas encore arrivé au serveur n'y figure pas.
+/// pas lue ; ce qui n'est pas encore arrivé au serveur n'y figure pas. <c>soldUntil</c> rend le contenu tel qu'il était à une heure
+/// passée.
 /// </summary>
 internal static class CardContents
 {
-    public static async Task<CardContentsData> ReadAsync(JanusDbContext db, int organizationId, string cardUid, CancellationToken cancellationToken)
+    public static async Task<CardContentsData> ReadAsync(
+        JanusDbContext db, int organizationId, string cardUid, CancellationToken cancellationToken, DateTimeOffset? soldUntil = null)
     {
         var sales = await db.Sales.AsNoTracking()
-            .Where(s => s.OrganizationId == organizationId && s.CardUid == cardUid && s.Type != SaleTypes.NewCardFee)
+            .Where(s => s.OrganizationId == organizationId && s.CardUid == cardUid && s.Type != SaleTypes.NewCardFee && (soldUntil == null || s.SoldAt <= soldUntil))
             .OrderBy(s => s.Id)
             .Select(s => new
             {

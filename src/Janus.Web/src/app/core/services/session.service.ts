@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { Observable, catchError, firstValueFrom, map, of, tap } from 'rxjs';
 import { SKIP_ERROR_TOAST_CONTEXT } from '../interceptors/error.interceptor';
-import { AccountSession, DemoAccount, Permission, SecondFactorEnrollment } from '../models/session.model';
+import { AccountSession, ConnectedDevice, DemoAccount, Permission, SecondFactorEnrollment } from '../models/session.model';
 
 /**
  * Session de la personne connectée (ADR-011). Le jeton vit dans un cookie que la page ne peut pas lire ; ici, seulement ce
@@ -66,6 +66,15 @@ export class SessionService {
     return this.http
       .post<AccountSession>('/api/session/second-factor/activation', { code }, this.silent)
       .pipe(tap(session => this.open(session)));
+  }
+
+  /** Sessions ouvertes de la personne : ce site et ses téléphones (ADR-014). */
+  devices(): Observable<ConnectedDevice[]> {
+    return this.http.get<ConnectedDevice[]>('/api/account/devices', this.silent);
+  }
+
+  disconnect(id: number): Observable<void> {
+    return this.http.post<void>(`/api/account/devices/${id}/end`, {}, this.silent);
   }
 
   /** Comptes de démonstration ; la route n'existe pas hors Development. */

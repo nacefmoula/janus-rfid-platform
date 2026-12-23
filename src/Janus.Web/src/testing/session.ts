@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpTestingController } from '@angular/common/http/testing';
-import { AccountRole, AccountSession, Permission } from '../app/core/models/session.model';
+import { AccountRole, AccountSession, ConnectedDevice, Permission } from '../app/core/models/session.model';
 import { SessionService } from '../app/core/services/session.service';
 
 /** Droits de chaque rôle, tels que le serveur les donne (AccountPermissions). */
@@ -15,6 +15,9 @@ const PERMISSIONS: Readonly<Record<AccountRole, readonly Permission[]>> = {
   TRAVELLER: ['account:self', 'traveller:self'],
   PLATFORM: ['account:self', 'organizations:manage', 'accounts:manage']
 };
+
+/** Le navigateur qui affiche la page, tel que le serveur le décrit. */
+export const THIS_BROWSER: ConnectedDevice = { id: 1, client: 'WEB', deviceName: null, createdAt: '2026-12-22T08:00:00Z', lastSeenAt: '2026-12-22T18:00:00Z', current: true };
 
 /** Session d'une personne de ce rôle, dans la société de démonstration. */
 export function sessionOf(role: AccountRole, change: Partial<AccountSession> = {}): AccountSession {

@@ -427,7 +427,9 @@ Les données d'un porteur ne sont gardées que le temps du but : vendre et contr
 | Premier accès | Le responsable remet un mot de passe provisoire, montré une fois. La personne le change à la première connexion. |
 | Double vérification | Obligatoire hors Development pour le responsable, le comptable et la plateforme. Un code ne sert qu'une fois. |
 | Échecs | Cinq échecs : une minute d'attente, doublée ensuite, quinze minutes au plus. Jamais de blocage définitif. |
-| Session | Trente minutes sans activité, dix heures au plus. Désactiver un compte ou suspendre sa société la coupe aussitôt. |
+| Session du site | Trente minutes sans activité, dix heures au plus. Désactiver un compte ou suspendre sa société la coupe aussitôt. |
+| Session d'un téléphone | Dix heures pour un contrôleur, trente jours pour un voyageur, liée à la clé du téléphone ([ADR-014](adr/ADR-014-applications-mobiles.md)). Cinq téléphones au plus : le sixième remplace le plus ancien. |
+| Appareils connectés | Chacun voit les siens dans « Mon compte » et en déconnecte un tout de suite. |
 | Son propre compte | Un responsable ne peut ni se désactiver ni remettre son accès à zéro lui-même. |
 
 ### 8.15 Caisse du guichet
@@ -459,6 +461,8 @@ Les données d'un porteur ne sont gardées que le temps du but : vendre et contr
 |---|---|
 | Même règle que la borne | Le contrôleur obtient la même réponse, avec le même motif. La carte n'est jamais écrite. |
 | Aucun nom | Ni nom ni date de naissance. Une carte inconnue et celle d'une autre société donnent la même réponse. |
+| Sans réseau | Une carte bloquée est refusée tout de suite ; toute autre est « à vérifier », jamais « en règle ». *Raison :* le téléphone ne connaît pas les ventes de la dernière heure. |
+| Envoi plus tard | Le contrôle part avec son heure réelle, 72 heures au plus, et reçoit la réponse de cette heure-là. Un titre acheté après le contrôle ne le rend pas valable. L'heure d'arrivée est gardée à côté. |
 | Constat | Après un contrôle négatif, avec un motif d'une liste fermée. |
 | Panne | Signalée au responsable avec sa ligne et, au besoin, une note courte. |
 | Messages | Du responsable à tous les contrôleurs, 160 caractères. |

@@ -25,6 +25,7 @@ export const ERROR_TEXTS: Readonly<Record<string, string>> = {
   database_busy: 'Une autre modification est en cours. Recommencez dans un instant.',
   demo_journal_key_refused: "La clé de démonstration ne sert qu'aux essais.",
   deposit_not_found: "Cette remise n'existe pas.",
+  device_not_found: "Cet appareil n'est déjà plus connecté.",
   duplicate_account: 'Chaque numéro de compte doit être différent.',
   duplicate_price: 'Un prix apparaît deux fois dans la grille.',
   duplicate_reference: 'Deux lignes portent la même référence.',

@@ -28,6 +28,7 @@ public static class EndpointRouteBuilderExtensions
     {
         endpoints.MapHealthEndpoints(environment, configuration);
         endpoints.MapSessionEndpoints();
+        endpoints.MapMobileSessionEndpoints();
         endpoints.MapAccountEndpoints();
         endpoints.MapDemoAccountEndpoints(environment);
         endpoints.MapCardsEndpoints();

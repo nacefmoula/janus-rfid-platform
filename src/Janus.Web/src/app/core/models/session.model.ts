@@ -63,3 +63,14 @@ export const ROLE_NAMES: Readonly<Record<AccountRole, string>> = {
   TRAVELLER: 'Voyageur',
   PLATFORM: 'Plateforme'
 };
+
+/** Session ouverte du compte : un navigateur, ou une application mobile. */
+export interface ConnectedDevice {
+  readonly id: number;
+  readonly client: 'WEB' | 'CONTROLE' | 'VOYAGEUR';
+  readonly deviceName: string | null;
+  readonly createdAt: string;
+  readonly lastSeenAt: string;
+  /** Cette session. */
+  readonly current: boolean;
+}

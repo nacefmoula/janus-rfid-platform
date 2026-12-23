@@ -29,18 +29,6 @@ public sealed record TravellerTrip(DateTimeOffset At, DateOnly ServiceDay, strin
 /// <summary>Derniers trajets reçus.</summary>
 public sealed record TravellerTripsResponse(DateTimeOffset AsOf, IReadOnlyList<TravellerTrip> Trips);
 
-/// <summary>Arrêt d'une ligne.</summary>
-public sealed record TravellerStop(string Code, string Name);
-
-/// <summary>Ligne en service.</summary>
-public sealed record TravellerLine(string Code, string Name, string Mode, string Color, IReadOnlyList<TravellerStop> Stops);
-
-/// <summary>Jour férié à venir.</summary>
-public sealed record TravellerHoliday(DateOnly Day, string Name);
-
-/// <summary>Le réseau vu par un voyageur : aucun prix, aucun nom d'agent.</summary>
-public sealed record TravellerNetworkResponse(DateOnly ServiceDay, IReadOnlyList<TravellerLine> Lines, TravellerHoliday? NextHoliday);
-
 /// <summary>Accès du voyageur, remis une seule fois.</summary>
 /// <param name="Login">Identifiant, sans donnée personnelle.</param>
 /// <param name="TemporaryPassword">Mot de passe provisoire, à changer à la première connexion.</param>

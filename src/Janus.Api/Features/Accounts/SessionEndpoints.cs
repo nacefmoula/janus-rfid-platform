@@ -26,23 +26,45 @@ public static class SessionEndpoints
     {
         endpoints.MapPost("/api/session", LoginAsync).AllowAnonymous().RequireRateLimiting(JanusRateLimitPolicies.Login);
         endpoints.MapGet("/api/session", CurrentAsync).AllowAnonymous().RequireRateLimiting(JanusRateLimitPolicies.CardsRead);
-        endpoints.MapPost("/api/session/end", LogoutAsync).RequireAuthorization(AccountPermissions.Self).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapPost("/api/session/password", ChangePasswordAsync).RequireAuthorization(AccountPermissions.Self).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapPost("/api/session/second-factor", EnrollSecondFactorAsync).RequireAuthorization(AccountPermissions.Self).RequireRateLimiting(JanusRateLimitPolicies.Admin);
-        endpoints.MapPost("/api/session/second-factor/activation", ActivateSecondFactorAsync).RequireAuthorization(AccountPermissions.Self).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        var own = endpoints.MapGroup("/api/session").RequireAuthorization(AccountPermissions.Self).RequireRateLimiting(JanusRateLimitPolicies.Admin).RequireWebSession();
+        own.MapPost("/end", LogoutAsync);
+        own.MapPost("/password", ChangePasswordAsync);
+        own.MapPost("/second-factor", EnrollSecondFactorAsync);
+        own.MapPost("/second-factor/activation", ActivateSecondFactorAsync);
         return endpoints;
     }
 
-    private static async Task<IResult> LoginAsync(
-        LoginRequest? request,
-        HttpContext http,
-        JanusDbContext db,
-        IConfiguration configuration,
-        PasswordVerifier passwords,
-        SecondFactorProtector protector,
-        TimeProvider timeProvider,
-        CancellationToken cancellationToken)
+    private static Task<IResult> LoginAsync(LoginRequest? request, HttpContext http, [AsParameters] AccountServices services, CancellationToken cancellationToken) =>
+        SignInAsync(request, http, services, admit: null, async (transaction, account, now) =>
+        {
+            // Toujours un nouveau jeton : un cookie posé avant la connexion ne sert jamais (fixation de session). La session
+            // qu'il désignait, s'il y en avait une, est fermée : une personne en remplace une autre sur le même poste.
+            if (SessionCookie.Read(http.Request) is { } previous)
+            {
+                var previousHash = SessionToken.ComputeHash(previous);
+                await services.Db.AccountSessions.Where(s => s.TokenHash == previousHash && s.RevokedAt == null)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now).SetProperty(x => x.EndReason, SessionEndReasons.LoggedOut), cancellationToken);
+            }
+            var token = transaction.OpenSession(account.Id, now);
+            await services.Db.SaveChangesAsync(cancellationToken);
+            SessionCookie.Write(http.Response, token);
+            return Results.Ok(await DescribeAsync(services.Db, http, account, token, now + SessionToken.AbsoluteTimeout, cancellationToken));
+        }, cancellationToken);
+
+    /// <summary>
+    /// Connexion, commune au site et aux applications mobiles : mot de passe, attente imposée, compte, société et code à usage unique.
+    /// </summary>
+    /// <param name="request">Identifiants.</param>
+    /// <param name="http">Demande en cours.</param>
+    /// <param name="services">Services des comptes.</param>
+    /// <param name="admit">Dernier contrôle, une fois la personne reconnue ; rend un refus ou null.</param>
+    /// <param name="open">Ouvre la session, dans la transaction qui verrouille le compte, et rend la réponse.</param>
+    /// <param name="cancellationToken">Arrêt demandé.</param>
+    internal static async Task<IResult> SignInAsync(
+        LoginRequest? request, HttpContext http, AccountServices services, Func<Account, IResult?>? admit,
+        Func<AccountTransaction, Account, DateTimeOffset, Task<IResult>> open, CancellationToken cancellationToken)
     {
+        var (db, configuration, passwords, protector, timeProvider) = services;
         http.Response.Headers.CacheControl = "no-store";
         var login = AccountLogins.Normalize(request?.Login);
         var password = request?.Password is { Length: > 0 and <= PasswordRules.MaxLength } supplied ? supplied : null;
@@ -90,24 +112,15 @@ public static class SessionEndpoints
                 }
                 account.SecondFactorLastStep = step;
             }
+            if (admit?.Invoke(account) is { } refusal)
+                return (refusal, false);
 
             account.FailedAttempts = 0;
             account.LockedUntil = null;
             if (rehashed is not null)
                 account.PasswordHash = rehashed;
-            // Toujours un nouveau jeton : un cookie posé avant la connexion ne sert jamais (fixation de session). La session
-            // qu'il désignait, s'il y en avait une, est fermée : une personne en remplace une autre sur le même poste.
-            if (SessionCookie.Read(http.Request) is { } previous)
-            {
-                var previousHash = SessionToken.ComputeHash(previous);
-                await db.AccountSessions.Where(s => s.TokenHash == previousHash && s.RevokedAt == null)
-                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now).SetProperty(x => x.EndReason, SessionEndReasons.LoggedOut), cancellationToken);
-            }
-            var token = transaction.OpenSession(account.Id, now);
             transaction.Audit(account, AccountAuditActions.LoggedIn, account.Login, now);
-            await db.SaveChangesAsync(cancellationToken);
-            SessionCookie.Write(http.Response, token);
-            return (Results.Ok(await DescribeAsync(db, http, account, token, now + SessionToken.AbsoluteTimeout, cancellationToken)), true);
+            return (await open(transaction, account, now), true);
         }, cancellationToken);
     }
 
@@ -133,16 +146,24 @@ public static class SessionEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> ChangePasswordAsync(
-        PasswordChangeRequest? request,
-        HttpContext http,
-        ClaimsPrincipal user,
-        JanusDbContext db,
-        IConfiguration configuration,
-        PasswordVerifier passwords,
-        TimeProvider timeProvider,
-        CancellationToken cancellationToken)
+    private static Task<IResult> ChangePasswordAsync(PasswordChangeRequest? request, HttpContext http, ClaimsPrincipal user, [AsParameters] AccountServices services, CancellationToken cancellationToken) =>
+        ReplacePasswordAsync(request, http, user, services, async (transaction, account, now) =>
+        {
+            var token = transaction.OpenSession(account.Id, now);
+            await services.Db.SaveChangesAsync(cancellationToken);
+            SessionCookie.Write(http.Response, token);
+            return Results.Ok(await DescribeAsync(services.Db, http, account, token, now + SessionToken.AbsoluteTimeout, cancellationToken));
+        }, cancellationToken);
+
+    /// <summary>
+    /// Changement de son propre mot de passe, commun au site et aux applications mobiles. Toutes les sessions sont fermées, puis
+    /// <paramref name="open"/> en ouvre une neuve pour l'appareil en cours.
+    /// </summary>
+    internal static async Task<IResult> ReplacePasswordAsync(
+        PasswordChangeRequest? request, HttpContext http, ClaimsPrincipal user, AccountServices services,
+        Func<AccountTransaction, Account, DateTimeOffset, Task<IResult>> open, CancellationToken cancellationToken)
     {
+        var (db, configuration, passwords, _, timeProvider) = services;
         http.Response.Headers.CacheControl = "no-store";
         var login = user.Identity!.Name!;
         if (PasswordRules.Validate(request?.NewPassword, login) is { } refusal)
@@ -168,11 +189,8 @@ public static class SessionEndpoints
             account.MustChangePassword = false;
             // Toutes les sessions sont fermées, celle-ci comprise : si une autre personne était connectée, elle ne l'est plus.
             await transaction.CloseSessionsAsync(account.Id, SessionEndReasons.PasswordChanged, now, cancellationToken);
-            var token = transaction.OpenSession(account.Id, now);
             transaction.Audit(account, AccountAuditActions.PasswordChanged, account.Login, now);
-            await db.SaveChangesAsync(cancellationToken);
-            SessionCookie.Write(http.Response, token);
-            return (Results.Ok(await DescribeAsync(db, http, account, token, now + SessionToken.AbsoluteTimeout, cancellationToken)), true);
+            return (await open(transaction, account, now), true);
         }, cancellationToken);
     }
 
@@ -300,7 +318,7 @@ public static class SessionEndpoints
         logger.LogWarning("Login refused ({Reason})", reason);
     }
 
-    private static async Task<SessionView> DescribeAsync(JanusDbContext db, HttpContext http, Account account, string token, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+    internal static async Task<SessionView> DescribeAsync(JanusDbContext db, HttpContext http, Account account, string token, DateTimeOffset expiresAt, CancellationToken cancellationToken)
     {
         var settings = http.RequestServices.GetRequiredService<AccountsSettings>();
         var organization = account.OrganizationId is { } organizationId

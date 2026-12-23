@@ -616,8 +616,23 @@ namespace Janus.Api.Migrations
                     b.Property<long>("AccountId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("Client")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("WEB");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeviceKeyThumbprint")
+                        .HasMaxLength(43)
+                        .HasColumnType("character varying(43)");
+
+                    b.Property<string>("DeviceName")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
 
                     b.Property<string>("EndReason")
                         .HasMaxLength(32)
@@ -647,7 +662,9 @@ namespace Janus.Api.Migrations
 
                     b.ToTable("AccountSessions", null, t =>
                         {
-                            t.HasCheckConstraint("CK_AccountSessions_End", "(\"RevokedAt\" IS NULL) = (\"EndReason\" IS NULL) AND (\"EndReason\" IS NULL OR \"EndReason\" IN ('LOGGED_OUT', 'PASSWORD_CHANGED', 'ACCESS_RESET', 'ACCOUNT_DISABLED'))");
+                            t.HasCheckConstraint("CK_AccountSessions_Client", "\"Client\" IN ('WEB', 'CONTROLE', 'VOYAGEUR') AND (\"Client\" = 'WEB') = (\"DeviceKeyThumbprint\" IS NULL) AND (\"Client\" = 'WEB') = (\"DeviceName\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_AccountSessions_End", "(\"RevokedAt\" IS NULL) = (\"EndReason\" IS NULL) AND (\"EndReason\" IS NULL OR \"EndReason\" IN ('LOGGED_OUT', 'PASSWORD_CHANGED', 'ACCESS_RESET', 'ACCOUNT_DISABLED', 'DEVICE_REMOVED'))");
 
                             t.HasCheckConstraint("CK_AccountSessions_ExpiresAfterCreation", "\"ExpiresAt\" > \"CreatedAt\"");
 
@@ -1606,6 +1623,9 @@ namespace Janus.Api.Migrations
                     b.Property<int>("OrganizationId")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("ReportedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1675,6 +1695,9 @@ namespace Janus.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("RequestId")
                         .HasColumnType("uuid");

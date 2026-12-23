@@ -109,13 +109,14 @@ Ordre strict, modifié uniquement avec un test : **erreurs → en-têtes de rép
 | Lecture des cartes | identité | 60 par seconde |
 | Événements envoyés par lot | équipement | un jeton par événement |
 
-- **Garde de session.** Refuse une écriture faite avec le cookie sans jeton anti-CSRF ou venue d'un autre site, et toute adresse d'une autre société. Un compte dont le mot de passe est provisoire, ou dont la double vérification manque, n'a aucun droit avant de les avoir réglés.
+- **Garde de session.** Refuse une écriture faite avec le cookie sans jeton anti-CSRF ou venue d'un autre site, et toute adresse d'une autre société. Une session mobile n'a pas besoin de ce jeton : aucun navigateur ne signe à la place du téléphone. Un compte dont le mot de passe est provisoire, ou dont la double vérification manque, n'a aucun droit avant de les avoir réglés.
 
 ## 5. Identités et droits
 
 | Identité | Mécanisme | Droits |
 |---|---|---|
 | **Personne** | Compte nominatif, session en base, cookie `__Host-janus` ([ADR-011](adr/ADR-011-comptes-nominatifs-et-sessions.md)) | Un rôle sur six ; la table des droits est dans `AccountPermissions` et nulle part ailleurs |
+| **Personne, sur son téléphone** | Même compte ; jeton de session et preuve signée par la clé du téléphone ([ADR-014](adr/ADR-014-applications-mobiles.md)) | Ceux de son rôle ; une application n'ouvre qu'à son rôle |
 | **Borne, guichet** | Certificat client et jeton opaque, liés l'un à l'autre ([ADR-005](adr/ADR-005-organisations-et-bornes-enrolees.md), [ADR-012](adr/ADR-012-transport-et-identite-des-equipements.md)) | Ses propres routes « me » : envoyer, lire ses listes ou son catalogue, renouveler ses identifiants |
 | **Automatisation** | Jeton de configuration, coupé en production une fois le premier compte créé | Administration, pour les tests et le premier compte |
 | **Prometheus** | Jeton dédié | `/metrics` seulement |
@@ -328,6 +329,8 @@ Le guichet de démonstration (`/api/simulator/counter/cards`, `/sales`, `/profil
 ### 8.9 Connexion
 
 `POST /api/session` : limite par adresse, attente éventuelle du compte, calcul de l'empreinte du mot de passe **même pour un compte inconnu**, code à usage unique si le rôle le demande, puis nouvelle session et cookie. L'API relit la session à chaque requête : désactiver un compte ou suspendre sa société coupe aussitôt.
+
+`POST /api/mobile/session` suit exactement le même chemin pour une application, après avoir vérifié la preuve signée par la clé du téléphone. Le jeton rendu ne vaut qu'avec cette clé : chaque demande porte `Authorization: DPoP …` et une preuve neuve, valable deux minutes et une seule fois. `GET /api/account/devices` liste les sessions ouvertes de la personne et `POST /api/account/devices/{id}/end` en coupe une ([ADR-014](adr/ADR-014-applications-mobiles.md)).
 
 ### 8.10 Statistiques de passages
 

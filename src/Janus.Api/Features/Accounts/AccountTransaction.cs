@@ -56,17 +56,44 @@ internal sealed class AccountTransaction(JanusDbContext db, IConfiguration confi
             .Where(s => s.AccountId == accountId && s.RevokedAt == null && s.Id != (keepSessionId ?? 0))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now).SetProperty(x => x.EndReason, reason), cancellationToken);
 
-    /// <summary>Ouvre une session et retourne son jeton (à écrire dans le cookie, jamais journalisé).</summary>
-    public string OpenSession(long accountId, DateTimeOffset now)
+    /// <summary>Ouvre une session du site et retourne son jeton (à écrire dans le cookie, jamais journalisé).</summary>
+    public string OpenSession(long accountId, DateTimeOffset now) => AddSession(accountId, SessionToken.Generate(), SessionClients.Web, null, null, now);
+
+    /// <summary>
+    /// Ouvre la session d'un téléphone (ADR-014) et retourne son jeton. Celle que ce téléphone avait déjà est fermée, et l'appareil le
+    /// plus ancien cède sa place au-delà de <see cref="SessionClients.MaxDevices"/>. Le compte est verrouillé par l'appelant.
+    /// </summary>
+    public async Task<string> OpenDeviceSessionAsync(long accountId, MobileDevice device, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var token = SessionToken.Generate();
+        var devices = await db.AccountSessions.AsNoTracking()
+            .Where(s => s.AccountId == accountId && s.RevokedAt == null && s.Client != SessionClients.Web && s.ExpiresAt > now)
+            .OrderByDescending(s => s.Id).Select(s => new { s.Id, s.DeviceKeyThumbprint }).ToListAsync(cancellationToken);
+        var same = devices.Where(s => s.DeviceKeyThumbprint == device.KeyThumbprint).Select(s => s.Id).ToList();
+        var surplus = devices.Select(s => s.Id).Except(same).Skip(SessionClients.MaxDevices - 1).ToList();
+        await CloseAsync(same, SessionEndReasons.LoggedOut, now, cancellationToken);
+        await CloseAsync(surplus, SessionEndReasons.DeviceRemoved, now, cancellationToken);
+        return AddSession(accountId, SessionToken.Generate(SessionToken.MobilePrefix), device.Client, device.Name, device.KeyThumbprint, now);
+    }
+
+    private async Task CloseAsync(List<long> sessionIds, string reason, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (sessionIds.Count > 0)
+            await db.AccountSessions.Where(s => sessionIds.Contains(s.Id) && s.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now).SetProperty(x => x.EndReason, reason), cancellationToken);
+    }
+
+    private string AddSession(long accountId, string token, string client, string? deviceName, string? keyThumbprint, DateTimeOffset now)
+    {
         db.AccountSessions.Add(new AccountSession
         {
             AccountId = accountId,
             TokenHash = SessionToken.ComputeHash(token),
             CreatedAt = now,
             LastSeenAt = now,
-            ExpiresAt = now + SessionToken.AbsoluteTimeout
+            ExpiresAt = now + SessionClients.AbsoluteTimeout(client),
+            Client = client,
+            DeviceName = deviceName,
+            DeviceKeyThumbprint = keyThumbprint
         });
         return token;
     }
