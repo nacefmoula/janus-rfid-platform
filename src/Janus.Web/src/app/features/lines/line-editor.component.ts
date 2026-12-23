@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { LineVersion, ReferentialStatus, SectionInput, TransportMode } from '../../core/models/referential.model';
 import { MODE_NAMES } from '../../core/services/network.service';
@@ -33,9 +34,9 @@ export class LineEditorComponent {
   readonly latest = input.required<LineVersion | null>();
   readonly today = input.required<string>();
   readonly published = output<LineVersion>();
-  readonly cancelled = output<void>();
+  readonly cancelled = output();
   /** Une autre version a été publiée pendant la saisie. */
-  readonly outdated = output<void>();
+  readonly outdated = output();
 
   readonly modes = Object.entries(MODE_NAMES) as [TransportMode, string][];
   readonly formatDay = formatDay;
@@ -119,7 +120,7 @@ export class LineEditorComponent {
         this.saving.set(false);
         this.published.emit(version);
       },
-      error: failure => {
+      error: (failure: HttpErrorResponse) => {
         this.saving.set(false);
         this.error.set(referentialErrorMessage(failure));
         if (apiErrorCode(failure) === 'stale_version') this.outdated.emit();

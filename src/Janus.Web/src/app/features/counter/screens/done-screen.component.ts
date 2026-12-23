@@ -25,7 +25,7 @@ const TITLES: Readonly<Record<Exclude<Journey, 'loss'>, string>> = { newCard: 'C
           @if (sent()) {
             <li id="doneSent"><app-icon name="check" [weight]="3"></app-icon><span>Envoyé</span></li>
           } @else {
-            <li class="wait" id="doneWaiting"><app-icon name="send"></app-icon><span>Gardé dans ce guichet : {{ store.journal()!.stopped ? 'l\\'envoi est bloqué, prévenez votre responsable' : 'l\\'envoi se fera tout seul' }}</span></li>
+            <li class="wait" id="doneWaiting"><app-icon name="send"></app-icon><span>Gardé dans ce guichet : {{ store.journal()!.stopped ? "l'envoi est bloqué, prévenez votre responsable" : "l'envoi se fera tout seul" }}</span></li>
           }
         </ul>
         @if (d.journey === 'newCard') {

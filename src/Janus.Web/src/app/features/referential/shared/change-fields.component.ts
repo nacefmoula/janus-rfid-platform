@@ -6,7 +6,7 @@ import { FormsModule } from '@angular/forms';
   selector: 'app-change-fields',
   standalone: true,
   imports: [FormsModule],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./referential.shared.css'],
   template: `
     <div class="form-grid">
@@ -46,6 +46,6 @@ export class ChangeFieldsComponent {
   readonly saving = input(false);
   readonly day = model('');
   readonly reason = model('');
-  readonly submitted = output<void>();
-  readonly cancelled = output<void>();
+  readonly submitted = output();
+  readonly cancelled = output();
 }

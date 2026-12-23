@@ -54,7 +54,7 @@ describe('CounterComponent, carte perdue ou volée', () => {
     await h.settle();
   };
   const choose = (label: string) => {
-    const button = h.all<HTMLButtonElement>('app-choice button').find(b => b.querySelector('strong')!.textContent!.includes(label));
+    const button = h.all<HTMLButtonElement>('app-choice button').find(b => b.querySelector('strong')!.textContent.includes(label));
     if (!button) throw new Error(`Choix absent : ${label}`);
     expect(button.disabled).withContext(label).toBeFalse();
     button.click();
@@ -62,13 +62,13 @@ describe('CounterComponent, carte perdue ou volée', () => {
   };
   const primary = () => h.one<HTMLButtonElement>('#primary');
   const next = async (label: string) => {
-    expect(primary().textContent!.trim()).toBe(label);
+    expect(primary().textContent.trim()).toBe(label);
     expect(primary().disabled).withContext(label).toBeFalse();
     primary().click();
     h.refresh();
     await h.settle();
   };
-  const title = () => h.one('h1').textContent!.replace(/\s+/g, ' ').trim();
+  const title = () => h.one('h1').textContent.replace(/\s+/g, ' ').trim();
   /** Le vrai geste de l'agent : le numéro noté par le client, avec des espaces et en minuscules. */
   const findByNumber = async (status = 'Active', holderId?: number) => {
     h.click('#lostCard');
@@ -173,7 +173,7 @@ describe('CounterComponent, carte perdue ou volée', () => {
       h.http.match(LIST);
       h.reply('POST', `${SIM}/sync`, { status: 'Completed', accepted: 0, unsent: 0 });
       readJournal([], { startedAt: 'T2' });
-      expect(h.one('#restarted').textContent!.replace(/\s+/g, ' ')).toContain('a redémarré : 2 ventes non envoyées et les cartes virtuelles sont perdues. Ce qui a été encaissé pour elles n\'est pas enregistré : prévenez le responsable.');
+      expect(h.one('#restarted').textContent.replace(/\s+/g, ' ')).toContain('a redémarré : 2 ventes non envoyées et les cartes virtuelles sont perdues. Ce qui a été encaissé pour elles n\'est pas enregistré : prévenez le responsable.');
       list();
       h.click('#restartRead');
       expect(h.all('#restarted').length).toBe(0);

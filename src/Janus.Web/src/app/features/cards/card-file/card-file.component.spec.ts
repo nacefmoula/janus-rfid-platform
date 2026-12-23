@@ -51,7 +51,7 @@ describe('CardFileComponent', () => {
     readSales();
   };
   const has = (selector: string) => h.all(selector).length > 0;
-  const text = (selector: string) => h.one(selector).textContent!.replace(/\s+/g, ' ').trim();
+  const text = (selector: string) => h.one(selector).textContent.replace(/\s+/g, ' ').trim();
   const declareUrl = `/api/cards/${UID}/loss-declarations`;
   const fillDeclaration = (index = 0) => {
     h.all<HTMLInputElement>('input[name=lossReason]')[index].click();
@@ -185,7 +185,7 @@ describe('CardFileComponent', () => {
       h.reply('GET', cardUrl(), card());
       noHolder();
       readSales([sale(9, { result: 'ANOMALY' }), sale(8, { type: 'CARD_ISSUE', firstServiceDay: null, lastServiceDay: null, amountMillimes: 0 })], 8);
-      const rows = () => h.all('#cardSales tbody tr').map(r => r.textContent!.replace(/\s+/g, ' ').trim());
+      const rows = () => h.all('#cardSales tbody tr').map(r => r.textContent.replace(/\s+/g, ' ').trim());
       expect(rows()[0]).toContain('Abonnement, du 02/12/2026 au 31/12/2026');
       expect(rows()[0]).toContain('GUICHET-1');
       expect(rows()[0]).toContain('30 DT');

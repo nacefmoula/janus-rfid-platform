@@ -114,7 +114,7 @@ describe('Banque', () => {
 
   it('devrait garder les accents, quel que soit le codage du fichier', () => {
     const bytes = (...values: number[]) => new Uint8Array(values).buffer;
-    expect(decodeStatement(new TextEncoder().encode('RÉGIE').buffer as ArrayBuffer)).toBe('RÉGIE');
+    expect(decodeStatement(new TextEncoder().encode('RÉGIE').buffer)).toBe('RÉGIE');
     expect(decodeStatement(bytes(0x52, 0xc9, 0x47, 0x49, 0x45))).toBe('RÉGIE');
     expect(decodeStatement(bytes(0xff, 0xfe, 0xc9, 0x00))).toBe('É');
     expect(decodeStatement(bytes(0xfe, 0xff, 0x00, 0xc9))).toBe('É');

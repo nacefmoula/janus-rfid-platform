@@ -26,7 +26,7 @@ interface ProfileDraft {
   selector: 'app-profiles-tab',
   standalone: true,
   imports: [FormsModule, ChangeFieldsComponent, StatusBadgeComponent, TabStateComponent, VersionHistoryComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './profiles-tab.component.html',
   styleUrls: ['../shared/referential.shared.css']
 })

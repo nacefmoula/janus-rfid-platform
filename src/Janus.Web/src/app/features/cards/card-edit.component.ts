@@ -60,7 +60,7 @@ export class CardEditComponent {
     afterNextRender(() => {
       const { card } = this.edit();
       this.form.controls.label.setValue(card.label ?? '');
-      this.status.set(card.status as CardStatus);
+      this.status.set(card.status);
       this.dialog().nativeElement.showModal();
     });
   }
