@@ -30,6 +30,8 @@ public static class TimeBasedCode
     /// <summary>Code du pas <paramref name="step"/>.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms",
         Justification = "RFC 6238 : HMAC-SHA1 est le seul algorithme lu par toutes les applications ; HMAC-SHA1 n'est pas touché par les collisions de SHA-1.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "S4790:Use a stronger hashing algorithm",
+        Justification = "Risque accepté : même raison que CA5350. Avec SHA-256, des applications d'authentification courantes afficheraient de faux codes.")]
     public static string Compute(byte[] secret, long step)
     {
         ArgumentNullException.ThrowIfNull(secret);
