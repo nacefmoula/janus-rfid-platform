@@ -211,9 +211,12 @@ jobs:
           python3 tests/verify_metrics.py
 
       - name: Seed the demo activity and find its traveller (README, first start)
+        # Un premier démarrage part de volumes vides : les tests ci-dessus ont déjà écrit les mêmes cartes de démonstration.
         run: |
+          docker compose down -v
+          docker compose up -d
           docker compose run --rm -e Demo__Days=35 api --seed-demo-activity > /dev/null
-          curl -fsS "$JANUS_BASE_URL/api/session/demo-accounts" | grep -q '"voyageur.demo"'
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$JANUS_BASE_URL/api/session/demo-accounts" | grep -q '"voyageur.demo"'
 
       - name: Capture container logs on failure
         if: failure()
