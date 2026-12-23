@@ -1,0 +1,74 @@
+<app-network-plan class="plan" />
+
+<main class="panel">
+  <header class="brand">
+    <app-mark [size]="34" />
+    <b>Janus</b>
+    <span lang="ar" dir="rtl">جانوس</span>
+  </header>
+
+  <form [formGroup]="form" (ngSubmit)="submit()" [attr.aria-busy]="busy()" [style.--at]="position()" [style.--stops]="terminus()">
+    <h1>Connexion</h1>
+    @if (notice()) {
+      <p class="notice warn" role="status">{{ notice() }}</p>
+    }
+
+    <div class="ride">
+      <div class="track" aria-hidden="true"><i></i></div>
+      <span class="train" [class.running]="busy()" aria-hidden="true"></span>
+
+      <label class="stop field" [class.passed]="filled()[0]">
+        <span>Identifiant</span>
+        <input
+          formControlName="login"
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+          maxlength="64"
+          (focus)="arrive(0)"
+        />
+      </label>
+      <label class="stop field" [class.passed]="filled()[1]">
+        <span>Mot de passe</span>
+        <input formControlName="password" type="password" autocomplete="current-password" maxlength="256" (focus)="arrive(1)" />
+      </label>
+      @if (codeAsked()) {
+        <label class="stop field" [class.passed]="filled()[2]">
+          <span>Code à 6 chiffres de votre application</span>
+          <input
+            #codeInput
+            formControlName="code"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="7"
+            (focus)="arrive(2)"
+          />
+        </label>
+      }
+      <div class="stop end">
+        <button class="btn btn-primary btn-lg" type="submit" [disabled]="busy()">{{ busy() ? 'Vérification…' : 'Entrer' }}</button>
+      </div>
+    </div>
+
+    @if (error()) {
+      <p class="notice bad" role="alert">{{ error() }}</p>
+    }
+    <p class="help">Mot de passe oublié : votre responsable peut vous en donner un nouveau.</p>
+  </form>
+
+  @if (demoAccounts().length) {
+    <section class="demo" aria-labelledby="demo-title">
+      <h2 id="demo-title">Comptes de démonstration</h2>
+      <ul>
+        @for (account of demoAccounts(); track account.login) {
+          <li>
+            <button type="button" (click)="choose(account)" [disabled]="busy()">
+              <b>{{ roleNames[account.role] }}</b>
+              <span>{{ account.displayName }}</span>
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+</main>

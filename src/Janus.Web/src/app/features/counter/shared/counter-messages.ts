@@ -1,4 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { apiErrorMessage } from '../../../core/utils/api-errors';
+import { textOf } from '../../../core/utils/text-of';
+
+export { cardNumber, parseCardNumber, shortCardNumber } from '../../../core/utils/card-number';
 
 const ERRORS: Readonly<Record<string, string>> = {
   counter_simulator_unavailable: 'Le guichet ne peut pas démarrer. Prévenez votre responsable.',
@@ -83,9 +87,7 @@ export function counterErrorMessage(error: HttpErrorResponse): string {
   const code = codeOf(error);
   if (Object.hasOwn(ERRORS, code)) return ERRORS[code];
   if (error.status === 0) return 'Serveur injoignable. Réessayez.';
-  if (error.status === 401 || error.status === 403) return 'Cette action demande une session administrateur valide.';
-  if (error.status === 429) return 'Trop de requêtes. Patientez un instant avant de réessayer.';
-  return error.error?.message ?? `Le serveur a refusé la demande (HTTP ${error.status}).`;
+  return apiErrorMessage(error);
 }
 
 /** Erreur d'un remplacement : la nouvelle carte virtuelle a pu disparaître avec le redémarrage de l'API. */
@@ -101,7 +103,7 @@ export function refusalMessage(refusal: string | null): string {
 }
 
 export function writeLabel(type: string): string {
-  return Object.hasOwn(WRITE_LABELS, type) ? WRITE_LABELS[type] : type;
+  return textOf(WRITE_LABELS, type);
 }
 
 /** La réponse est perdue : la demande a pu être exécutée. */
@@ -118,20 +120,4 @@ export function isCounterMissing(error: HttpErrorResponse): boolean {
 export function newCardUid(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   return '04' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
-}
-
-/** Numéro de carte à lire ou à recopier, par groupes de quatre : `04E5 D8EB 8A8B 7A`. */
-export function cardNumber(uid: string): string {
-  return uid.replace(/(.{4})(?=.)/g, '$1 ');
-}
-
-/** Numéro saisi par l'agent, sans espaces ni tirets, en majuscules ; `null` s'il ne peut pas être un numéro de carte. */
-export function parseCardNumber(text: string): string | null {
-  const uid = text.replace(/[\s-]/g, '').toUpperCase();
-  return /^([0-9A-F]{2}){4,10}$/.test(uid) ? uid : null;
-}
-
-/** Fin du numéro de carte, pour la reconnaître à l'écran. */
-export function shortCardNumber(uid: string): string {
-  return `… ${uid.slice(-4)}`;
 }

@@ -1,0 +1,70 @@
+<header class="top">
+  <span class="brand"><app-mark [size]="26" /><b>Janus, plateforme</b></span>
+  <app-account-menu />
+</header>
+<main id="content">
+  <section class="state">
+    <div>
+      <h1>{{ overview.value() ? 'Le service répond.' : overview.busy() ? 'Vérification du service…' : 'Le service ne répond pas.' }}</h1>
+      @if (overview.value(); as value) {
+        <p>Dernière vérification à {{ time(value.checkedAt) }}. <button type="button" class="btn-link" id="refresh" (click)="load()">Vérifier maintenant</button></p>
+      }
+      @if (overview.error()) {
+        <p class="notice bad" role="alert">{{ overview.error() }} <button type="button" class="btn-link" (click)="load()">Réessayer</button></p>
+      }
+      <ul class="lamps">
+        @for (lamp of lamps(); track lamp.name) {
+          <li [class.on]="lamp.on"><i aria-hidden="true"></i><span>{{ lamp.name }}</span><b>{{ lamp.text }}</b></li>
+        }
+      </ul>
+    </div>
+    <app-city-stage [scene]="night" [frame]="frame" stillImage="/img/city-night.jpg" description="Le Grand Tunis, la nuit" />
+  </section>
+
+  @if (overview.value(); as value) {
+    <section class="block" aria-labelledby="organizationsTitle">
+      <header><h2 id="organizationsTitle">Sociétés</h2><button type="button" class="btn light" id="newOrganization" (click)="create()"><app-icon name="plus" [size]="18" />Nouvelle société</button></header>
+      <ul class="organizations">
+        @for (item of value.organizations; track item.code) {
+          <li [class.suspended]="item.status === 'Suspended'">
+            <div class="who"><h3>{{ item.name }}</h3><code>{{ item.code }}</code>
+              @if (item.status === 'Suspended' && item.lastChange; as change) {
+                <p>Suspendue le {{ moment(change.at) }} : {{ change.reason }}</p>
+              }
+            </div>
+            <p><b>{{ count(item.cards) }}</b>cartes</p>
+            <p><b>{{ count(item.terminals) }}</b>bornes</p>
+            <p><b>{{ count(item.counters) }}</b>guichets</p>
+            <p><b>{{ count(item.accounts) }}</b>comptes</p>
+            <span class="status">{{ item.status === 'Active' ? 'En service' : 'Suspendue' }}</span>
+            <button type="button" class="btn light" (click)="changeStatus(item)">{{ item.status === 'Active' ? 'Suspendre' : 'Remettre en service' }}</button>
+          </li>
+        }
+      </ul>
+    </section>
+    <div class="columns">
+      <section class="block" aria-labelledby="keysTitle">
+        <h2 id="keysTitle">Clés des cartes</h2>
+        <p>Chaque carte porte la version de la clé qui l'a écrite. Une nouvelle version apparaît ici à sa première vente.</p>
+        <ul class="rows">
+          @for (key of value.keys; track key.version) {
+            <li><b>Version {{ key.version }}</b><span>{{ plural(key.cards, 'carte écrite', 'cartes écrites') }}{{ key.firstUsedAt ? ' depuis le ' + moment(key.firstUsedAt).slice(0, 10) : '' }}</span></li>
+          } @empty {
+            <li>Aucune carte écrite pour le moment.</li>
+          }
+        </ul>
+      </section>
+      <section class="block" aria-labelledby="softwareTitle">
+        <h2 id="softwareTitle">Logiciels des équipements</h2>
+        <p>Chaque équipement annonce sa version quand il envoie ses données.</p>
+        <ul class="rows">
+          @for (item of value.software; track item.equipmentType + item.version) {
+            <li><b>{{ equipmentName(item.equipmentType) }}, {{ count(item.equipment) }}</b><span>{{ item.version ? 'Version ' + item.version : 'Version pas encore annoncée' }}{{ item.lastSeenAt ? ', vu le ' + moment(item.lastSeenAt) : '' }}</span></li>
+          } @empty {
+            <li>Aucun équipement en service.</li>
+          }
+        </ul>
+      </section>
+    </div>
+  }
+</main>

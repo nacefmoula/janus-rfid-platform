@@ -1,0 +1,70 @@
+{
+  "_meta": {
+    "reseau": "Grand Tunis : metro leger, TGM et bus",
+    "source": "OpenStreetMap, relations de transport public du Grand Tunis (consultees en decembre 2026), licence ODbL, (c) les contributeurs d'OpenStreetMap",
+    "avertissement": "Lignes, arrets et ordre des arrets SOURCES. Sections NON SOURCEES : une section par arret (hypothese de demonstration). Couleurs choisies pour la demonstration.",
+    "sections_deduites": true
+  },
+  "lignes": [
+    {
+      "code": "1", "mode": "METRO", "couleur": "#0A74C4",
+      "nom": "Place de Barcelone, Ben Arous",
+      "arrets": ["Place de Barcelone", "Bab Alioua", "Mohamed Manachou", "13 Août", "Mohamed Ali", "El Kabaria", "Ibn Sina", "El Ouardia 6", "Cité Ennour", "Abou El Kacem Echebbi", "Ben Arous"]
+    },
+    {
+      "code": "2", "mode": "METRO", "couleur": "#D92A25",
+      "nom": "République, Ariana",
+      "arrets": ["République", "Nelson Mandela", "Mohamed V", "Palestine", "Cité Jardins", "Cité El Khadra", "La Jeunesse", "Cité sportive", "10 Décembre 1948", "El Fell", "L'Indépendance", "Ariana"]
+    },
+    {
+      "code": "3", "mode": "METRO", "couleur": "#F59A00",
+      "nom": "Tunis Marine, Ibn Khaldoun",
+      "arrets": ["Tunis Marine", "Farhat Hached", "Place de Barcelone", "Habib Thameur", "République", "Bab El Khadra", "Bab Laassal", "Bab Saadoun", "Meftah Saadallah", "Rommana", "Campus", "14 Janvier", "Les Jasmins", "Ibn Khaldoun"]
+    },
+    {
+      "code": "4", "mode": "METRO", "couleur": "#0D7C3D",
+      "nom": "Place de Barcelone, Kheireddine",
+      "arrets": ["Place de Barcelone", "Habib Thameur", "République", "Bab El Khadra", "Bab Laassal", "Bab Saadoun", "Bouchoucha", "20 Mars", "Bardo", "Essaïdia", "Khaznadar", "L'Artisanat", "Den Den", "Slimane Kahia", "Moncef Bey", "Aboubaker El Razi", "Pôle technologique", "Ksar El Warda", "Campus universitaire", "Kheireddine"]
+    },
+    {
+      "code": "5", "mode": "METRO", "couleur": "#8347D1",
+      "nom": "Place de Barcelone, Intilaka",
+      "arrets": ["Place de Barcelone", "Habib Thameur", "République", "Bab El Khadra", "Bab Laassal", "Bab Saadoun", "Meftah Saadallah", "Rommana", "Campus", "14 Janvier", "Les Jasmins", "Ettahrir", "Omrane Supérieur", "Ettadhamen", "Intilaka"]
+    },
+    {
+      "code": "6", "mode": "METRO", "couleur": "#CC2E85",
+      "nom": "Tunis Marine, El Mourouj 4",
+      "arrets": ["Tunis Marine", "Farhat Hached", "Place de Barcelone", "Bab Alioua", "Mohamed Manachou", "13 Août", "Mohamed Ali", "Taher Haddad", "El Ghazali", "Cité Municipale", "Ennesri", "El Montazah", "El Mourouj 2", "El Mourouj 1", "L'Environnement", "El Mourouj 3", "Les Martyrs", "El Mourouj 4"]
+    },
+    {
+      "code": "33", "mode": "BUS", "couleur": "#3346A8",
+      "nom": "Jardin Thameur, Mghira",
+      "arrets": ["Jardin Thameur", "Mechtel", "Bab Abdeslem", "Charles Nicolle", "Darghouth Bacha", "Stade Mellassine", "Souk Mellassine", "Centre de formation Zouhour", "Kharouba", "Mizanetta", "École Zouhour 4", "Immeubles Hraïria", "Cité Essalama", "Ben Daha", "Sidi Hassine, section", "Sidi Hassine", "Usine de tomates", "Croisement 20 Mars", "Lycée mixte Sidi Hassine", "Salle Ferdaous", "25 Juillet", "Croisement Birine", "Cité Omar Mokhtar", "Maaeou", "Cité Hédi Nouira", "Echouk", "Cité Monji Slim", "Khazna", "Cité Prim", "Fouchana Centre", "Cité Ouifak", "GARTEX", "Abattoir", "Centre de formation Mghira", "Mghira", "Terminus Mghira"]
+    },
+    {
+      "code": "104", "mode": "BUS", "couleur": "#3346A8",
+      "nom": "Tunis Marine, Khaireddine Manouba",
+      "arrets": ["Tunis Marine", "Rue de la Turquie", "Moncef Bey", "Hôpital militaire", "Hôpital Habib Thameur", "Essayda", "Gouvernorat Manouba", "Gorjani", "Mosquée El Hawa", "Université Ibn Charaf", "La Rabta", "Cité Erraoudha", "Caserne Bouchoucha", "Bouchoucha", "Cnam-Bardo", "Chebbi", "Saint-Clément", "Bortal", "Champ de course Ksar Saïd", "Hôpital Kassab", "Boudria", "Ibn Jazzar", "Dar Mocennine", "Hédi Chaker", "Municipalité Manouba", "Sidi Amor", "Palais El Warda", "Faculté des lettres", "Restaurant universitaire", "Khaireddine Manouba"]
+    },
+    {
+      "code": "635", "mode": "BUS", "couleur": "#3346A8",
+      "nom": "Tunis Marine, Place Sala Centre",
+      "arrets": ["Tunis Marine", "Charguia 1", "Foire La Charguia", "Dépôt Charguia", "ONAS", "Fret", "Aéroport, Pèlerins", "Aéroport Tunis-Carthage", "Centre de tri postal", "Charguia 2", "Les Abattoirs", "Place Sala Centre"]
+    },
+    {
+      "code": "TGM", "mode": "TRAIN", "couleur": "#00797C",
+      "nom": "Tunis Marine, La Marsa",
+      "arrets": ["Tunis Marine", "Le Bac", "La Goulette Vieille", "La Goulette Neuve", "La Goulette Casino", "Khereddine", "L'Aéroport", "Le Kram", "Carthage Salammbô", "Carthage Byrsa", "Carthage Dermech", "Carthage Hannibal", "Carthage Présidence", "Carthage Amilcar", "Sidi Bou Saïd", "Sidi Dhrif", "La Corniche", "La Marsa Plage"]
+    },
+    {
+      "code": "20B", "mode": "BUS", "couleur": "#3346A8",
+      "nom": "Jardin Thameur, Gammarth",
+      "arrets": ["Jardin Thameur", "Place des Droits de l'Homme", "Mohamed V", "Maison Blanche", "Banque de l'Habitat", "Montplaisir", "Cité El Khadhra", "Charguia", "Dah Dah", "Lac Palace", "Cité Taïeb Mhiri", "Cité Essalem", "Chtioui", "Carrefour", "Sidi Daoued", "Relais Gammarth", "Cité Tabek", "Imprimerie Ben Mahmoud", "Cité El Khalil", "Cité El Habib", "Centre de formation Gammarth", "Mosquée Gammarth", "École primaire Gammarth", "Gammarth"]
+    },
+    {
+      "code": "51A", "mode": "BUS", "couleur": "#3346A8",
+      "nom": "Tunis Marine, Cité Nacer",
+      "arrets": ["Tunis Marine", "Jean Jaurès", "Steg Jean Jaurès", "Passage", "La Fayette", "Place Jeanne d'Arc", "Place Pasteur", "Pâtisserie Ben Yedder", "Cité Mahrajène", "Ministère de l'Équipement", "Menzah 1", "Ambassade d'Irak", "États-Unis", "Sous-réseau", "SNIT", "Sprols Manar", "Soula", "Banque", "Centre Makni", "Menzah 9", "Clinique El Amel", "Shell Menzah 7", "Lycée Nacer 2", "Clinique Cité Nacer", "Camoune médicale", "Mosquée Cité Nacer", "Cité Nacer"]
+    }
+  ]
+}

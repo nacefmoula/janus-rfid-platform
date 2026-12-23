@@ -32,6 +32,8 @@ internal sealed class NetworkLineVersionConfiguration : IEntityTypeConfiguration
         {
             t.HasCheckConstraint("CK_NetworkLineVersions_Status", "\"Status\" IN ('ACTIVE', 'INACTIVE')");
             t.HasCheckConstraint("CK_NetworkLineVersions_Version", "\"Version\" >= 1");
+            t.HasCheckConstraint("CK_NetworkLineVersions_Mode", "\"Mode\" IN ('BUS', 'METRO', 'TRAIN')");
+            t.HasCheckConstraint("CK_NetworkLineVersions_Color", $"\"Color\" ~ '{LineColors.SqlPattern}'");
         });
         e.HasKey(x => x.Id);
         e.HasAlternateKey(x => new { x.Id, x.OrganizationId }).HasName("AK_NetworkLineVersions_Id_OrganizationId");
@@ -41,6 +43,8 @@ internal sealed class NetworkLineVersionConfiguration : IEntityTypeConfiguration
         e.Property(x => x.EffectiveFrom).IsRequired();
         e.Property(x => x.Status).HasMaxLength(JanusSchemaLimits.NetworkStatusMaxLength).IsRequired();
         e.Property(x => x.Name).HasMaxLength(JanusSchemaLimits.NetworkNameMaxLength).IsRequired();
+        e.Property(x => x.Mode).HasMaxLength(JanusSchemaLimits.NetworkModeMaxLength).HasDefaultValue(TransportModes.Bus).IsRequired();
+        e.Property(x => x.Color).HasMaxLength(JanusSchemaLimits.NetworkColorLength).HasDefaultValue(LineColors.Default).IsRequired();
         e.Property(x => x.Reason).HasMaxLength(JanusSchemaLimits.AuditReasonMaxLength).IsRequired();
         e.Property(x => x.CreatedBy).HasMaxLength(JanusSchemaLimits.LedgerActorMaxLength).IsRequired();
         e.Property(x => x.CreatedAt).IsRequired();

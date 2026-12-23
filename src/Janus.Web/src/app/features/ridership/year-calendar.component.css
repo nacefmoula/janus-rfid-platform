@@ -1,0 +1,104 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-height: 0;
+  overflow: auto;
+}
+.scroll {
+  flex: none;
+  overflow-x: auto;
+  padding: 4px;
+}
+.weeks {
+  display: grid;
+  grid-template-columns: repeat(var(--weeks), minmax(12px, 1fr));
+  gap: 3px;
+  min-width: 760px;
+}
+.week {
+  display: grid;
+  grid-template-rows: 20px;
+  gap: 3px;
+}
+.month {
+  overflow: visible;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.week button,
+.week i {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+}
+.l0 {
+  background: #eceff4;
+}
+.l1 {
+  background: #d3def3;
+}
+.l2 {
+  background: #aac1ea;
+}
+.l3 {
+  background: #7b9ddc;
+}
+.l4 {
+  background: #4f78c8;
+}
+.l5 {
+  background: #2c56a8;
+}
+.l6 {
+  background: #14336f;
+}
+.week button:hover,
+.week [aria-pressed='true'] {
+  outline: 3px solid var(--brass);
+  outline-offset: 0;
+}
+.months {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(46px, 1fr);
+  gap: 8px;
+  flex: 1;
+  min-height: 150px;
+  overflow-x: auto;
+}
+.months li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+}
+.months span {
+  display: flex;
+  align-items: flex-end;
+  flex: 1;
+  width: 100%;
+  max-width: 64px;
+}
+.months i {
+  width: 100%;
+  border-radius: 5px 5px 0 0;
+  background: #2c56a8;
+}
+.months b {
+  order: 3;
+  font-weight: 600;
+  font-size: 14px;
+}
+.months small {
+  order: -1;
+  color: var(--ink-2);
+  font-size: 13px;
+}

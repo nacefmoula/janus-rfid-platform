@@ -29,7 +29,7 @@ import { FormsModule } from '@angular/forms';
       <p class="form-error" role="alert">{{ error() }}</p>
     }
     <div class="form-actions">
-      <button type="button" class="btn btn-secondary" id="changeCancel" [disabled]="saving()" (click)="cancelled.emit()">Annuler</button>
+      <button type="button" class="btn" id="changeCancel" [disabled]="saving()" (click)="cancelled.emit()">Annuler</button>
       <button type="button" class="btn btn-primary" id="changeSubmit" [disabled]="saving()" (click)="submitted.emit()">
         {{ saving() ? 'Envoi…' : submitLabel() }}
       </button>

@@ -1,0 +1,95 @@
+<h1 class="visually-hidden">Lignes</h1>
+<header class="bar">
+  <div class="tabs" role="group" aria-label="Choisir une ligne">
+    @for (item of tabs(); track item.lineCode) {
+      <button type="button" [attr.aria-pressed]="item.lineCode === code() && editing() !== 'new'" [attr.aria-label]="modeNames[item.mode] + ' ' + item.lineCode + ', ' + item.name" (click)="choose(item.lineCode)">
+        <app-line-badge [code]="item.lineCode" [color]="item.color" />
+      </button>
+    }
+  </div>
+  <button type="button" class="btn btn-primary" id="newLine" (click)="editing.set('new')"><app-icon name="plus" [size]="18" /> Nouvelle ligne</button>
+</header>
+
+@if (network.failed()) {
+  <p class="notice bad" role="alert">Les lignes n'ont pas pu être lues. <button type="button" class="btn-link" (click)="network.load(true)">Réessayer</button></p>
+}
+
+@if (editing() === 'new') {
+  <app-line-editor [latest]="null" [today]="network.serviceDay()" (cancelled)="editing.set('none')" (published)="done($event)" />
+} @else if (editing() === 'version') {
+  <app-line-editor [latest]="latest()" [today]="network.serviceDay()" (cancelled)="editing.set('none')" (outdated)="readVersions(code())" (published)="done($event)" />
+} @else if (line(); as current) {
+  <div class="top">
+    <section class="panel card">
+      <p class="mode">{{ modeNames[current.mode] }}</p>
+      <h2><app-line-badge [code]="current.lineCode" [color]="current.color" /> {{ current.name }}</h2>
+      <dl>
+        <div><dt>Arrêts</dt><dd>{{ current.sections.length }}</dd></div>
+        @if (length()) {
+          <div><dt>Longueur</dt><dd>{{ length() }}</dd></div>
+        }
+        <div><dt>Version</dt><dd>{{ current.version }}, depuis le {{ formatDay(current.effectiveFrom) }}</dd></div>
+      </dl>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" id="editLine" (click)="edit()">Modifier à partir de demain</button>
+        <a class="btn" routerLink="/exploitation/frequentation">Voir la fréquentation</a>
+      </div>
+    </section>
+    <app-city-stage class="stage" [scene]="scene()" free [description]="'Le vrai tracé de la ligne ' + current.lineCode + ' dans le Grand Tunis'" />
+  </div>
+
+  <section class="panel">
+    <header class="head">
+      <h2>Où l'on monte</h2>
+      <p class="sum"><b>{{ count(total()) }}</b> passages</p>
+      <div class="segmented" role="group" aria-label="Période">
+        @for (item of periods; track item[0]) {
+          <button type="button" [attr.aria-pressed]="period() === item[0]" (click)="period.set(item[0])">{{ item[1] }}</button>
+        }
+      </div>
+    </header>
+    @if (unread()) {
+      <p class="notice bad" role="alert">Les passages n'ont pas pu être lus.</p>
+    }
+    <ol class="route" [style.--line]="current.color">
+      @for (stop of stops(); track stop.code) {
+        <li [title]="stop.name + ', ' + count(stop.count) + ' passages'">
+          <b [style.height.px]="stop.count ? 4 + stop.share * 84 : 0"></b>
+          <em [class.top]="stop.top && stop.count > 0">{{ count(stop.count) }}</em>
+          <i></i>
+          <span>{{ stop.name }}</span>
+        </li>
+      }
+    </ol>
+  </section>
+
+  <section class="panel">
+    <h2>Versions</h2>
+    @if (failed()) {
+      <p class="notice bad" role="alert">Les versions n'ont pas pu être lues.</p>
+    }
+    <div class="table-container">
+      <table class="data-table stack">
+        <thead><tr><th>Version</th><th>Prise d'effet</th><th>Arrêts</th><th>Motif</th><th>Publiée par</th></tr></thead>
+        <tbody>
+          @for (version of versions(); track version.version) {
+            <tr>
+              <td data-label="Version">{{ version.version }}</td>
+              <td data-label="Prise d'effet">
+                {{ formatDay(version.effectiveFrom) }}
+                @if (version.effectiveFrom > network.serviceDay()) {
+                  <span class="status warn">À venir</span>
+                }
+              </td>
+              <td data-label="Arrêts">{{ version.status === 'ACTIVE' ? version.sections.length : 'Ligne arrêtée' }}</td>
+              <td data-label="Motif">{{ version.reason }}</td>
+              <td data-label="Publiée par">{{ version.createdBy }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+} @else {
+  <p class="panel empty">Aucune ligne en service. Créez la première avec « Nouvelle ligne ».</p>
+}

@@ -46,8 +46,8 @@
                 <td>
                   @if (canChange(h.day)) {
                     <div class="row-actions">
-                      <button type="button" class="btn btn-secondary btn-sm holiday-move" [disabled]="saving()" (click)="start('move', h)">Déplacer</button>
-                      <button type="button" class="btn btn-secondary btn-sm holiday-remove" [disabled]="saving()" (click)="start('remove', h)">Retirer</button>
+                      <button type="button" class="btn btn-sm holiday-move" [disabled]="saving()" (click)="start('move', h)">Déplacer</button>
+                      <button type="button" class="btn btn-sm holiday-remove" [disabled]="saving()" (click)="start('remove', h)">Retirer</button>
                     </div>
                   }
                 </td>

@@ -20,6 +20,8 @@ public static class JanusSchemaLimits
     public const int LedgerActorMaxLength = 80;
     /// <summary>Longueur maximale du code d'une organisation.</summary>
     public const int OrganizationCodeMaxLength = 32;
+    /// <summary>Longueur maximale de la version de logiciel annoncée par un équipement.</summary>
+    public const int SoftwareVersionMaxLength = 40;
     /// <summary>Longueur maximale du nom d'une organisation.</summary>
     public const int OrganizationNameMaxLength = 120;
     /// <summary>Longueur maximale du code d'une borne (identique à Validations.TerminalId).</summary>
@@ -40,6 +42,10 @@ public static class JanusSchemaLimits
     public const int NetworkNameMaxLength = 120;
     /// <summary>Longueur du statut d'une version de ligne.</summary>
     public const int NetworkStatusMaxLength = 16;
+    /// <summary>Longueur maximale du mode de transport d'une ligne.</summary>
+    public const int NetworkModeMaxLength = 16;
+    /// <summary>Longueur de la couleur d'une ligne (#RRGGBB).</summary>
+    public const int NetworkColorLength = 7;
     /// <summary>Longueur maximale du nom ou du prénom d'un porteur (lot 7.1c).</summary>
     public const int HolderNameMaxLength = 64;
     /// <summary>Longueur maximale de la référence d'un justificatif (lot 7.1c).</summary>

@@ -1,120 +1,47 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpClient, HttpContext, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
+import { HttpClient, HttpContext, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import {
-  errorInterceptor,
-  SKIP_ERROR_TOAST_CONTEXT,
-  SKIP_GLOBAL_ERROR_TOAST_HEADER
-} from './error.interceptor';
 import { NotificationService } from '../services/notification.service';
+import { apiErrorMessage } from '../utils/api-errors';
+import { SKIP_ERROR_TOAST_CONTEXT, errorInterceptor } from './error.interceptor';
 
 describe('errorInterceptor', () => {
-  let httpClient: HttpClient;
-  let httpMock: HttpTestingController;
-  let notification: NotificationService;
+  /** Message montré après ce refus ; vide si rien n'est montré. */
+  const shown = (status: number, body: object, silent = false): string => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()] });
+    let refused = false;
+    TestBed.inject(HttpClient)
+      .get('/api/essai', { context: new HttpContext().set(SKIP_ERROR_TOAST_CONTEXT, silent) })
+      .subscribe({ error: () => (refused = true) });
+    const request = TestBed.inject(HttpTestingController).expectOne('/api/essai');
+    if (status) request.flush(body, { status, statusText: 'Refus' });
+    else request.error(new ProgressEvent('error'));
+    expect(refused).withContext('le refus arrive toujours à l\'écran').toBeTrue();
+    return TestBed.inject(NotificationService).toasts().map(toast => toast.message).join('|');
+  };
 
-  beforeEach(() => {
-    TestBed.configureTestingModule({
-      providers: [
-        NotificationService,
-        provideHttpClient(withXhr(), withInterceptors([errorInterceptor])),
-        provideHttpClientTesting()
-      ]
+  const cases: [status: number, body: object, text: string][] = [
+    [0, {}, 'Le serveur ne répond pas'],
+    [400, { error: 'invalid_reason' }, 'Le motif est obligatoire'],
+    [400, { error: 'jamais_vu' }, 'a refusé la demande (jamais_vu)'],
+    [401, {}, 'Votre session est terminée'],
+    [403, {}, 'n\'a pas le droit'],
+    [409, { error: 'month_already_closed' }, 'déjà clôturé'],
+    [418, {}, 'a refusé la demande (418)'],
+    [429, { error: 'rate_limit_exceeded' }, 'Trop de demandes'],
+    [500, { error: 'boum', message: 'SELECT secret' }, 'Le serveur']
+  ];
+  for (const [status, body, text] of cases) {
+    it(`devrait dire en français pourquoi la demande a échoué (${status} ${JSON.stringify(body)})`, () => {
+      expect(shown(status, body)).toContain(text);
     });
+  }
 
-    httpClient = TestBed.inject(HttpClient);
-    httpMock = TestBed.inject(HttpTestingController);
-    notification = TestBed.inject(NotificationService);
+  it('devrait se taire quand l\'écran montre lui-même son erreur', () => {
+    expect(shown(500, {}, true)).toBe('');
   });
 
-  afterEach(() => {
-    httpMock.verify();
-  });
-
-  it('affiche un toast explicite pour 401 Non autorisé', () => {
-    httpClient.get('/api/dashboard/summary').subscribe({ error: () => {} });
-    const req = httpMock.expectOne('/api/dashboard/summary');
-    req.flush({ error: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
-
-    expect(notification.toasts().length).toBe(1);
-    expect(notification.toasts()[0].title).toContain('401');
-  });
-
-  it('affiche un toast explicite pour 403 Accès refusé', () => {
-    httpClient.get('/api/cards').subscribe({ error: () => {} });
-    const req = httpMock.expectOne('/api/cards');
-    req.flush({ error: 'Forbidden' }, { status: 403, statusText: 'Forbidden' });
-
-    expect(notification.toasts().length).toBe(1);
-    expect(notification.toasts()[0].title).toContain('403');
-  });
-
-  it('affiche un toast explicite pour 404 Ressource introuvable', () => {
-    httpClient.get('/api/cards/UNKNOWN/audit').subscribe({ error: () => {} });
-    const req = httpMock.expectOne('/api/cards/UNKNOWN/audit');
-    req.flush({ error: 'Carte introuvable' }, { status: 404, statusText: 'Not Found' });
-
-    expect(notification.toasts().length).toBe(1);
-    expect(notification.toasts()[0].title).toContain('404');
-    expect(notification.toasts()[0].message).toContain('Carte introuvable');
-  });
-
-  it('affiche un toast explicite pour 409 Conflit d\'idempotence', () => {
-    httpClient.post('/api/validations', {}).subscribe({ error: () => {} });
-    const req = httpMock.expectOne('/api/validations');
-    req.flush({ error: 'Conflit RequestId' }, { status: 409, statusText: 'Conflict' });
-
-    expect(notification.toasts().length).toBe(1);
-    expect(notification.toasts()[0].title).toContain('409');
-  });
-
-  it('affiche un toast explicite pour 429 Quota de requêtes dépassé', () => {
-    httpClient.post('/api/validations', {}).subscribe({ error: () => {} });
-    const req = httpMock.expectOne('/api/validations');
-    req.flush({ error: 'Too Many Requests' }, { status: 429, statusText: 'Too Many Requests' });
-
-    expect(notification.toasts().length).toBe(1);
-    expect(notification.toasts()[0].title).toContain('429');
-  });
-
-  it('affiche le code HTTP réel pour les erreurs 5xx (500 et 503)', () => {
-    httpClient.get('/api/dashboard/summary').subscribe({ error: () => {} });
-    const req503 = httpMock.expectOne('/api/dashboard/summary');
-    req503.flush({}, { status: 503, statusText: 'Service Unavailable' });
-
-    expect(notification.toasts().length).toBe(1);
-    expect(notification.toasts()[0].title).toContain('503');
-    expect(notification.toasts()[0].message).toContain('503');
-  });
-
-  it('affiche un message réseau dédié lorsque status === 0', () => {
-    httpClient.get('/api/dashboard/summary').subscribe({ error: () => {} });
-    const req = httpMock.expectOne('/api/dashboard/summary');
-    req.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
-
-    expect(notification.toasts().length).toBe(1);
-    expect(notification.toasts()[0].title).toContain('Erreur réseau');
-    expect(notification.toasts()[0].message).toContain('Impossible de joindre le serveur API Janus');
-  });
-
-  it('ne déclenche jamais de toast global sur /health', () => {
-    httpClient.get('/health').subscribe({ error: () => {} });
-    const req = httpMock.expectOne('/health');
-    req.flush({}, { status: 503, statusText: 'Service Unavailable' });
-
-    expect(notification.toasts().length).toBe(0);
-  });
-
-  it('respecte X-Skip-Global-Error-Toast / SKIP_ERROR_TOAST_CONTEXT et supprime l\'en-tête interne avant envoi réseau', () => {
-    httpClient.post('/api/validations', {}, {
-      headers: { [SKIP_GLOBAL_ERROR_TOAST_HEADER]: 'true' },
-      context: new HttpContext().set(SKIP_ERROR_TOAST_CONTEXT, true)
-    }).subscribe({ error: () => {} });
-
-    const req = httpMock.expectOne('/api/validations');
-    expect(req.request.headers.has(SKIP_GLOBAL_ERROR_TOAST_HEADER)).toBeFalse();
-    req.flush({ error: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
-
-    expect(notification.toasts().length).toBe(0);
+  it('devrait reconnaître une panne de la page', () => {
+    expect(apiErrorMessage(new TypeError('x is undefined'))).toContain('Rechargez-la');
   });
 });

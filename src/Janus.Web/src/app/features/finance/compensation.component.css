@@ -1,0 +1,162 @@
+.fill {
+  max-width: none;
+}
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.huge {
+  margin: 0 0 12px;
+  font: 700 clamp(48px, 6vw, 88px) / 0.95 var(--display);
+  letter-spacing: -0.05em;
+}
+.bars > p {
+  color: var(--ink-2);
+}
+.bars > .huge {
+  color: var(--ink);
+}
+.bars ul {
+  margin-top: 18px;
+}
+.bars li {
+  padding: 12px 0;
+}
+.bars h2 {
+  font-size: 18px;
+}
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 20px;
+  margin: 7px 0 5px;
+}
+.bar i,
+.key i {
+  border-radius: 4px 0 0 4px;
+  background: var(--action);
+}
+.bar .due,
+.key .due {
+  border-radius: 0 4px 4px 0;
+  background: var(--brass);
+}
+.bars li p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 26px;
+  color: var(--ink-2);
+}
+.bars li b {
+  color: var(--ink);
+}
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 12px;
+}
+.key span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.key i,
+.key .due {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+.paper {
+  padding: 32px 36px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 20px 40px -26px rgba(14, 26, 51, 0.6);
+}
+.paper header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--ink);
+}
+.paper header b {
+  font: 680 21px var(--display);
+  letter-spacing: -0.02em;
+}
+.paper header span {
+  margin-left: auto;
+  color: var(--ink-2);
+}
+.company {
+  margin: 12px 0 4px;
+  color: var(--ink-2);
+}
+.paper table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.paper th {
+  color: var(--ink-3);
+  font-size: 15px;
+  font-weight: 550;
+  text-align: left;
+}
+.paper :is(td, th) {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.paper :is(td, th):not(:first-child) {
+  text-align: right;
+}
+.paper tfoot :is(td, th) {
+  padding-top: 14px;
+  border-top: 2px solid var(--ink);
+  border-bottom: 0;
+  color: var(--ink);
+  font: 680 20px var(--display);
+}
+.proofs {
+  margin-top: 14px;
+}
+.proofs li {
+  display: flex;
+  gap: 10px;
+  padding: 5px 0;
+  color: var(--ink-2);
+}
+.proofs app-icon {
+  margin-top: 3px;
+  color: var(--ok);
+}
+.proofs .warn app-icon {
+  color: var(--warn);
+}
+@media (max-width: 1100px) {
+  .two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .paper {
+    padding: 20px 16px;
+  }
+}
+/* Seul le dossier part à l'imprimante. */
+@media print {
+  .page-head,
+  .bars,
+  .notice {
+    display: none;
+  }
+  .two {
+    display: block;
+  }
+  .paper {
+    padding: 0;
+    box-shadow: none;
+  }
+}

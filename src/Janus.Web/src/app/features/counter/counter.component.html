@@ -1,80 +1,83 @@
-@if (!canSell()) {
-  <div class="panel" id="adminRequired">
-    <h2>Accès réservé</h2>
-    <p>Le guichet s'ouvre avec une session administrateur. Ouvrez « Session & Rôles » dans l'en-tête pour en configurer une.</p>
-  </div>
-} @else {
-  <div class="counter">
-    <header>
-      <strong class="brand">Janus</strong>
-      <span class="day">{{ store.catalog() ? 'Guichet, ' + longDay(store.catalog()!.serviceDay) : 'Guichet' }}</span>
-      @if (store.journal(); as journal) {
-        <span class="state" id="sendState" role="status" [class.bad]="journal.stopped" [class.wait]="store.waiting() || store.offline()">
-          @if (journal.stopped) {
-            <app-icon name="warning" [size]="18"></app-icon> Envoi bloqué, {{ store.waiting() }} en attente : prévenez votre responsable
-          } @else if (store.offline()) {
-            <app-icon name="offline" [size]="18"></app-icon> Hors réseau{{ store.waiting() ? ', ventes en attente : ' + store.waiting() : '' }}
-          } @else if (store.waiting()) {
-            <app-icon name="send" [size]="18"></app-icon> Ventes en attente d'envoi : {{ store.waiting() }}
-          } @else {
-            <app-icon name="check" [size]="18"></app-icon> Tout est envoyé
-          }
-        </span>
-      }
-      @if (store.flagged()) {
-        <span class="state wait" id="flaggedState" role="status">
-          <app-icon name="warning" [size]="18"></app-icon> {{ store.flagged() === 1 ? 'Une vente enregistrée' : store.flagged() + ' ventes enregistrées' }} avec une anomalie : le responsable {{ store.flagged() === 1 ? 'la' : 'les' }} verra
-        </span>
-      }
-      <a routerLink="/dashboard" id="leave">Quitter le guichet</a>
-    </header>
+<div class="counter">
+  <header>
+    <a class="brand" [routerLink]="home()" id="leave"><app-mark [size]="26" /><b>Janus</b></a>
+    <span class="day">{{ store.catalog() ? 'Guichet, ' + longDay(store.catalog()!.serviceDay) : 'Guichet' }}</span>
+    @if (store.journal(); as journal) {
+      <span class="state" id="sendState" role="status" [class.bad]="journal.stopped" [class.wait]="store.waiting() || store.offline()">
+        @if (journal.stopped) {
+          <app-icon name="warning" [size]="18"></app-icon> Envoi bloqué, {{ store.waiting() }} en attente : prévenez votre responsable
+        } @else if (store.offline()) {
+          <app-icon name="offline" [size]="18"></app-icon> Hors réseau{{ store.waiting() ? ', ventes en attente : ' + store.waiting() : '' }}
+        } @else if (store.waiting()) {
+          <app-icon name="send" [size]="18"></app-icon> Ventes en attente d'envoi : {{ store.waiting() }}
+        } @else {
+          <app-icon name="check" [size]="18"></app-icon> Tout est envoyé
+        }
+      </span>
+    }
+    @if (store.flagged()) {
+      <span class="state wait" id="flaggedState" role="status">
+        <app-icon name="warning" [size]="18"></app-icon> {{ store.flagged() === 1 ? 'Une vente enregistrée' : store.flagged() + ' ventes enregistrées' }} avec une anomalie : le responsable {{ store.flagged() === 1 ? 'la' : 'les' }} verra
+      </span>
+    }
+    <app-account-menu />
+  </header>
 
-    <div class="content">
-      @if (store.missing()) {
-        <div class="panel message" id="counterMissing">
-          <h2>Guichet de démonstration absent</h2>
-          <p>Il n'existe que sur un serveur de développement avec les clés de simulation. Un vrai guichet vend avec son propre logiciel, puis envoie ses ventes signées.</p>
-        </div>
-      } @else {
-        @if (store.error()) {
-          <p class="note bad message" role="alert" id="loadError"><app-icon name="warning"></app-icon><span>{{ store.error() }}
-            <button type="button" class="link" id="counterRetry" (click)="retry()">Réessayer</button></span></p>
-        }
-        @if (store.lostSales(); as n) {
-          <p class="note bad message" role="alert" id="restarted"><app-icon name="warning"></app-icon><span>Le guichet de démonstration a redémarré : {{ n }} {{ n === 1 ? 'vente non envoyée' : 'ventes non envoyées' }} et les cartes virtuelles sont perdues. Ce qui a été encaissé pour elles n'est pas enregistré : prévenez le responsable.
-            <button type="button" class="link" id="restartRead" (click)="store.lostSales.set(0)">J'ai compris</button></span></p>
-        }
-        @if (store.unverified() && (!store.busy() || flow.verifying())) {
-          <app-unverified-screen></app-unverified-screen>
-        } @else if (store.journal() && store.catalog()) {
-          @switch (flow.screen()) {
-            @case ('home') { <app-counter-home></app-counter-home> }
-            @case ('card') { <app-card-screen></app-card-screen> }
-            @case ('done') { <app-done-screen></app-done-screen> }
-            @case ('replaced') { <app-replaced-screen></app-replaced-screen> }
-            @case ('journey') {
-              @switch (flow.step()) {
-                @case ('tariff') { <app-tariff-step></app-tariff-step> }
-                @case ('client') { <app-client-step></app-client-step> }
-                @case ('agreement') { <app-agreement-step></app-agreement-step> }
-                @case ('confirmation') { <app-confirmation-step></app-confirmation-step> }
-                @case ('subscription') { <app-subscription-step></app-subscription-step> }
-                @case ('payment') { <app-payment-step></app-payment-step> }
-                @case ('lostCard') { <app-lost-card-step></app-lost-card-step> }
-                @case ('declaration') { <app-declaration-step></app-declaration-step> }
-                @case ('replacement') { <app-replacement-step></app-replacement-step> }
-              }
+  <main class="desk" [class.alone]="flow.screen() === 'till'">
+  <div class="ask">
+    @if (store.missing()) {
+      <div class="panel message" id="counterMissing">
+        <h2>Guichet de démonstration absent</h2>
+        <p>Il n'existe que sur un serveur de développement avec les clés de simulation. Un vrai guichet vend avec son propre logiciel, puis envoie ses ventes signées.</p>
+      </div>
+    } @else {
+      @if (store.error()) {
+        <p class="note bad message" role="alert" id="loadError"><app-icon name="warning"></app-icon><span>{{ store.error() }}
+          <button type="button" class="link" id="counterRetry" (click)="retry()">Réessayer</button></span></p>
+      }
+      @if (store.lostSales(); as n) {
+        <p class="note bad message" role="alert" id="restarted"><app-icon name="warning"></app-icon><span>Le guichet de démonstration a redémarré : {{ n }} {{ n === 1 ? 'vente non envoyée' : 'ventes non envoyées' }} et les cartes virtuelles sont perdues. Ce qui a été encaissé pour elles n'est pas enregistré : prévenez le responsable.
+          <button type="button" class="link" id="restartRead" (click)="store.lostSales.set(0)">J'ai compris</button></span></p>
+      }
+      @if (store.unverified() && (!store.busy() || flow.verifying())) {
+        <app-unverified-screen></app-unverified-screen>
+      } @else if (store.journal() && store.catalog()) {
+        @switch (flow.screen()) {
+          @case ('home') { <app-counter-home></app-counter-home> }
+          @case ('card') { <app-card-screen></app-card-screen> }
+          @case ('done') { <app-done-screen></app-done-screen> }
+          @case ('replaced') { <app-replaced-screen></app-replaced-screen> }
+          @case ('till') { <app-till-screen></app-till-screen> }
+          @case ('journey') {
+            @switch (flow.step()) {
+              @case ('tariff') { <app-tariff-step></app-tariff-step> }
+              @case ('client') { <app-client-step></app-client-step> }
+              @case ('agreement') { <app-agreement-step></app-agreement-step> }
+              @case ('confirmation') { <app-confirmation-step></app-confirmation-step> }
+              @case ('subscription') { <app-subscription-step></app-subscription-step> }
+              @case ('payment') { <app-payment-step></app-payment-step> }
+              @case ('lostCard') { <app-lost-card-step></app-lost-card-step> }
+              @case ('declaration') { <app-declaration-step></app-declaration-step> }
+              @case ('replacement') { <app-replacement-step></app-replacement-step> }
             }
           }
-        } @else if (!store.error()) {
-          <p class="message" role="status">Ouverture du guichet…</p>
         }
+      } @else if (!store.error()) {
+        <p class="message" role="status">Ouverture du guichet…</p>
       }
-    </div>
-
-    @if (canUseDemoTools() && store.journal() && store.catalog()) { <app-demo-tools></app-demo-tools> }
+    }
   </div>
-}
+  @if (flow.screen() !== 'till') {
+  <aside>
+    <app-reader-stage class="reader" [card]="face()" [refused]="refused()" />
+    <p class="caption" id="readerCaption">{{ face() ? face()!.title + ', carte n° ' + cardNumber(face()!.uid) : 'Aucune carte sur le lecteur' }}</p>
+    @if (flow.screen() === 'journey') { <app-counter-recap class="panel" id="recap" /> }
+  </aside>
+  }
+  </main>
+
+  @if (store.journal() && store.catalog()) { <app-demo-tools></app-demo-tools> }
+</div>
 
 <dialog #leaveDialog id="leaveDialog" aria-labelledby="leaveTitle" (cancel)="$event.preventDefault(); answer(false)">
   <h2 id="leaveTitle">Quitter le guichet&nbsp;?</h2>

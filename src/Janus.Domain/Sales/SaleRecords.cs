@@ -98,6 +98,8 @@ public sealed class SaleBatch
     public int SaleCount { get; set; }
     /// <summary>Résultats rendus, en JSON.</summary>
     public required string ResultsJson { get; set; }
+    /// <summary>Version du logiciel annoncée par l'équipement ; elle n'entre dans aucune décision.</summary>
+    public string? SoftwareVersion { get; set; }
     /// <summary>Réception.</summary>
     public DateTimeOffset ReceivedAt { get; set; }
 }

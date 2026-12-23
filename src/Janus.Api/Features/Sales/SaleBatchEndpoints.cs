@@ -48,7 +48,7 @@ public static class SaleBatchEndpoints
         return endpoints;
     }
 
-    private sealed record CounterContext(int CounterId, string CounterCode, int OrganizationId, string PublicKey, Guid BatchId, DateTimeOffset ReceivedAt);
+    private sealed record CounterContext(int CounterId, string CounterCode, int OrganizationId, string PublicKey, Guid BatchId, DateTimeOffset ReceivedAt, string? SoftwareVersion);
 
     private sealed record SaleServices(FinancialTransactionRunner Runner, ICentralSecureModule SecureModule, ServiceDayClock Clock, ILogger Logger);
 
@@ -110,7 +110,8 @@ public static class SaleBatchEndpoints
                 statusCode: StatusCodes.Status429TooManyRequests);
         }
 
-        var context = new CounterContext(counter.Id, counterCode, organizationId, counter.JournalPublicKey, request.BatchId, timeProvider.GetUtcNow());
+        var context = new CounterContext(counter.Id, counterCode, organizationId, counter.JournalPublicKey, request.BatchId, timeProvider.GetUtcNow(),
+            ShortText.ReadOrNull(request.SoftwareVersion, JanusSchemaLimits.SoftwareVersionMaxLength));
         var services = new SaleServices(runner, secureModule, clock, loggerFactory.CreateLogger(typeof(SaleBatchEndpoints)));
         var sales = request.Sales!;
         var results = new SaleResultDto[sales.Count];
@@ -557,6 +558,7 @@ public static class SaleBatchEndpoints
             SaleCount = results.Length,
             ResultsJson = JsonSerializer.Serialize(results, Json),
             ReceivedAt = context.ReceivedAt,
+            SoftwareVersion = context.SoftwareVersion,
         });
         try
         {

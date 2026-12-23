@@ -9,8 +9,8 @@
         @for (uid of store.cards(); track uid) { <option [ngValue]="uid">{{ uid }}</option> }
       </select>
     </label>
-    <button type="button" class="btn btn-secondary" id="networkToggle" [disabled]="commanding()" (click)="setOnline(!journal.online)">{{ journal.online ? 'Couper le réseau' : 'Rétablir le réseau' }}</button>
-    <button type="button" class="btn btn-secondary" id="sendNow" [disabled]="store.sending() || !store.waiting() || journal.stopped" (click)="store.send()">Envoyer les ventes maintenant</button>
+    <button type="button" class="btn" id="networkToggle" [disabled]="commanding()" (click)="setOnline(!journal.online)">{{ journal.online ? 'Couper le réseau' : 'Rétablir le réseau' }}</button>
+    <button type="button" class="btn" id="sendNow" [disabled]="store.sending() || !store.waiting() || journal.stopped" (click)="store.send()">Envoyer les ventes maintenant</button>
   </div>
   @if (error()) { <p class="form-error" role="alert" id="toolsError">{{ error() }}</p> }
   @if (lines().length) {

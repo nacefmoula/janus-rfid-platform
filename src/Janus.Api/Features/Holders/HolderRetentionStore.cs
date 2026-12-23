@@ -1,4 +1,5 @@
 using Janus.Api.Infrastructure.Persistence;
+using Janus.Domain.Accounts;
 using Janus.Domain.Holders;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
@@ -88,6 +89,11 @@ internal static class HolderRetentionStore
             proof.DocumentReference = null;
             proof.Issuer = null;
         }
+        // Son accès voyageur se ferme avec son dossier : le compte reste, désactivé, sans session ouverte.
+        await db.Accounts.Where(a => a.HolderId == holder.Id && a.Status == AccountStatus.Active)
+            .ExecuteUpdateAsync(a => a.SetProperty(x => x.Status, AccountStatus.Disabled), cancellationToken);
+        await db.AccountSessions.Where(s => s.RevokedAt == null && db.Accounts.Any(a => a.Id == s.AccountId && a.HolderId == holder.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now).SetProperty(x => x.EndReason, SessionEndReasons.AccountDisabled), cancellationToken);
         db.HolderAuditLogs.Add(new HolderAuditLog
         {
             OrganizationId = holder.OrganizationId,

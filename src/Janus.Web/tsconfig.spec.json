@@ -3,11 +3,20 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    /* Le moteur 3D est écrit en JavaScript : nommé dans "files", il entre dans la mesure de couverture. */
+    "allowJs": true,
     "outDir": "./out-tsc/spec",
     "types": [
       "jasmine"
     ]
   },
+  "files": [
+    "src/app/city/engine/city.js",
+    "src/app/city/engine/landmarks.js",
+    "src/app/city/engine/sky.js",
+    "src/app/city/engine/vehicles.js",
+    "src/app/objects/engine/objects.js"
+  ],
   "include": [
     "src/**/*.spec.ts",
     "src/**/*.d.ts"

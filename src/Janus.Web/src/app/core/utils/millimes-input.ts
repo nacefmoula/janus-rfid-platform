@@ -19,3 +19,13 @@ export function formatMillimesInput(millimes: number): string {
   const digits = millimes.toString().padStart(4, '0');
   return `${digits.slice(0, -3)},${digits.slice(-3)}`;
 }
+
+const SIGNED_AMOUNT = /^([+-]?)(\d{1,9})(?:[.,](\d{1,3}))?$/;
+
+/** Total de caisse ou de relevé, sans plafond de prix : « 1 234,500 » ou « -12.5 ». Rend des millimes. */
+export function readAmount(text: string): number | null {
+  const found = SIGNED_AMOUNT.exec(text.replace(/[\s\u00a0\u202f]/g, ''));
+  if (!found) return null;
+  const millimes = Number(found[2]) * 1000 + Number((found[3] ?? '').padEnd(3, '0'));
+  return found[1] === '-' ? -millimes : millimes;
+}

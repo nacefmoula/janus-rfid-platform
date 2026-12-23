@@ -1,5 +1,6 @@
 /** Référentiel d'une organisation (ADR-010 §10.2) : journées en `yyyy-MM-dd`, montants en millimes entiers. */
 export type ReferentialStatus = 'ACTIVE' | 'INACTIVE';
+export type TransportMode = 'METRO' | 'TRAIN' | 'BUS';
 export type ProfileNature = 'CIVIL' | 'SCHOOL' | 'UNIVERSITY' | 'FREE';
 export type ProductVariant = 'ALL_DAYS' | 'SUNDAYS_AND_HOLIDAYS';
 
@@ -37,6 +38,9 @@ export interface LineSection extends SectionInput {
 export interface LineVersion extends ReferentialVersion {
   lineCode: string;
   organizationCode: string;
+  mode: TransportMode;
+  /** Couleur #RRGGBB. */
+  color: string;
   defaultSectionCode: string | null;
   sections: LineSection[];
 }
@@ -53,6 +57,8 @@ export interface LineCreateRequest {
   effectiveFrom: string;
   sections: SectionInput[];
   reason: string;
+  mode?: TransportMode;
+  color?: string;
 }
 
 export interface LineVersionRequest {
@@ -62,6 +68,8 @@ export interface LineVersionRequest {
   effectiveFrom: string;
   sections: SectionInput[];
   reason: string;
+  mode?: TransportMode;
+  color?: string;
 }
 
 export interface Holiday {

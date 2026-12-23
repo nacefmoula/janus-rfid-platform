@@ -1,0 +1,51 @@
+<div #stage class="stage" role="img" [attr.aria-label]="description()" [attr.data-free]="free() ? '' : null">
+  @if (city.availability() === 'still') {
+    <img [src]="stillImage()" alt="" />
+  }
+  <div #layer class="labels">
+    @for (label of labels(); track label.key) {
+      @if (label.action) {
+        <button type="button" class="label" [class]="label.kind" [attr.data-key]="label.key" (click)="pick.emit(label)">
+          @if (label.line) {
+            <app-line-badge [code]="label.line" [color]="label.color!" small />
+          }
+          <b>{{ label.text }}</b>
+        </button>
+      } @else {
+        <span class="label" [class]="label.kind + ' ' + (label.tone ?? '')" [attr.data-key]="label.key" [style.--line]="label.color">{{ label.text }}</span>
+      }
+    }
+  </div>
+</div>
+
+@if (city.availability() === 'loading') {
+  <div class="arriving" role="status" data-island>
+    <b>La ville arrive</b>
+    <i><u [style.width.%]="percent()"></u></i>
+  </div>
+}
+@if (free() && city.availability() === 'ready') {
+  <div class="tools" data-island>
+    <button type="button" (click)="zoom(0.62)" aria-label="Approcher"><app-icon name="plus" [size]="20" /></button>
+    <button type="button" (click)="zoom(1.6)" aria-label="Éloigner"><app-icon name="minus" [size]="20" /></button>
+    <button type="button" (click)="rotate(0.6)" aria-label="Tourner la vue"><app-icon name="rotate" [size]="20" /></button>
+    <button type="button" (click)="reframe()" aria-label="Revoir l'ensemble"><app-icon name="frame" [size]="20" /></button>
+    <button type="button" (click)="placesOpen.set(!placesOpen())" [attr.aria-expanded]="placesOpen()" aria-label="Aller à un lieu"><app-icon name="place" [size]="20" /></button>
+  </div>
+  @if (placesOpen()) {
+    <ul class="places" data-island>
+      @for (place of destinations; track place.name) {
+        <li><button type="button" (click)="goTo(place)">{{ place.name }}</button></li>
+      }
+    </ul>
+  }
+}
+<div class="credit" data-island>
+  @if (creditsOpen()) {
+    <p>
+      Rues, bâtiments, voies et arrêts : © OpenStreetMap contributors (ODbL), complétés par Microsoft et Google Open Buildings et assemblés par Overture Maps. Sol :
+      données Copernicus Sentinel modifiées, avril 2026. Relief : Terrain Tiles, Mapzen. La hauteur de la plupart des bâtiments est estimée.
+    </p>
+  }
+  <button type="button" (click)="creditsOpen.set(!creditsOpen())" [attr.aria-expanded]="creditsOpen()">© OpenStreetMap contributors</button>
+</div>

@@ -208,6 +208,21 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TermSim02b_TheStatistics_NameTheProduct_OnceTheSaleHasReachedThePlatform()
+    {
+        var (_, client, _) = Start();
+        var uid = await IssueAsync(client);
+        await TapAsync(client, uid);
+        const string passages = "/api/organizations/DEMO-TRANSIT/passages";
+        var statistics = await OkAsync(client, HttpMethod.Get, $"{passages}/statistics?product=RESEAU-30&line=L1");
+        Assert.True(statistics.GetProperty("accepted").GetInt32() >= 1);
+        Assert.Equal("RESEAU-30", Assert.Single(statistics.GetProperty("products").EnumerateArray()).GetProperty("productCode").GetString());
+        var live = await OkAsync(client, HttpMethod.Get, $"{passages}/live");
+        Assert.Contains(live.GetProperty("terminals").EnumerateArray(), t => t.GetProperty("terminalCode").GetString() == DevelopmentTerminalSimulator.TerminalCode);
+        Assert.Contains(live.GetProperty("recent").EnumerateArray(), r => r.GetProperty("cardEnd").GetString() == uid[^4..] && r.GetProperty("productCode").GetString() == "RESEAU-30");
+    }
+
+    [Fact]
     public async Task TermSim03_ASecondTapWithinAMinute_IsRefusedWithoutWritingTheCard_ThenAcceptedTwoMinutesLater()
     {
         var (factory, client, _) = Start();

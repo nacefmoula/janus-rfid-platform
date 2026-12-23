@@ -1,0 +1,212 @@
+using System.Security.Claims;
+using Janus.Api.Features.Cards;
+using Janus.Api.Features.Network;
+using Janus.Api.Features.Passages;
+using Janus.Api.Features.Sales;
+using Janus.Api.Infrastructure.Persistence;
+using Janus.Api.Security;
+using Janus.Domain;
+using Janus.Domain.Accounts;
+using Janus.Domain.Cards;
+using Janus.Domain.Field;
+using Janus.Domain.Network;
+using Janus.Domain.Sales;
+using Janus.Domain.Subscriptions;
+using Microsoft.EntityFrameworkCore;
+
+namespace Janus.Api.Features.Field;
+
+/// <summary>
+/// Contrôle à bord. La décision est celle d'une borne (<see cref="SubscriptionValidationPolicy"/>), sur le contenu de la carte connu
+/// du serveur et sans écrire la carte : l'anti-retour ne s'applique donc pas. La société vient du compte, jamais de la demande.
+/// </summary>
+public static class InspectionEndpoints
+{
+    /// <summary>Contrôles et messages rendus au plus.</summary>
+    public const int MaxItems = 200;
+    private const string Device = "CONTROLE";
+    private static readonly TimeSpan MessageAge = TimeSpan.FromDays(30);
+
+    /// <summary>Enregistre les routes.</summary>
+    public static IEndpointRouteBuilder MapInspectionEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var group = endpoints.MapGroup("/api/inspection").RequireAuthorization(AccountPermissions.FieldOperate).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        group.MapPost("/checks", CheckAsync);
+        group.MapGet("/checks", DayAsync);
+        group.MapPost("/reports", ReportAsync);
+        group.MapGet("/messages", MessagesAsync);
+        return endpoints;
+    }
+
+    private static async Task<IResult> CheckAsync(
+        InspectionCheckRequest? request, ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
+    {
+        if (Identity(user) is not var (organizationId, accountId))
+            return Forbidden();
+        if (request is null || request.RequestId == Guid.Empty)
+            return Invalid("invalid_request_id", "A client-generated requestId (UUID) is required.");
+        var uid = CardLossEndpoints.NormalizeUid(request.CardUid);
+        if (uid is null || !SaleJournalFormat.IsValidCardUid(uid))
+            return Invalid("invalid_card_uid", "cardUid is required.");
+        var now = timeProvider.GetUtcNow();
+        var today = clock.ServiceDayOf(now);
+        var (place, placeError) = await FindPlaceAsync(db, organizationId, request.LineCode, request.SectionCode, today, cancellationToken);
+        if (placeError is not null)
+            return placeError;
+        var (line, section) = place!.Value;
+
+        var existing = await db.InspectionChecks.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == accountId && c.RequestId == request.RequestId, cancellationToken);
+        if (existing is not null && (existing.CardUid != uid || existing.LineCode != line || existing.SectionCode != section))
+            return RequestConflict();
+
+        var decision = await DecideAsync(db, organizationId, uid, line, section, now, cancellationToken);
+        var check = existing;
+        if (check is null)
+        {
+            (check, _) = await db.InsertOrFindAsync(new InspectionCheck
+            {
+                OrganizationId = organizationId, RequestId = request.RequestId, AccountId = accountId, CheckedAt = now, ServiceDay = today,
+                LineCode = line, SectionCode = section, CardUid = uid, Accepted = decision.Accepted, Reason = decision.Reason
+            }, () => db.InspectionChecks.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == accountId && c.RequestId == request.RequestId, CancellationToken.None));
+        }
+        return Results.Ok(new InspectionCheckResponse(check.Id, check.CheckedAt, uid, line, section, check.Accepted, check.Reason,
+            decision.ProductName, decision.LastServiceDay, decision.ProfileName, decision.LastPassage));
+    }
+
+    private sealed record Decision(bool Accepted, string Reason, string? ProductName = null, DateOnly? LastServiceDay = null, string? ProfileName = null, InspectionPassage? LastPassage = null);
+
+    private static async Task<Decision> DecideAsync(
+        JanusDbContext db, int organizationId, string uid, string line, string section, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var cardId = await db.Cards.AsNoTracking().Where(c => c.Uid == uid && c.OrganizationId == organizationId).Select(c => (int?)c.Id).SingleOrDefaultAsync(cancellationToken);
+        // Une carte inconnue ou d'une autre société donne la même réponse : son existence n'est pas révélée.
+        if (cardId is not { } id)
+            return new Decision(false, SubscriptionValidationReasons.CardNotAuthenticated);
+        var settings = SubscriptionRuleSettings.Default();
+        var contents = await CardContents.ReadAsync(db, organizationId, uid, cancellationToken);
+        var state = await SaleBatchEndpoints.CardStateAtAsync(db, organizationId, id, uid, now);
+        var holidays = HolidaySchedule.ToCalendar(await db.PublicHolidayEvents.AsNoTracking().Where(h => h.OrganizationId == organizationId).OrderBy(h => h.Id).ToListAsync(cancellationToken));
+        var result = SubscriptionValidationPolicy.Decide(
+            SubscriptionCardRead.Authenticated(contents.Image, 0),
+            new SubscriptionPassageContext(now, Device, line, section, SectionSource.Driver),
+            new SubscriptionLists(0, now, state == CardBlockStates.Usable ? [] : [uid], [], holidays),
+            settings, lastKnownCardCounter: null);
+
+        var today = settings.ServiceDay.ServiceDayOf(now);
+        var profileName = contents.ProfileCode is null ? null : await db.ProfileVersions.AsNoTracking()
+            .Where(v => v.OrganizationId == organizationId && v.EffectiveFrom <= today && db.Profiles.Any(p => p.Id == v.ProfileId && p.Code == contents.ProfileCode))
+            .OrderByDescending(v => v.Version).Select(v => v.Name).FirstOrDefaultAsync(cancellationToken);
+        var passage = await db.EdgePassages.AsNoTracking().Accepted()
+            .Where(p => p.OrganizationId == organizationId && p.CardId == id && p.ServiceDay == today)
+            .OrderByDescending(p => p.CorrectedOccurredAt ?? p.OccurredAt)
+            .Select(p => new InspectionPassage(p.CorrectedOccurredAt ?? p.OccurredAt, p.LineId, p.SectionId!))
+            .FirstOrDefaultAsync(cancellationToken);
+        // Le titre retenu, ou à défaut celui qui va le plus loin : il explique le refus au contrôleur.
+        var contract = contents.Contracts.FirstOrDefault(c => c.Slot == result.ContractIndex) ?? contents.Contracts.MaxBy(c => c.LastServiceDay);
+        return new Decision(result.IsAccepted, result.Reason, contract?.ProductName, contract?.LastServiceDay, profileName, passage);
+    }
+
+    private static async Task<IResult> DayAsync(ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
+    {
+        if (Identity(user) is not var (organizationId, accountId))
+            return Forbidden();
+        var today = clock.ServiceDayOf(timeProvider.GetUtcNow());
+        var checks = db.InspectionChecks.AsNoTracking().Where(c => c.OrganizationId == organizationId && c.AccountId == accountId && c.ServiceDay == today);
+        var items = await checks.OrderByDescending(c => c.Id).Take(MaxItems)
+            .Select(c => new InspectionCheckView(c.Id, c.CheckedAt, c.CardUid.Substring(c.CardUid.Length > 4 ? c.CardUid.Length - 4 : 0), c.LineCode, c.SectionCode, c.Accepted, c.Reason,
+                db.FieldReports.Any(r => r.CheckId == c.Id)))
+            .ToListAsync(cancellationToken);
+        var reports = await db.FieldReports.CountAsync(r => r.AccountId == accountId && r.ServiceDay == today, cancellationToken);
+        return Results.Ok(new InspectionDayResponse(today, await checks.CountAsync(cancellationToken), await checks.CountAsync(c => c.Accepted, cancellationToken), reports, items));
+    }
+
+    private static async Task<IResult> ReportAsync(
+        FieldReportRequest? request, ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
+    {
+        if (Identity(user) is not var (organizationId, accountId))
+            return Forbidden();
+        if (request is null || request.RequestId == Guid.Empty)
+            return Invalid("invalid_request_id", "A client-generated requestId (UUID) is required.");
+        if (FieldReportKinds.CategoryOf(request.Kind) is not { } category)
+            return Invalid("invalid_kind", $"kind must be one of: {string.Join(", ", FieldReportKinds.All)}.");
+        if (!ShortText.TryRead(request.Note, FieldReport.NoteMaxLength, out var note) || (request.Kind == FieldReportKinds.Other && note is null))
+            return Invalid("invalid_note", $"note has at most {FieldReport.NoteMaxLength} characters and is required for {FieldReportKinds.Other}.");
+        var now = timeProvider.GetUtcNow();
+        var today = clock.ServiceDayOf(now);
+
+        string line;
+        string? section;
+        if (category == FieldReportCategories.Offence)
+        {
+            // Un constat reprend la ligne et la section de son contrôle, qui doit être celui du même contrôleur.
+            var check = await db.InspectionChecks.AsNoTracking().SingleOrDefaultAsync(c => c.Id == request.CheckId && c.AccountId == accountId, cancellationToken);
+            if (check is null)
+                return Results.NotFound(new { error = "check_not_found", message = "An offence is reported from one of your own checks." });
+            (line, section) = (check.LineCode, check.SectionCode);
+        }
+        else
+        {
+            if (request.CheckId is not null)
+                return Invalid("invalid_kind", "An incident has no check.");
+            var (place, error) = await FindPlaceAsync(db, organizationId, request.LineCode, request.SectionCode, today, cancellationToken, sectionRequired: false);
+            if (error is not null)
+                return error;
+            (line, section) = (place!.Value.Line, place.Value.Section.Length == 0 ? null : place.Value.Section);
+        }
+
+        if (request.CheckId is { } checkId && await db.FieldReports.AnyAsync(r => r.CheckId == checkId && r.RequestId != request.RequestId, cancellationToken))
+            return Results.Conflict(new { error = "check_already_reported", message = "This check already has its report." });
+        var (report, created) = await db.InsertOrFindAsync(new FieldReport
+        {
+            OrganizationId = organizationId, RequestId = request.RequestId, AccountId = accountId, CheckId = request.CheckId, Category = category, Kind = request.Kind!,
+            LineCode = line, SectionCode = section, Note = note, ServiceDay = today, ReportedAt = now, CreatedBy = ReferentialTransaction.ActorOf(user)
+        }, () => db.FieldReports.AsNoTracking().SingleOrDefaultAsync(r => r.AccountId == accountId && r.RequestId == request.RequestId, CancellationToken.None));
+        if (!created && (report.Kind != request.Kind || report.CheckId != request.CheckId || report.Note != note))
+            return RequestConflict();
+        var view = new FieldReportView(report.Id, report.Category, report.Kind, report.LineCode, report.SectionCode, report.Note, report.ReportedAt, report.CreatedBy, null);
+        return created ? Results.Json(view, statusCode: StatusCodes.Status201Created) : Results.Ok(view);
+    }
+
+    private static async Task<IResult> MessagesAsync(ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        if (Identity(user) is not var (organizationId, _))
+            return Forbidden();
+        var since = timeProvider.GetUtcNow() - MessageAge;
+        return Results.Ok(await db.FieldMessages.AsNoTracking()
+            .Where(m => m.OrganizationId == organizationId && m.CreatedAt >= since)
+            .OrderByDescending(m => m.Id).Take(MaxItems)
+            .Select(m => new FieldMessageView(m.Id, m.Text, m.CreatedBy, m.CreatedAt))
+            .ToListAsync(cancellationToken));
+    }
+
+    /// <summary>Ligne et section du réseau en vigueur ; section vide si elle est facultative et absente.</summary>
+    private static async Task<((string Line, string Section)? Place, IResult? Error)> FindPlaceAsync(
+        JanusDbContext db, int organizationId, string? lineCode, string? sectionCode, DateOnly today, CancellationToken cancellationToken, bool sectionRequired = true)
+    {
+        var line = NetworkCodes.Normalize(lineCode);
+        if (!NetworkCodes.IsValid(line))
+            return (null, Invalid("invalid_line_code", "Invalid line code."));
+        var versions = await db.NetworkLineVersions.AsNoTracking().Include(v => v.Sections)
+            .Where(v => v.OrganizationId == organizationId && v.EffectiveFrom <= today && db.NetworkLines.Any(l => l.Id == v.LineId && l.Code == line))
+            .ToListAsync(cancellationToken);
+        if (VersionSchedule.InEffect(versions, today) is not { Status: LineStatuses.Active } version)
+            return (null, Results.NotFound(new { error = "line_not_found", message = "This line is not in service today." }));
+        var section = NetworkCodes.Normalize(sectionCode);
+        if (string.IsNullOrEmpty(section) && !sectionRequired)
+            return ((line!, ""), null);
+        return version.Sections.Any(s => s.Code == section)
+            ? ((line!, section!), null)
+            : (null, Invalid("invalid_section_code", "This line has no such section."));
+    }
+
+    private static (int OrganizationId, long AccountId)? Identity(ClaimsPrincipal user) =>
+        JanusClaims.GetOrganizationId(user) is { } organizationId && JanusClaims.GetAccountId(user) is { } accountId ? (organizationId, accountId) : null;
+
+    private static IResult Invalid(string error, string message) => Results.BadRequest(new { error, message });
+
+    private static IResult RequestConflict() =>
+        Results.Conflict(new { error = "request_id_conflict", message = "This requestId was already used with different content." });
+
+    private static IResult Forbidden() =>
+        Results.Json(new { error = "account_required", message = "This action needs a named account." }, statusCode: StatusCodes.Status403Forbidden);
+}

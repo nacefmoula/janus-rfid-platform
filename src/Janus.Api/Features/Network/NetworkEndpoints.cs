@@ -55,7 +55,8 @@ public static class NetworkEndpoints
             return ReferentialTransaction.InvalidReason();
 
         var now = timeProvider.GetUtcNow();
-        var (version, refusal) = LineVersionRules.Validate(request.Name, LineStatuses.Active, request.EffectiveFrom, Drafts(request.Sections), clock.ServiceDayOf(now));
+        var (version, refusal) = LineVersionRules.Validate(request.Name, LineStatuses.Active, request.EffectiveFrom, Drafts(request.Sections), clock.ServiceDayOf(now),
+            request.Mode, request.Color);
         if (refusal is not null)
             return ReferentialTransaction.Refused(refusal);
         var actor = ReferentialTransaction.ActorOf(user);
@@ -69,7 +70,7 @@ public static class NetworkEndpoints
             db.NetworkLines.Add(line);
             await db.SaveChangesAsync(cancellationToken);
 
-            var saved = AddVersion(db, organization.Id, line.Id, 1, version!, reason, actor, now);
+            var saved = AddVersion(db, organization.Id, line.Id, null, version!, reason, actor, now);
             await db.SaveChangesAsync(cancellationToken);
             return Results.Created($"/api/organizations/{organization.Code}/lines/{line.Code}/versions",
                 ToDto(line.Code, organization.Code, saved));
@@ -97,7 +98,8 @@ public static class NetworkEndpoints
             return ReferentialTransaction.InvalidReason();
 
         var now = timeProvider.GetUtcNow();
-        var (version, refusal) = LineVersionRules.Validate(request.Name, request.Status, request.EffectiveFrom, Drafts(request.Sections), clock.ServiceDayOf(now));
+        var (version, refusal) = LineVersionRules.Validate(request.Name, request.Status, request.EffectiveFrom, Drafts(request.Sections), clock.ServiceDayOf(now),
+            request.Mode, request.Color);
         if (refusal is not null)
             return ReferentialTransaction.Refused(refusal);
         var actor = ReferentialTransaction.ActorOf(user);
@@ -108,11 +110,12 @@ public static class NetworkEndpoints
             if (line is null)
                 return Results.NotFound(new { error = "line_not_found" });
 
-            var latest = await db.NetworkLineVersions.Where(v => v.LineId == line.Id).MaxAsync(v => v.Version, cancellationToken);
-            if (latest != baseVersion)
-                return StaleVersion(latest);
+            var latest = await db.NetworkLineVersions.AsNoTracking().Where(v => v.LineId == line.Id)
+                .OrderByDescending(v => v.Version).FirstAsync(cancellationToken);
+            if (latest.Version != baseVersion)
+                return StaleVersion(latest.Version);
 
-            var saved = AddVersion(db, organization.Id, line.Id, latest + 1, version!, reason, actor, now);
+            var saved = AddVersion(db, organization.Id, line.Id, latest, version!, reason, actor, now);
             await db.SaveChangesAsync(cancellationToken);
             return Results.Created($"/api/organizations/{organization.Code}/lines/{line.Code}/versions",
                 ToDto(line.Code, organization.Code, saved));
@@ -180,16 +183,18 @@ public static class NetworkEndpoints
         return Results.Ok(versions.Select(v => ToDto(line.Code, organization.Code, v)).ToList());
     }
 
-    private static NetworkLineVersion AddVersion(JanusDbContext db, int organizationId, int lineId, int number, ValidLineVersion valid, string reason, string actor, DateTimeOffset now)
+    private static NetworkLineVersion AddVersion(JanusDbContext db, int organizationId, int lineId, NetworkLineVersion? previous, ValidLineVersion valid, string reason, string actor, DateTimeOffset now)
     {
         var version = new NetworkLineVersion
         {
             OrganizationId = organizationId,
             LineId = lineId,
-            Version = number,
+            Version = (previous?.Version ?? 0) + 1,
             EffectiveFrom = valid.EffectiveFrom,
             Status = valid.Status,
             Name = valid.Name,
+            Mode = valid.Mode ?? previous?.Mode ?? TransportModes.Bus,
+            Color = valid.Color ?? previous?.Color ?? LineColors.Default,
             Reason = reason,
             CreatedBy = actor,
             CreatedAt = now
@@ -207,7 +212,7 @@ public static class NetworkEndpoints
     private static LineVersionDto ToDto(string lineCode, string organizationCode, NetworkLineVersion v)
     {
         var sections = v.Sections.OrderBy(s => s.Position).Select(s => new SectionDto(s.Position, s.Code, s.Name)).ToList();
-        return new LineVersionDto(lineCode, organizationCode, v.Version, v.EffectiveFrom, v.Status, v.Name,
+        return new LineVersionDto(lineCode, organizationCode, v.Version, v.EffectiveFrom, v.Status, v.Name, v.Mode, v.Color,
             LineVersionRules.DefaultSection(v)?.Code, sections, v.Reason, v.CreatedBy, v.CreatedAt);
     }
 

@@ -1,4 +1,6 @@
+using Janus.Domain.Accounting;
 using Janus.Domain.Accounts;
+using Janus.Domain.Field;
 using Janus.Domain.Cards;
 using Janus.Domain.Catalog;
 using Janus.Domain.EdgeSync;
@@ -7,6 +9,7 @@ using Janus.Domain.Network;
 using Janus.Domain.Organizations;
 using Janus.Domain.Sales;
 using Janus.Domain.Terminals;
+using Janus.Domain.Tills;
 using Janus.Domain.Validations;
 using Janus.Domain.Wallet;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +31,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<WalletLedgerEntry> WalletLedgerEntries => Set<WalletLedgerEntry>();
     /// <summary>Organisations clientes.</summary>
     public DbSet<Organization> Organizations => Set<Organization>();
+    /// <summary>Suspensions et reprises des organisations (append-only).</summary>
+    public DbSet<OrganizationStatusChange> OrganizationStatusChanges => Set<OrganizationStatusChange>();
     /// <summary>Bornes enrôlées (empreinte du jeton uniquement).</summary>
     public DbSet<Terminal> Terminals => Set<Terminal>();
     /// <summary>Audit append-only des bornes.</summary>
@@ -84,6 +89,34 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<AccountSession> AccountSessions => Set<AccountSession>();
     /// <summary>Journal des comptes (ADR-011, ajout seul).</summary>
     public DbSet<AccountAuditLog> AccountAuditLogs => Set<AccountAuditLog>();
+    /// <summary>Contrôles à bord, en ajout seul.</summary>
+    public DbSet<InspectionCheck> InspectionChecks => Set<InspectionCheck>();
+    /// <summary>Constats et incidents du terrain, en ajout seul.</summary>
+    public DbSet<FieldReport> FieldReports => Set<FieldReport>();
+    /// <summary>Messages aux contrôleurs, en ajout seul.</summary>
+    public DbSet<FieldMessage> FieldMessages => Set<FieldMessage>();
+    /// <summary>Moyens d'encaissement des ventes, en ajout seul.</summary>
+    public DbSet<SalePayment> SalePayments => Set<SalePayment>();
+    /// <summary>Ouvertures de caisse, en ajout seul.</summary>
+    public DbSet<TillOpening> TillOpenings => Set<TillOpening>();
+    /// <summary>Fermetures de caisse, en ajout seul.</summary>
+    public DbSet<TillClosing> TillClosings => Set<TillClosing>();
+    /// <summary>Réglages comptables, une version par changement.</summary>
+    public DbSet<AccountingSettings> AccountingSettings => Set<AccountingSettings>();
+    /// <summary>Validations de caisse, en ajout seul.</summary>
+    public DbSet<TillReview> TillReviews => Set<TillReview>();
+    /// <summary>Remises en banque, en ajout seul.</summary>
+    public DbSet<BankDeposit> BankDeposits => Set<BankDeposit>();
+    /// <summary>Caisses comprises dans les remises, en ajout seul.</summary>
+    public DbSet<BankDepositTill> BankDepositTills => Set<BankDepositTill>();
+    /// <summary>Lignes de relevé de banque, en ajout seul.</summary>
+    public DbSet<BankLine> BankLines => Set<BankLine>();
+    /// <summary>Rapprochements bancaires, annulables une fois.</summary>
+    public DbSet<BankMatch> BankMatches => Set<BankMatch>();
+    /// <summary>Mois comptables fermés, en ajout seul.</summary>
+    public DbSet<AccountingMonth> AccountingMonths => Set<AccountingMonth>();
+    /// <summary>Écritures des mois fermés, en ajout seul.</summary>
+    public DbSet<AccountingEntry> AccountingEntries => Set<AccountingEntry>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

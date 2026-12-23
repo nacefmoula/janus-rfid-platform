@@ -1,0 +1,69 @@
+@if (store.cards.error()) {
+  <h1>Ma carte</h1>
+  <p class="notice bad" role="alert">{{ store.cards.error() }} <button type="button" class="btn-link" (click)="store.readCards()">Réessayer</button></p>
+} @else if (store.cards.value(); as mine) {
+  <h1>{{ mine.firstName ? 'Bonjour ' + mine.firstName : 'Bonjour' }}</h1>
+  @if (store.card(); as card) {
+    <button type="button" class="flip" id="flipCard" [class.back]="turned()" [attr.aria-pressed]="turned()" aria-label="Retourner la carte" (click)="turned.set(!turned())">
+      <span class="sides">
+        <app-card-picture [uid]="card.cardUid" [nature]="card.profileNature ?? undefined" [title]="card.profileName ?? ''" [off]="card.state !== 'USABLE'" />
+        <span class="behind"><small>Numéro</small><b>{{ number(card.cardUid) }}</b>
+          @if (card.cardLastServiceDay) { <small>Valable jusqu'au {{ day(card.cardLastServiceDay) }}</small> }
+          <small>Carte personnelle : elle ne se prête pas.</small>
+        </span>
+      </span>
+    </button>
+
+    @if (lost(card)) {
+      <p class="notice bad"><span><b>Carte bloquée pour toujours.</b> {{ card.replacedBy ? 'Votre nouvelle carte est prête.' : "Passez à un guichet avec une pièce d'identité : vos abonnements seront remis sur une nouvelle carte." }}</span></p>
+    } @else if (card.state === 'BLOCKED') {
+      <p class="notice bad"><span><b>Votre carte est arrêtée.</b> Demandez la raison à un guichet.</span></p>
+    } @else if (best(); as contract) {
+      <section class="left" aria-label="Ce qui vous reste">
+        <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" /><circle class="arc" [class.short]="left() <= 7" cx="60" cy="60" r="52" pathLength="100" [attr.stroke-dasharray]="ring() + ' 100'" /></svg>
+        <b class="days" id="daysLeft">{{ left() }}</b>
+        <div><b>{{ left() === 1 ? 'dernier jour' : 'jours restants' }}</b><span>{{ contract.productName }}</span><span>Jusqu'au {{ day(contract.lastServiceDay) }} compris</span></div>
+      </section>
+    } @else {
+      <p class="notice warn"><span><b>Aucun abonnement en cours.</b> Il se vend au guichet, avec cette carte.</span></p>
+    }
+
+    @if (urgent()) {
+      <a class="more" routerLink="/voyageur/rappels"><app-icon name="bell" [size]="20" /><span>{{ urgent() === 1 ? 'Un rappel vous attend' : urgent() + ' rappels vous attendent' }}</span><app-icon name="forward" [size]="18" /></a>
+    }
+
+    @if (card.contracts.length) {
+      <h2>Mes abonnements</h2>
+      <ul class="feed">
+        @for (contract of card.contracts; track contract.slot) {
+          <li class="contract" [class.past]="contract.lastServiceDay < store.today()">
+            <div><b>{{ contract.productName }}</b><small>{{ stateOf(contract) }}</small></div>
+            <span>
+              @if (contract.wholeNetwork) {
+                <i>Tout le réseau</i>
+              } @else {
+                @for (line of contract.lines; track line) { <app-line-badge [code]="line" [color]="store.lines.color(line)" /> }
+              }
+            </span>
+          </li>
+        }
+      </ul>
+    }
+    @if (!lost(card)) {
+      <button type="button" class="btn btn-danger btn-lg wide" id="lostCard" (click)="declareLoss(card)">J'ai perdu ma carte</button>
+    }
+  } @else {
+    <p class="notice warn">Aucune carte n'est à votre nom. Un guichet peut vous en faire une.</p>
+  }
+  @if (store.others().length) {
+    <h2>Mes autres cartes</h2>
+    <ul class="feed">
+      @for (card of store.others(); track card.cardUid) {
+        <li>Carte {{ number(card.cardUid) }}<small>{{ lost(card) ? 'Bloquée pour toujours' : card.state === 'BLOCKED' ? 'Arrêtée' : 'En service' }}</small></li>
+      }
+    </ul>
+  }
+} @else {
+  <h1>Ma carte</h1>
+  <p role="status">Lecture de votre carte…</p>
+}

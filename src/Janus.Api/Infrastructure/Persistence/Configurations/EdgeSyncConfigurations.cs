@@ -44,6 +44,8 @@ internal sealed class EdgePassageConfiguration : IEntityTypeConfiguration<EdgePa
         e.HasKey(x => x.Id);
         e.HasIndex(x => x.ValidationId).IsUnique();
         e.HasIndex(x => new { x.TerminalId, x.Sequence });
+        // Fréquentation d'une société sur une période (réseau en direct et statistiques).
+        e.HasIndex(x => new { x.OrganizationId, x.ServiceDay, x.LineId });
         // Règlement dans l'ordre du compteur de la carte et détection de deux écritures au même compteur (lot 6A.2).
         e.HasIndex(x => new { x.OrganizationId, x.CardUid, x.CardTransactionCounter });
         e.Property(x => x.TerminalId).HasMaxLength(JanusSchemaLimits.TerminalCodeMaxLength).IsRequired();
@@ -105,7 +107,9 @@ internal sealed class EdgeBatchConfiguration : IEntityTypeConfiguration<EdgeBatc
         e.ToTable("EdgeBatches");
         e.HasKey(x => x.Id);
         e.HasIndex(x => new { x.TerminalId, x.BatchId }).IsUnique();
+        e.HasIndex(x => new { x.TerminalId, x.Id });
         e.HasIndex(x => x.OrganizationId);
+        e.Property(x => x.SoftwareVersion).HasMaxLength(JanusSchemaLimits.SoftwareVersionMaxLength);
         e.Property(x => x.TerminalId).HasMaxLength(JanusSchemaLimits.TerminalCodeMaxLength).IsRequired();
         e.Property(x => x.ContentHash).HasMaxLength(JanusSchemaLimits.Sha256HexLength).IsFixedLength().IsRequired();
         e.Property(x => x.ResultsJson).HasColumnType("jsonb").IsRequired();

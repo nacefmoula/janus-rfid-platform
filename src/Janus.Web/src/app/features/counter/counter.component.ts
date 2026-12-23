@@ -1,19 +1,26 @@
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, effect, inject, untracked, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LayoutService } from '../../core/services/layout.service';
-import { PermissionService } from '../../core/services/permission.service';
+import { HOME_PATHS } from '../../core/navigation';
 import { SessionService } from '../../core/services/session.service';
+import { cardNumber } from '../../core/utils/card-number';
+import { cardFace } from '../../objects/card-face';
+import { ReaderStageComponent } from '../../objects/reader-stage.component';
 import { CardScreenComponent } from './screens/card-screen.component';
 import { DemoToolsComponent } from './screens/demo-tools.component';
 import { DoneScreenComponent } from './screens/done-screen.component';
 import { HomeComponent } from './screens/home.component';
 import { ReplacedScreenComponent } from './screens/replaced-screen.component';
+import { TillScreenComponent } from './screens/till-screen.component';
 import { UnverifiedScreenComponent } from './screens/unverified-screen.component';
 import { CounterFlow } from './shared/counter-flow';
 import { CounterStore } from './shared/counter-store';
-import { IconComponent } from './shared/icon.component';
-import { longDay } from './shared/labels';
+import { AccountMenuComponent } from '../../shared/components/account-menu/account-menu.component';
+import { IconComponent } from '../../shared/components/icon/icon.component';
+import { MarkComponent } from '../../shared/components/mark/mark.component';
+import { fullName, longDay } from './shared/labels';
 import { LossFlow } from './shared/loss-flow';
+import { RecapComponent } from './shared/recap.component';
+import { TillStore } from './shared/till-store';
 import { AgreementStepComponent } from './steps/agreement-step.component';
 import { ClientStepComponent } from './steps/client-step.component';
 import { ConfirmationStepComponent } from './steps/confirmation-step.component';
@@ -25,49 +32,52 @@ import { SubscriptionStepComponent } from './steps/subscription-step.component';
 import { TariffStepComponent } from './steps/tariff-step.component';
 
 /**
- * Guichet guidé, pour un agent non technicien : une question, de grands boutons et des étapes. Il occupe toute la page. Il
- * vend avec le guichet de démonstration hébergé par l'API ; sans le droit de vendre, aucune route n'est appelée.
+ * Guichet guidé, pour un agent non technicien : une question, de grands boutons et des étapes. Il occupe toute la page et
+ * vend avec le guichet de démonstration hébergé par l'API.
  */
 @Component({
   selector: 'app-counter',
-  standalone: true,
   imports: [
-    AgreementStepComponent, CardScreenComponent, ClientStepComponent, ConfirmationStepComponent, DeclarationStepComponent,
-    DemoToolsComponent, DoneScreenComponent, HomeComponent, IconComponent, LostCardStepComponent, PaymentStepComponent, ReplacedScreenComponent,
-    ReplacementStepComponent, RouterLink, SubscriptionStepComponent, TariffStepComponent, UnverifiedScreenComponent
+    AccountMenuComponent, AgreementStepComponent, CardScreenComponent, ClientStepComponent, ConfirmationStepComponent, DeclarationStepComponent,
+    DemoToolsComponent, DoneScreenComponent, HomeComponent, IconComponent, LostCardStepComponent, MarkComponent, PaymentStepComponent, ReaderStageComponent, RecapComponent, ReplacedScreenComponent,
+    ReplacementStepComponent, RouterLink, SubscriptionStepComponent, TariffStepComponent, TillScreenComponent, UnverifiedScreenComponent
   ],
-  providers: [CounterStore, CounterFlow, LossFlow],
+  providers: [CounterStore, TillStore, CounterFlow, LossFlow],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './counter.component.html',
   styleUrls: ['./shared/counter.shared.css', './counter.component.css']
 })
 export class CounterComponent {
   private readonly session = inject(SessionService);
-  private readonly permissions = inject(PermissionService);
-  private readonly layout = inject(LayoutService);
   readonly store = inject(CounterStore);
   readonly flow = inject(CounterFlow);
+  private readonly till = inject(TillStore);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('leaveDialog');
 
-  readonly canSell = computed(() => this.permissions.can('counter.sell'));
-  readonly canUseDemoTools = computed(() => this.permissions.can('counter.demoTools'));
+  /** Le responsable revient à son menu ; pour l'agent, l'accueil est déjà ce guichet. */
+  readonly home = computed(() => HOME_PATHS[this.session.account()?.role ?? 'COUNTER_CLERK']);
   readonly longDay = longDay;
+  readonly cardNumber = cardNumber;
+  /** Carte posée sur le lecteur, au nom de son client dès qu'il est connu. */
+  readonly face = computed(() => {
+    const card = this.store.card();
+    if (!card) return null;
+    const holder = this.store.cardHolderId() ? this.store.holder() : null;
+    const profile = this.store.catalog()?.profiles.find(item => item.profileCode === card.profile.profileCode);
+    return cardFace(card.cardUid, profile?.nature, holder ? fullName(holder) : 'Carte sans nom');
+  });
+  readonly refused = computed(() => this.store.cardBlocked());
   /** Quitter maintenant laisserait des ventes à envoyer ou une opération sans réponse. */
-  readonly unfinished = computed(() => this.store.waiting() > 0 || this.store.locked());
+  readonly unfinished = computed(() => this.store.waiting() > 0 || this.till.unrecorded().length > 0 || this.store.locked());
 
   private decide?: (leave: boolean) => void;
 
   constructor() {
-    effect(onCleanup => {
-      this.session.sessionVersion();
-      const allowed = this.canSell();
-      untracked(() => {
-        this.flow.clear();
-        this.layout.fullPage.set(allowed);
-        if (allowed) this.store.load();
-        else this.store.clear();
-      });
-      onCleanup(() => this.layout.fullPage.set(false));
+    this.store.load();
+    // La caisse se relit à chaque envoi : le serveur ne compte que les ventes reçues.
+    effect(() => {
+      this.store.waiting();
+      if (this.till.counter()) untracked(() => this.till.load());
     });
   }
 

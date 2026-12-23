@@ -1,11 +1,9 @@
-<div class="page">
+<div class="stack">
   @if (store.card(); as card) {
-    <div class="side stack">
-      <app-card-visual [name]="name()" [line]="store.profileName(card.profile.profileCode)" [uid]="card.cardUid"></app-card-visual>
-      <p class="muted" id="cardEnd">Carte sur le lecteur. Valable jusqu'au {{ formatDay(card.cardLastServiceDay) }}.</p>
-    </div>
-    <div class="main-part stack">
-      <h1 id="cardName">{{ name() }}</h1>
+      <div>
+        <h1 id="cardName">{{ name() }}</h1>
+        <p class="lead" id="cardEnd">{{ store.profileName(card.profile.profileCode) }}, carte valable jusqu'au {{ formatDay(card.cardLastServiceDay) }}</p>
+      </div>
       @if (store.holderError()) {
         <p class="note bad" role="alert"><app-icon name="warning"></app-icon><span>Le client de cette carte n'a pas pu être lu. {{ store.holderError() }}
           <button type="button" class="link" id="retryHolder" (click)="store.selectCard(card.cardUid)">Réessayer</button></span></p>
@@ -42,11 +40,8 @@
         <button type="button" class="big" [class.main]="!tariffEnded()" id="sell" [disabled]="!saleOpen() || replacementLeft() || cardEnded() || tariffEnded()" (click)="flow.start('sale')">Vendre un abonnement</button>
         <button type="button" class="big" [class.main]="tariffEnded()" id="renew" [disabled]="!saleOpen() || cardEnded() || !holderKnown()" (click)="flow.start('renewal')">Renouveler son tarif</button>
       </div>
-      <div><button type="button" class="big" id="cardHome" (click)="flow.home()"><app-icon name="back" [size]="22"></app-icon> Accueil</button></div>
-    </div>
+      <div><button type="button" class="big" id="cardHome" (click)="flow.home()"><app-icon name="arrow" [size]="22"></app-icon> Accueil</button></div>
   } @else {
-    <div class="side"><app-card-visual name="Carte du client" line="À poser sur le lecteur"></app-card-visual></div>
-    <div class="main-part stack">
       <h1>Posez la carte du client sur le lecteur</h1>
       @if (store.cardError()) {
         <p class="note bad" role="alert" id="cardError"><app-icon name="warning"></app-icon><span>{{ store.cardError() }}</span></p>
@@ -56,7 +51,6 @@
       } @else {
         <p>Ses abonnements et son tarif s'afficheront ici.</p>
       }
-      <div><button type="button" class="big" id="cardHome" (click)="flow.home()"><app-icon name="back" [size]="22"></app-icon> Accueil</button></div>
-    </div>
+      <div><button type="button" class="big" id="cardHome" (click)="flow.home()"><app-icon name="arrow" [size]="22"></app-icon> Accueil</button></div>
   }
 </div>

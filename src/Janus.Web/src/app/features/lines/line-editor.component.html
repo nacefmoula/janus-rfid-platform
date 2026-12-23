@@ -1,0 +1,68 @@
+<form class="panel" (submit)="save($event)" novalidate>
+  <header>
+    <h2>
+      <app-line-badge [code]="code() || '?'" [color]="color()" />
+      {{ latest() ? 'Modifier la ligne' : 'Nouvelle ligne' }}
+    </h2>
+    <p>Le changement prend effet au plus tôt demain. Les bornes gardent la version du jour.</p>
+  </header>
+
+  @if (pending(); as version) {
+    <p class="notice warn">La version {{ version.version }}, prévue le {{ formatDay(version.effectiveFrom) }}, n'est pas encore en vigueur. Votre publication la remplacera.</p>
+  }
+
+  <div class="grid">
+    @if (!latest()) {
+      <label class="field"><span>Numéro, définitif</span><input name="code" maxlength="16" [value]="code()" (input)="code.set($any($event.target).value)" /></label>
+    } @else {
+      <label class="field">
+        <span>État</span>
+        <select name="status" (change)="status.set($any($event.target).value)">
+          <option value="ACTIVE" [selected]="status() === 'ACTIVE'">En service</option>
+          <option value="INACTIVE" [selected]="status() === 'INACTIVE'">Arrêtée</option>
+        </select>
+      </label>
+    }
+    <label class="field wide"><span>Nom</span><input name="name" maxlength="120" [value]="name()" (input)="name.set($any($event.target).value)" /></label>
+    <div class="field">
+      <span id="modeLabel">Mode</span>
+      <div class="segmented" role="group" aria-labelledby="modeLabel">
+        @for (item of modes; track item[0]) {
+          <button type="button" [attr.aria-pressed]="mode() === item[0]" (click)="chooseMode(item[0])">{{ item[1] }}</button>
+        }
+      </div>
+    </div>
+    <label class="field"><span>Couleur</span><input type="color" name="color" [value]="color()" (input)="color.set($any($event.target).value)" /></label>
+  </div>
+
+  @if (status() === 'ACTIVE') {
+    <fieldset>
+      <legend>Arrêts, dans l'ordre du trajet</legend>
+      <ol [style.--line]="color()">
+        @for (stop of stops(); track stop.key; let i = $index, first = $first, last = $last) {
+          <li>
+            <input name="stopCode" class="code" maxlength="16" placeholder="Code" [attr.aria-label]="'Code de l\'arrêt ' + (i + 1)" [value]="stop.code" (input)="editStop(stop.key, { code: $any($event.target).value })" />
+            <input name="stopName" maxlength="120" placeholder="Nom de l'arrêt" [attr.aria-label]="'Nom de l\'arrêt ' + (i + 1)" [value]="stop.name" (input)="editStop(stop.key, { name: $any($event.target).value })" />
+            <button type="button" class="tool" [disabled]="first" [attr.aria-label]="'Monter ' + stop.name" (click)="moveStop(i, -1)"><app-icon name="arrow" [size]="16" class="up" /></button>
+            <button type="button" class="tool" [disabled]="last" [attr.aria-label]="'Descendre ' + stop.name" (click)="moveStop(i, 1)"><app-icon name="arrow" [size]="16" class="down" /></button>
+            <button type="button" class="tool" [attr.aria-label]="'Retirer ' + stop.name" (click)="removeStop(stop.key)"><app-icon name="close" [size]="16" /></button>
+          </li>
+        }
+      </ol>
+      <button type="button" class="btn btn-sm" id="addStop" [disabled]="stops().length >= maxStops" (click)="addStop()"><app-icon name="plus" [size]="16" /> Ajouter un arrêt</button>
+    </fieldset>
+  }
+
+  <div class="grid">
+    <label class="field"><span>À partir du</span><input type="date" name="day" [min]="minDay()" [value]="day()" (input)="day.set($any($event.target).value)" /></label>
+    <label class="field wide"><span>Motif</span><input name="reason" maxlength="256" [value]="reason()" (input)="reason.set($any($event.target).value)" /></label>
+  </div>
+
+  @if (error()) {
+    <p class="notice bad" role="alert">{{ error() }}</p>
+  }
+  <div class="actions">
+    <button type="button" class="btn" [disabled]="saving()" (click)="cancelled.emit()">Annuler</button>
+    <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'Envoi…' : latest() ? 'Publier la version ' + (latest()!.version + 1) : 'Créer la ligne' }}</button>
+  </div>
+</form>

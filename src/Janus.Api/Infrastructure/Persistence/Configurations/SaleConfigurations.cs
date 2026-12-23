@@ -85,7 +85,9 @@ internal sealed class SaleBatchConfiguration : IEntityTypeConfiguration<SaleBatc
         e.ToTable("SaleBatches", t => t.HasCheckConstraint("CK_SaleBatches_SaleCount", "\"SaleCount\" >= 1"));
         e.HasKey(x => x.Id);
         e.HasIndex(x => new { x.CounterId, x.BatchId }).IsUnique();
+        e.HasIndex(x => new { x.CounterId, x.Id });
         e.HasIndex(x => x.OrganizationId);
+        e.Property(x => x.SoftwareVersion).HasMaxLength(JanusSchemaLimits.SoftwareVersionMaxLength);
         e.Property(x => x.ContentHash).HasMaxLength(JanusSchemaLimits.Sha256HexLength).IsFixedLength().IsRequired();
         e.Property(x => x.ResultsJson).HasColumnType("jsonb").IsRequired();
         e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);

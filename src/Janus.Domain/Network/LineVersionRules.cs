@@ -15,7 +15,10 @@ public sealed record SectionDraft(string? Code, string? Name);
 /// <param name="Status">Statut normalisé.</param>
 /// <param name="Name">Nom normalisé.</param>
 /// <param name="Sections">Sections normalisées, dans l'ordre de la ligne.</param>
-public sealed record ValidLineVersion(DateOnly EffectiveFrom, string Status, string Name, IReadOnlyList<(string Code, string Name)> Sections);
+/// <param name="Mode">Mode de transport ; null si la demande n'en donne pas.</param>
+/// <param name="Color">Couleur ; null si la demande n'en donne pas.</param>
+public sealed record ValidLineVersion(DateOnly EffectiveFrom, string Status, string Name, IReadOnlyList<(string Code, string Name)> Sections,
+    string? Mode = null, string? Color = null);
 
 /// <summary>
 /// Fenêtre de modification du référentiel (lot 7.1a) : une modification ne touche que des journées de service qui n'ont
@@ -39,11 +42,14 @@ public static class LineVersionRules
 
     /// <summary>
     /// Valide une version de ligne. Une ligne active a au moins une section ; une ligne inactive n'en a aucune. Les codes de
-    /// section sont uniques dans la version. La journée d'effet est au plus tôt le lendemain de <paramref name="today"/>.
+    /// section sont uniques dans la version. La journée d'effet est au plus tôt le lendemain de <paramref name="today"/>. Le
+    /// mode et la couleur sont facultatifs : absents, une nouvelle ligne prend les valeurs par défaut et une nouvelle version
+    /// garde celles de la précédente.
     /// </summary>
     /// <returns>La version normalisée, ou le refus.</returns>
     public static (ValidLineVersion? Version, NetworkRefusal? Refusal) Validate(
-        string? name, string? status, DateOnly? effectiveFrom, IReadOnlyList<SectionDraft>? sections, DateOnly today)
+        string? name, string? status, DateOnly? effectiveFrom, IReadOnlyList<SectionDraft>? sections, DateOnly today,
+        string? mode = null, string? color = null)
     {
         var normalizedName = NetworkCodes.NormalizeName(name);
         if (normalizedName is null)
@@ -52,6 +58,13 @@ public static class LineVersionRules
         var normalizedStatus = LineStatuses.Normalize(status ?? LineStatuses.Active);
         if (normalizedStatus is null)
             return Refuse("invalid_status", "Line status must be ACTIVE or INACTIVE.");
+
+        var normalizedMode = TransportModes.Normalize(mode);
+        if (mode is not null && normalizedMode is null)
+            return Refuse("invalid_mode", "Line mode must be BUS, METRO or TRAIN.");
+        var normalizedColor = LineColors.Normalize(color);
+        if (color is not null && normalizedColor is null)
+            return Refuse("invalid_color", "Line color must be written #RRGGBB.");
 
         if (effectiveFrom is not { } day)
             return Refuse("invalid_effective_from", "effectiveFrom (yyyy-MM-dd service day) is required.");
@@ -63,7 +76,7 @@ public static class LineVersionRules
         {
             if (sections.Count != 0)
                 return Refuse("invalid_sections", "An inactive line version has no section.");
-            return (new ValidLineVersion(day, normalizedStatus, normalizedName, []), null);
+            return (new ValidLineVersion(day, normalizedStatus, normalizedName, [], normalizedMode, normalizedColor), null);
         }
 
         if (sections.Count == 0 || sections.Count > MaxSectionsPerLine)
@@ -83,7 +96,7 @@ public static class LineVersionRules
                 return Refuse("duplicate_section_code", $"Section code '{code}' appears twice in the line.");
             valid.Add((code!, sectionName));
         }
-        return (new ValidLineVersion(day, normalizedStatus, normalizedName, valid), null);
+        return (new ValidLineVersion(day, normalizedStatus, normalizedName, valid, normalizedMode, normalizedColor), null);
     }
 
     /// <summary>Version de ligne en vigueur une journée de service (voir <see cref="VersionSchedule"/>) ; null si la ligne n'est pas encore en vigueur.</summary>

@@ -1,6 +1,7 @@
 using Janus.Api.Configuration;
 using Janus.Api.Features;
 using Janus.Api.Features.Accounts;
+using Janus.Api.Features.Demo;
 using Janus.Api.Features.EdgeSync;
 using Janus.Api.Features.Holders;
 using Janus.Api.Features.Network;
@@ -59,6 +60,12 @@ if (await DemoTerminalEnrollment.RunAsync(app) is int enrollmentExitCode)
 
 // ADR-011 : un compte de démonstration par rôle (Development uniquement, si Accounts:DemoPassword est donné).
 await DemoAccounts.SeedAsync(app);
+
+// Une année d'activité fictive pour montrer les statistiques (Development uniquement, sur demande).
+if (await DemoActivitySeeder.RunAsync(app, args) is int demoExitCode)
+{
+    return demoExitCode;
+}
 
 app.MapJanusEndpoints(app.Environment, app.Configuration);
 

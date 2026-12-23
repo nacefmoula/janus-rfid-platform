@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { ChoiceComponent } from '../shared/choice.component';
 import { cardNumber } from '../shared/counter-messages';
 import { CounterStore } from '../shared/counter-store';
-import { IconComponent } from '../shared/icon.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 import { fullName } from '../shared/labels';
 import { LossFlow } from '../shared/loss-flow';
 import { LOSS_DEFINITIVE, LOSS_REASONS, lossAction, lossConfirmation } from '../shared/loss-texts';

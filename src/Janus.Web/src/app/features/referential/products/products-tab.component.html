@@ -29,16 +29,18 @@
           </div>
         </div>
         <fieldset class="fieldset">
-          <legend>Périmètre</legend>
+          <legend>Où il est valable</legend>
           <label class="check"><input type="checkbox" id="productWholeNetwork" [(ngModel)]="d.wholeNetwork" /> Tout le réseau</label>
           @if (!d.wholeNetwork) {
-            <p class="form-hint">Lignes actives le {{ formatDay(day()) }}. L'API vérifie le périmètre contre la dernière version publiée de chaque ligne.</p>
+            <p class="form-hint">Lignes en service le {{ formatDay(day()) }}.</p>
             @for (line of data()?.lines; track line.lineCode) {
-              <div class="perimeter-line">
+              <details class="perimeter-line" [open]="isLineSelected(d, line)">
+                <summary>
                 <label class="check">
                   <input type="checkbox" class="perimeter-all" [checked]="isLineSelected(d, line)" (change)="toggleLine(d, line)" />
                   <span class="code-tag">{{ line.lineCode }}</span> {{ line.name }}
                 </label>
+                </summary>
                 <div class="perimeter-sections">
                   @for (s of line.sections; track s.code) {
                     <label class="check">
@@ -47,9 +49,9 @@
                     </label>
                   }
                 </div>
-              </div>
+              </details>
             } @empty {
-              <p class="state-text">Aucune ligne active cette journée.</p>
+              <p class="state-text">Aucune ligne en service cette journée.</p>
             }
           }
         </fieldset>
@@ -69,7 +71,7 @@
     @if (data()?.products?.length) {
       <div class="table-container">
         <table class="data-table" id="productsTable">
-          <thead><tr><th>Code</th><th>Nom</th><th>Durée</th><th>Validité</th><th>Périmètre</th><th>Motif</th></tr></thead>
+          <thead><tr><th>Code</th><th>Nom</th><th>Durée</th><th>Validité</th><th>Où</th><th>Motif</th></tr></thead>
           <tbody>
             @for (p of data()!.products; track p.code) {
               <tr>

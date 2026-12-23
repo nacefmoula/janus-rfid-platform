@@ -2,16 +2,15 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, inject, 
 import { CounterFlow } from '../shared/counter-flow';
 import { CounterStore } from '../shared/counter-store';
 import { writeLabel } from '../shared/counter-messages';
-import { IconComponent } from '../shared/icon.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 
 /** La réponse s'est perdue : aucune autre opération avant de savoir si celle-ci est enregistrée. */
 @Component({
   selector: 'app-unverified-screen',
-  standalone: true,
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="page stack" id="unverified" role="alert">
+    <div class="stack" id="unverified" role="alert">
       <app-icon name="warning" [size]="88" [weight]="1.5"></app-icon>
       <h1 #title tabindex="-1">{{ ['SUBSCRIPTION', 'REPLACEMENT'].includes(store.unverified()!.type) ? 'N\\'encaissez pas une deuxième fois' : 'Ne recommencez pas' }}</h1>
       <p class="lead">La connexion s'est coupée pendant l'opération « {{ writeLabel(store.unverified()!.type) }} ». On ne sait pas encore si elle est enregistrée. Laissez la carte sur le lecteur et vérifiez.</p>
@@ -21,11 +20,7 @@ import { IconComponent } from '../shared/icon.component';
     </div>
   `,
   styleUrl: '../shared/counter.shared.css',
-  styles: `
-    .page { max-width: 860px; margin: 0 auto; padding: 48px 32px; }
-    .lead { font-size: 1.3125rem; }
-    app-icon { color: var(--color-warning-text); }
-  `
+  styles: 'app-icon { color: var(--warn); }'
 })
 export class UnverifiedScreenComponent implements AfterViewInit {
   readonly flow = inject(CounterFlow);

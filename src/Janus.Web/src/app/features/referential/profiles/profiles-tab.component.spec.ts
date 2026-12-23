@@ -33,8 +33,8 @@ describe('ProfilesTabComponent', () => {
   it('devrait lister les profils en vigueur, inactifs compris', () => {
     list(CIVIL, SCHOOL);
     const rows = h.all('#profilesTable tbody tr').map(row => row.textContent ?? '');
-    expect(rows[0]).toContain('Inactif');
-    expect(rows[0]).toContain('—');
+    expect(rows[0]).toContain('Arrêté');
+    expect(rows[0]).toContain('Aucune');
     expect(rows[1]).toContain('Scolaire');
     expect(rows[1]).toContain('06-30');
   });

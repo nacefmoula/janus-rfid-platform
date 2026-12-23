@@ -1,0 +1,91 @@
+@if (!duty.place()) {
+  <h1>Commencer le service</h1>
+  @if (network.failed()) {
+    <p class="notice bad" role="alert">Les lignes n'ont pas pu être lues. <button type="button" class="btn-link" (click)="network.load(true)">Réessayer</button></p>
+  }
+  <fieldset>
+    <legend>Votre ligne</legend>
+    <div class="lines">
+      @for (line of network.lines(); track line.lineCode) {
+        <button type="button" [attr.aria-pressed]="chosenLine() === line.lineCode" (click)="chooseLine(line.lineCode)">
+          <app-line-badge [code]="line.lineCode" [color]="line.color" /><span>{{ network.shortName(line.lineCode) }}</span>
+        </button>
+      }
+    </div>
+  </fieldset>
+  @if (chosenLine()) {
+    <label class="field">
+      <span>Arrêt où vous montez</span>
+      <select id="boarding" [value]="chosenStop()" (change)="chosenStop.set($any($event.target).value)">
+        @for (stop of stops(); track stop.code) {
+          <option [value]="stop.code" [selected]="stop.code === chosenStop()">{{ stop.name }}</option>
+        }
+      </select>
+    </label>
+  }
+  <button type="button" class="btn btn-primary btn-lg wide" id="startDuty" [disabled]="!ready()" (click)="start()">Commencer</button>
+} @else {
+  <section class="onboard" aria-label="Où vous êtes">
+    @if (duty.line(); as line) {
+      <app-line-badge [code]="line.lineCode" [color]="line.color" />
+    }
+    <div><b>{{ duty.stopName() }}</b>
+      @if (duty.nextStop(); as stop) {
+        <button type="button" class="btn-link" id="nextStop" (click)="advance()">Arrêt suivant : {{ stop.name }}</button>
+      } @else {
+        <span>Terminus</span>
+      }
+    </div>
+    <button type="button" class="btn btn-sm" id="endDuty" (click)="leave()">Terminer</button>
+  </section>
+
+  @if (check.value(); as c) {
+    <section class="verdict" role="status" id="verdict">
+      <app-icon [name]="c.accepted ? 'check' : 'close'" [size]="76" />
+      <h1>{{ c.accepted ? 'En règle' : 'Pas en règle' }}</h1>
+      <p><b>{{ reason(c.reason) }}.</b> {{ advice(c) }}</p>
+    </section>
+    <dl>
+      <div><dt>Carte</dt><dd>{{ number(c.cardUid) }}</dd></div>
+      @if (c.profileName) { <div><dt>Tarif</dt><dd>{{ c.profileName }}</dd></div> }
+      @if (c.productName) { <div><dt>Abonnement</dt><dd>{{ c.productName }}</dd></div> }
+      @if (c.lastServiceDay) { <div><dt>Dernier jour</dt><dd>{{ day(c.lastServiceDay) }}</dd></div> }
+      @if (c.lastPassage; as passage) {
+        <div><dt>Validée aujourd'hui</dt><dd>{{ time(passage.at) }}, ligne {{ passage.lineCode }}, {{ network.stopName(passage.lineCode, passage.sectionCode) }}</dd></div>
+      } @else if (c.accepted) {
+        <div class="late"><dt>Validation</dt><dd>Aucune aujourd'hui sur nos bornes</dd></div>
+      }
+    </dl>
+    <div class="actions">
+      <button type="button" class="btn btn-primary btn-lg" id="nextCheck" (click)="next()">Contrôle suivant</button>
+      @if (reported()) {
+        <p class="notice ok" role="status">Constat envoyé au responsable.</p>
+      } @else {
+        <button type="button" class="btn btn-lg" [class.btn-danger]="!c.accepted" id="reportOffence" (click)="report(c)">{{ c.accepted ? 'Signaler un autre problème' : 'Dresser un constat' }}</button>
+      }
+    </div>
+  } @else {
+    <form class="tap" (submit)="submit($event, uid.value)">
+      <span class="waves" [class.busy]="check.busy()" aria-hidden="true"><i></i><i></i><i></i><app-icon name="contactless" [size]="58" /></span>
+      <h1>{{ check.busy() ? 'Lecture…' : 'Lisez la carte' }}</h1>
+      <p>Un lecteur branché au téléphone écrit le numéro tout seul. Sinon, tapez celui qui est imprimé sur la carte.</p>
+      <label class="field">
+        <span>Numéro de la carte</span>
+        <input #uid id="cardUid" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" placeholder="04E5 D8EB 8A8B 7A" [attr.aria-invalid]="!!mistake()" aria-describedby="uidMistake" />
+      </label>
+      <p id="uidMistake" class="notice bad" role="alert" [hidden]="!mistake() && !check.error()">{{ mistake() || check.error() }}</p>
+      <button class="btn btn-primary btn-lg wide" id="checkCard" [disabled]="check.busy()">Contrôler</button>
+    </form>
+    @if (demo().length) {
+      <section class="demo" aria-labelledby="demoTitle">
+        <h2 id="demoTitle">Cartes de démonstration</h2>
+        <p>Aucun lecteur ici : touchez une carte pour la présenter.</p>
+        <ul>
+          @for (card of demo(); track card.cardUid) {
+            <li><button type="button" [disabled]="check.busy()" (click)="read(card.cardUid)"><b>{{ card.productName ?? 'Sans abonnement' }}</b><small>{{ situations[card.situation] }}, {{ number(card.cardUid).slice(-7) }}</small></button></li>
+          }
+        </ul>
+      </section>
+    }
+  }
+}

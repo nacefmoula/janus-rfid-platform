@@ -1,11 +1,22 @@
-.page { display: flex; flex-wrap: wrap; align-items: center; gap: 40px 56px; max-width: 1240px; margin: 0 auto; padding: 48px 32px; }
-.side { flex: 1 1 300px; max-width: 380px; }
-.main-part { flex: 2 1 min(100%, 460px); }
-h1 { font-size: 2.75rem; color: var(--color-success-text); }
-h1.unfinished { color: var(--color-warning-text); }
-.lead { font-size: 1.3125rem; }
-ul { list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 1.1875rem; }
-li { display: flex; gap: 12px; }
-li app-icon { color: var(--color-success-text); }
-li.wait, li.wait app-icon { color: var(--color-warning-text); }
-@media (max-width: 640px) { .page { padding: 24px 16px; } }
+h1 {
+  color: var(--ok);
+}
+h1.unfinished {
+  color: var(--warn);
+}
+ul {
+  display: grid;
+  gap: 12px;
+  font-size: 19px;
+}
+li {
+  display: flex;
+  gap: 12px;
+}
+li app-icon {
+  color: var(--ok);
+}
+li.wait,
+li.wait app-icon {
+  color: var(--warn);
+}

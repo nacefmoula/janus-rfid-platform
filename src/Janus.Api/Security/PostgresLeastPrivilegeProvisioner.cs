@@ -234,14 +234,15 @@ DECLARE
     -- les colonnes d'identité (Uid, OrganizationId, TokenHash...) restent immuables pour le runtime.
     -- Aucun DELETE / TRUNCATE / DDL n'est jamais accordé. Toute modification : ici ET dans l'autre fichier, avec un test.
     v_column_updates text[] := ARRAY[
-        ['Cards', 'Status'], ['Cards', 'Label'],
+        ['Cards', 'Status'], ['Cards', 'Label'], ['Organizations', 'Status'],
         ['Terminals', 'Status'], ['Terminals', 'RevokedAt'], ['Terminals', 'RevokedBy'], ['Terminals', 'RevocationReason'],
         ['Holders', 'LastName'], ['Holders', 'FirstName'], ['Holders', 'BirthDate'], ['Holders', 'IdentityRevision'],
         ['Holders', 'ErasedAt'], ['Holders', 'ErasedBy'], ['HolderProofs', 'DocumentReference'], ['HolderProofs', 'Issuer'],
         ['Accounts', 'Status'], ['Accounts', 'CounterId'], ['Accounts', 'PasswordHash'], ['Accounts', 'PasswordChangedAt'],
         ['Accounts', 'MustChangePassword'], ['Accounts', 'SecondFactorSecret'], ['Accounts', 'SecondFactorEnabledAt'],
         ['Accounts', 'SecondFactorLastStep'], ['Accounts', 'FailedAttempts'], ['Accounts', 'LockedUntil'],
-        ['AccountSessions', 'LastSeenAt'], ['AccountSessions', 'RevokedAt'], ['AccountSessions', 'EndReason']
+        ['AccountSessions', 'LastSeenAt'], ['AccountSessions', 'RevokedAt'], ['AccountSessions', 'EndReason'],
+        ['BankMatches', 'CancelledAt'], ['BankMatches', 'CancelledBy'], ['BankMatches', 'CancelReason']
     ];
     -- Lot 7.3b (ADR-010, R4) : tables figées du porte-monnaie retiré, en lecture seule pour le runtime (SELECT seul,
     -- ni INSERT ni colonne modifiable). Exception unique à la règle append-only ci-dessus ; mêmes listes dans l'autre fichier.

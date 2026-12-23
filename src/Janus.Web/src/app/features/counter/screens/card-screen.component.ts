@@ -1,29 +1,21 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { CardContract } from '../../../core/models/counter.model';
 import { formatDay } from '../../../core/utils/service-day';
-import { CardVisualComponent } from '../shared/card-visual.component';
 import { BLOCKED_NEXT } from '../shared/counter-messages';
 import { CounterFlow } from '../shared/counter-flow';
 import { CounterStore } from '../shared/counter-store';
-import { IconComponent } from '../shared/icon.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 import { fullName } from '../shared/labels';
 import { LossFlow } from '../shared/loss-flow';
 
 /** La carte que le client a posée : à qui elle est, ce qu'elle contient et ce qu'on peut faire. */
 @Component({
   selector: 'app-card-screen',
-  standalone: true,
-  imports: [CardVisualComponent, IconComponent],
+  imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './card-screen.component.html',
   styleUrl: '../shared/counter.shared.css',
-  styles: `
-    .page { display: flex; flex-wrap: wrap; gap: 32px 40px; max-width: 1240px; margin: 0 auto; padding: 36px 32px; }
-    .side { flex: 1 1 300px; max-width: 380px; }
-    .main-part { flex: 2 1 min(100%, 460px); }
-    ul { list-style: none; display: flex; flex-direction: column; gap: 10px; }
-    @media (max-width: 640px) { .page { padding: 24px 16px; } }
-  `
+  styles: 'ul { display: grid; gap: 10px; }'
 })
 export class CardScreenComponent {
   readonly flow = inject(CounterFlow);

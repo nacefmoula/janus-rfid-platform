@@ -1,0 +1,83 @@
+<div class="page fill">
+  <header class="page-head">
+    <h1>Une vente ne s'efface pas</h1>
+    <span class="spacer"></span>
+    <app-month-picker />
+    <select class="form-select" aria-label="Guichet" [value]="counter()" (change)="chooseCounter($any($event.target).value)">
+      @for (item of counters(); track item.counterCode) {
+        <option [value]="item.counterCode" [selected]="item.counterCode === counter()">{{ nameOf(item.label) }}</option>
+      }
+    </select>
+  </header>
+
+  @if (month.error() || journal.error()) {
+    <p class="notice bad" role="alert">{{ month.error() || journal.error() }}</p>
+  }
+  @if (journal.value(); as j) {
+    <p class="verdict" [class.good]="!broken().length && j.valid && !j.missingNumbers" [class.bad]="broken().length || !j.valid || j.missingNumbers" role="status">
+      @if (forgery(); as fake) {
+        <app-icon name="warning" [size]="24" />
+        @if (fake.rehash) {
+          <span><b>Les empreintes se suivent, mais les signatures sont fausses.</b> Il faudrait la clé secrète du guichet pour signer de nouveau {{ count(unsigned()) }} ventes. Janus relèverait une anomalie.</span>
+        } @else {
+          <span><b>La vente {{ fake.saleNumber }} a été modifiée.</b> Son empreinte n'est plus celle que la vente suivante a gardée, et sa signature ne correspond plus.</span>
+        }
+      } @else if (!j.valid || j.missingNumbers) {
+        <app-icon name="warning" [size]="24" />
+        <span><b>Ce journal a un problème.</b> {{ j.missingNumbers ? count(j.missingNumbers) + ' numéros de vente manquent.' : 'La vente ' + j.firstInvalidNumber + ' ne correspond pas à sa signature.' }}</span>
+      } @else {
+        <app-icon name="lock" [size]="24" />
+        <span><b>La chaîne est intacte.</b> Les {{ count(j.checked) }} dernières ventes de ce guichet, de la {{ j.fromNumber }} à la {{ j.toNumber }}, portent chacune l'empreinte de la précédente et la signature du guichet.</span>
+      }
+      @if (forgery()) {
+        <button type="button" class="btn" id="restoreSale" (click)="restore()">Remettre la vraie vente</button>
+      }
+    </p>
+    <ol class="chain">
+      @for (item of links(); track item.saleNumber) {
+        <li [class.cut]="!item.linked">
+          <button type="button" [attr.aria-pressed]="item.saleNumber === link()?.saleNumber" [class.fake]="!item.signed" (click)="chosen.set(item.saleNumber)">
+            <small>Vente {{ item.saleNumber }}</small><b>{{ money(item.amountMillimes) }}</b><span>{{ typeName(item.type) }}</span><code>{{ item.hash.slice(0, 4) }}…{{ item.hash.slice(-4) }}</code>
+          </button>
+        </li>
+      }
+    </ol>
+    @if (link(); as item) {
+      <div class="two">
+        <section class="panel">
+          <h2>Vente {{ item.saleNumber }}, {{ typeName(item.type).toLowerCase() }}</h2>
+          <dl>
+            <dt>Vendue le</dt><dd>{{ soldAt() ? moment(soldAt()) : '' }}</dd>
+            <dt>Empreinte de la vente d'avant</dt><dd><code [class.wrong]="!item.linked">{{ item.previousHash.slice(0, 32) }}…</code></dd>
+            <dt>Son empreinte</dt><dd><code>{{ item.hash.slice(0, 32) }}…</code></dd>
+            <dt>Signature du guichet</dt><dd><span class="status" [class.ok]="item.signed" [class.bad]="!item.signed">{{ item.signed ? 'Valable' : 'Fausse' }}</span></dd>
+          </dl>
+          <details><summary>La ligne signée, telle que le serveur la garde</summary><code class="raw">{{ item.line }}</code></details>
+        </section>
+        <section class="panel">
+          <h2>Essayez de falsifier</h2>
+          @if (checksHere()) {
+            <p>Changez le montant de la vente {{ item.saleNumber }}, comme le ferait quelqu'un qui veut garder la différence. Rien n'est envoyé : tout se passe dans ce navigateur.</p>
+            <form (submit)="forge(amount.value, $event)">
+              <label class="field"><span>Montant, en dinars</span><input #amount id="forgedAmount" inputmode="decimal" autocomplete="off" maxlength="12" [value]="amountOf(item)" /></label>
+              <button type="submit" class="btn btn-primary" id="forge">Falsifier</button>
+            </form>
+            @if (error()) {
+              <p class="notice bad" role="alert">{{ error() }}</p>
+            }
+            @if (forgery() && !forgery()!.rehash) {
+              <p>Le fraudeur peut aller plus loin et refaire toutes les empreintes qui suivent.</p>
+              <button type="button" class="btn" id="rehash" (click)="rehash()">Refaire les empreintes</button>
+            }
+          } @else {
+            <p>Cet essai demande une connexion sécurisée (https) et un guichet qui a enregistré sa clé publique.</p>
+          }
+        </section>
+      </div>
+    } @else {
+      <p class="empty">Ce guichet n'a pas encore vendu.</p>
+    }
+  } @else if (!journal.error() && !month.error()) {
+    <p class="empty" role="status">Vérification des ventes…</p>
+  }
+</div>

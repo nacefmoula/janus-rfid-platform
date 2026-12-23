@@ -1,0 +1,59 @@
+<div class="page fill">
+  <header class="page-head">
+    <h1>Ce que l'État doit compenser</h1>
+    <span class="spacer"></span>
+    <app-month-picker />
+    <button type="button" class="btn" id="saveCompensation" [disabled]="!lines().length" (click)="save()">Enregistrer en CSV</button>
+    <button type="button" class="btn btn-primary" [disabled]="!lines().length" (click)="print()">Imprimer le dossier</button>
+  </header>
+
+  @if (reading.error()) {
+    <p class="notice bad" role="alert">{{ reading.error() }} <button type="button" class="btn-link" (click)="load()">Réessayer</button></p>
+  }
+  @if (reading.value(); as value) {
+    <div class="two" [attr.aria-busy]="reading.busy()">
+      <section class="panel bars">
+        <p class="huge">{{ dinars(value.totalDueMillimes) }}</p>
+        <p>C'est la différence entre le prix plein et le prix payé, pour les tarifs réduits et les gratuités vendus dans le mois.</p>
+        <ul>
+          @for (line of lines(); track line.profileCode) {
+            <li>
+              <h2>{{ line.profileName }}</h2>
+              <div class="bar" aria-hidden="true"><i [style.width.%]="(line.paidMillimes / highest()) * 100"></i><i class="due" [style.width.%]="(line.dueMillimes / highest()) * 100"></i></div>
+              <p><span><b>{{ money(line.paidMillimes) }}</b> payé</span><span><b>{{ money(line.dueMillimes) }}</b> à compenser</span></p>
+            </li>
+          } @empty {
+            <li class="empty">Aucun titre à tarif réduit vendu ce mois.</li>
+          }
+        </ul>
+        <p class="key"><span><i></i>Payé par le voyageur</span><span><i class="due"></i>À demander à l'État</span></p>
+      </section>
+
+      <section class="paper">
+        <header><app-mark [size]="24" /><b>Dossier de compensation</b><span>{{ month() }}{{ value.closed ? '' : ', provisoire' }}</span></header>
+        <p class="company">{{ organization() }}</p>
+        <table>
+          <thead><tr><th>Bénéficiaires</th><th>Titres</th><th>Sans document</th><th>Montant</th></tr></thead>
+          <tbody>
+            @for (line of lines(); track line.profileCode) {
+              <tr><td>{{ line.profileName }}</td><td>{{ count(line.count) }}</td><td>{{ count(line.withoutProof) }}</td><td>{{ money(line.dueMillimes) }}</td></tr>
+            }
+          </tbody>
+          <tfoot><tr><th colspan="3">Total demandé</th><td>{{ money(value.totalDueMillimes) }}</td></tr></tfoot>
+        </table>
+        <ul class="proofs">
+          <li><app-icon name="check" [size]="17" />Chaque titre renvoie à une vente signée, avec son numéro.</li>
+          <li><app-icon name="check" [size]="17" />Le document présenté est enregistré par son numéro, jamais en copie.</li>
+          @if (withoutProof()) {
+            <li class="warn"><app-icon name="warning" [size]="17" />{{ count(withoutProof()) }} titres sans document valable sont retirés de la demande.</li>
+          }
+          @if (withoutPrice()) {
+            <li class="warn"><app-icon name="warning" [size]="17" />{{ count(withoutPrice()) }} titres n'ont pas de prix plein dans la grille du jour : ils sont retirés.</li>
+          }
+        </ul>
+      </section>
+    </div>
+  } @else if (!reading.error()) {
+    <p class="empty" role="status">Calcul de la compensation…</p>
+  }
+</div>

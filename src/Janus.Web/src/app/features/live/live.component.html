@@ -1,0 +1,97 @@
+<h1 class="visually-hidden">Réseau en direct</h1>
+<app-city-stage class="stage" [scene]="scene()" free description="Le réseau en 3D : les lignes, et les véhicules à l'arrêt de leur dernier passage" (pick)="chooseLabel($event)" (vehicle)="follow($event)" />
+
+<div class="facts" data-edge="top">
+  <a class="fact" routerLink="/exploitation/frequentation" data-island><span>Refusés</span><b>{{ count(live().refused) }}</b><small>{{ refusedShare() }}</small></a>
+  <a class="fact" routerLink="/exploitation/equipements" data-island><span>Bornes vues aujourd'hui</span><b>{{ count(live().terminals.length) }}</b></a>
+  <p class="fact" data-island><span>Dernière heure</span><b>{{ count(live().lastHour.accepted + live().lastHour.refused) }}</b></p>
+  <span class="spacer"></span>
+  <div class="segmented" role="group" aria-label="Montrer sur la ville" data-island>
+    <button type="button" [attr.aria-pressed]="!relief()" (click)="relief.set(false)">Véhicules</button>
+    <button type="button" [attr.aria-pressed]="relief()" (click)="relief.set(true); terminalCode.set(null)">Affluence</button>
+  </div>
+</div>
+
+<aside class="side" data-edge="left" data-island aria-label="Passages du jour">
+  @if (terminal(); as t) {
+    <div class="followed">
+      <button type="button" class="btn btn-sm" (click)="terminalCode.set(null)"><app-icon name="arrow" [size]="18" /> Tout le réseau</button>
+      <h2><app-line-badge [code]="t.lineCode" [color]="network.color(t.lineCode)" /> {{ t.terminalCode }}</h2>
+      <p>Dernier passage à {{ time(t.at) }}. Vers {{ network.shortName(t.lineCode) }}.</p>
+      <ol class="stops" [style.--line]="network.color(t.lineCode)">
+        @for (stop of around(); track stop.name) {
+          <li [class.here]="stop.here">{{ stop.name }}</li>
+        }
+      </ol>
+      <dl>
+        <div><dt>Acceptés</dt><dd>{{ count(t.accepted) }}</dd></div>
+        <div><dt>Refusés</dt><dd>{{ count(t.refused) }}</dd></div>
+      </dl>
+    </div>
+  } @else {
+    <div class="total">
+      <p class="big" aria-live="off">{{ loaded() ? count(total()) : '…' }}</p>
+      <p>
+        @if (hour() !== null) {
+          passages de {{ hour() }} h à {{ (hour()! + 1) % 24 }} h
+        } @else {
+          passages aujourd'hui
+          @if (change() && !focus() && !mode()) {
+            <br />{{ change() }} sur la même heure la semaine dernière
+          }
+        }
+      </p>
+    </div>
+    <div class="segmented modes" role="group" aria-label="Mode de transport">
+      <button type="button" [attr.aria-pressed]="mode() === null" (click)="chooseMode(null)">Tout</button>
+      @for (item of modes; track item[0]) {
+        <button type="button" [attr.aria-pressed]="mode() === item[0]" (click)="chooseMode(item[0])">{{ item[1] }}</button>
+      }
+    </div>
+    <div class="segmented two" role="group" aria-label="Lire">
+      <button type="button" [attr.aria-pressed]="panel() === 'lines'" (click)="panel.set('lines')">Lignes</button>
+      <button type="button" [attr.aria-pressed]="panel() === 'passages'" (click)="panel.set('passages')">Derniers passages</button>
+    </div>
+    @if (panel() === 'lines') {
+      <ul class="lines">
+        @for (line of lines(); track line.code) {
+          <li>
+            <button type="button" [attr.aria-pressed]="focus() === line.code" (click)="chooseLine(line.code)">
+              <app-line-badge [code]="line.code" [color]="line.color" small />
+              <span>{{ line.name }}</span>
+              <b>{{ count(line.count) }}</b>
+              <i><u [style.width.%]="line.share * 100" [style.background]="line.color"></u></i>
+            </button>
+          </li>
+        } @empty {
+          <li class="empty">{{ network.failed() ? "Les lignes n'ont pas pu être lues." : 'Aucune ligne en service.' }}</li>
+        }
+      </ul>
+    } @else {
+      <ul class="recent">
+        @for (passage of recent(); track passage.id) {
+          <li>
+            <button type="button" (click)="follow(passage.terminalCode)">
+              <app-line-badge [code]="passage.lineCode" [color]="network.color(passage.lineCode)" small />
+              <span>
+                <b>{{ network.stopName(passage.lineCode, passage.sectionCode) }}</b>
+                <small>{{ time(passage.at) }}, carte …{{ passage.cardEnd }}</small>
+              </span>
+              <em class="status" [class.ok]="passage.accepted" [class.bad]="!passage.accepted">{{ passage.accepted ? 'Accepté' : refusal(passage.reason) }}</em>
+            </button>
+          </li>
+        } @empty {
+          <li class="empty">Aucun passage reçu aujourd'hui.</li>
+        }
+      </ul>
+    }
+    @if (focus(); as code) {
+      <a class="btn btn-primary" routerLink="/exploitation/lignes" [queryParams]="{ ligne: code }">Ouvrir la ligne {{ code }}</a>
+    }
+  }
+  @if (unreachable()) {
+    <p class="notice warn" role="status">Le serveur ne répond pas. Nouvel essai dans quelques secondes.</p>
+  }
+</aside>
+
+<app-day-ribbon class="ribbon" data-edge="bottom" data-island [columns]="columns()" [current]="currentHour()" [(hour)]="hour" />

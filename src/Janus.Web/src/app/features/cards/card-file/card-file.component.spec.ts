@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { NotificationService } from '../../../core/services/notification.service';
-import { SessionService } from '../../../core/services/session.service';
+import { signInAs } from '../../../../testing/session';
 import { BASE, ReferentialHarness } from '../../referential/shared/referential-harness.spec';
 import { CardEdit, CardFileComponent } from './card-file.component';
 
@@ -26,7 +26,7 @@ describe('CardFileComponent', () => {
   let h: ReferentialHarness<CardFileComponent>;
   const heard: { closed: number; changed: number; opened: string[]; edited: CardEdit[] } = { closed: 0, changed: 0, opened: [], edited: [] };
 
-  const cardUrl = (uid = UID) => `/api/cards/${uid}?limit=50&offset=0`;
+  const cardUrl = (uid = UID) => `/api/cards/${uid}`;
   const salesUrl = (options = '', uid = UID, base = BASE) => `${base}/sales?cardUid=${uid}${options}`;
   const noHolder = (uid = UID) => h.fail('GET', `/api/cards/${uid}/holder`, 404, { error: 'card_holder_not_found' });
   const readSales = (items: object[] = [], nextAfterId: number | null = null, issue: object[] = [], uid = UID) => {
@@ -67,7 +67,7 @@ describe('CardFileComponent', () => {
 
   beforeEach(() => {
     ReferentialHarness.configure();
-    TestBed.inject(SessionService).setAdminToken('jeton-admin');
+    signInAs();
   });
 
   afterEach(() => h.http.verify());
@@ -188,7 +188,7 @@ describe('CardFileComponent', () => {
       const rows = () => h.all('#cardSales tbody tr').map(r => r.textContent!.replace(/\s+/g, ' ').trim());
       expect(rows()[0]).toContain('Abonnement, du 02/12/2026 au 31/12/2026');
       expect(rows()[0]).toContain('GUICHET-1');
-      expect(rows()[0]).toContain('30,000 TND');
+      expect(rows()[0]).toContain('30 DT');
       expect(rows()[0]).toContain('Avec anomalie');
       expect(rows()[1]).toContain('Nouvelle carte');
       expect(rows()[1]).not.toContain('Avec anomalie');
@@ -238,11 +238,11 @@ describe('CardFileComponent', () => {
       h.http.expectNone(r => r.url.includes('/ledger'));
 
       await unfold();
-      h.reply('GET', `/api/cards/${UID}/ledger?page=1&pageSize=25`, ledger({
+      h.reply('GET', `/api/cards/${UID}/ledger`, ledger({
         balanceMillimes: 8500, ledgerSumMillimes: 8500, totalCount: 1,
         items: [{ id: 1, entryType: 'OPENING_BALANCE', amountMillimes: 8500, balanceAfterMillimes: 8500, actor: 'ADMIN', reason: null, createdAt: '2026-12-01T07:00:00Z' }]
       }));
-      expect(text('#frozenBalance')).toBe('8,500 TND');
+      expect(text('#frozenBalance')).toBe('8,500 DT');
       expect(text('#ledgerCheck')).toContain('équilibré, 1 écriture');
       expect(h.all('#debits tbody tr').length).toBe(1);
       expect(h.all('#ledger tbody tr').length).toBe(1);
@@ -251,10 +251,10 @@ describe('CardFileComponent', () => {
     it('devrait le dire quand la carte n\'en a jamais eu, et relire un journal illisible', async () => {
       open();
       await unfold();
-      h.fail('GET', `/api/cards/${UID}/ledger?page=1&pageSize=25`, 500, {});
+      h.fail('GET', `/api/cards/${UID}/ledger`, 500, {});
       expect(has('#noWallet')).toBeFalse();
       h.click('#wallet button');
-      h.reply('GET', `/api/cards/${UID}/ledger?page=1&pageSize=25`, ledger());
+      h.reply('GET', `/api/cards/${UID}/ledger`, ledger());
       expect(has('#noWallet')).toBeTrue();
       expect(has('#frozenBalance')).toBeFalse();
     });
@@ -262,7 +262,7 @@ describe('CardFileComponent', () => {
     it('devrait signaler un journal qui ne tombe pas juste', async () => {
       open();
       await unfold();
-      h.reply('GET', `/api/cards/${UID}/ledger?page=1&pageSize=25`, ledger({ isBalanced: false, totalCount: 1 }));
+      h.reply('GET', `/api/cards/${UID}/ledger`, ledger({ isBalanced: false, totalCount: 1 }));
       expect(text('#ledgerCheck')).toContain('écart détecté');
     });
   });
@@ -360,7 +360,7 @@ describe('CardFileComponent', () => {
       open();
       send(0).flush({ error: 'invalid' }, { status: 403, statusText: 'Error' });
       h.refresh();
-      expect(text('#declareError')).toContain('session administrateur');
+      expect(text('#declareError')).toContain('pas le droit');
       h.fixture.componentRef.setInput('uid', OTHER);
       h.refresh();
       h.reply('GET', cardUrl(OTHER), card({ uid: OTHER }));
@@ -374,7 +374,7 @@ describe('CardFileComponent', () => {
 
   it('devrait cacher les actions sans le droit, même sur une carte lue', () => {
     open();
-    TestBed.inject(SessionService).setActiveRole('ANONYMOUS');
+    signInAs('ACCOUNTANT');
     h.refresh();
     expect(has('#askLoss')).toBeFalse();
     expect(has('#editCard')).toBeFalse();

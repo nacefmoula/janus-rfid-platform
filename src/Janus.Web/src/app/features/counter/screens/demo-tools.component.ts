@@ -6,6 +6,7 @@ import { MillimesPipe } from '../../../shared/pipes/millimes.pipe';
 import { CounterFlow } from '../shared/counter-flow';
 import { counterErrorMessage, writeLabel } from '../shared/counter-messages';
 import { CounterStore } from '../shared/counter-store';
+import { textOf } from '../../../core/utils/text-of';
 
 const UPLOAD_LABELS: Readonly<Record<string, string>> = { NotSent: 'À envoyer', Accepted: 'Reçue', Stopped: 'Refusée' };
 const STATUS_LABELS: Readonly<Record<string, string>> = { Pending: 'En attente', Confirmed: 'Confirmée', Abandoned: 'Abandonnée' };
@@ -44,10 +45,10 @@ export class DemoToolsComponent implements OnDestroy {
   }
 
   uploadLabel(upload: string): string {
-    return UPLOAD_LABELS[upload] ?? upload;
+    return textOf(UPLOAD_LABELS, upload);
   }
 
   statusLabel(status: string): string {
-    return STATUS_LABELS[status] ?? status;
+    return textOf(STATUS_LABELS, status);
   }
 }

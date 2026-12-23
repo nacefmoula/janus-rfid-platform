@@ -1,0 +1,117 @@
+<div class="page">
+  <header class="page-head">
+    <h1>Équipe et terrain</h1>
+    <div class="segmented" role="group" aria-label="Partie">
+      @for (item of tabs; track item[0]) {
+        <button type="button" [attr.aria-pressed]="tab() === item[0]" (click)="open(item[0])">{{ item[1] }}</button>
+      }
+    </div>
+    <span class="spacer"></span>
+    @switch (tab()) {
+      @case ('accounts') {
+        <button type="button" class="btn btn-primary" id="addAccount" (click)="add()"><app-icon name="plus" [size]="18" /> Ajouter un compte</button>
+      }
+      @case ('messages') {
+        <button type="button" class="btn btn-primary" id="writeMessage" (click)="write()"><app-icon name="send" [size]="18" /> Écrire aux contrôleurs</button>
+      }
+    }
+  </header>
+
+  @switch (tab()) {
+    @case ('accounts') {
+      @if (accounts.error()) {
+        <p class="notice bad" role="alert">{{ accounts.error() }}</p>
+      }
+      <ul class="people">
+        @for (account of accounts.value()?.items ?? []; track account.id) {
+          <li class="panel" [class.off]="account.status !== 'Active'">
+            <p class="role">{{ roleNames[account.role] }}</p>
+            <h2>{{ account.displayName ?? 'Client de la société' }}</h2>
+            <p>{{ account.login }}{{ account.counterCode ? ', ' + account.counterCode : '' }}</p>
+            <p class="state">
+              @if (account.status !== 'Active') {
+                <span class="status bad">Accès coupé</span>
+              } @else if (account.mustChangePassword) {
+                <span class="status warn">Mot de passe à choisir</span>
+              } @else if (account.lockedUntil) {
+                <span class="status warn">Bloqué quelques minutes</span>
+              } @else {
+                <span class="status ok">Actif</span>
+              }
+              @if (account.secondFactorEnabled) {
+                <span class="status">Double vérification</span>
+              }
+            </p>
+            <p class="seen">{{ account.lastSeenAt ? 'Vu le ' + moment(account.lastSeenAt) : 'Jamais connecté' }}</p>
+            @if (account.login !== own()) {
+              <div class="actions">
+                @if (account.status === 'Active') {
+                  <button type="button" class="btn btn-sm" (click)="reset(account)">Refaire l'accès</button>
+                  <button type="button" class="btn btn-sm btn-danger" (click)="setEnabled(account, false)">Couper l'accès</button>
+                } @else {
+                  <button type="button" class="btn btn-sm" (click)="setEnabled(account, true)">Rendre l'accès</button>
+                }
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    }
+    @case ('field') {
+      <div class="field-view">
+        <section class="panel">
+          <h2>Contrôles d'aujourd'hui</h2>
+          <p class="huge">{{ count(checked()) }}</p>
+          @if (activity.error()) {
+            <p class="notice bad" role="alert">{{ activity.error() }}</p>
+          }
+          <ul class="activity">
+            @for (inspector of activity.value()?.inspectors ?? []; track inspector.login) {
+              <li><b>{{ inspector.displayName ?? inspector.login }}</b><span>{{ count(inspector.checked) }} cartes, {{ count(inspector.checked - inspector.accepted) }} refusées, {{ count(inspector.reports) }} signalements</span></li>
+            } @empty {
+              <li class="empty">Personne n'a encore contrôlé aujourd'hui.</li>
+            }
+          </ul>
+        </section>
+        <section class="panel">
+          <h2>Constats et incidents</h2>
+          @if (reports.error()) {
+            <p class="notice bad" role="alert">{{ reports.error() }}</p>
+          }
+          <ul class="reports">
+            @for (report of reports.items(); track report.id) {
+              <li>
+                <app-line-badge [code]="report.lineCode" [color]="network.color(report.lineCode)" />
+                <div>
+                  <b>{{ reportName(report.kind) }}</b>
+                  <span>{{ report.sectionCode ? network.stopName(report.lineCode, report.sectionCode) + ', ' : '' }}{{ report.cardEnd ? 'carte … ' + report.cardEnd + ', ' : '' }}{{ report.createdBy }}</span>
+                  @if (report.note) {
+                    <p>{{ report.note }}</p>
+                  }
+                </div>
+                <time [attr.datetime]="report.reportedAt">{{ moment(report.reportedAt) }}</time>
+              </li>
+            } @empty {
+              <li class="empty">{{ reports.busy() ? 'Lecture…' : 'Rien à signaler.' }}</li>
+            }
+          </ul>
+          @if (reports.more()) {
+            <button type="button" class="btn" [disabled]="reports.busy()" (click)="reports.append()">Voir les précédents</button>
+          }
+        </section>
+      </div>
+    }
+    @case ('messages') {
+      @if (messages.error()) {
+        <p class="notice bad" role="alert">{{ messages.error() }}</p>
+      }
+      <ol class="messages">
+        @for (message of messages.value() ?? []; track message.id) {
+          <li class="panel"><p>{{ message.text }}</p><small>{{ message.createdBy }}, {{ moment(message.createdAt) }}</small></li>
+        } @empty {
+          <li class="panel empty">{{ messages.busy() ? 'Lecture…' : 'Aucun message envoyé.' }}</li>
+        }
+      </ol>
+    }
+  }
+</div>

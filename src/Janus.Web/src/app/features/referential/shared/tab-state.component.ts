@@ -10,7 +10,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
     @if (error()) {
       <p class="form-error" role="alert">
         {{ error() }}
-        <button type="button" class="btn btn-secondary btn-sm" (click)="retry.emit()">Réessayer</button>
+        <button type="button" class="btn btn-sm" (click)="retry.emit()">Réessayer</button>
       </p>
     } @else if (loading()) {
       <p class="state-text" role="status">Chargement…</p>

@@ -59,7 +59,8 @@ public static class CardLossEndpoints
         return endpoints;
     }
 
-    private static async Task<IResult> DeclareAsync(
+    /// <summary>Déclare une carte visible par l'appelant ; la route du voyageur l'appelle après avoir vérifié que la carte est la sienne.</summary>
+    internal static async Task<IResult> DeclareAsync(
         string uid,
         CardLossDeclarationRequest? request,
         ClaimsPrincipal user,

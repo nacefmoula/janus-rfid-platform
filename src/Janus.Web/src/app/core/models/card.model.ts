@@ -1,13 +1,11 @@
 export type CardStatus = 'Active' | 'Revoked';
 
-/** Lot 7.3b (ADR-010, R1) : l'inventaire n'expose plus aucun solde (porte-monnaie retiré). */
-export interface SimulatorCard {
+/** Carte de la société. Elle ne porte jamais d'argent. */
+export interface TransitCard {
   uid: string;
   status: CardStatus | string;
   label: string;
 }
-
-export type TransitCard = SimulatorCard;
 
 /** Débit historique du porte-monnaie retiré (FareTransactions, figée depuis le lot 7.3b). */
 export interface FareTransaction {
@@ -68,26 +66,10 @@ export interface CardLedgerResponse extends PagedResult<CardLedgerEntry> {
   isBalanced: boolean;
 }
 
-export interface CardAuditLog {
-  id: number;
-  action: string;
-  previousBalanceMillimes: number | null;
-  newBalanceMillimes: number;
-  previousStatus: string | null;
-  newStatus: string;
-  reason: string | null;
-  actor: string;
-  createdAt: string;
-}
-
 export interface PagedResult<T> {
   items: T[];
   page: number;
   pageSize: number;
   totalCount: number;
   totalPages: number;
-}
-
-export interface CardAuditResponse extends PagedResult<CardAuditLog> {
-  cardUid: string;
 }

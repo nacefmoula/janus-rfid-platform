@@ -25,15 +25,18 @@ public sealed class HttpCounterPlatform : ICounterPlatform
 
     private readonly HttpClient _http;
     private readonly string _token;
+    private readonly string? _softwareVersion;
 
     /// <summary>Crée le client ; l'adresse de base de <paramref name="http"/> est celle de la plateforme.</summary>
     /// <param name="http">Client HTTP (non possédé).</param>
     /// <param name="token">Jeton du guichet enrôlé.</param>
-    public HttpCounterPlatform(HttpClient http, string token)
+    /// <param name="softwareVersion">Version du logiciel du guichet, envoyée pour information.</param>
+    public HttpCounterPlatform(HttpClient http, string token, string? softwareVersion = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
         _token = token;
+        _softwareVersion = softwareVersion;
     }
 
     /// <inheritdoc />
@@ -58,7 +61,7 @@ public sealed class HttpCounterPlatform : ICounterPlatform
         ArgumentNullException.ThrowIfNull(sales);
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(BatchPath, UriKind.Relative))
         {
-            Content = JsonContent.Create(new BatchBody(batchId, [.. sales.Select(ToBody)]), options: Json),
+            Content = JsonContent.Create(new BatchBody(batchId, [.. sales.Select(ToBody)], _softwareVersion), options: Json),
         };
         var body = await SendAsync<BatchResponseBody>(request, cancellationToken).ConfigureAwait(false);
         return [.. body.Results.Select(r => new CounterSaleResult(r.SaleNumber, r.Result, r.Anomalies ?? [], r.Reason))];
@@ -156,7 +159,7 @@ public sealed class HttpCounterPlatform : ICounterPlatform
             l.CardSeal, l.KeyVersion, entry.Signature);
     }
 
-    private sealed record BatchBody(Guid BatchId, IReadOnlyList<SaleLineBody> Sales);
+    private sealed record BatchBody(Guid BatchId, IReadOnlyList<SaleLineBody> Sales, string? SoftwareVersion);
 
     private sealed record SaleLineBody(
         long SaleNumber, string PreviousHash, DateTimeOffset SoldAt, string Type, string CardUid, long? HolderId, long? ProofId,

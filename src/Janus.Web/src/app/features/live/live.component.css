@@ -1,0 +1,286 @@
+/* La ville prend tout l'écran ; les panneaux, tous opaques, se posent autour. */
+:host {
+  position: relative;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-rows: 46px minmax(0, 1fr) auto;
+  gap: var(--gap);
+  height: 100dvh;
+  min-height: 560px;
+  padding: var(--gap) var(--gap) 24px;
+  pointer-events: none;
+}
+:host > * {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+}
+:host > .stage {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+}
+.facts {
+  grid-area: 1 / 1 / 2 / -1;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  margin-right: 60px;
+  pointer-events: none;
+}
+.facts > * {
+  pointer-events: auto;
+}
+.facts .spacer {
+  flex: 1;
+  pointer-events: none;
+}
+.fact,
+.facts .segmented {
+  box-shadow: 0 8px 20px -12px rgba(9, 18, 42, 0.7);
+}
+.fact {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 0 15px;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 14.5px;
+  white-space: nowrap;
+}
+a.fact:hover {
+  background: var(--ground);
+  text-decoration: none;
+}
+.fact b {
+  color: var(--ink);
+  font-size: 17px;
+}
+.facts .segmented {
+  background: #fff;
+}
+
+.side {
+  grid-row: 2 / 4;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+  border-radius: var(--radius-panel);
+  background: #fff;
+  box-shadow: 0 14px 34px -18px rgba(9, 18, 42, 0.8);
+  overflow: hidden;
+}
+.big {
+  margin: 0;
+  font: 700 46px/1 var(--display);
+  letter-spacing: -0.05em;
+}
+.total p:last-child {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+.side .segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  flex: none;
+}
+.side .segmented button {
+  min-height: 34px;
+  padding: 0 4px;
+  font-size: 14.5px;
+}
+.lines,
+.recent {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -8px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.lines {
+  display: grid;
+  align-content: start;
+  grid-auto-rows: minmax(34px, 1fr);
+}
+.lines li {
+  max-height: 54px;
+}
+.lines button,
+.recent button {
+  display: grid;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font-size: 14.5px;
+  text-align: left;
+}
+.lines button {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  padding: 2px 8px;
+}
+.recent button {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 8px;
+  min-height: 52px;
+  padding: 4px 8px;
+}
+.lines button:hover,
+.recent button:hover {
+  background: var(--ground);
+}
+.lines [aria-pressed='true'] {
+  background: var(--fill);
+}
+.lines app-line-badge,
+.recent app-line-badge {
+  justify-self: start;
+}
+.lines span,
+.recent b,
+.recent small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent b,
+.recent small {
+  display: block;
+}
+.recent small {
+  color: var(--ink-3);
+}
+.recent em {
+  font-style: normal;
+  font-size: 13px;
+}
+.lines i {
+  grid-column: 2 / -1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--fill);
+  overflow: hidden;
+}
+.lines u {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+
+.followed {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  justify-items: start;
+  overflow: auto;
+}
+.followed h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  overflow-wrap: anywhere;
+}
+.followed p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.stops li {
+  position: relative;
+  padding: 7px 0 7px 26px;
+  color: var(--ink-2);
+}
+.stops li::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--line);
+}
+.stops li::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+}
+.stops .here {
+  color: var(--ink);
+  font-weight: 700;
+}
+.stops .here::after {
+  background: var(--line);
+}
+.followed dl {
+  display: flex;
+  gap: 28px;
+  margin: 0;
+}
+.followed dt {
+  color: var(--ink-3);
+  font-size: 14px;
+}
+.followed dd {
+  margin: 0;
+  font: 700 26px/1.1 var(--display);
+}
+.ribbon {
+  grid-area: 3 / 2;
+}
+
+@media (max-width: 1100px) {
+  :host {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+    padding: 10px;
+  }
+  :host > .stage {
+    position: relative;
+    order: -1;
+    height: clamp(300px, 52dvh, 560px);
+    border-radius: var(--radius-panel);
+    overflow: hidden;
+  }
+  .facts {
+    flex-wrap: wrap;
+    margin-right: 0;
+  }
+  .fact {
+    min-height: 44px;
+  }
+  .lines,
+  .recent {
+    max-height: 60dvh;
+  }
+}
+@media (max-width: 640px) {
+  .facts .spacer {
+    display: none;
+  }
+  .facts .segmented {
+    width: 100%;
+  }
+  .facts .segmented button {
+    flex: 1;
+  }
+}

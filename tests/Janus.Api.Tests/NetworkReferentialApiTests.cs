@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Janus.Api.Infrastructure.Persistence;
+using Janus.Domain.Network;
 using Janus.Domain.Organizations;
 using Janus.Domain.Subscriptions;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -16,7 +17,7 @@ namespace Janus.Api.Tests;
 /// <summary>
 /// Lot 7.1a — Référentiel du réseau : lignes et sections en versions datées, calendrier des jours fériés en journal.
 /// Accès administrateur seul, isolation entre organisations, refus explicites, publications concurrentes, tables en ajout
-/// seul (droits et triggers), jours fériés lunaires modifiables jusqu'à la veille, réseau de démonstration SORETRAK.
+/// seul (droits et triggers), jours fériés lunaires modifiables jusqu'à la veille, réseau de démonstration du Grand Tunis.
 /// </summary>
 public class NetworkReferentialApiTests : IAsyncLifetime
 {
@@ -485,22 +486,56 @@ public class NetworkReferentialApiTests : IAsyncLifetime
     // ---------------------------------------------------------------- démonstration
 
     [Fact]
-    public async Task Ref13_InDevelopment_TheDemoOrganization_HasTheFiveRealSoretrakLines_WithFictionalSections()
+    public async Task Ref13_InDevelopment_TheDemoOrganization_HasTheTwelveRealGreaterTunisLines_WithFictionalSections()
     {
         var demo = DemoNetworkSeeder.ReadDemoLines();
-        Assert.Equal(["3", "264", "316", "320", "360"], demo.Select(l => l.Code));
+        Assert.Equal(["1", "2", "3", "4", "5", "6", "33", "104", "635", "TGM", "20B", "51A"], demo.Select(l => l.Code));
 
         var lines = (await LinesAsync(OrganizationDefaults.DemoOrganizationCode, Today)).EnumerateArray().ToDictionary(l => l.GetProperty("lineCode").GetString()!);
         foreach (var expected in demo)
         {
             var line = lines[expected.Code];
             Assert.Equal(expected.Name, line.GetProperty("name").GetString());
+            Assert.Equal(expected.Mode, line.GetProperty("mode").GetString());
+            Assert.Equal(expected.Color, line.GetProperty("color").GetString());
             var sections = line.GetProperty("sections").EnumerateArray().ToList();
             Assert.Equal(expected.Stops, sections.Select(s => s.GetProperty("name").GetString()));
             Assert.Equal(Enumerable.Range(1, expected.Stops.Count).Select(DemoNetworkSeeder.SectionCode), sections.Select(s => s.GetProperty("code").GetString()));
             Assert.Contains("sections fictives", line.GetProperty("reason").GetString(), StringComparison.Ordinal);
         }
-        Assert.Equal("Gare Kairouan", lines["264"].GetProperty("sections")[0].GetProperty("name").GetString());
-        Assert.Equal(22, lines["360"].GetProperty("sections").GetArrayLength());
+        Assert.Equal("Place de Barcelone", lines["4"].GetProperty("sections")[0].GetProperty("name").GetString());
+        Assert.Equal(20, lines["4"].GetProperty("sections").GetArrayLength());
+        Assert.Equal("TRAIN", lines["TGM"].GetProperty("mode").GetString());
+    }
+
+    [Fact]
+    public async Task Ref14_ModeAndColor_AreOptional_Checked_AndKeptByTheNextVersion()
+    {
+        var org = await CreateOrganizationAsync();
+        var url = $"/api/organizations/{org}/lines";
+        object Line(string code, string? mode, string? color) => new
+        {
+            code, name = "Ligne " + code, effectiveFrom = Iso(Today.AddDays(1)), sections = new[] { new { code = "S01", name = "Départ" } },
+            reason = "essai", mode, color
+        };
+        using (var badMode = await AdminAsync(HttpMethod.Post, url, Line("A", "BATEAU", null)))
+            Assert.Equal("invalid_mode", await ErrorAsync(badMode));
+        using (var badColor = await AdminAsync(HttpMethod.Post, url, Line("A", null, "bleu")))
+            Assert.Equal("invalid_color", await ErrorAsync(badColor));
+        using (var plain = await AdminAsync(HttpMethod.Post, url, Line("A", null, null)))
+        {
+            var created = await JsonAsync(plain);
+            Assert.Equal(TransportModes.Bus, created.GetProperty("mode").GetString());
+            Assert.Equal(LineColors.Default, created.GetProperty("color").GetString());
+        }
+        using (var metro = await AdminAsync(HttpMethod.Post, url, Line("B", "metro", "#0a84d6")))
+            Assert.Equal(HttpStatusCode.Created, metro.StatusCode);
+        using var next = await AdminAsync(HttpMethod.Post, $"{url}/B/versions", new
+        {
+            baseVersion = 1, name = "Ligne B prolongée", effectiveFrom = Iso(Today.AddDays(2)),
+            sections = new[] { new { code = "S01", name = "Départ" }, new { code = "S02", name = "Terminus" } }, reason = "prolongement"
+        });
+        var version = await JsonAsync(next);
+        Assert.Equal((2, "METRO", "#0A84D6"), (version.GetProperty("version").GetInt32(), version.GetProperty("mode").GetString(), version.GetProperty("color").GetString()));
     }
 }

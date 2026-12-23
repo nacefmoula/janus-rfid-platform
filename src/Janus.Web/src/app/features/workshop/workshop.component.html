@@ -1,0 +1,91 @@
+<div class="page workshop">
+  <header class="page-head"><h1>Borne</h1></header>
+
+  <div class="trial">
+    <app-terminal-stage class="stage" [line]="shownLine()" [card]="face()" />
+
+    <section class="panel" aria-labelledby="trialTitle">
+      <h2 id="trialTitle">Essayer une carte</h2>
+      <fieldset class="cards">
+        <legend>Carte présentée</legend>
+        @if (cards(); as list) {
+          <ul class="rows" id="trialCards">
+            @for (item of list; track item.cardUid) {
+              <li>
+                <button type="button" [attr.aria-current]="item.cardUid === chosen()" [disabled]="busy()" (click)="chooseCard(item.cardUid)">
+                  <span class="main"
+                    ><b>{{ cardNumber(item.cardUid) }}</b
+                    ><small>{{ profileName(item) }}. {{ describe(item) }}</small></span
+                  >
+                </button>
+              </li>
+            } @empty {
+              <li class="empty">Aucune carte d'essai pour l'instant. Créez-en une, ou vendez-en une au guichet.</li>
+            }
+          </ul>
+        } @else {
+          <p class="empty" role="status">Lecture des cartes…</p>
+        }
+        <div class="actions">
+          <button type="button" class="btn btn-sm" id="addWithSubscription" [disabled]="busy()" (click)="addCard(true)">Nouvelle carte avec abonnement</button>
+          <button type="button" class="btn btn-sm" id="addWithout" [disabled]="busy()" (click)="addCard(false)">Nouvelle carte sans abonnement</button>
+        </div>
+      </fieldset>
+
+      <div class="where">
+        <label class="field"
+          ><span>Ligne</span>
+          <select id="trialLine" [disabled]="busy()" (change)="chooseLine($any($event.target).value)">
+            @for (item of network.lines(); track item.lineCode) {
+              <option [value]="item.lineCode" [selected]="item.lineCode === lineCode()">{{ item.lineCode }}, {{ network.shortName(item.lineCode) }}</option>
+            }
+          </select>
+        </label>
+        <label class="field"
+          ><span>Arrêt</span>
+          <select id="trialStop" [disabled]="busy()" (change)="stopCode.set($any($event.target).value)">
+            @for (stop of line()?.sections ?? []; track stop.code) {
+              <option [value]="stop.code" [selected]="stop.code === stopCode()">{{ stop.name }}</option>
+            }
+          </select>
+        </label>
+      </div>
+      <button type="button" class="btn btn-primary btn-lg" id="present" [disabled]="busy() || !card()" (click)="present()"><app-icon name="contactless" [size]="20" /> {{ busy() ? 'Un instant…' : 'Présenter la carte' }}</button>
+      @if (error()) {
+        <p class="notice bad" role="alert">{{ error() }}</p>
+      }
+    </section>
+
+    <section class="panel" aria-labelledby="ruleTitle">
+      <h2 id="ruleTitle">Ce que la borne vérifie</h2>
+      <ol class="rule" aria-live="polite">
+        @for (step of rule; track step; let rank = $index) {
+          <li [class.passed]="stoppedAt() !== null && rank < stoppedAt()!" [class.failed]="rank === stoppedAt()">
+            <i>
+              @if (stoppedAt() !== null && rank < stoppedAt()!) {
+                <app-icon name="check" [size]="16" />
+              } @else if (rank === stoppedAt()) {
+                <app-icon name="close" [size]="16" />
+              } @else {
+                {{ rank + 1 }}
+              }
+            </i>
+            <span
+              >{{ step }}
+              @if (rank === stoppedAt()) {
+                <b>{{ refusalName(result()!.signal.reason) }}</b>
+              }
+            </span>
+          </li>
+        }
+      </ol>
+      @if (result(); as answer) {
+        <p class="notice" [class.ok]="answer.upload" [class.warn]="!answer.upload" id="uploadState">
+          {{ answer.upload ? 'Le passage est arrivé au serveur.' : 'Le passage attend le réseau dans la borne.' }}
+        </p>
+      } @else {
+        <p class="text-muted">La borne décide seule, sans réseau et sans montant. Le passage part ensuite au serveur.</p>
+      }
+    </section>
+  </div>
+</div>

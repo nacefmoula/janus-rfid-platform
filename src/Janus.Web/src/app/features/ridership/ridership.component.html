@@ -1,0 +1,166 @@
+<header class="phrase">
+  <h1>
+    <b>{{ loading() && !cells().length ? '…' : count(passages()) }}</b> passages
+  </h1>
+  @if (change()) {
+    <p class="change">
+      {{ change() }} par rapport à
+      <select class="inline" aria-label="Comparer à" [ngModel]="comparison()" (ngModelChange)="comparison.set($event)">
+        @for (item of comparisons; track item[0]) {
+          <option [value]="item[0]">{{ item[1] }}</option>
+        }
+      </select>
+    </p>
+  }
+  <p class="filters">
+    <select class="inline" aria-label="Période" [ngModel]="periodKey()" (ngModelChange)="periodKey.set($event)">
+      @for (item of periods; track item[0]) {
+        <option [value]="item[0]">{{ item[1] }}</option>
+      }
+    </select>
+    @if (periodKey() === 'day') {
+      <input class="inline" type="date" aria-label="Jour" [max]="today()" [ngModel]="day() || today()" (ngModelChange)="chooseDay($event)" />
+    }
+    sur
+    <select class="inline" aria-label="Lignes" [ngModel]="selection().line ?? (selection().mode ? 'mode:' + selection().mode : '')" (ngModelChange)="chooseLines($event)">
+      <option value="">tout le réseau</option>
+      @for (mode of modes; track mode[0]) {
+        <option [value]="'mode:' + mode[0]">{{ mode[1] }} seulement</option>
+      }
+      @for (line of network.lines(); track line.lineCode) {
+        <option [value]="line.lineCode">ligne {{ line.lineCode }}, {{ network.shortName(line.lineCode) }}</option>
+      }
+    </select>
+    avec
+    <select class="inline" aria-label="Titres" [ngModel]="selection().product ?? ''" (ngModelChange)="chooseProduct($event)">
+      <option value="">tous les titres</option>
+      @for (product of productChoices(); track product.code) {
+        <option [value]="product.code">{{ product.name }}</option>
+      }
+    </select>
+    @if (selection().hours; as hours) {
+      <button type="button" class="chip" (click)="chooseHours(hours[0], hours[1])">
+        de {{ hours[0] }} h à {{ (hours[1] + 1) % 24 }} h <app-icon name="close" [size]="14" /><span class="visually-hidden">Retirer ce filtre</span>
+      </button>
+    }
+    @if (filtered()) {
+      <button type="button" class="btn btn-sm" (click)="clear()">Tout afficher</button>
+    }
+  </p>
+</header>
+
+<div class="bar">
+  <div class="segmented" role="group" aria-label="Ranger les passages">
+    @for (item of views; track item[0]) {
+      <button type="button" [attr.aria-pressed]="view() === item[0]" (click)="view.set(item[0])">{{ item[1] }}</button>
+    }
+  </div>
+  <span class="spacer"></span>
+  <button type="button" class="btn btn-sm" [attr.aria-pressed]="table()" (click)="table.set(!table())"><app-icon name="table" [size]="18" /> {{ table() ? 'Dessin' : 'Tableau' }}</button>
+</div>
+
+<section class="canvas" [class.city]="view() === 'city' && !table()" [attr.aria-busy]="loading()">
+  @if (failed()) {
+    <p class="notice bad" role="alert">Les passages n'ont pas pu être lus. Changez la période ou réessayez dans un instant.</p>
+  }
+  @if (table()) {
+    <div class="table-container">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">{{ { hours: 'Heure', lines: 'Ligne', products: 'Titre', answers: 'Réponse', city: 'Ligne', year: 'Jour' }[view()] }}</th>
+            <th scope="col" class="num">Passages</th>
+            <th scope="col" class="num">Part</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.key) {
+            <tr>
+              <td>
+                @if (view() === 'lines' || view() === 'city') {
+                  <app-line-badge [code]="row.key" [color]="network.color(row.key)" small />
+                }
+                {{ row.title }}
+              </td>
+              <td class="num">{{ count(row.count) }}</td>
+              <td class="num">{{ row.share }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="3">Aucun passage pour ce choix.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    @switch (view()) {
+      @case ('city') {
+        <app-city-stage [scene]="scene()" free description="Le réseau en 3D : la hauteur au-dessus de chaque arrêt donne ses passages" (pick)="toggle('line', $event.line!)" />
+      }
+      @case ('year') {
+        <app-year-calendar [from]="year().from" [to]="year().to" [counts]="year().days" [selected]="period().from === period().to ? period().from : ''" (pick)="chooseDay($event)" />
+      }
+      @default {
+        @if (passages() || points().length) {
+          <app-crowd
+            [points]="points()"
+            [view]="$any(view())"
+            [lit]="lit()"
+            [colorOf]="colorOf"
+            [hours]="hours()"
+            [reference]="ghosts()"
+            [describe]="describe()"
+            [description]="count(passages()) + ' passages. Le tableau donne les mêmes chiffres.'"
+            (choose)="choose($event)"
+          />
+        } @else if (!loading()) {
+          <p class="empty">Aucun passage pour ce choix.</p>
+        }
+      }
+    }
+  }
+</section>
+
+<footer class="legend">
+  @if (view() !== 'year' && !table()) {
+    <span>
+      @if (view() === 'city') {
+        Hauteur : passages de chaque arrêt
+      } @else {
+        <i class="dot"></i> Un point, {{ count(unit()) }} passage{{ unit() > 1 ? 's' : '' }}
+        @if (view() === 'hours') {
+          <i class="ghost"></i> {{ partial() ? 'À la même heure, ' : '' }}la période comparée
+        }
+      }
+    </span>
+    <div role="group" aria-label="Isoler une ligne">
+      @for (line of network.lines(); track line.lineCode) {
+        <button type="button" [attr.aria-pressed]="selection().line === line.lineCode" [attr.aria-label]="'Ligne ' + line.lineCode + ', ' + network.shortName(line.lineCode)" (click)="toggle('line', line.lineCode)">
+          <app-line-badge [code]="line.lineCode" [color]="line.color" small />
+        </button>
+      }
+    </div>
+  }
+</footer>
+
+<aside class="reading">
+  <section>
+    <h2>À retenir</h2>
+    @for (fact of facts(); track fact.title) {
+      <button type="button" (click)="view.set(fact.view)">
+        <b>{{ fact.title }}</b><span>{{ fact.detail }}</span>
+      </button>
+    } @empty {
+      <p class="muted">{{ loading() ? 'Lecture des passages…' : 'Rien à lire sur ce choix.' }}</p>
+    }
+  </section>
+  <section class="week">
+    <h2>Les 7 derniers jours</h2>
+    <div>
+      @for (item of lastDays(); track item.day) {
+        <button type="button" [attr.aria-pressed]="period().from === item.day && period().to === item.day" [attr.aria-label]="longDay(item.day) + ', ' + count(item.count) + ' passages'" (click)="chooseDay(item.day)">
+          <i><u [style.height.%]="item.share * 100"></u></i><small>{{ item.name }}</small>
+        </button>
+      }
+    </div>
+  </section>
+</aside>

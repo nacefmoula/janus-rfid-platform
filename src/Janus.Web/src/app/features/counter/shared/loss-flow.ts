@@ -5,6 +5,7 @@ import { CounterApiService } from '../../../core/services/counter-api.service';
 import { KnownCard, LossReason, ReplacementPlan, ReplacementResult } from '../../../core/models/counter.model';
 import { CounterFlow } from './counter-flow';
 import { BLOCKED_NEXT, cardNumber, counterErrorMessage, newCardUid, refusalMessage } from './counter-messages';
+import { TillStore } from './till-store';
 import { CounterStore, WriteResult } from './counter-store';
 
 /** Remplacement fait, ou arrêté en route, à annoncer au client. */
@@ -30,6 +31,7 @@ export interface Replaced {
 export class LossFlow implements OnDestroy {
   private readonly api = inject(CounterApiService);
   private readonly store = inject(CounterStore);
+  private readonly till = inject(TillStore);
   readonly flow = inject(CounterFlow);
   private readonly restarted = this.flow.restarted.subscribe(() => this.reset());
   private planReading?: Subscription;
@@ -156,6 +158,8 @@ export class LossFlow implements OnDestroy {
       this.readPlan();
       return;
     }
+    const fee = outcomes.find(o => o.succeeded && o.sale?.type === 'NEW_CARD_FEE' && o.sale.amountMillimes > 0);
+    this.till.record(fee?.sale?.saleNumber);
     const stopped = outcomes.some(o => !o.succeeded);
     this.result.set({
       lostUid: plan.cardUid, newUid, feeMillimes, unreceived, contracts: plan.contracts.length, named: !!plan.profile?.holderId,

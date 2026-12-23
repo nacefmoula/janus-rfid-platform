@@ -1,0 +1,56 @@
+<div class="page fill">
+  <header class="page-head">
+    <h1>Un abonnement se gagne jour après jour</h1>
+    <span class="spacer"></span>
+    <app-month-picker />
+    <div class="segmented" role="group" aria-label="Durée montrée">
+      @for (item of lengths; track item[0]) {
+        <button type="button" [attr.aria-pressed]="length() === item[0]" (click)="length.set(item[0])">{{ item[1] }}</button>
+      }
+    </div>
+  </header>
+
+  @if (reading.error()) {
+    <p class="notice bad" role="alert">{{ reading.error() }} <button type="button" class="btn-link" (click)="load()">Réessayer</button></p>
+  }
+  <div class="keys">
+    <div class="main"><span>{{ closingDay() || 'Date de clôture' }}</span><b id="earned">{{ dinars(earned()) }}</b><small>gagnés, à mettre en recette, hors taxe</small></div>
+    <div><span>Encore dû en voyages</span><b id="due">{{ dinars(sold() - earned()) }}</b><small>produits constatés d'avance</small></div>
+    <p>Un abonnement de 30 jours vendu le 20 du mois appartient surtout au mois suivant. Janus connaît le premier et le dernier jour de chaque titre : il coupe au jour près.</p>
+  </div>
+  <section class="panel chart">
+    <p class="hint">{{ hint() }}</p>
+    <div #area class="area" (pointerleave)="pointed.set('')">
+      @if (chart(); as c) {
+        <svg [attr.width]="size().width" [attr.height]="size().height" role="img" aria-label="Chaque barre est une semaine de ventes, étalée sur les jours où l'abonnement sert">
+          @for (month of c.months; track month.month) {
+            <line class="grid" [attr.x1]="month.x" [attr.x2]="month.x" y1="20" [attr.y2]="size().height" />
+            @if (size().width > 760 || $index % 3 === 0 || c.months.length < 5) {
+              <text [attr.x]="month.x + 5" y="14">{{ size().width / c.months.length > 130 ? caption(month.month) : monthName(month.month).slice(0, 4) }}</text>
+            }
+          }
+          <defs><clipPath id="earnedPart"><rect x="0" y="0" [attr.width]="cut()" [attr.height]="size().height" /></clipPath></defs>
+          @for (part of ['due', 'earned']; track part) {
+            <g [class]="part" [attr.clip-path]="part === 'earned' ? 'url(#earnedPart)' : null">
+              @for (row of c.rows; track row.code) {
+                @for (bar of row.bars; track bar.key) {
+                  <rect rx="2" [attr.x]="bar.x" [attr.y]="bar.y" [attr.width]="bar.width" [attr.height]="bar.height" [attr.fill]="bar.color" (pointerenter)="pointed.set(bar.caption)" />
+                }
+              }
+            </g>
+          }
+          <line class="cut" [attr.x1]="cut()" [attr.x2]="cut()" y1="18" [attr.y2]="size().height" />
+        </svg>
+        @for (row of c.rows; track row.code) {
+          <p class="name" [style.top.px]="row.y - 2" [style.width.px]="c.left - 14"><b>{{ row.name }}</b>{{ dinars(row.total) }}</p>
+        }
+      } @else if (reading.value()) {
+        <p class="empty">Aucun abonnement vendu ce mois.</p>
+      }
+    </div>
+    <label class="slider" for="closingDate">
+      <span>Date de clôture</span>
+      <input id="closingDate" type="range" min="0" [max]="days() ? days() - 1 : 0" [value]="closing()" [attr.aria-valuetext]="closingDay()" (input)="closing.set(+$any($event.target).value)" />
+    </label>
+  </section>
+</div>

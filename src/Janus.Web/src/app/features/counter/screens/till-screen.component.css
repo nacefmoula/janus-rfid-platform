@@ -1,0 +1,67 @@
+.count {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  gap: 12px;
+  align-items: start;
+}
+.total {
+  position: sticky;
+  top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: var(--radius-panel);
+  background: #fff;
+}
+.total .field {
+  flex: none;
+}
+.later {
+  background: var(--fill);
+}
+.counted {
+  display: grid;
+  gap: 8px;
+  max-width: none;
+  font-weight: 600;
+}
+.counted b {
+  font: 700 min(60px, 14vw) / 1 var(--display);
+  letter-spacing: -0.05em;
+}
+.float {
+  flex: none;
+  max-width: 320px;
+}
+.result {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.result div {
+  padding: 24px 26px;
+  border-radius: var(--radius-panel);
+  background: var(--warn-ground);
+}
+.result .exact {
+  background: var(--ok-ground);
+}
+.result dd {
+  margin: 6px 0;
+  font: 700 46px/1 var(--display);
+  letter-spacing: -0.04em;
+}
+.result small {
+  color: var(--ink-2);
+  font-size: 16px;
+}
+@media (max-width: 900px) {
+  .count {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .total {
+    position: static;
+  }
+}

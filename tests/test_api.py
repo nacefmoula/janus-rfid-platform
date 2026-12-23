@@ -759,19 +759,19 @@ class ApiTests(unittest.TestCase):
             self.assertEqual((s_bad, b_bad.get("error")), (400, error))
 
     def test_35_network_referential_demo_lines_and_versions(self):
-        """35. Lot 7.1a : référentiel du réseau, administrateur seul. DEMO-TRANSIT porte les 5 lignes réelles de la
-        SORETRAK (arrêts réels, sections fictives S01, S02...) ; une nouvelle version prend effet au plus tôt demain."""
+        """35. Lot 7.1a : référentiel du réseau, administrateur seul. DEMO-TRANSIT porte 12 lignes réelles du
+        Grand Tunis (arrêts réels, sections fictives S01, S02...) ; une nouvelle version prend effet au plus tôt demain."""
         url = "/api/organizations/DEMO-TRANSIT/lines"
         self.assertEqual(call(url, token=None)[0], 401)
         self.assertEqual(call(url, token=TERMINAL_TOKEN)[0], 403)
         s, b = call(url, token=ADMIN_TOKEN)
         self.assertEqual(s, 200, b)
         lines = {line["lineCode"]: line for line in b["lines"]}
-        for code in ["3", "264", "316", "320", "360"]:
+        for code in ["1", "2", "3", "4", "5", "6", "TGM", "20B", "33", "51A", "104", "635"]:
             self.assertIn(code, lines)
-        self.assertEqual(lines["264"]["sections"][0], {"position": 1, "code": "S01", "name": "Gare Kairouan"})
-        self.assertEqual(lines["264"]["defaultSectionCode"], "S01")
-        self.assertIn("sections fictives", lines["264"]["reason"])
+        self.assertEqual(lines["4"]["sections"][0], {"position": 1, "code": "S01", "name": "Place de Barcelone"})
+        self.assertEqual(lines["4"]["defaultSectionCode"], "S01")
+        self.assertIn("sections fictives", lines["4"]["reason"])
 
         org = "NET-" + uuid.uuid4().hex[:8].upper()
         self.assertEqual(call("/api/organizations", "POST", {"code": org, "name": "Réseau test_api"}, token=ADMIN_TOKEN)[0], 201)

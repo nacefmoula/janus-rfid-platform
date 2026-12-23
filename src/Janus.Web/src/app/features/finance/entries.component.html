@@ -1,0 +1,84 @@
+<div class="page fill">
+  <header class="page-head">
+    <h1>{{ title() }}</h1>
+    @if (reading.value()) {
+      <span class="status" [class.ok]="balanced()" [class.bad]="!balanced()">{{ balanced() ? 'Équilibré' : 'Déséquilibré' }}</span>
+    }
+    <span class="spacer"></span>
+    <app-month-picker />
+    <button type="button" class="btn btn-primary" id="saveEntries" [disabled]="!reading.value()?.entries?.length" (click)="save()">Enregistrer pour le logiciel comptable</button>
+  </header>
+  @if (reading.error() || error()) {
+    <p class="notice bad" role="alert">{{ reading.error() || error() }}</p>
+  }
+  <div class="two">
+    <div class="stackable">
+      <section class="panel" [attr.aria-busy]="reading.busy()">
+        <h2>Par compte</h2>
+        <div class="table-container">
+          <table class="data-table stack">
+            <thead><tr><th>Compte</th><th>Nom</th><th class="number">Débit</th><th class="number">Crédit</th></tr></thead>
+            <tbody>
+              @for (item of balances(); track item.account) {
+                <tr [class.chosen]="account() === item.account">
+                  <td data-label="Compte"><button type="button" class="btn-link" [attr.aria-pressed]="account() === item.account" (click)="account.set(account() === item.account ? '' : item.account)">{{ item.account }}</button></td>
+                  <td data-label="Nom">{{ accountName(item.account) }}</td>
+                  <td class="number" [attr.data-label]="item.debit ? 'Débit' : null">{{ item.debit ? money(item.debit) : '' }}</td>
+                  <td class="number" [attr.data-label]="item.credit ? 'Crédit' : null">{{ item.credit ? money(item.credit) : '' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="empty">{{ reading.busy() ? 'Lecture des écritures…' : 'Aucune écriture ce mois.' }}</td></tr>
+              }
+            </tbody>
+            @if (reading.value(); as value) {
+              <tfoot><tr><th colspan="2">Totaux</th><td class="number" data-label="Débit">{{ money(value.debitMillimes) }}</td><td class="number" data-label="Crédit">{{ money(value.creditMillimes) }}</td></tr></tfoot>
+            }
+          </table>
+        </div>
+      </section>
+      <section class="panel">
+        <header class="toolbar">
+          <h2>{{ account() ? 'Compte ' + account() + ', ' + inSentence(accountName(account())) : 'Jour par jour' }}</h2>
+          <span class="muted">{{ plural(shown().length, 'écriture') }}</span>
+          @if (account()) {
+            <button type="button" class="btn btn-sm" (click)="account.set('')">Voir tous les comptes</button>
+          }
+        </header>
+        <div class="table-container tall">
+          <table class="data-table stack">
+            <thead><tr><th>Jour</th><th>Journal</th><th>Compte</th><th>Libellé</th><th class="number">Débit</th><th class="number">Crédit</th></tr></thead>
+            <tbody>
+              @for (entry of shown(); track $index) {
+                <tr>
+                  <td data-label="Jour">{{ formatDay(entry.day) }}</td>
+                  <td data-label="Journal">{{ journalName(entry.journal) }}</td>
+                  <td data-label="Compte">{{ entry.account }}</td>
+                  <td data-label="Libellé">{{ entry.label }}</td>
+                  <td data-label="Débit" class="number">{{ entry.debitMillimes ? money(entry.debitMillimes) : '' }}</td>
+                  <td data-label="Crédit" class="number">{{ entry.creditMillimes ? money(entry.creditMillimes) : '' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+    <aside class="panel">
+      <h2>Comptes et TVA</h2>
+      @if (settings.value(); as s) {
+        <p>{{ s.version ? 'Réglés par ' + s.createdBy + ' : « ' + s.reason + ' »' : 'Valeurs proposées, à confirmer avec votre expert-comptable.' }}</p>
+        <dl>
+          @for (item of accounts; track item[0]) {
+            <div><dt>{{ item[1] }}</dt><dd>{{ s[item[0]] }}</dd></div>
+          }
+          <div><dt>Taux de TVA</dt><dd>{{ vat() }}&nbsp;%</dd></div>
+        </dl>
+        @if (finance.manages()) {
+          <button type="button" class="btn" id="changeSettings" (click)="change()">Changer les réglages</button>
+        }
+      } @else if (settings.error()) {
+        <p class="notice bad" role="alert">{{ settings.error() }}</p>
+      }
+    </aside>
+  </div>
+</div>

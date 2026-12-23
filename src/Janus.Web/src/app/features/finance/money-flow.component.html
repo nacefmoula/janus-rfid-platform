@@ -1,0 +1,28 @@
+<p class="said" aria-live="polite">{{ text() }}</p>
+<div #area class="area" (pointerleave)="point(null)">
+  <svg [attr.width]="size().width" [attr.height]="size().height" aria-hidden="true">
+    @for (ribbons of drawing().ribbons; track $index) {
+      <g>
+        @for (ribbon of ribbons; track ribbon.from + ribbon.to) {
+          <path [attr.d]="ribbon.path" [attr.fill]="ribbon.color" [class.lit]="pointed() === ribbon" (pointerenter)="point(ribbon)" />
+        }
+      </g>
+    }
+    @if (coin(); as at) {
+      <circle r="9" [attr.cx]="at[0]" [attr.cy]="at[1]" />
+    }
+  </svg>
+  @for (node of drawing().nodes; track $index) {
+    <div class="node" [style.left.px]="node.x" [style.top.px]="node.y" [style.width.px]="node.width" [style.height.px]="node.height" [style.--c]="node.color">
+      <span [title]="node.name">{{ node.name }}</span><b>{{ dinars(node.value) }}</b>
+    </div>
+  }
+  @if (!drawing().nodes.length) {
+    <p class="empty">Aucune vente payante ce mois.</p>
+  }
+</div>
+<ul class="visually-hidden">
+  @for (line of lines(); track $index) {
+    <li>{{ line }}</li>
+  }
+</ul>

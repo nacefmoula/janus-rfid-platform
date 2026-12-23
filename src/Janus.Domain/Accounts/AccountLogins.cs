@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 
 namespace Janus.Domain.Accounts;
@@ -24,15 +23,12 @@ public static class AccountLogins
         login is { Length: >= MinLength and <= MaxLength } && IsAlphanumeric(login[0]) && IsAlphanumeric(login[^1])
         && login.All(c => IsAlphanumeric(c) || c is '.' or '-' or '_');
 
-    /// <summary>Nom affiché normalisé ; null s'il est vide, trop long ou s'il contient un caractère de contrôle.</summary>
+    /// <summary>Nom affiché normalisé ; null s'il est vide, trop long ou s'il contient un caractère invisible.</summary>
     public static string? NormalizeDisplayName(string? name)
     {
         var trimmed = name?.Trim().Normalize(NormalizationForm.FormC);
-        return string.IsNullOrEmpty(trimmed) || trimmed.Length > DisplayNameMaxLength || trimmed.Any(IsForbidden) ? null : trimmed;
+        return string.IsNullOrEmpty(trimmed) || trimmed.Length > DisplayNameMaxLength || trimmed.Any(ShortText.IsForbidden) ? null : trimmed;
     }
-
-    private static bool IsForbidden(char c) =>
-        char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
 
     private static bool IsAlphanumeric(char c) => c is (>= 'a' and <= 'z') or (>= '0' and <= '9');
 }

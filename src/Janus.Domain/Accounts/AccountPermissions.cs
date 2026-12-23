@@ -38,18 +38,29 @@ public static class AccountPermissions
     public const string CounterOperate = "counter:operate";
     /// <summary>Borne d'essai de l'atelier (Development, cartes de simulation).</summary>
     public const string TerminalWorkshop = "terminal:workshop";
+    /// <summary>Contrôler une carte à bord, dresser un constat, lire les messages du responsable.</summary>
+    public const string FieldOperate = "field:operate";
+    /// <summary>Lire les signalements du terrain et écrire aux contrôleurs.</summary>
+    public const string FieldManage = "field:manage";
+    /// <summary>Lire les caisses, la banque, les partages et les écritures.</summary>
+    public const string AccountingRead = "accounting:read";
+    /// <summary>Valider une caisse, rapprocher la banque, régler les comptes et fermer un mois.</summary>
+    public const string AccountingManage = "accounting:manage";
+    /// <summary>Voir ses propres cartes et trajets, déclarer sa carte perdue.</summary>
+    public const string TravellerSelf = "traveller:self";
 
     private static readonly Dictionary<string, string[]> ByRole = new(StringComparer.Ordinal)
     {
         [AccountRoles.Manager] =
         [
             Self, AccountsManage, CardsServe, CardsManage, AuditRead, HoldersManage, HoldersErase, ReferentialRead, ReferentialManage,
-            SalesRead, AnomaliesRead, EquipmentManage, DashboardRead, CounterOperate, TerminalWorkshop
+            SalesRead, AnomaliesRead, EquipmentManage, DashboardRead, CounterOperate, TerminalWorkshop, FieldManage,
+            AccountingRead
         ],
         [AccountRoles.CounterClerk] = [Self, CardsServe, HoldersManage, ReferentialRead, CounterOperate],
-        [AccountRoles.Inspector] = [Self, ReferentialRead],
-        [AccountRoles.Accountant] = [Self, ReferentialRead, SalesRead],
-        [AccountRoles.Traveller] = [Self],
+        [AccountRoles.Inspector] = [Self, ReferentialRead, FieldOperate],
+        [AccountRoles.Accountant] = [Self, ReferentialRead, SalesRead, AccountingRead, AccountingManage],
+        [AccountRoles.Traveller] = [Self, TravellerSelf],
         [AccountRoles.Platform] = [Self, OrganizationsManage, AccountsManage]
     };
 

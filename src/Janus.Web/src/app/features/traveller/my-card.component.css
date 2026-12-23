@@ -1,0 +1,137 @@
+.flip {
+  display: block;
+  width: 100%;
+  max-width: 390px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  perspective: 1100px;
+}
+.sides {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 0.7s var(--ease);
+}
+.sides > * {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+}
+.back .sides {
+  transform: rotateY(180deg);
+}
+.behind {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  padding: 0 24px;
+  border-radius: 4.6% / 7.3%;
+  background: #fff;
+  box-shadow: 0 18px 34px -20px rgba(9, 18, 42, 0.65);
+  text-align: left;
+  transform: rotateY(180deg);
+}
+.behind b {
+  font-size: 23px;
+  font-weight: 650;
+}
+.behind small {
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+.left {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 18px;
+  border-radius: 22px;
+  background: #fff;
+}
+.left svg {
+  flex: none;
+  width: 104px;
+  height: 104px;
+  transform: rotate(-90deg);
+}
+.left circle {
+  fill: none;
+  stroke: var(--fill);
+  stroke-width: 11;
+}
+.left .arc {
+  stroke: var(--ok);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.8s var(--ease);
+}
+.left .arc.short {
+  stroke: var(--brass);
+}
+.left .days {
+  position: absolute;
+  left: 18px;
+  width: 104px;
+  font: 700 36px/1 var(--display);
+  letter-spacing: -0.04em;
+  text-align: center;
+}
+.left div :is(b, span) {
+  display: block;
+}
+.left div b {
+  font: 680 21px/1.2 var(--display);
+}
+.left div span {
+  color: var(--ink-2);
+}
+.more {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--warn-ground);
+  color: var(--warn);
+  font-weight: 600;
+}
+.more span {
+  flex: 1;
+}
+.contract {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.contract b {
+  font-weight: 600;
+}
+.contract.past {
+  color: var(--ink-3);
+}
+.contract > span {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 150px;
+}
+.contract i {
+  color: var(--ink-2);
+  font-size: 14.5px;
+  font-style: normal;
+}
+#lostCard {
+  margin-top: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sides,
+  .left .arc {
+    transition: none;
+  }
+}

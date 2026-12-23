@@ -1,58 +1,32 @@
-<div class="tab-stack">
-  @if (!isAdmin()) {
-    <div class="card-panel">
-      <div class="card-panel-body" id="adminRequired">
-        <h3>Accès réservé à l'administrateur</h3>
-        <p>Le référentiel (lignes, jours fériés, profils, produits et prix) se consulte et se modifie avec une session administrateur. Ouvrez le panneau « Session & Rôles » dans l'en-tête pour en configurer une.</p>
-      </div>
-    </div>
-  } @else {
-    @if (error()) {
-      <p class="form-error" role="alert">
-        {{ error() }}
-        <button type="button" class="btn btn-secondary btn-sm" id="retryReferential" (click)="retry()">Réessayer</button>
-      </p>
+<div class="page">
+  <header class="page-head">
+    <h1>Tarifs et calendrier</h1>
+    <span class="spacer"></span>
+    @if (serviceDay() && activeTab() !== 'holidays') {
+      <label class="day"><span>Voir au</span><input id="consultedDay" type="date" [ngModel]="day()" (ngModelChange)="selectDay($event)" /></label>
+      <button type="button" class="btn btn-sm" id="dayToday" (click)="selectDay(serviceDay()!)">Aujourd'hui</button>
+      <button type="button" class="btn btn-sm" id="dayTomorrow" (click)="selectDay(tomorrow())">Demain</button>
     }
+  </header>
 
-    <div class="card-panel toolbar">
-      <div>
-        <label class="form-label" for="organizationSelect">Organisation</label>
-        <select id="organizationSelect" class="form-select" [ngModel]="organization()" (ngModelChange)="selectOrganization($event)">
-          @for (o of organizations(); track o.code) {
-            <option [value]="o.code">{{ o.name }} ({{ o.code }}){{ o.status === 'Active' ? '' : ', suspendue' }}</option>
-          }
-        </select>
-      </div>
-      @if (serviceDay(); as today) {
-        @if (activeTab() !== 'holidays') {
-          <div>
-            <label class="form-label" for="consultedDay">Journée consultée</label>
-            <div class="day-row">
-              <input id="consultedDay" type="date" class="form-input" [ngModel]="day()" (ngModelChange)="selectDay($event)" />
-              <button type="button" class="btn btn-secondary" id="dayToday" (click)="selectDay(today)">Aujourd'hui</button>
-              <button type="button" class="btn btn-secondary" id="dayTomorrow" (click)="selectDay(tomorrow())">Demain</button>
-            </div>
-          </div>
-        }
-        <p class="form-hint">Journée de service en cours : {{ formatDay(today) }}. Toute modification prend effet au plus tôt le {{ formatDay(tomorrow()) }}.</p>
-      }
-    </div>
+  @if (error()) {
+    <p class="notice bad" role="alert">{{ error() }} <button type="button" class="btn-link" id="retryReferential" (click)="retry()">Réessayer</button></p>
+  }
 
-    <nav class="tab-bar" aria-label="Parties du référentiel">
-      @for (tab of tabs; track tab.id) {
-        <button type="button" class="tab-button" [class.active]="activeTab() === tab.id" [attr.aria-current]="activeTab() === tab.id ? 'page' : null"
-          [attr.data-tab]="tab.id" (click)="activeTab.set(tab.id)">{{ tab.label }}</button>
-      }
-    </nav>
+  <nav class="segmented" aria-label="Parties">
+    @for (tab of tabs; track tab.id) {
+      <button type="button" [attr.aria-pressed]="activeTab() === tab.id" [attr.data-tab]="tab.id" (click)="activeTab.set(tab.id)">{{ tab.label }}</button>
+    }
+  </nav>
 
-    <!-- Un changement d'organisation efface la journée de service : l'onglet est recréé et aucune saisie ne passe d'une organisation à l'autre. -->
-    @if (serviceDay() && day()) {
+  @if (serviceDay(); as today) {
+    <p class="lead">Aujourd'hui, {{ formatDay(today) }}. Un changement prend effet au plus tôt le {{ formatDay(tomorrow()) }}.</p>
+    @if (day()) {
       @switch (activeTab()) {
-        @case ('lines') { <app-lines-tab [organization]="organization()!" [serviceDay]="serviceDay()!" [day]="day()!"></app-lines-tab> }
-        @case ('holidays') { <app-holidays-tab [organization]="organization()!" [serviceDay]="serviceDay()!" [day]="day()!"></app-holidays-tab> }
-        @case ('profiles') { <app-profiles-tab [organization]="organization()!" [serviceDay]="serviceDay()!" [day]="day()!"></app-profiles-tab> }
-        @case ('products') { <app-products-tab [organization]="organization()!" [serviceDay]="serviceDay()!" [day]="day()!"></app-products-tab> }
-        @case ('prices') { <app-prices-tab [organization]="organization()!" [serviceDay]="serviceDay()!" [day]="day()!"></app-prices-tab> }
+        @case ('holidays') { <app-holidays-tab [organization]="organization()" [serviceDay]="today" [day]="day()!"></app-holidays-tab> }
+        @case ('profiles') { <app-profiles-tab [organization]="organization()" [serviceDay]="today" [day]="day()!"></app-profiles-tab> }
+        @case ('products') { <app-products-tab [organization]="organization()" [serviceDay]="today" [day]="day()!"></app-products-tab> }
+        @case ('prices') { <app-prices-tab [organization]="organization()" [serviceDay]="today" [day]="day()!"></app-prices-tab> }
       }
     }
   }

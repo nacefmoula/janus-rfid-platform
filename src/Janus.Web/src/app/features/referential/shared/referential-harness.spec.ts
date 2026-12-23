@@ -2,14 +2,17 @@ import { Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Dom } from '../../../../testing/dom';
+import { WITHOUT_3D } from '../../../../testing/flat';
 import { errorInterceptor } from '../../../core/interceptors/error.interceptor';
 
 /** Outils des tests du référentiel : le vrai service HTTP, devant un serveur simulé. */
-export class ReferentialHarness<T> {
+export class ReferentialHarness<T> extends Dom {
   readonly fixture: ComponentFixture<T>;
   readonly http: HttpTestingController;
 
   private constructor(type: Type<T>, inputs: Record<string, unknown>) {
+    super();
     this.http = TestBed.inject(HttpTestingController);
     this.fixture = TestBed.createComponent(type);
     for (const [name, value] of Object.entries(inputs)) this.fixture.componentRef.setInput(name, value);
@@ -18,7 +21,7 @@ export class ReferentialHarness<T> {
 
   static configure(): void {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(withXhr(), withInterceptors([errorInterceptor])), provideHttpClientTesting()]
+      providers: [provideHttpClient(withXhr(), withInterceptors([errorInterceptor])), provideHttpClientTesting(), WITHOUT_3D]
     });
   }
 
@@ -32,10 +35,6 @@ export class ReferentialHarness<T> {
 
   get root(): HTMLElement {
     return this.fixture.nativeElement as HTMLElement;
-  }
-
-  get text(): string {
-    return (this.root.textContent ?? '').replace(/\s+/g, ' ');
   }
 
   expect(method: string, url: string): TestRequest {
@@ -54,31 +53,6 @@ export class ReferentialHarness<T> {
     request.flush(body, { status, statusText: 'Error' });
     this.refresh();
     return request;
-  }
-
-  all<E extends HTMLElement = HTMLElement>(selector: string): E[] {
-    return Array.from(this.root.querySelectorAll<E>(selector));
-  }
-
-  one<E extends HTMLElement = HTMLElement>(selector: string): E {
-    const element = this.root.querySelector<E>(selector);
-    if (!element) throw new Error(`Élément absent : ${selector}`);
-    return element;
-  }
-
-  click(selector: string, index = 0): void {
-    const element = this.all(selector).at(index);
-    if (!element) throw new Error(`Élément absent : ${selector} [${index}]`);
-    element.click();
-    this.refresh();
-  }
-
-  type(selector: string, value: string, index = 0): void {
-    const element = this.all<HTMLInputElement | HTMLSelectElement>(selector).at(index);
-    if (!element) throw new Error(`Élément absent : ${selector} [${index}]`);
-    element.value = value;
-    element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input'));
-    this.refresh();
   }
 
   refresh(): void {
