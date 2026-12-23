@@ -18,7 +18,7 @@ printf '%s' 'dev-metrics-scrape-token-change-me' > monitoring/prometheus/metrics
 docker compose up --build -d && docker compose run --rm api --seed-demo-activity
 ```
 
-La première construction télécharge environ 120 Mo de paquets, en plus des images de base. Si la connexion coupe, relancez la dernière commande : les paquets déjà reçus sont gardés. Pour mettre à jour une copie existante, faites `git pull` puis la même commande.
+La première construction télécharge environ 140 Mo de paquets, en plus des images de base. Si la connexion coupe, relancez la dernière commande : les paquets déjà reçus sont gardés. Pour mettre à jour une copie existante, faites `git pull` puis la même commande.
 
 Ouvrez **http://localhost:4280**. Les comptes de démonstration sont proposés sur la page de connexion ; leur mot de passe est `ACCOUNTS_DEMO_PASSWORD` dans `.env`.
 
@@ -43,7 +43,7 @@ Pour une mise en production : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md).
 
 ## Ce que fait Janus
 
-- **Contrôle sans réseau.** La borne lit la carte, applique une règle en six étapes et garde le passage. Elle envoie ses passages plus tard ; un envoi répété ne compte qu'une fois.
+- **Contrôle sans réseau.** La borne lit la carte, applique une règle en six étapes et garde le passage sur son disque. Elle envoie ses passages plus tard, même après une coupure de courant ; un envoi répété ne compte qu'une fois.
 - **Ventes prouvées.** Chaque vente est une ligne signée par le guichet et chaînée à la précédente. La plateforme ne peut ni fabriquer ni effacer une vente.
 - **Caisse comptée à l'aveugle.** L'agent compte avant de voir le montant attendu. Un écart ne peut pas être masqué.
 - **Comptabilité calculée.** Étalement des abonnements, part de chaque ligne, compensation des tarifs réduits et écritures équilibrées, à partir des seules ventes signées. Un mois fermé ne change plus.
@@ -56,6 +56,7 @@ Pour une mise en production : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md).
 src/Janus.Domain         Règles métier pures, sans base ni réseau
 src/Janus.CardSecurity   Cryptographie de la carte, partagée entre borne et plateforme
 src/Janus.Edge.Core      Borne et guichet : passage, vente, journal, identité, envoi
+src/Janus.Edge.Storage   Mémoire de la borne sur disque (SQLite) : elle survit à une coupure de courant
 src/Janus.Api            API ASP.NET Core 10, PostgreSQL 18, une tranche par fonctionnalité
 src/Janus.Web            Site Angular 22 et moteur 3D
 tests                    Domaine, borne, API sur vraie base, HTTP de bout en bout, transport
@@ -88,7 +89,7 @@ dotnet test tests/Janus.Edge.Tests -c Release
 dotnet test tests/Janus.Api.Tests -c Release
 
 # Site
-cd src/Janus.Web && npm ci && npm test -- --watch=false --browsers=ChromeHeadless
+cd src/Janus.Web && npm ci && npm test -- --watch=false
 
 # De bout en bout, sur la pile locale démarrée
 python3 tests/test_api.py
@@ -99,9 +100,9 @@ python3 tests/test_transport_security.py
 | Suite | Tests |
 |---|---:|
 | Règles métier | 648 |
-| Borne et guichet | 159 |
-| API sur PostgreSQL | 453 |
-| Site | 427 |
+| Borne et guichet | 216 |
+| API sur PostgreSQL | 471 |
+| Site | 428 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |
 

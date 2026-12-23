@@ -1,0 +1,58 @@
+using Janus.Domain.EdgeSync;
+using Janus.Edge.Hardware;
+
+namespace Janus.Edge.Processing;
+
+/// <summary>
+/// Listes en service sur la borne (ADR-012). Un document n'est appliqué qu'après vérification de sa signature, de sa société, de sa
+/// version et de son heure ; il est alors gardé, pour qu'une borne rallumée sans réseau reprenne le service avec lui.
+/// </summary>
+/// <param name="store">Mémoire des listes.</param>
+/// <param name="publicKey">Clé publique de la plateforme, connue de la borne depuis sa mise en service.</param>
+/// <param name="organization">Société de la borne.</param>
+/// <param name="timeProvider">Horloge de la borne.</param>
+public sealed class EdgeLists(IEquipmentListStore store, string publicKey, string organization, TimeProvider timeProvider)
+{
+    /// <summary>Listes en service ; null tant que la borne n'en a jamais accepté.</summary>
+    public EquipmentLists? Current { get; private set; }
+
+    /// <summary>
+    /// Reprend les listes gardées, au démarrage. Elles sont vérifiées comme si elles venaient d'arriver : un fichier modifié sur le
+    /// disque de la borne n'est jamais appliqué. Leur âge compte toujours : au-delà de 24 h, la règle passe en mode dégradé.
+    /// </summary>
+    /// <returns>Vrai si des listes sont reprises.</returns>
+    /// <exception cref="JournalUnavailableException">Mémoire indisponible.</exception>
+    public bool Restore()
+    {
+        if (store.Load() is not { } document)
+            return false;
+        try
+        {
+            Current = Open(document);
+            return true;
+        }
+        catch (SignedListsException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Vérifie des listes reçues, les garde, puis les met en service.</summary>
+    /// <exception cref="SignedListsException">Listes refusées : celles d'avant restent en service.</exception>
+    public void Apply(string document)
+    {
+        var lists = Open(document);
+        try
+        {
+            store.Save(document);
+        }
+        catch (JournalUnavailableException)
+        {
+            // Une carte perdue doit être refusée même si le disque est plein : les listes servent, le journal signalera la panne.
+        }
+        Current = lists;
+    }
+
+    private EquipmentLists Open(string document) =>
+        SignedLists.Open(document, publicKey, organization, Current?.Version ?? 0, timeProvider.GetUtcNow());
+}

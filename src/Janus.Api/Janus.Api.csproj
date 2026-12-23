@@ -5,6 +5,8 @@
     <ProjectReference Include="..\Janus.CardSecurity\Janus.CardSecurity.csproj" />
     <!-- Lot 7.2b-2 (H1, H16) : guichet simulé hébergé, monté en Development avec CardSecurity:Mode=Simulation seulement. -->
     <ProjectReference Include="..\Janus.Edge.Core\Janus.Edge.Core.csproj" />
+    <!-- Lot 6C : mémoire durable de la borne de démonstration. -->
+    <ProjectReference Include="..\Janus.Edge.Storage\Janus.Edge.Storage.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Lot 7.1a : lignes de démonstration du Grand Tunis (Development uniquement ; arrêts réels, sections fictives). -->

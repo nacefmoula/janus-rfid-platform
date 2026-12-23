@@ -157,7 +157,7 @@ public sealed class SoftwareSam(SimulationKeySet keys) : ISecureModule
     }
 }
 
-/// <summary>Journal en mémoire (le journal SQLite arrive au lot 6C).</summary>
+/// <summary>Journal en mémoire, pour les essais : perdu au redémarrage. Le journal durable est dans <c>Janus.Edge.Storage</c>.</summary>
 public sealed class InMemoryEventJournal : IEventJournal
 {
     private readonly List<EdgeJournalEntry> _entries = [];
@@ -207,6 +207,51 @@ public sealed class InMemoryEventJournal : IEventJournal
     public void Abort(long sequence, string reason) =>
         Update(sequence, e => e with { Status = EdgeJournalStatus.Aborted, EventType = EdgeJournalEventType.CardWriteAborted, AbortReason = reason });
 
+    /// <inheritdoc />
+    public int UnsentCount
+    {
+        get
+        {
+            EnsureAvailable();
+            return _entries.Count(IsUnsent);
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<EdgeJournalEntry> Unsent(int max)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(max);
+        EnsureAvailable();
+        return [.. _entries.Where(IsUnsent).Take(max)];
+    }
+
+    /// <inheritdoc />
+    public void RecordUploads(IReadOnlyCollection<EdgeJournalUpload> uploads)
+    {
+        ArgumentNullException.ThrowIfNull(uploads);
+        EnsureAvailable();
+        // Tout est vérifié avant la première écriture : toutes les réponses sont enregistrées, ou aucune.
+        var updates = new List<(int Index, string Result)>();
+        foreach (var upload in uploads)
+        {
+            var index = _entries.FindIndex(e => e.Sequence == upload.Sequence && e.Status != EdgeJournalStatus.InProgress);
+            if (index < 0)
+                throw new InvalidOperationException($"No finished journal entry with sequence {upload.Sequence}.");
+            updates.Add((index, upload.Result));
+        }
+        foreach (var (index, result) in updates)
+            _entries[index] = _entries[index] with { UploadResult = result };
+    }
+
+    /// <inheritdoc />
+    public int PurgeSent(DateTimeOffset before)
+    {
+        EnsureAvailable();
+        return _entries.RemoveAll(e => e.UploadResult is not null && e.OccurredAt < before);
+    }
+
+    private static bool IsUnsent(EdgeJournalEntry entry) => entry.Status != EdgeJournalStatus.InProgress && entry.UploadResult is null;
+
     private long Add(EdgeJournalEntry entry, EdgeJournalStatus status)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -233,8 +278,8 @@ public sealed class InMemoryEventJournal : IEventJournal
 }
 
 /// <summary>
-/// Historique des compteurs en mémoire : perdu au redémarrage de la borne (limite connue jusqu'au lot 6C,
-/// documentée par le kit de conformité).
+/// Historique des compteurs en mémoire, pour les essais : perdu au redémarrage de la borne (K14 du kit de conformité).
+/// L'historique durable est dans <c>Janus.Edge.Storage</c>.
 /// </summary>
 public sealed class InMemoryCardCounterHistory : ICardCounterHistory
 {
@@ -253,6 +298,18 @@ public sealed class InMemoryCardCounterHistory : ICardCounterHistory
         var uid = ValidationPolicy.NormalizeCardUid(cardUid);
         _lastKnown[uid] = CardCounterPolicy.Advance(LastKnown(uid), counter);
     }
+}
+
+/// <summary>Listes gardées en mémoire, pour les essais : perdues au redémarrage.</summary>
+public sealed class InMemoryEquipmentListStore : IEquipmentListStore
+{
+    private string? _document;
+
+    /// <inheritdoc />
+    public string? Load() => _document;
+
+    /// <inheritdoc />
+    public void Save(string document) => _document = document ?? throw new ArgumentNullException(nameof(document));
 }
 
 /// <summary>Signal voyageur simulé : garde la liste des signaux allumés.</summary>

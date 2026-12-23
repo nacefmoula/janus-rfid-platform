@@ -45,7 +45,7 @@ public sealed class CounterSimulatorPlatformFactory(Func<string, ICounterPlatfor
 /// <remarks>
 /// <para><b>État en mémoire (H17).</b> Les cartes virtuelles (au plus <see cref="MaxCards"/>) et le journal sont perdus au
 /// redémarrage de l'API. Au premier usage, le journal reprend sa chaîne à la dernière vente reçue par la plateforme : une
-/// vente hors ligne pas encore envoyée est perdue (même limite que K14 bis jusqu'au lot 6C).</para>
+/// vente hors ligne pas encore envoyée est perdue (même limite que K14 bis).</para>
 /// </remarks>
 public sealed class DevelopmentCounterSimulator : IDisposable
 {

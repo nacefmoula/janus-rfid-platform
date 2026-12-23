@@ -37,6 +37,7 @@ services:
       TerminalAuth__DemoToken: ""
       TerminalAuth__Terminal2Token: ""
       CounterAuth__DemoToken: ""
+      TerminalSimulator__JournalPath: ""
 
   grafana:
     environment:

@@ -453,6 +453,17 @@ Décisions R1 à R11 (7.3b) : routes retirées sans remplacement (404) ; `PUT /a
 - **Mutants.** 19 mutants tués : route de validation remise, route de recharge remise, solde ignoré par le `PUT`, carte absente créée par le `PUT`, écriture au journal par le `PUT`, déclencheur du journal retiré, déclencheur des débits retiré, garde du solde retirée, nouvelle carte à solde accepté, `UPDATE(BalanceMillimes)` rendu par le provisionneur puis par le script, journal rendu insérable par le provisionneur puis par le script, route du journal retirée, tarif de nouveau exigé, cartes de démonstration de nouveau semées, montant rendu au tableau de bord ; côté front, solde réaffiché dans l'inventaire et formulaire qui renvoie un solde dans le `PUT`.
 - **Hors du lot.** Les variables `FARE_AMOUNT_MILLIMES` et `ANTIPASSBACK_*` encore définies par la CI étaient ignorées par l'API ; elles ont été retirées de `ci.yml` juste après le lot 7.2d.
 
+### 10.5 Mise en œuvre du lot 6C, partie borne (23 décembre 2026)
+
+Le stockage prévu par l'[ADR-006](ADR-006-validation-autonome.md) §6 (SQLite, WAL, `synchronous=FULL`) est livré dans un projet à part, `Janus.Edge.Storage` : `Janus.Edge.Core` reste sans dépendance native.
+
+- **Contenu.** Journal des passages et file d'envoi, dernier compteur connu de chaque carte, dernières listes signées. Un seul fichier par borne.
+- **`batchId`.** L'ADR-006 voulait renvoyer un lot sous le même identifiant après une coupure. Chaque envoi en prend un nouveau, comme au guichet : l'idempotence est déjà portée par chaque événement, et la plateforme répond `DUPLICATE`.
+- **Événement « en cours » après une coupure.** Il n'est ni confirmé ni abandonné par supposition, et n'est jamais envoyé : le trou de séquence le signale au responsable.
+- **Listes gardées.** Vérifiées à chaque démarrage comme si elles venaient d'arriver. Une horloge de borne revenue dans le passé les fait refuser.
+- **Fichier abîmé, d'une autre borne ou déjà ouvert.** Refusé à l'ouverture, jamais recréé en silence.
+- **Reste à faire du lot 6C.** Le journal du guichet (K14 bis), et le programme Linux de la borne avec son envoi périodique (attente croissante, `Retry-After`).
+
 ## 11. Alternatives écartées
 
 - **Garder le porte-monnaie de l'ADR-009 :** contredit la confirmation de l'encadrant.

@@ -77,7 +77,7 @@ public sealed class SoftwareCounterSam : ICounterSecureModule, IDisposable
 }
 
 /// <summary>
-/// Journal du guichet en mémoire : perdu au redémarrage (limite connue jusqu'au lot 6C, décision H6). Une vente hors
+/// Journal du guichet en mémoire : perdu au redémarrage (limite connue, décision H6 : la mémoire durable est livrée pour la borne, pas encore pour le guichet). Une vente hors
 /// ligne pas encore envoyée disparaît alors ; la plateforme la rattrape par <c>CONTRACT_WITHOUT_SALE</c> (ADR-010 §6.3).
 /// </summary>
 public sealed class InMemoryCounterJournal(CounterChainPosition? origin = null) : ICounterJournal

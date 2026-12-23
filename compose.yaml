@@ -192,6 +192,8 @@ services:
       # LOT-5A : en Development, TerminalAuth__* sert uniquement à enrôler TERMINAL-DEMO-01/02 (empreinte en base) ; ignoré ailleurs.
       # Lot 7.2b-2 : en Development, enrôle le guichet de démonstration COUNTER-DEMO-01 (clé de journal de test publique) ; ignoré ailleurs.
       CounterAuth__DemoToken: ${COUNTER_DEMO_TOKEN:-dev-counter-token-change-me}
+      # Lot 6C : mémoire de la borne de démonstration (passages, compteurs des cartes, listes signées) ; elle survit à un redémarrage.
+      TerminalSimulator__JournalPath: /var/lib/janus/terminal-demo-01.db
       # ADR-012 : identité des équipements. Vide : certificat exigé partout sauf en Development.
       EquipmentTls__Required: ${EQUIPMENT_CERTIFICATE_REQUIRED:-}
       EquipmentTls__AuthorityCertificatePath: /etc/janus/tls/equipment-ca.crt
@@ -208,6 +210,7 @@ services:
     ports: ["127.0.0.1:5080:8080"]
     volumes:
       - janus_tls_api:/etc/janus/tls:ro
+      - janus_edge:/var/lib/janus
     networks:
       - frontend_net
       - backend_net
@@ -358,5 +361,6 @@ volumes:
   janus_tls_db:
   janus_tls_backup:
   janus_backups:
+  janus_edge:
   janus_prometheus_data:
   janus_grafana_data:

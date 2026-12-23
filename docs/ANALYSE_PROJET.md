@@ -40,7 +40,7 @@ Janus couvre toute la vie d'un abonnement de transport : vente signée au guiche
 | 6 | 🟡 Moyen | **Charge non mesurée à l'échelle** d'un réseau | Essai avec des volumes réels ; agrégats préparés si les statistiques ralentissent |
 | 7 | 🟡 Moyen | **Données personnelles :** déclaration à l'INPDP et textes d'information à faire par la société | À lancer avant la première vraie vente |
 | 8 | 🟡 Moyen | **Numéro de carte unique sur toute la plateforme** : deux sociétés ne peuvent pas émettre le même | À trancher avant une deuxième société sur la même base |
-| 9 | 🟢 Faible | Journal de la borne et du guichet simulés en mémoire : perdu au redémarrage | Stockage local sur l'équipement réel |
+| 9 | 🟢 Faible | Journal du **guichet** simulé en mémoire : une vente hors réseau pas encore envoyée est perdue au redémarrage. Celui de la borne est sur disque (lot 6C) | Même stockage pour le guichet |
 | 10 | 🟢 Faible | Les listes de colonnes modifiables existent en deux exemplaires (script et provisionneur) | Liées par un test ; à réunir si une troisième copie apparaît |
 
 ## 4. Tests
@@ -48,9 +48,9 @@ Janus couvre toute la vie d'un abonnement de transport : vente signée au guiche
 | Suite | Nature | Tests |
 |---|---|---:|
 | `Janus.Domain.Tests` | Règles pures, sans base | 648 |
-| `Janus.Edge.Tests` | Borne et guichet simulés, kit de conformité, identité | 159 |
-| `Janus.Api.Tests` | API sur PostgreSQL réel : concurrence, droits, attaques, requêtes mal formées | 453 |
-| `Janus.Web` | Écrans, services et moteur 3D dans un vrai navigateur | 427 |
+| `Janus.Edge.Tests` | Borne et guichet simulés, kit de conformité, identité, mémoire durable et coupures de courant | 216 |
+| `Janus.Api.Tests` | API sur PostgreSQL réel : concurrence, droits, attaques, requêtes mal formées | 471 |
+| `Janus.Web` | Écrans, services et moteur 3D dans un vrai navigateur | 428 |
 | `tests/test_api.py` | HTTP de bout en bout | 39 |
 | `tests/test_transport_security.py` | TLS, certificats, base, sauvegardes, vus de l'extérieur | 17 |
 

@@ -6,7 +6,7 @@ namespace Janus.Edge.Hardware;
 /// Dernier compteur de transactions connu de la borne, par carte (ADR-009 §5, <c>CARD_COUNTER_REWIND</c>).
 /// La borne ne connaît que les cartes qu'elle a vues : un recul par rapport à l'écriture d'une autre borne
 /// n'est visible que par la plateforme.
-/// Implémentations : en mémoire (lot 6.0c, perdu au redémarrage), puis SQLite (lot 6C).
+/// Implémentations : en mémoire (essais, perdu au redémarrage), et SQLite dans <c>Janus.Edge.Storage</c> (lot 6C).
 /// </summary>
 public interface ICardCounterHistory
 {

@@ -68,8 +68,8 @@ public sealed class ConformanceBorne
     }
 
     /// <summary>
-    /// Redémarre la borne : même équipement et même horloge, historique des compteurs rouvert. Le journal
-    /// repart vide (en mémoire jusqu'au lot 6C).
+    /// Redémarre la borne : même équipement et même horloge, historique des compteurs rouvert. Le journal appartient au kit : il
+    /// repart vide (la reprise du journal durable est testée par <c>Janus.Edge.Tests</c>).
     /// </summary>
     public ConformanceBorne Restart() => new(_bed, EquipmentId, Clock);
 

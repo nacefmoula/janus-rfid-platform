@@ -70,6 +70,7 @@ src/
 │   └── Cards/, Validations/, Offline/, Wallet/   Carte, passages, compteurs ; ancien porte-monnaie figé
 ├── Janus.CardSecurity/      AES-CMAC, clés diversifiées (AN10922), sceaux de la carte
 ├── Janus.Edge.Core/         Borne et guichet : ports matériels, passage, vente, journal, identité, envoi, matériel simulé
+├── Janus.Edge.Storage/      Mémoire durable de la borne : un fichier SQLite
 ├── Janus.Api/
 │   ├── Program.cs           Racine de composition
 │   ├── Features/<Nom>/      Routes et contrats d'une fonctionnalité
@@ -89,7 +90,7 @@ tests/                       Domaine, borne (avec kit de conformité), API sur v
 scripts/                     Rôles de la base, certificats, sauvegarde, essai de restauration
 ```
 
-**Règle de dépendance :** `Janus.Domain` et `Janus.CardSecurity` ne référencent rien ; `Janus.Api` et `Janus.Edge.Core` les référencent, jamais l'un l'autre ; `Janus.Web` ne parle à l'API que par HTTP. Raison : la règle de validation et le sceau de la carte sont le même code sur la borne, dans l'outil du contrôleur et sur la plateforme ([ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md)).
+**Règle de dépendance :** `Janus.Domain` et `Janus.CardSecurity` ne référencent rien ; `Janus.Edge.Core` les référence, `Janus.Edge.Storage` référence `Janus.Edge.Core`, et `Janus.Api` ne se sert de ces deux-là que pour héberger la borne et le guichet de démonstration ; `Janus.Web` ne parle à l'API que par HTTP. Raison : la règle de validation et le sceau de la carte sont le même code sur la borne, dans l'outil du contrôleur et sur la plateforme ([ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md)).
 
 ## 4. Pipeline HTTP
 
@@ -263,9 +264,18 @@ Détails et raisons : [ADR-004](adr/ADR-004-moindre-privilege-postgresql-et-migr
 
 Le format du sceau et l'authentification sont des formats de simulation JANUS ; les adaptateurs réels (lot 6E) les remplaceront derrière les mêmes ports.
 
-La borne enregistre le plus grand compteur vu par carte, lu ou issu d'une preuve ; il ne recule jamais. L'historique est en mémoire jusqu'au lot 6C (SQLite) et se perd au redémarrage.
+La borne enregistre le plus grand compteur vu par carte, lu ou issu d'une preuve ; il ne recule jamais.
 
-**Kit de conformité (lots 6.0c et 7.0b).** `tests/Janus.Edge.Conformance` contient les cas d'erreur volontaires (K01 à K10 et K13 à K20, voir [REGLES_METIER §8.3](REGLES_METIER.md)) écrits contre `IConformanceTestBed` : lecteur, SAM, émission et inspection des cartes, injections (carte retirée, clone sans clés, état antérieur restauré, SAM absent, contrat ou profil falsifié, contrat transplanté), historique des compteurs. Le journal, le signal et l'horloge appartiennent au kit. `Janus.Edge.Tests` l'exécute sur le banc simulé ; le lot 6E ajoutera un banc PC/SC qui rejouera les mêmes cas.
+**Mémoire durable (lot 6C).** `SqliteEdgeStore` garde dans un seul fichier le journal et sa file d'envoi, les compteurs des cartes et les dernières listes signées. Chaque écriture est sur le disque avant de rendre la main (WAL, `synchronous=FULL`) : un voyant vert veut toujours dire un passage gardé. Après une coupure :
+
+- les passages pas encore reçus repartent dans l'ordre (`EdgeUploader`) ; si seule la réponse s'était perdue, la plateforme répond `DUPLICATE` ;
+- les listes gardées sont vérifiées de nouveau (`EdgeLists`), et la borne reprend le service même sans réseau ;
+- une carte remise à un état antérieur reste refusée (K14) ;
+- un passage coupé entre l'écriture de la carte et sa confirmation reste « en cours » et n'est jamais envoyé : la plateforme voit le trou de séquence (`TERMINAL_SEQUENCE_GAP`).
+
+Le fichier est verrouillé, lisible par le seul compte de la borne, et lié à son code. Abîmé, il est refusé et jamais effacé : il peut contenir les seules traces de passages non envoyés. Un passage reçu par la plateforme est effacé au bout de 30 jours. La borne de démonstration s'en sert avec `TerminalSimulator__JournalPath` (volume `janus_edge`) ; sans ce réglage, sa mémoire se perd au redémarrage.
+
+**Kit de conformité (lots 6.0c et 7.0b).** `tests/Janus.Edge.Conformance` contient les cas d'erreur volontaires (K01 à K10 et K13 à K20, voir [REGLES_METIER §8.3](REGLES_METIER.md)) écrits contre `IConformanceTestBed` : lecteur, SAM, émission et inspection des cartes, injections (carte retirée, clone sans clés, état antérieur restauré, SAM absent, contrat ou profil falsifié, contrat transplanté), historique des compteurs. Le journal, le signal et l'horloge appartiennent au kit. `Janus.Edge.Tests` l'exécute sur le banc simulé, avec l'historique en mémoire puis avec l'historique durable ; le lot 6E ajoutera un banc PC/SC qui rejouera les mêmes cas.
 
 ### 8.2 Réception d'un lot de passages
 

@@ -5,7 +5,7 @@ namespace Janus.Edge.Hardware;
 /// <summary>
 /// Journal local signé du guichet (ADR-010 §6.3, décisions H2 et H5) : chaque vente y est inscrite, signée et chaînée,
 /// <b>avant</b> l'écriture de la carte, puis confirmée. Il porte la file d'envoi vers la plateforme.
-/// Implémentations : en mémoire (lot 7.2b), puis SQLite (lot 6C, décision H6).
+/// Implémentation : en mémoire (lot 7.2b) ; SQLite viendra avec la suite du lot 6C (décision H6).
 /// </summary>
 /// <remarks>
 /// Une seule vente peut être en attente à la fois : le guichet sert un client à la fois, et la suivante ne peut ni chaîner
