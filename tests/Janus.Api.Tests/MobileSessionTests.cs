@@ -8,9 +8,22 @@ using Npgsql;
 
 namespace Janus.Api.Tests;
 
+/// <summary>
+/// Serveur dont les limites de débit ne gênent pas ces tests : ils partagent une seule adresse, et une machine rapide y dépasse trente
+/// demandes sans identité par seconde. Les limites ont leurs propres tests (SecurityHardeningTests).
+/// </summary>
+public sealed class PhoneApiFactory : JanusApiFactory
+{
+    public PhoneApiFactory()
+    {
+        foreach (var limit in new[] { "AnonymousPermitLimit", "AdminPermitLimit", "SessionPermitLimit" })
+            ExtraSettings["RateLimiting:" + limit] = "100000";
+    }
+}
+
 /// <summary>Sessions des applications mobiles (ADR-014), vues par une personne, par un voleur de jeton et par un autre téléphone.</summary>
 [Collection(ProfilesAndHoldersCollection.Name)]
-public sealed class MobileSessionTests(JanusApiFactory factory) : IClassFixture<JanusApiFactory>
+public sealed class MobileSessionTests(PhoneApiFactory factory) : IClassFixture<PhoneApiFactory>
 {
     private const string Route = "/api/mobile/session";
     private const string Password = AccountSessionClient.Password;
