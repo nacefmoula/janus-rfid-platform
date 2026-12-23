@@ -48,6 +48,20 @@ describe('Équipements', () => {
     expect(s.url).toBe(`${PATH}?code=GUICHET-ARIANA`);
   });
 
+  it('devrait donner une nouvelle clé et la montrer une seule fois', async () => {
+    const s = await open(`${PATH}?code=METRO-4-02`);
+    expect(s.one('.view dl').textContent).toContain('Pas encore demandé');
+    const certified = EQUIPMENT.map(item => ({ ...item, certificateExpiresAt: '2026-06-10T08:00:00Z' }));
+    s.server.use({ 'POST /api/terminals/METRO-4-02/credentials': { ...EQUIPMENT[1], code: 'METRO-4-02', token: 'clé provisoire' }, 'GET terminals': certified });
+    await s.press('#resetEquipment');
+    await s.answer({ reason: 'Lecteur changé' });
+    expect(s.server.bodies('POST /api/terminals/METRO-4-02/credentials')).toEqual([{ reason: 'Lecteur changé' }]);
+    expect(s.one('app-ask').textContent).toContain('clé provisoire');
+    await s.pressText('Fermer', 'app-ask button');
+    expect(s.text).not.toContain('clé provisoire');
+    expect(s.one('.view dl').textContent).toContain('10/06/2026');
+  });
+
   it('devrait révoquer avec un motif', async () => {
     const s = await open(`${PATH}?code=METRO-4-02`);
     s.server.use({ 'POST /api/terminals/METRO-4-02/revocation': null });

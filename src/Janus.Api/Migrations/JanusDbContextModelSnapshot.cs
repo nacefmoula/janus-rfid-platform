@@ -2565,6 +2565,78 @@ namespace Janus.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Janus.Domain.Terminals.EquipmentCredential", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset?>("CertificateExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CertificateSerial")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("CertificateThumbprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IssuedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TerminalId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CertificateThumbprint")
+                        .IsUnique();
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("TerminalId", "Id");
+
+                    b.HasIndex("TerminalId", "OrganizationId");
+
+                    b.ToTable("EquipmentCredentials", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EquipmentCredentials_Certificate", "(\"Kind\" = 'RENEWED') = (\"CertificateThumbprint\" IS NOT NULL) AND (\"CertificateThumbprint\" IS NULL) = (\"CertificateSerial\" IS NULL) AND (\"CertificateThumbprint\" IS NULL) = (\"CertificateExpiresAt\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_EquipmentCredentials_ExpiresAfterIssue", "\"ExpiresAt\" > \"IssuedAt\"");
+
+                            t.HasCheckConstraint("CK_EquipmentCredentials_Kind", "\"Kind\" IN ('RENEWED', 'RESET')");
+
+                            t.HasCheckConstraint("CK_EquipmentCredentials_Thumbprint", "\"CertificateThumbprint\" ~ '^[0-9A-F]{64}$'");
+
+                            t.HasCheckConstraint("CK_EquipmentCredentials_TokenHash", "\"TokenHash\" ~ '^[0-9A-F]{64}$'");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.Terminals.Terminal", b =>
                 {
                     b.Property<int>("Id")
@@ -2703,9 +2775,9 @@ namespace Janus.Api.Migrations
 
                     b.ToTable("TerminalAuditLogs", null, t =>
                         {
-                            t.HasCheckConstraint("CK_TerminalAuditLogs_Action", "\"Action\" IN ('TERMINAL_ENROLLED', 'TERMINAL_REVOKED')");
+                            t.HasCheckConstraint("CK_TerminalAuditLogs_Action", "\"Action\" IN ('TERMINAL_ENROLLED', 'TERMINAL_REVOKED', 'TERMINAL_CREDENTIALS_RENEWED', 'TERMINAL_CREDENTIALS_RESET')");
 
-                            t.HasCheckConstraint("CK_TerminalAuditLogs_RevocationReason", "\"Action\" <> 'TERMINAL_REVOKED' OR \"Reason\" IS NOT NULL");
+                            t.HasCheckConstraint("CK_TerminalAuditLogs_RevocationReason", "\"Action\" NOT IN ('TERMINAL_REVOKED', 'TERMINAL_CREDENTIALS_RESET') OR \"Reason\" IS NOT NULL");
                         });
                 });
 
@@ -3689,6 +3761,16 @@ namespace Janus.Api.Migrations
                     b.HasOne("Janus.Domain.Terminals.Terminal", null)
                         .WithMany()
                         .HasForeignKey("CounterId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Terminals.EquipmentCredential", b =>
+                {
+                    b.HasOne("Janus.Domain.Terminals.Terminal", null)
+                        .WithMany()
+                        .HasForeignKey("TerminalId", "OrganizationId")
                         .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();

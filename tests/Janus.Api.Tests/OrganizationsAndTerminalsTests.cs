@@ -721,6 +721,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
                     ["ConnectionStrings:MigrationDb"] = "",
                     ["AdminAuth:DemoToken"] = adminToken,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = "prod-scrape-" + Guid.NewGuid().ToString("N"),
                     ["TerminalAuth:DemoToken"] = staticTerminalToken
                 }));

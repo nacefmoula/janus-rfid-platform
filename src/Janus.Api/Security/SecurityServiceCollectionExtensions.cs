@@ -27,6 +27,8 @@ public static class SecurityServiceCollectionExtensions
             .AddPolicy(JanusPolicies.TerminalOnly, p => p.RequireRole(JanusRoles.Terminal).RequireClaim(JanusClaims.Permission, "validations:create"))
             .AddPolicy(JanusPolicies.CounterOnly, p => p.RequireRole(JanusRoles.Counter).RequireClaim(JanusClaims.Permission, "sales:upload"))
             .AddPolicy(JanusPolicies.CardsRead, p => p.RequireClaim(JanusClaims.Permission, "cards:read", AccountPermissions.TerminalWorkshop))
+            .AddPolicy(JanusPolicies.ListsRead, p => p.RequireRole(JanusRoles.Terminal).RequireClaim(JanusClaims.Permission, "lists:read"))
+            .AddPolicy(JanusPolicies.EquipmentSelf, p => p.RequireRole(JanusRoles.Terminal, JanusRoles.Counter).RequireClaim(JanusClaims.Permission, JanusPolicies.EquipmentSelf))
             .AddPolicy(JanusPolicies.MetricsScrape, p => p.RequireClaim(JanusClaims.Permission, "metrics:scrape"));
         // ADR-011 : une politique par droit, du même nom. Une route exige un droit, jamais un rôle.
         foreach (var permission in AccountPermissions.All)
@@ -34,6 +36,10 @@ public static class SecurityServiceCollectionExtensions
 
         services.AddSingleton(provider => AccountsConfiguration.Read(provider.GetRequiredService<IConfiguration>(), provider.GetRequiredService<IHostEnvironment>()));
         services.AddSingleton<SecondFactorProtector>();
+        // ADR-012 : autorité des certificats d'équipement et clé des listes signées.
+        services.AddSingleton(provider => EquipmentTlsConfiguration.Read(provider.GetRequiredService<IConfiguration>(), provider.GetRequiredService<IHostEnvironment>()));
+        services.AddSingleton<EquipmentCertificateAuthority>();
+        services.AddSingleton<ListSigner>();
         services.AddSingleton<PasswordVerifier>();
         services.AddScoped<AccountSessionAuthenticator>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, JanusAuthorizationMiddlewareResultHandler>();

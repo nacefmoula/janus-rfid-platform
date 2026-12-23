@@ -59,6 +59,7 @@
             }
             @if (item.status === 'Active') {
               <div><dt>Clé valable jusqu'au</dt><dd>{{ moment(item.expiresAt) }}</dd></div>
+              <div><dt>Certificat valable jusqu'au</dt><dd>{{ item.certificateExpiresAt ? moment(item.certificateExpiresAt) : 'Pas encore demandé par l\'équipement' }}</dd></div>
             } @else {
               <div><dt>Révoqué le</dt><dd>{{ moment(item.revokedAt!) }}, par {{ item.revokedBy }}</dd></div>
               <div><dt>Motif</dt><dd>{{ item.revocationReason }}</dd></div>
@@ -70,6 +71,7 @@
               <a class="btn" routerLink="/exploitation/direct" [queryParams]="{ borne: item.code }">Suivre en direct</a>
             }
             @if (item.status === 'Active') {
+              <button type="button" class="btn" id="resetEquipment" (click)="resetKey(item)">Donner une nouvelle clé</button>
               <button type="button" class="btn btn-danger" id="revokeEquipment" (click)="revoke(item)">Révoquer</button>
             }
             <button type="button" class="btn" (click)="choose(null)">Fermer</button>

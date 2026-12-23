@@ -104,7 +104,21 @@ export class EquipmentComponent {
     const added = answer.result as Equipment & { token: string };
     await this.list.load(this.api.list());
     this.choose(added.code);
-    await this.ask.open({ title: `Clé de ${added.code}`, text: 'Copiez-la maintenant. Elle ne sera plus jamais montrée.', secret: added.token });
+    await this.showKey(added);
+  }
+
+  /** Équipement réparé, ou clé peut-être connue de quelqu'un : tout ce qu'il avait est refusé, il garde son code. */
+  async resetKey(item: Equipment): Promise<void> {
+    const answer = await this.ask.open({
+      title: `Donner une nouvelle clé à ${item.code} ?`,
+      text: "Sa clé et son certificat actuels sont refusés aussitôt. L'équipement s'arrête jusqu'à ce que la nouvelle clé y soit saisie.",
+      fields: [{ id: 'reason', label: 'Motif', hint: 'Il reste dans le journal.' }],
+      action: 'Donner une nouvelle clé',
+      run: ({ reason }) => this.api.resetKey(item.code, reason)
+    });
+    if (!answer) return;
+    await this.list.load(this.api.list());
+    await this.showKey(answer.result as Equipment & { token: string });
   }
 
   async revoke(item: Equipment): Promise<void> {
@@ -119,6 +133,10 @@ export class EquipmentComponent {
     if (!answer) return;
     this.notifications.success(`${item.code} est révoqué`, 'Le serveur refuse désormais sa clé.');
     await this.list.load(this.api.list());
+  }
+
+  private showKey(equipment: { code: string; token: string }): Promise<unknown> {
+    return this.ask.open({ title: `Clé de ${equipment.code}`, text: 'Copiez-la maintenant. Elle ne sera plus jamais montrée.', secret: equipment.token });
   }
 
   /** Une étiquette par borne vue aujourd'hui, à l'arrêt de son dernier passage. */

@@ -1,7 +1,7 @@
 using Janus.Api.Infrastructure.Persistence;
+using Janus.Api.Security;
 using Janus.CardSecurity;
-using Janus.Domain.Cards;
-using Janus.Domain.Network;
+using Janus.Domain.EdgeSync;
 using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
@@ -36,9 +36,9 @@ public sealed record TerminalTapResult(PassageOutcome Outcome, EdgeJournalEntry 
 /// envoie chaque passage par la vraie route des lots, avec le jeton de la borne. Une seule borne : les passages sont sérialisés.
 /// </summary>
 /// <remarks>
-/// <para><b>Listes appliquées.</b> En attendant les paquets descendants signés du lot 7.4, la borne hébergée construit ses
-/// listes à chaque passage depuis la base de la plateforme : la carte présentée est en opposition si elle est déclarée perdue
-/// ou volée, ou révoquée ; les jours fériés sont ceux de l'organisation de la borne. Version des listes : <see cref="ListVersion"/>.</para>
+/// <para><b>Listes appliquées.</b> Comme une vraie borne (ADR-012), elle demande les listes signées de sa société avant chaque
+/// passage et vérifie leur signature, leur société, leur version et leur heure. Plateforme injoignable ou listes refusées : elle
+/// garde les dernières acceptées, et la règle passe en mode dégradé au bout de 24 h.</para>
 /// <para><b>État en mémoire.</b> Journal et historique des compteurs sont perdus au redémarrage de l'API. Au premier usage, la
 /// suite de la borne reprend au dernier passage reçu par la plateforme. Un passage pas encore reçu (plateforme injoignable)
 /// est renvoyé au passage suivant ; il est perdu si l'API redémarre entre-temps (même limite que la borne jusqu'au lot 6C).</para>
@@ -50,9 +50,6 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
 
     /// <summary>Clé de configuration du jeton de la borne hébergée.</summary>
     public const string TokenKey = "TerminalAuth:DemoToken";
-
-    /// <summary>Version des listes construites depuis la base, avant les paquets signés du lot 7.4.</summary>
-    public const long ListVersion = 0;
 
     /// <summary>Version du logiciel envoyée avec chaque lot.</summary>
     public const string SoftwareVersion = "7.3a-simulated";
@@ -72,7 +69,7 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
     private readonly TerminalSimulatorPlatformFactory _platformFactory;
     private readonly DevelopmentCounterSimulator _counter;
     private readonly TimeProvider _timeProvider;
-    private readonly ServiceDayClock _clock;
+    private readonly string _listsPublicKey;
     private State? _state;
 
     /// <summary>Crée la borne ; rien n'est chargé avant le premier passage.</summary>
@@ -82,27 +79,30 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
         TerminalSimulatorPlatformFactory platformFactory,
         DevelopmentCounterSimulator counter,
         TimeProvider timeProvider,
-        ServiceDayClock clock)
+        ListSigner signer)
     {
+        ArgumentNullException.ThrowIfNull(signer);
         _scopeFactory = scopeFactory;
         _configuration = configuration;
         _platformFactory = platformFactory;
         _counter = counter;
         _timeProvider = timeProvider;
-        _clock = clock;
+        // Une vraie borne reçoit cette clé avec son certificat, à la mise en service.
+        _listsPublicKey = signer.PublicKey;
     }
 
     private sealed class State
     {
-        public State(int organizationId, long lastSequence, IEdgePlatform platform, TimeProvider time)
+        public State(string organizationCode, long lastSequence, IEdgePlatform platform, TimeProvider time)
         {
-            OrganizationId = organizationId;
+            OrganizationCode = organizationCode;
             Journal = new InMemoryEventJournal(lastSequence);
             Platform = platform;
             Processor = new PassageProcessor(Reader, new SoftwareSam(SimulationKeySet.Test), Journal, new InMemoryCardCounterHistory(), Signal, time, TerminalCode);
         }
 
-        public int OrganizationId { get; }
+        public string OrganizationCode { get; }
+        public EquipmentLists? Lists { get; set; }
         public InMemoryEventJournal Journal { get; }
         public SimulatedCardReader Reader { get; } = new();
         public LastSignal Signal { get; } = new();
@@ -139,7 +139,7 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
             if (state.Journal.Entries.Count >= MaxPassages)
                 throw new TerminalSimulatorUnavailableException($"The demo terminal holds at most {MaxPassages} passages; restart the API to empty it.");
 
-            var data = await DecisionDataAsync(state.OrganizationId, cardUid, cancellationToken).ConfigureAwait(false);
+            var data = await DecisionDataAsync(state, cancellationToken).ConfigureAwait(false);
             // Ordre des verrous : borne, puis guichet (le guichet ne prend jamais celui de la borne).
             var outcome = await _counter.RunAsync(counter =>
             {
@@ -179,7 +179,7 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
             var batch = state.Unsent.Take(MaxEventsPerBatch).ToList();
             try
             {
-                results.AddRange(await state.Platform.SendBatchAsync(Guid.NewGuid(), ListVersion, batch, cancellationToken).ConfigureAwait(false));
+                results.AddRange(await state.Platform.SendBatchAsync(Guid.NewGuid(), state.Lists?.Version ?? 0, batch, cancellationToken).ConfigureAwait(false));
             }
             catch (EdgePlatformUnavailableException)
             {
@@ -190,21 +190,22 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
         return results;
     }
 
-    private async Task<EdgeDecisionData> DecisionDataAsync(int organizationId, string cardUid, CancellationToken cancellationToken)
+    private async Task<EdgeDecisionData> DecisionDataAsync(State state, CancellationToken cancellationToken)
     {
-        await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<JanusDbContext>();
-        // Une déclaration de perte ou de vol révoque la carte dans sa transaction, et un trigger interdit de la réactiver :
-        // le statut suffit.
-        var opposed = await db.Cards.AsNoTracking()
-            .AnyAsync(c => c.OrganizationId == organizationId && c.Uid == cardUid && c.Status == CardStatus.Revoked, cancellationToken)
-            .ConfigureAwait(false);
-        var holidays = await db.PublicHolidayEvents.AsNoTracking()
-            .Where(e => e.OrganizationId == organizationId)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        string[] opposedCards = opposed ? [cardUid] : [];
-        var lists = new SubscriptionLists(ListVersion, _timeProvider.GetUtcNow(), opposedCards, [], HolidaySchedule.ToCalendar(holidays));
-        return new EdgeDecisionData(lists, new SubscriptionRuleSettings(AntiPassbackWindow, MaxListAge, _clock));
+        try
+        {
+            var document = await state.Platform.GetListsAsync(cancellationToken).ConfigureAwait(false);
+            state.Lists = SignedLists.Open(document, _listsPublicKey, state.OrganizationCode, state.Lists?.Version ?? 0, _timeProvider.GetUtcNow());
+        }
+        catch (Exception ex) when (state.Lists is not null && ex is (EdgePlatformUnavailableException or SignedListsException))
+        {
+            // Les dernières listes acceptées restent en service.
+        }
+        catch (Exception ex) when (ex is EdgePlatformUnavailableException or SignedListsException)
+        {
+            throw new TerminalSimulatorUnavailableException("The demo terminal has no signed lists yet: the platform must answer once before the first passage.", ex);
+        }
+        return new EdgeDecisionData(state.Lists!.ToSubscriptionLists(), new SubscriptionRuleSettings(AntiPassbackWindow, MaxListAge, state.Lists.ToServiceDayClock()));
     }
 
     // La suite de la borne reprend au dernier passage reçu par la plateforme.
@@ -215,15 +216,15 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
             throw new TerminalSimulatorUnavailableException($"'{TokenKey}' is not configured: the demo terminal is not enrolled.");
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<JanusDbContext>();
-        var organizationId = await db.Terminals.AsNoTracking()
+        var organizationCode = await db.Terminals.AsNoTracking()
             .Where(t => t.Code == TerminalCode)
-            .Select(t => (int?)t.OrganizationId)
+            .Join(db.Organizations, t => t.OrganizationId, o => o.Id, (_, o) => o.Code)
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new TerminalSimulatorUnavailableException($"The demo terminal {TerminalCode} is not enrolled.");
         var lastSequence = await db.EdgePassages.AsNoTracking()
             .Where(p => p.TerminalId == TerminalCode)
             .MaxAsync(p => (long?)p.Sequence, cancellationToken).ConfigureAwait(false) ?? 0;
-        return new State(organizationId, lastSequence, _platformFactory.Create(token.Trim()), _timeProvider);
+        return new State(organizationCode, lastSequence, _platformFactory.Create(token.Trim()), _timeProvider);
     }
 
     /// <inheritdoc />

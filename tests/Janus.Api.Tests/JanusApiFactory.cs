@@ -63,7 +63,9 @@ public class JanusApiFactory : WebApplicationFactory<Program>
                 // ADR-011 : clé des seconds facteurs (exigée hors Development) ; le serveur de test n'a pas d'adresse d'origine,
                 // donc tous les tests d'une classe partagent la même fenêtre d'essais de connexion.
                 ["Accounts:SecretKey"] = AccountsSecretKey,
-                ["RateLimiting:LoginPermitLimit"] = "100000"
+                ["RateLimiting:LoginPermitLimit"] = "100000",
+                // ADR-012 : les équipements de test travaillent avec leur seul jeton ; EquipmentIdentityTests exige les certificats.
+                ["EquipmentTls:Required"] = "false"
             };
             foreach (var (key, value) in ExtraSettings)
             {

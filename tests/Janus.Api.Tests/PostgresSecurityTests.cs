@@ -622,8 +622,10 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         Assert.Equal("42501", dropEx.SqlState);
     }
 
-    [Fact]
-    public async Task SEC_LOT2B1_09_InitScript_And_Migrations_WorkOnFreshEmptyDb_And_ExistingMigratedDb_Idempotently()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // ADR-012 : les migrations tournent sous un rôle propriétaire qui n'administre rien.
+    public async Task SEC_LOT2B1_09_InitScript_And_Migrations_WorkOnFreshEmptyDb_And_ExistingMigratedDb_Idempotently(bool separateOwner)
     {
         // Teste de bout en bout (sans altérer la base principale ni aucun volume utilisateur) :
         // 1. L'exécution de init-postgres-least-privilege.sh sur une base PostgreSQL vierge (0 table)
@@ -637,6 +639,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         var scriptPath = FindRepoFile("scripts/init-postgres-least-privilege.sh");
 
         var migBuilder = new NpgsqlConnectionStringBuilder(_factory.MigrationConnectionString);
+        (string User, string Password)? owner = separateOwner ? ($"janus_owner_{suffix}", $"test-owner-pass-{suffix}-secure!") : null;
 
         using var adminDb = _factory.CreateMigrationDbContext();
 #pragma warning disable EF1002
@@ -652,14 +655,20 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                 migBuilder.Username!,
                 migBuilder.Password!,
                 tempRuntimeRole,
-                tempRuntimePass);
+                tempRuntimePass,
+                owner: owner);
 
             Assert.True(exitCode1 == 0, $"Init script failed on fresh empty database (exit {exitCode1}): {output1}");
             Assert.DoesNotContain(tempRuntimePass, output1, StringComparison.Ordinal);
             Assert.DoesNotContain(migBuilder.Password!, output1, StringComparison.Ordinal);
 
             // Étape 2 : Exécution des migrations EF Core et du provisionnement sur la base initialisée
-            var tempMigConn = new NpgsqlConnectionStringBuilder(_factory.MigrationConnectionString) { Database = tempDbName }.ConnectionString;
+            var tempMigConn = new NpgsqlConnectionStringBuilder(_factory.MigrationConnectionString)
+            {
+                Database = tempDbName,
+                Username = owner?.User ?? migBuilder.Username,
+                Password = owner?.Password ?? migBuilder.Password
+            }.ConnectionString;
             var tempRtConn = new NpgsqlConnectionStringBuilder(_factory.RuntimeConnectionString)
             {
                 Database = tempDbName,
@@ -672,6 +681,15 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
             {
                 await tempMigDb.Database.MigrateAsync();
                 await PostgresLeastPrivilegeProvisioner.EnsureProvisionedAsync(tempMigDb, tempRtConn, tempMigConn);
+                if (owner is not null)
+                {
+                    // Le rôle des migrations ne crée ni rôle ni base, et refuse un rôle d'API que personne n'a créé.
+                    foreach (var sql in new[] { $"CREATE ROLE other_{suffix}", $"CREATE DATABASE other_{suffix}", $"ALTER ROLE {tempRuntimeRole} WITH SUPERUSER" })
+                        Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => tempMigDb.Database.ExecuteSqlRawAsync(sql))).SqlState);
+                    var unknownRole = new NpgsqlConnectionStringBuilder(tempRtConn) { Username = $"janus_unknown_{suffix}" }.ConnectionString;
+                    var missing = await Assert.ThrowsAsync<PostgresException>(() => PostgresLeastPrivilegeProvisioner.EnsureProvisionedAsync(tempMigDb, unknownRole, tempMigConn));
+                    Assert.Contains("init-postgres-least-privilege.sh", missing.MessageText, StringComparison.Ordinal);
+                }
             }
 
             // Étape 3 : Exécution du script sur la base DÉJÀ MIGRÉE + ré-exécution idempotente
@@ -681,7 +699,8 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                 migBuilder.Username!,
                 migBuilder.Password!,
                 tempRuntimeRole,
-                tempRuntimePass);
+                tempRuntimePass,
+                owner: owner);
             Assert.True(exitCode2 == 0, $"Init script failed on migrated database (exit {exitCode2}): {output2}");
 
             var (exitCode3, output3) = await RunInitScriptAsync(
@@ -690,7 +709,8 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                 migBuilder.Username!,
                 migBuilder.Password!,
                 tempRuntimeRole,
-                tempRuntimePass);
+                tempRuntimePass,
+                owner: owner);
             Assert.True(exitCode3 == 0, $"Init script failed on idempotent re-run (exit {exitCode3}): {output3}");
 
             // Étape 4 : Vérification des opérations légitimes et des blocages sous le rôle runtime dans cette nouvelle base
@@ -738,6 +758,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
 #pragma warning disable EF1002
             await adminDb.Database.ExecuteSqlRawAsync($"DROP DATABASE IF EXISTS \"{tempDbName}\";");
             await adminDb.Database.ExecuteSqlRawAsync($"DROP ROLE IF EXISTS \"{tempRuntimeRole}\";");
+            await adminDb.Database.ExecuteSqlRawAsync($"DROP ROLE IF EXISTS \"janus_owner_{suffix}\";");
 #pragma warning restore EF1002
         }
     }
@@ -839,6 +860,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                     ["TerminalAuth:Terminal2Token"] = strongTerm2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = strongScrape
                 });
             });
@@ -863,6 +885,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                     ["TerminalAuth:Terminal2Token"] = strongTerm2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = strongScrape
                 });
             });
@@ -888,6 +911,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                     ["TerminalAuth:Terminal2Token"] = strongTerm2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = strongScrape
                 });
             });
@@ -923,6 +947,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                     ["TerminalAuth:Terminal2Token"] = strongTerm2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = strongScrape
                 });
             });
@@ -946,6 +971,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                     ["TerminalAuth:Terminal2Token"] = strongTerm2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = strongScrape
                 });
             });
@@ -969,6 +995,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
                     ["TerminalAuth:Terminal2Token"] = strongTerm2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = strongScrape
                 });
             });
@@ -976,6 +1003,31 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
 
         using var client = isolatedRuntimeFactory.CreateClient();
         Assert.NotNull(client);
+    }
+
+    /// <summary>ADR-012 : hors Development, une base jointe par le réseau l'est en TLS, serveur vérifié.</summary>
+    [Theory]
+    [InlineData("Host=db", false)]
+    [InlineData("Host=db;SSL Mode=Require", false)]
+    [InlineData("Host=db;SSL Mode=VerifyCA", false)]
+    [InlineData("Host=localhost,db", false)]
+    [InlineData("Host=localhost.example.tn", false)]
+    [InlineData("Host=db;SSL Mode=VerifyFull", true)]
+    [InlineData("Host=localhost:5433", true)]
+    [InlineData("Host=127.0.0.1", true)]
+    [InlineData("Host=/var/run/postgresql", true)]
+    public void SEC_TLS_01_ProductionDatabaseOverTheNetwork_NeedsAVerifiedServer(string target, bool accepted)
+    {
+        string For(string user) => $"{target};Database=janus_db;Username={user};Password=A-long-enough-secret";
+        const string Local = "Host=localhost;Database=janus_db;Password=A-long-enough-secret;Username=";
+        void Check(string runtime, string migration) => PostgresLeastPrivilegeProvisioner.ValidateProductionDatabaseConfiguration(runtime, migration, skipMigration: false);
+        if (accepted)
+        {
+            Check(For("janus_runtime"), For("janus_app"));
+            return;
+        }
+        Assert.Contains("JanusDb", Assert.Throws<InvalidOperationException>(() => Check(For("janus_runtime"), Local + "janus_app")).Message, StringComparison.Ordinal);
+        Assert.Contains("MigrationDb", Assert.Throws<InvalidOperationException>(() => Check(Local + "janus_runtime", For("janus_app"))).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1026,6 +1078,15 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         Assert.NotEqual(0, exitCodeChangeMeRuntime);
         Assert.Contains("POSTGRES_RUNTIME_PASSWORD must be a strong non-default secret", outputChangeMeRuntime);
         Assert.DoesNotContain("change_me_runtime_only", outputChangeMeRuntime);
+
+        // Cas 4 (ADR-012) : rôle de migration séparé, avec un mot de passe de développement ou sans mot de passe -> rejeté
+        foreach (var (password, message) in new[] { ("local-dev-db-password-change-me", "POSTGRES_MIGRATION_PASSWORD must be a strong"), ("", "POSTGRES_MIGRATION_PASSWORD must be set") })
+        {
+            var (exitCode, output) = await RunInitScriptAsync(scriptPath, "janus_db", "postgres", "StrongAdminPass_999999!", "janus_runtime", "StrongRuntimePass_999999!",
+                environmentMode: "Production", owner: ("janus_app", password));
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains(message, output, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -1136,7 +1197,8 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         string adminPassword,
         string runtimeUser,
         string runtimePassword,
-        string environmentMode = "Development")
+        string environmentMode = "Development",
+        (string User, string Password)? owner = null)
     {
         var psi = new ProcessStartInfo("bash", [scriptPath])
         {
@@ -1150,6 +1212,8 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
         psi.Environment["POSTGRES_DB"] = dbName;
         psi.Environment["POSTGRES_USER"] = adminUser;
         psi.Environment["POSTGRES_PASSWORD"] = adminPassword;
+        psi.Environment["POSTGRES_MIGRATION_USER"] = owner?.User;
+        psi.Environment["POSTGRES_MIGRATION_PASSWORD"] = owner?.Password;
         psi.Environment["POSTGRES_RUNTIME_USER"] = runtimeUser;
         psi.Environment["POSTGRES_RUNTIME_PASSWORD"] = runtimePassword;
 

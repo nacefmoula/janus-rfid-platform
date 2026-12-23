@@ -12,6 +12,8 @@ export interface Equipment {
   readonly label: string;
   readonly status: 'Active' | 'Revoked';
   readonly expiresAt: string;
+  /** Fin de son certificat ; null tant qu'il ne l'a pas demandé. */
+  readonly certificateExpiresAt: string | null;
   readonly createdAt: string;
   readonly createdBy: string;
   readonly revokedAt: string | null;
@@ -32,6 +34,11 @@ export class TerminalsApiService {
   /** La clé n'est rendue qu'ici, une seule fois. */
   enroll(equipment: { code: string; label: string; type: EquipmentType; journalPublicKey?: string }): Observable<Equipment & { token: string }> {
     return this.organization.post('terminals', equipment);
+  }
+
+  /** Donne une nouvelle clé, rendue une seule fois : la précédente et son certificat sont refusés aussitôt. */
+  resetKey(code: string, reason: string): Observable<Equipment & { token: string }> {
+    return this.http.post<Equipment & { token: string }>(`/api/terminals/${encodeURIComponent(code)}/credentials`, { reason }, { context: new HttpContext().set(SKIP_ERROR_TOAST_CONTEXT, true) });
   }
 
   revoke(code: string, reason: string): Observable<unknown> {

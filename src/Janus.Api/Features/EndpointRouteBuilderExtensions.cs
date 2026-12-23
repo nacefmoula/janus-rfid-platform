@@ -39,6 +39,8 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapWalletEndpoints();
         endpoints.MapOrganizationEndpoints();
         endpoints.MapTerminalEndpoints();
+        endpoints.MapEquipmentCredentialEndpoints();
+        endpoints.MapEquipmentListsEndpoints();
         endpoints.MapEdgeBatchEndpoints();
         endpoints.MapEdgeAnomalyEndpoints();
         endpoints.MapPassageEndpoints();

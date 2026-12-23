@@ -35,6 +35,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<OrganizationStatusChange> OrganizationStatusChanges => Set<OrganizationStatusChange>();
     /// <summary>Bornes enrôlées (empreinte du jeton uniquement).</summary>
     public DbSet<Terminal> Terminals => Set<Terminal>();
+    /// <summary>Jetons et certificats remis aux équipements après leur enrôlement (append-only).</summary>
+    public DbSet<EquipmentCredential> EquipmentCredentials => Set<EquipmentCredential>();
     /// <summary>Audit append-only des bornes.</summary>
     public DbSet<TerminalAuditLog> TerminalAuditLogs => Set<TerminalAuditLog>();
     /// <summary>Passages remontés par les bornes (lot 6A.1), à côté de leur ligne Validations.</summary>

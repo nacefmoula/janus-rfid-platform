@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, UrlTree } from '@angular/router';
-import { catchError, map, of } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 import { AccountRole, AccountSession, PendingStep } from '../models/session.model';
 import { HOME_PATHS } from '../navigation';
 import { SessionService } from '../services/session.service';
@@ -50,14 +50,15 @@ export const goHome: CanActivateFn = async () => {
  * Déconnexion. C'est une adresse : l'écran quitté peut d'abord retenir la personne, comme le guichet qui a des ventes à
  * envoyer. Si le serveur ne répond pas, la page se vide quand même ; la session, elle, expire toute seule.
  */
-export const signOut: CanActivateFn = () => {
+export const signOut: CanActivateFn = async () => {
   const session = inject(SessionService);
   const signIn = inject(Router).parseUrl('/connexion');
-  return session.signOut().pipe(
-    map(() => signIn),
-    catchError(() => {
-      session.forget();
-      return of(signIn);
-    })
-  );
+  // Adresse ouverte directement : sans la session relue, la demande partirait sans son secret et le serveur la refuserait.
+  if (!(session.account() ?? (await session.load()))) return signIn;
+  try {
+    await firstValueFrom(session.signOut());
+  } catch {
+    session.forget();
+  }
+  return signIn;
 };

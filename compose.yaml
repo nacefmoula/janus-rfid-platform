@@ -1,20 +1,67 @@
+# Pile locale de développement et de démonstration. En production : docker compose -f compose.yaml -f compose.production.yaml up
 services:
+  # ADR-012 : certificats des serveurs, autorité des équipements et clé des listes, tirés une fois dans des volumes séparés.
+  certificates:
+    image: postgres:18
+    entrypoint: ["bash", "/opt/janus/init-certificates.sh"]
+    network_mode: none
+    restart: "no"
+    environment:
+      WEB_NAMES: ${WEB_NAMES:-localhost,127.0.0.1}
+    volumes:
+      - ./scripts/init-certificates.sh:/opt/janus/init-certificates.sh:ro
+      - janus_tls_authorities:/tls/authorities
+      - janus_tls_web:/tls/web
+      - janus_tls_api:/tls/api
+      - janus_tls_db:/tls/db
+      - janus_tls_backup:/tls/backup
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+
   db:
     image: postgres:18
     restart: unless-stopped
+    # ADR-012 : TLS 1.3 seulement, et aucune connexion en clair par le réseau (scripts/postgres/pg_hba.conf).
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/janus/tls/server.crt
+      - -c
+      - ssl_key_file=/etc/janus/tls/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - hba_file=/etc/janus/pg_hba.conf
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       POSTGRES_DB: ${POSTGRES_DB:-janus_db}
-      POSTGRES_USER: ${POSTGRES_USER:-janus_app}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-db-password-change-me}
+      # ADR-012 : le superutilisateur du serveur ne sert qu'à l'initialisation. Le rôle des migrations, propriétaire de la base, n'a
+      # aucun droit d'administration. Un volume créé avant ce changement garde ses rôles : ces variables ne servent qu'au premier démarrage.
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-local-dev-superuser-password-change-me}
+      POSTGRES_MIGRATION_USER: ${POSTGRES_USER:-janus_app}
+      POSTGRES_MIGRATION_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-db-password-change-me}
       POSTGRES_RUNTIME_USER: ${POSTGRES_RUNTIME_USER:-janus_runtime}
       POSTGRES_RUNTIME_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:-local-dev-runtime-password-change-me}
     ports: ["127.0.0.1:5433:5432"]
     volumes:
       - janus_postgres_data:/var/lib/postgresql
       - ./scripts/init-postgres-least-privilege.sh:/docker-entrypoint-initdb.d/01-init-postgres-least-privilege.sh:ro
+      - ./scripts/postgres/pg_hba.conf:/etc/janus/pg_hba.conf:ro
+      - janus_tls_db:/etc/janus/tls:ro
     networks:
       - backend_net
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -29,6 +76,47 @@ services:
           cpus: '0.25'
           memory: 128M
 
+  # Sauvegarde chiffrée : docker compose run --rm backup, chaque nuit. Voir scripts/backup.sh.
+  backup:
+    image: postgres:18
+    profiles: ["backup"]
+    entrypoint: ["bash", "/opt/janus/backup.sh"]
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-janus_db}
+      PGUSER: ${POSTGRES_USER:-janus_app}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-local-dev-db-password-change-me}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /etc/janus/tls/server-ca.crt
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-35}
+    volumes:
+      - ./scripts:/opt/janus:ro
+      - janus_tls_backup:/etc/janus/tls:ro
+      - janus_backups:/backups
+    networks:
+      - backend_net
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Essai de restauration, sans réseau, dans une base jetable : docker compose run --rm restore-check. Voir scripts/restore-check.sh.
+  restore-check:
+    image: postgres:18
+    profiles: ["backup"]
+    entrypoint: ["bash", "/opt/janus/restore-check.sh"]
+    network_mode: none
+    volumes:
+      - ./scripts:/opt/janus:ro
+      - janus_tls_authorities:/keys:ro
+      - janus_backups:/backups:ro
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+
   db-migrator:
     build:
       context: .
@@ -41,13 +129,19 @@ services:
       # aspnet) et journalise une fausse erreur à chaque connexion ; aucune authentification Kerberos n'est utilisée.
       Database__MigrateOnly: "true"
       Database__SkipMigration: "false"
-      ConnectionStrings__JanusDb: Host=db;Port=5432;Database=${POSTGRES_DB:-janus_db};Username=${POSTGRES_RUNTIME_USER:-janus_runtime};Password=${POSTGRES_RUNTIME_PASSWORD:-local-dev-runtime-password-change-me};GSS Encryption Mode=Disable
-      ConnectionStrings__MigrationDb: Host=db;Port=5432;Database=${POSTGRES_DB:-janus_db};Username=${POSTGRES_USER:-janus_app};Password=${POSTGRES_PASSWORD:-local-dev-db-password-change-me};GSS Encryption Mode=Disable
+      ConnectionStrings__JanusDb: Host=db;Port=5432;Database=${POSTGRES_DB:-janus_db};Username=${POSTGRES_RUNTIME_USER:-janus_runtime};Password=${POSTGRES_RUNTIME_PASSWORD:-local-dev-runtime-password-change-me};GSS Encryption Mode=Disable;SSL Mode=VerifyFull;Root Certificate=/etc/janus/tls/server-ca.crt
+      ConnectionStrings__MigrationDb: Host=db;Port=5432;Database=${POSTGRES_DB:-janus_db};Username=${POSTGRES_USER:-janus_app};Password=${POSTGRES_PASSWORD:-local-dev-db-password-change-me};GSS Encryption Mode=Disable;SSL Mode=VerifyFull;Root Certificate=/etc/janus/tls/server-ca.crt
+    volumes:
+      - janus_tls_api:/etc/janus/tls:ro
     networks:
       - backend_net
     depends_on:
       db:
         condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     deploy:
       resources:
         limits:
@@ -70,7 +164,7 @@ services:
       Database__LockTimeoutMs: ${DATABASE_LOCK_TIMEOUT_MS:-5000}
       Database__StatementTimeoutMs: ${DATABASE_STATEMENT_TIMEOUT_MS:-10000}
       Database__CommandTimeoutSeconds: ${DATABASE_COMMAND_TIMEOUT_SECONDS:-10}
-      ConnectionStrings__JanusDb: Host=db;Port=5432;Database=${POSTGRES_DB:-janus_db};Username=${POSTGRES_RUNTIME_USER:-janus_runtime};Password=${POSTGRES_RUNTIME_PASSWORD:-local-dev-runtime-password-change-me};GSS Encryption Mode=Disable
+      ConnectionStrings__JanusDb: Host=db;Port=5432;Database=${POSTGRES_DB:-janus_db};Username=${POSTGRES_RUNTIME_USER:-janus_runtime};Password=${POSTGRES_RUNTIME_PASSWORD:-local-dev-runtime-password-change-me};GSS Encryption Mode=Disable;SSL Mode=VerifyFull;Root Certificate=/etc/janus/tls/server-ca.crt
       TerminalAuth__DemoToken: ${TERMINAL_DEMO_TOKEN:-dev-terminal-token-change-me}
       AdminAuth__DemoToken: ${ADMIN_DEMO_TOKEN:-dev-admin-token-change-me}
       MetricsAuth__ScrapeToken: ${METRICS_SCRAPE_TOKEN:-dev-metrics-scrape-token-change-me}
@@ -93,6 +187,12 @@ services:
       # LOT-5A : en Development, TerminalAuth__* sert uniquement à enrôler TERMINAL-DEMO-01/02 (empreinte en base) ; ignoré ailleurs.
       # Lot 7.2b-2 : en Development, enrôle le guichet de démonstration COUNTER-DEMO-01 (clé de journal de test publique) ; ignoré ailleurs.
       CounterAuth__DemoToken: ${COUNTER_DEMO_TOKEN:-dev-counter-token-change-me}
+      # ADR-012 : identité des équipements. Vide : certificat exigé partout sauf en Development.
+      EquipmentTls__Required: ${EQUIPMENT_CERTIFICATE_REQUIRED:-}
+      EquipmentTls__AuthorityCertificatePath: /etc/janus/tls/equipment-ca.crt
+      EquipmentTls__AuthorityKeyPath: /etc/janus/tls/equipment-ca.key
+      EquipmentTls__ListSigningKeyPath: /etc/janus/tls/lists.key
+      EquipmentTls__CertificateLifetimeDays: ${EQUIPMENT_CERTIFICATE_LIFETIME_DAYS:-90}
       Terminals__TokenLifetimeDays: ${TERMINAL_TOKEN_LIFETIME_DAYS:-365}
       RateLimiting__AdminPermitLimit: ${ADMIN_PERMIT_LIMIT:-15}
       RateLimiting__CardsReadPermitLimit: ${CARDS_READ_PERMIT_LIMIT:-60}
@@ -101,9 +201,15 @@ services:
       ReverseProxy__TrustedProxies: ${TRUSTED_PROXIES:-172.28.0.10}
       ReverseProxy__TrustedNetworks: ${TRUSTED_NETWORKS:-}
     ports: ["127.0.0.1:5080:8080"]
+    volumes:
+      - janus_tls_api:/etc/janus/tls:ro
     networks:
       - frontend_net
       - backend_net
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db:
         condition: service_healthy
@@ -192,14 +298,27 @@ services:
     build: ./src/Janus.Web
     container_name: janus-web
     restart: unless-stopped
-    ports: ["${FRONTEND_PORT:-4280}:8080"]
+    # 4280 : HTTP, sur cette machine seulement. 4443 : HTTPS. 4444 : bornes et guichets, avec leur certificat client (mTLS).
+    ports:
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-4280}:8080"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_TLS_PORT:-4443}:8443"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${EQUIPMENT_TLS_PORT:-4444}:8444"
+    volumes:
+      - janus_tls_web:/etc/janus/tls:ro
     networks:
       frontend_net:
         ipv4_address: 172.28.0.10
     depends_on:
-      - api
+      certificates:
+        condition: service_completed_successfully
+      api:
+        condition: service_started
+    read_only: true
+    tmpfs: ["/tmp:uid=101,gid=101", "/run:uid=101,gid=101", "/var/cache/nginx:uid=101,gid=101"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
-      test: ["CMD", "wget", "-q", "--tries=1", "--spider", "http://localhost:8080/"]
+      test: ["CMD", "wget", "-q", "--tries=1", "--spider", "http://127.0.0.1:8080/"]
       interval: 15s
       timeout: 3s
       start_period: 10s
@@ -228,5 +347,11 @@ secrets:
 
 volumes:
   janus_postgres_data:
+  janus_tls_authorities:
+  janus_tls_web:
+  janus_tls_api:
+  janus_tls_db:
+  janus_tls_backup:
+  janus_backups:
   janus_prometheus_data:
   janus_grafana_data:

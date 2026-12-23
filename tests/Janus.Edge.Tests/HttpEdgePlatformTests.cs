@@ -1,8 +1,8 @@
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using Janus.Edge.Upload;
 using static Janus.Edge.Tests.EdgeTestRig;
+using static Janus.Edge.Tests.StubHandler;
 
 namespace Janus.Edge.Tests;
 
@@ -103,6 +103,18 @@ public class HttpEdgePlatformTests
     }
 
     [Fact]
+    public async Task TheSignedLists_AreReadFromTheRealRoute_WithoutBeingInterpreted()
+    {
+        var handler = new StubHandler(_ => Text(HttpStatusCode.OK, "header.payload.signature"));
+        Assert.Equal("header.payload.signature", await Platform(handler).GetListsAsync(CancellationToken.None));
+        Assert.Equal((HttpMethod.Get, "/api/terminals/me/lists"), (handler.Request!.Method, handler.Request.RequestUri!.AbsolutePath));
+        Assert.Equal("terminal-token", handler.Request.Headers.Authorization!.Parameter);
+
+        await Assert.ThrowsAsync<EdgePlatformUnavailableException>(() =>
+            Platform(new StubHandler(_ => Json(HttpStatusCode.ServiceUnavailable, "{}"))).GetListsAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task InvalidArguments_AreRefused()
     {
         using var http = new HttpClient();
@@ -126,24 +138,4 @@ public class HttpEdgePlatformTests
 
     private static HttpEdgePlatform Platform(StubHandler handler) =>
         new(new HttpClient(handler, disposeHandler: true) { BaseAddress = PlatformAddress }, "terminal-token", "test-1");
-
-    private static HttpResponseMessage Json(HttpStatusCode status, string json) =>
-        new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-
-    private static HttpResponseMessage Text(HttpStatusCode status, string text) =>
-        new(status) { Content = new StringContent(text, Encoding.UTF8, "text/plain") };
-
-    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        public HttpRequestMessage? Request { get; private set; }
-        public string? Body { get; private set; }
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Request = request;
-            Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            return respond(request);
-        }
-    }
 }

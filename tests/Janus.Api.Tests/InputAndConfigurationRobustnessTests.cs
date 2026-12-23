@@ -71,6 +71,7 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
             ["TerminalAuth:Terminal2Token"] = "prod-t2-" + Guid.NewGuid().ToString("N"),
             ["AdminAuth:DemoToken"] = "prod-adm-" + Guid.NewGuid().ToString("N"),
             ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+            ["EquipmentTls:Required"] = "false",
             ["MetricsAuth:ScrapeToken"] = "prod-scr-" + Guid.NewGuid().ToString("N"),
             // Lot 7.2c : pas de passage de purge au démarrage (aucune base derrière ces fabriques).
             ["Holders:PurgeIntervalHours"] = "0"

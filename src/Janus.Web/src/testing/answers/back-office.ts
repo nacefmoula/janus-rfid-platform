@@ -62,7 +62,7 @@ export const ANOMALIES: Answers = {
 };
 
 const equipment = (code: string, label: string, change: Partial<Equipment> = {}): Equipment => ({
-  code, label, type: 'TERMINAL', status: 'Active', expiresAt: '2027-12-22T08:00:00Z', createdAt: AT, createdBy: 'nour.ayari', revokedAt: null, revokedBy: null, revocationReason: null, ...change
+  code, label, type: 'TERMINAL', status: 'Active', expiresAt: '2027-12-22T08:00:00Z', certificateExpiresAt: null, createdAt: AT, createdBy: 'nour.ayari', revokedAt: null, revokedBy: null, revocationReason: null, ...change
 });
 export const EQUIPMENT: readonly Equipment[] = [
   equipment('METRO-4-02', 'Ligne 4, rame 2'), equipment('METRO-4-01', 'Ligne 4, rame 1'),

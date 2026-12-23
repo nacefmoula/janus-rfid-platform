@@ -306,7 +306,7 @@ public sealed class AccountManagementTests(AccountManagementTests.Factory factor
     private static readonly string[] AnonymousRoutes =
         ["GET /health", "GET /health/live", "GET /health/ready", "GET /api/session", "POST /api/session", "GET /api/session/demo-accounts"];
 
-    private static readonly string[] EquipmentPolicies = [JanusPolicies.TerminalOnly, JanusPolicies.CounterOnly, JanusPolicies.CardsRead, JanusPolicies.MetricsScrape];
+    private static readonly string[] EquipmentPolicies = [JanusPolicies.TerminalOnly, JanusPolicies.CounterOnly, JanusPolicies.CardsRead, JanusPolicies.ListsRead, JanusPolicies.EquipmentSelf, JanusPolicies.MetricsScrape];
 
     private IEnumerable<(string Method, string Pattern, RouteEndpoint Endpoint)> Routes() =>
         factory.Services.GetServices<EndpointDataSource>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()

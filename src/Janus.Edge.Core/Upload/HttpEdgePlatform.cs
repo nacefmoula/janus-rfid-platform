@@ -1,7 +1,4 @@
-using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
 
 namespace Janus.Edge.Upload;
 
@@ -13,13 +10,18 @@ namespace Janus.Edge.Upload;
 /// <param name="Reason">Raison d'un INVALID ou d'un CONFLICT.</param>
 public sealed record EdgeUploadResult(Guid EventId, long Sequence, string Result, IReadOnlyList<string> Anomalies, string? Reason);
 
-/// <summary>Plateforme vue par la borne : la réception des lots de passages, rien d'autre (les paquets descendants arrivent au lot 7.4).</summary>
+/// <summary>Plateforme vue par la borne : la réception des lots de passages et les listes signées (ADR-012), rien d'autre.</summary>
 public interface IEdgePlatform
 {
     /// <summary>Envoie un lot d'événements terminés, dans l'ordre du journal.</summary>
     /// <exception cref="EdgePlatformUnavailableException">Réseau ou plateforme indisponible : rien n'est acquis.</exception>
     /// <exception cref="EdgePlatformException">La plateforme a refusé le lot entier.</exception>
     Task<IReadOnlyList<EdgeUploadResult>> SendBatchAsync(Guid batchId, long listVersion, IReadOnlyList<EdgeBatchEventBody> events, CancellationToken cancellationToken);
+
+    /// <summary>Demande les listes signées du moment. Le document n'est pas encore vérifié : c'est le rôle de <c>SignedLists.Open</c>.</summary>
+    /// <exception cref="EdgePlatformUnavailableException">Réseau ou plateforme indisponible : la borne garde les listes qu'elle a.</exception>
+    /// <exception cref="EdgePlatformException">La plateforme a refusé la demande.</exception>
+    Task<string> GetListsAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Réseau ou plateforme indisponible : la borne garde ses événements et les renverra.</summary>
@@ -33,7 +35,7 @@ public sealed class EdgePlatformUnavailableException : Exception
     public EdgePlatformUnavailableException(string message, Exception innerException) : base(message, innerException) { }
 }
 
-/// <summary>La plateforme a refusé le lot entier (jeton révoqué, lot mal formé…).</summary>
+/// <summary>La plateforme a refusé la demande (jeton révoqué, lot mal formé…).</summary>
 public sealed class EdgePlatformException : Exception
 {
     /// <summary>Crée l'exception.</summary>
@@ -43,7 +45,7 @@ public sealed class EdgePlatformException : Exception
     /// <summary>Crée l'exception avec un message et une cause.</summary>
     public EdgePlatformException(string message, Exception innerException) : base(message, innerException) { }
     /// <summary>Crée l'exception avec le statut HTTP et le code d'erreur renvoyés.</summary>
-    public EdgePlatformException(int statusCode, string? error) : base($"The platform refused the batch ({statusCode}, {error ?? "no error code"}).")
+    public EdgePlatformException(int statusCode, string? error) : base($"The platform refused the request ({statusCode}, {error ?? "no error code"}).")
     {
         StatusCode = statusCode;
         Error = error;
@@ -56,13 +58,14 @@ public sealed class EdgePlatformException : Exception
 }
 
 /// <summary>
-/// Plateforme jointe par HTTP avec le jeton de la borne : <c>POST /api/terminals/me/validation-batches</c>, la route réelle.
+/// Plateforme jointe par HTTP avec le jeton de la borne : <c>POST /api/terminals/me/validation-batches</c> et
+/// <c>GET /api/terminals/me/lists</c>, les routes réelles.
 /// Le code de la borne vient du jeton, jamais du corps ; un UID de carte n'est jamais placé dans une URL.
 /// </summary>
 public sealed class HttpEdgePlatform : IEdgePlatform
 {
     private const string BatchPath = "/api/terminals/me/validation-batches";
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private const string ListsPath = "/api/terminals/me/lists";
 
     private readonly HttpClient _http;
     private readonly string _token;
@@ -87,52 +90,25 @@ public sealed class HttpEdgePlatform : IEdgePlatform
         ArgumentNullException.ThrowIfNull(events);
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(BatchPath, UriKind.Relative))
         {
-            Content = JsonContent.Create(new BatchBody(batchId, _softwareVersion, listVersion, events), options: Json),
+            Content = JsonContent.Create(new BatchBody(batchId, _softwareVersion, listVersion, events), options: PlatformHttp.Json),
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-        HttpResponseMessage response;
-        try
-        {
-            response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new EdgePlatformUnavailableException("The platform is unreachable.", ex);
-        }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new EdgePlatformUnavailableException("The platform did not answer in time.", ex);
-        }
-
-        using (response)
-        {
-            var status = (int)response.StatusCode;
-            if (status >= 500 || response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout)
-                throw new EdgePlatformUnavailableException($"The platform is unavailable ({status}).");
-            if (!response.IsSuccessStatusCode)
-            {
-                string? error = null;
-                try
-                {
-                    error = (await response.Content.ReadFromJsonAsync<ErrorBody>(Json, cancellationToken).ConfigureAwait(false))?.Error;
-                }
-                catch (JsonException)
-                {
-                    // Corps sans code d'erreur : le statut suffit.
-                }
-                throw new EdgePlatformException(status, error);
-            }
-            var body = await response.Content.ReadFromJsonAsync<BatchResponseBody>(Json, cancellationToken).ConfigureAwait(false)
-                ?? throw new EdgePlatformException(status, "empty_body");
-            return [.. body.Results.Select(r => new EdgeUploadResult(r.EventId, r.Sequence, r.Result, r.Anomalies ?? [], r.Reason))];
-        }
+        var body = await SendAsync(request, content => content.ReadFromJsonAsync<BatchResponseBody>(PlatformHttp.Json, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return [.. body.Results.Select(r => new EdgeUploadResult(r.EventId, r.Sequence, r.Result, r.Anomalies ?? [], r.Reason))];
     }
+
+    /// <inheritdoc />
+    public async Task<string> GetListsAsync(CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ListsPath, UriKind.Relative));
+        return await SendAsync<string>(request, async content => await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<T> SendAsync<T>(HttpRequestMessage request, Func<HttpContent, Task<T?>> read, CancellationToken cancellationToken)
+        where T : class => PlatformHttp.SendAsync(_http, request, _token, read, cancellationToken);
 
     private sealed record BatchBody(Guid BatchId, string EdgeSoftwareVersion, long ListVersion, IReadOnlyList<EdgeBatchEventBody> Events);
 
     private sealed record BatchResponseBody(IReadOnlyList<ResultBody> Results);
 
     private sealed record ResultBody(Guid EventId, long Sequence, string Result, IReadOnlyList<string>? Anomalies, string? Reason);
-
-    private sealed record ErrorBody(string? Error);
 }

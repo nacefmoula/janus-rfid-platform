@@ -643,11 +643,11 @@ class ApiTests(unittest.TestCase):
                 # 1. En-têtes de sécurité essentiels
                 self.assertEqual(headers.get("x-content-type-options"), "nosniff")
                 self.assertEqual(headers.get("x-frame-options"), "DENY")
-                self.assertEqual(headers.get("referrer-policy"), "strict-origin-when-cross-origin")
+                self.assertEqual(headers.get("referrer-policy"), "same-origin")
 
-                # 2. Content Security Policy stricte et compatible Angular
+                # 2. Content Security Policy : tout est fermé par défaut (détail dans test_transport_security.py)
                 csp = headers.get("content-security-policy", "")
-                self.assertIn("default-src 'self'", csp)
+                self.assertIn("default-src 'none'", csp)
                 self.assertIn("frame-ancestors 'none'", csp)
 
                 # 3. Masquage de la version de serveur (server_tokens off)

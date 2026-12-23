@@ -15,6 +15,7 @@ using Janus.Api.Security;
 // La logique métier vit dans Janus.Domain et Features/* ; l'infrastructure dans Infrastructure/*.
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 builder.Services
     // Même réponse JSON pour une requête illisible dans tous les environnements (voir UseJanusExceptionHandler).
@@ -34,9 +35,11 @@ var app = builder.Build();
 // Validation fail-fast de la configuration (secrets, rôles PostgreSQL, tarif) avant toute connexion.
 var startupMode = StartupConfigurationValidator.Validate(app.Configuration, app.Environment, args);
 
-// REV-03 : ordre strict du pipeline : ExceptionHandler -> Routing -> ForwardedHeaders -> Authentication -> RateLimiter -> Authorization -> contrôles de session
+// REV-03 : ordre strict du pipeline : ExceptionHandler -> en-têtes de réponse -> Routing -> ClientCertificate -> ForwardedHeaders -> Authentication -> RateLimiter -> Authorization -> contrôles de session
 app.UseJanusExceptionHandler();
+app.UseJanusResponseHeaders();
 app.UseRouting();
+app.UseJanusClientCertificate();
 app.UseJanusTrustedForwardedHeaders(app.Configuration);
 app.UseAuthentication();
 app.UseRateLimiter();

@@ -11,7 +11,7 @@ public sealed record TerminalEnrollRequest(string? Code, string? Label, string? 
 /// <param name="Reason">Motif d'audit obligatoire (1 à 256 caractères).</param>
 public sealed record TerminalRevokeRequest(string? Reason);
 
-/// <summary>Vue d'une borne (jamais de jeton ni d'empreinte).</summary>
+/// <summary>Vue d'une borne (jamais de jeton ni d'empreinte). <c>CertificateExpiresAt</c> est nul tant qu'elle n'a pas de certificat.</summary>
 public sealed record TerminalDto(
     string Code,
     string OrganizationCode,
@@ -19,6 +19,7 @@ public sealed record TerminalDto(
     string Label,
     string Status,
     DateTimeOffset ExpiresAt,
+    DateTimeOffset? CertificateExpiresAt,
     DateTimeOffset CreatedAt,
     string CreatedBy,
     DateTimeOffset? RevokedAt,

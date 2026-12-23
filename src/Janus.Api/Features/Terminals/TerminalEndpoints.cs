@@ -140,9 +140,19 @@ public static class TerminalEndpoints
         var terminals = await db.Terminals.AsNoTracking()
             .Where(t => t.OrganizationId == organization.Id)
             .OrderBy(t => t.Code)
-            .Select(t => new TerminalDto(t.Code, organization.Code, t.EquipmentType, t.Label, t.Status.ToString(), t.ExpiresAt, t.CreatedAt, t.CreatedBy, t.RevokedAt, t.RevokedBy, t.RevocationReason))
+            .Select(t => new
+            {
+                Terminal = t,
+                Latest = db.EquipmentCredentials.Where(c => c.TerminalId == t.Id).OrderByDescending(c => c.Id)
+                    .Select(c => new { c.ExpiresAt, c.CertificateExpiresAt }).FirstOrDefault()
+            })
             .ToListAsync(cancellationToken);
-        return Results.Ok(terminals);
+        return Results.Ok(terminals.Select(row =>
+        {
+            var t = row.Terminal;
+            return new TerminalDto(t.Code, organization.Code, t.EquipmentType, t.Label, t.Status.ToString(), row.Latest?.ExpiresAt ?? t.ExpiresAt,
+                row.Latest?.CertificateExpiresAt, t.CreatedAt, t.CreatedBy, t.RevokedAt, t.RevokedBy, t.RevocationReason);
+        }));
     }
 
     private static async Task<IResult> RevokeAsync(
@@ -191,7 +201,7 @@ public static class TerminalEndpoints
         }, cancellationToken);
     }
 
-    private static string ActorOf(ClaimsPrincipal user) =>
+    internal static string ActorOf(ClaimsPrincipal user) =>
         user.Identity?.Name ?? user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "ADMIN";
 
     /// <summary>
@@ -199,7 +209,7 @@ public static class TerminalEndpoints
     /// après ROLLBACK. 23505 → réponse fournie par <paramref name="uniqueViolation"/> ; 55P03 / 57014 → 503 sans nouvelle tentative.
     /// L'annulation de la requête (client déconnecté) interrompt le travail avant COMMIT ; le COMMIT lui-même n'est jamais annulé.
     /// </summary>
-    private static async Task<IResult> InTransactionAsync(
+    internal static async Task<IResult> InTransactionAsync(
         JanusDbContext db,
         IConfiguration configuration,
         Func<Task<IResult>> action,

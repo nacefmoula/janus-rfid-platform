@@ -79,6 +79,9 @@ public static class StartupConfigurationValidator
 
             // ADR-011 : clé des seconds facteurs, second facteur obligatoire et comptes de démonstration.
             AccountsConfiguration.Read(configuration, environment);
+
+            // ADR-012 : autorité des équipements et clé des listes signées, exigées hors Development.
+            EquipmentTlsConfiguration.Read(configuration, environment);
         }
 
         return new StartupMode(migrateOnly, skipMigration);

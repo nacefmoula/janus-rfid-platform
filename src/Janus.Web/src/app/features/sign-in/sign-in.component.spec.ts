@@ -1,4 +1,5 @@
 import { DOCUMENT } from '@angular/common';
+import { HttpRequest } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { NavigationError } from '@angular/router';
 import { RIDERSHIP } from '../../../testing/answers/ridership';
@@ -95,6 +96,19 @@ describe('Connexion', () => {
     await s.go('/exploitation/clients');
     expect(s.url).toBe('/connexion?retour=/exploitation/clients');
     expect(s.server.asked('GET /api/session').filter(key => key === 'GET /api/session').length).toBe(1);
+  });
+
+  it('devrait aussi déconnecter une page ouverte directement à cette adresse, avec le secret de la session', async () => {
+    let secret: string | null = null;
+    const end = (request: HttpRequest<unknown>) => { secret = request.headers.get('X-Janus-Csrf'); return null; };
+    const s = await Screen.open('MANAGER', '/deconnexion', { ...ANSWERS, 'POST /api/session/end': end });
+    expect(s.url).toBe('/connexion');
+    expect(secret as string | null).toBe('secret-de-page');
+    TestBed.resetTestingModule();
+    // Personne n'est connecté : il n'y a rien à fermer.
+    const nobody = await open('/deconnexion');
+    expect(nobody.url).toBe('/connexion');
+    expect(nobody.server.asked('POST /api/session/end')).toEqual([]);
   });
 
   it('devrait vider la page même si le serveur ne répond pas à la déconnexion', async () => {

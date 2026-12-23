@@ -21,7 +21,8 @@ namespace Janus.Api.Security;
 /// <summary>
 /// Authentification Bearer. Administrateur et collecteur de métriques : jetons de configuration comparés en temps constant.
 /// Bornes (Lot 5A) : jeton opaque recherché par son empreinte SHA-256 dans <c>Terminals</c> (aucun cache : une révocation
-/// est effective dès son COMMIT), puis règle <see cref="TerminalAccessPolicy"/> (révocation, expiration, organisation suspendue).
+/// est effective dès son COMMIT), puis règle <see cref="TerminalAccessPolicy"/> (révocation, expiration, organisation suspendue) et
+/// règle <see cref="EquipmentCredentialPolicy"/> (ADR-012 : le certificat client qui va avec le jeton).
 /// Comptes (ADR-011) : sans en-tête Authorization, la session du cookie est reconnue par <see cref="AccountSessionAuthenticator"/>.
 /// L'authentification a lieu avant la transaction financière : une requête authentifiée juste avant une révocation peut encore aboutir.
 /// </summary>
@@ -33,6 +34,10 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
     /// <summary>Droits du jeton d'administration : tous ceux des comptes, sauf ceux d'une personne sur son propre compte.</summary>
     private static readonly string[] AdminPermissions =
         [.. AccountPermissions.All.Except([AccountPermissions.Self], StringComparer.Ordinal), "cards:read", "metrics:scrape"];
+
+    /// <summary>Droits d'une borne et d'un guichet ; jamais ceux de l'autre (lot 7.2a, G2, G14).</summary>
+    private static readonly string[] TerminalPermissions = ["validations:create", "cards:read", "lists:read", JanusPolicies.EquipmentSelf];
+    private static readonly string[] CounterPermissions = ["sales:upload", "catalog:read", "replacement-plan:read", "card-check:read", JanusPolicies.EquipmentSelf];
 
     private readonly IConfiguration _configuration;
     private readonly TimeProvider _timeProvider;
@@ -148,10 +153,13 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         var tokenHash = TerminalToken.ComputeHash(suppliedToken);
         var db = Context.RequestServices.GetRequiredService<JanusDbContext>();
 
+        // ADR-012 : le jeton de l'enrôlement, ou un jeton remis depuis.
+        var used = await db.EquipmentCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.TokenHash == tokenHash, Context.RequestAborted);
         var terminal = await db.Terminals.AsNoTracking()
-            .Where(t => t.TokenHash == tokenHash)
+            .Where(t => used == null ? t.TokenHash == tokenHash : t.Id == used.TerminalId)
             .Join(db.Organizations, t => t.OrganizationId, o => o.Id, (t, o) => new
             {
+                t.Id,
                 t.Code,
                 t.OrganizationId,
                 OrganizationCode = o.Code,
@@ -169,19 +177,24 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
             return AuthenticateResult.Fail("Invalid authentication token.");
         }
 
-        var decision = TerminalAccessPolicy.Evaluate(terminal.Status, terminal.ExpiresAt, terminal.OrganizationStatus, _timeProvider.GetUtcNow());
-        if (TerminalAccessPolicy.ToFailureReason(decision) is { } reason)
+        var now = _timeProvider.GetUtcNow();
+        var credentials = await db.EquipmentCredentials.AsNoTracking().Where(c => c.TerminalId == terminal.Id).ToListAsync(Context.RequestAborted);
+        var access = TerminalAccessPolicy.Evaluate(terminal.Status, used?.ExpiresAt ?? terminal.ExpiresAt, terminal.OrganizationStatus, now);
+        var certificateRequired = Context.RequestServices.GetRequiredService<EquipmentTlsSettings>().Required;
+        var decision = EquipmentCredentialPolicy.Evaluate(used, credentials, ClientCertificate.ThumbprintOf(Context), certificateRequired, now);
+        if ((TerminalAccessPolicy.ToFailureReason(access) ?? EquipmentCredentialPolicy.ToFailureReason(decision)) is { } reason)
         {
             // Raison bornée (liste fermée) ; le code de la borne n'apparaît que dans le journal, jamais dans les métriques.
             RecordAuthFailure(normalizedEndpoint, reason, $"terminal access refused ({terminal.Code})");
             return AuthenticateResult.Fail("Terminal access refused.");
         }
 
-        // Lot 7.2a (G2, G14) : un guichet n'a que l'envoi de ses ventes et la lecture du catalogue en vigueur ; jamais les
-        // droits d'une borne (validations, lecture des cartes), ni l'inverse.
-        var principal = terminal.EquipmentType == EquipmentTypes.Counter
-            ? CreatePrincipal(terminal.Code, JanusRoles.Counter, ["sales:upload", "catalog:read", "replacement-plan:read", "card-check:read"])
-            : CreatePrincipal(terminal.Code, JanusRoles.Terminal, ["validations:create", "cards:read"]);
+        var isCounter = terminal.EquipmentType == EquipmentTypes.Counter;
+        // Un jeton encore sans certificat, là où il en faut un, ne permet que de le demander.
+        string[] permissions = decision == EquipmentCredentialDecision.CertificateRequestOnly
+            ? [JanusPolicies.EquipmentSelf]
+            : isCounter ? CounterPermissions : TerminalPermissions;
+        var principal = CreatePrincipal(terminal.Code, isCounter ? JanusRoles.Counter : JanusRoles.Terminal, permissions);
         var identity = (ClaimsIdentity)principal.Identity!;
         identity.AddClaim(new Claim(JanusClaims.OrganizationId, terminal.OrganizationId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         identity.AddClaim(new Claim(JanusClaims.OrganizationCode, terminal.OrganizationCode));
