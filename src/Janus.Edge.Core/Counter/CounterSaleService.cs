@@ -111,7 +111,8 @@ public sealed class CounterSaleService
             CardLastServiceDay = request.CardLastServiceDay,
             ReplacedCardUid = replaced,
             AmountMillimes = 0,
-        }) with { WrittenEnvironment = environment };
+        }) with
+        { WrittenEnvironment = environment };
         if (!TryAddPending(entry, out var sequence))
             return CounterSaleOutcome.Refused(CounterRefusals.JournalUnavailable);
 

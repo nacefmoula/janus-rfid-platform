@@ -1,7 +1,7 @@
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
-using Janus.Domain.Accounts;
 using Janus.Domain;
+using Janus.Domain.Accounts;
 using Janus.Domain.Organizations;
 using Microsoft.EntityFrameworkCore;
 

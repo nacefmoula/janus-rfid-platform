@@ -1,18 +1,18 @@
-using Janus.Api.Configuration;
-using Janus.Api.Infrastructure.Persistence;
-using Janus.Api.Observability;
-using Janus.Domain.Accounts;
-using Janus.Domain.Terminals;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Janus.Api.Configuration;
+using Janus.Api.Infrastructure.Persistence;
+using Janus.Api.Observability;
+using Janus.Domain.Accounts;
+using Janus.Domain.Terminals;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 

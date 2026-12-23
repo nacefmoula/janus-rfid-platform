@@ -630,7 +630,7 @@ public class SecurityHardeningTests : IAsyncLifetime
                         ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
                         ["EquipmentTls:Required"] = "false",
                         ["MetricsAuth:ScrapeToken"] = strongScrape
-                        });
+                    });
                 });
             });
 

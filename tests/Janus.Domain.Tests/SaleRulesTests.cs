@@ -180,7 +180,12 @@ public class SaleRulesTests
         Assert.Null(SaleJournalFormat.Validate(Reconstitution()));
         Assert.Null(SaleJournalFormat.Validate(Subscription() with
         {
-            Type = SaleTypes.ProfileRenewal, ProductCode = null, ContractIndex = null, FirstServiceDay = null, LastServiceDay = null, GridVersion = null,
+            Type = SaleTypes.ProfileRenewal,
+            ProductCode = null,
+            ContractIndex = null,
+            FirstServiceDay = null,
+            LastServiceDay = null,
+            GridVersion = null,
         }));
     }
 
@@ -465,8 +470,14 @@ public class SaleRulesTests
     {
         var renewal = Subscription() with
         {
-            Type = SaleTypes.ProfileRenewal, ProductCode = null, ContractIndex = null, FirstServiceDay = null, LastServiceDay = null, GridVersion = null,
-            AmountMillimes = 0, ProofId = 5,
+            Type = SaleTypes.ProfileRenewal,
+            ProductCode = null,
+            ContractIndex = null,
+            FirstServiceDay = null,
+            LastServiceDay = null,
+            GridVersion = null,
+            AmountMillimes = 0,
+            ProofId = 5,
         };
         var facts = Facts() with { LinkedHolderId = null, Proof = new SaleProofFact(17, true, D(2027, 6, 30)) };
         var inspection = SaleInspector.Inspect(renewal, facts);
@@ -526,8 +537,15 @@ public class SaleRulesTests
     public void Ven40_AReplacementIssue_NeedsADeclaredLostCard()
     {
         var replacement = Issue() with { ReplacedCardUid = "04FFFFFFFFFFFF" };
-        var facts = Facts() with { CardKnown = false, LinkedHolderId = null, ReplacedCardKnown = true, ReplacedCardDeclared = true, ReplacedCardHolderId = 17,
-            Proof = new SaleProofFact(17, true, D(2027, 6, 30)) };
+        var facts = Facts() with
+        {
+            CardKnown = false,
+            LinkedHolderId = null,
+            ReplacedCardKnown = true,
+            ReplacedCardDeclared = true,
+            ReplacedCardHolderId = 17,
+            Proof = new SaleProofFact(17, true, D(2027, 6, 30))
+        };
         Assert.Empty(Findings(replacement, facts));
         Assert.Equal([SaleAnomalyTypes.ReplacementWithoutLoss], Findings(replacement, facts with { ReplacedCardDeclared = false }));
         Assert.Equal([SaleAnomalyTypes.ReplacementWithoutLoss], Findings(replacement, facts with { ReplacedCardKnown = false, ReplacedCardHolderId = null }));
@@ -553,8 +571,14 @@ public class SaleRulesTests
     {
         var renewal = Subscription() with
         {
-            Type = SaleTypes.ProfileRenewal, ProductCode = null, ContractIndex = null, FirstServiceDay = null, LastServiceDay = null, GridVersion = null,
-            AmountMillimes = 0, ProofId = 5,
+            Type = SaleTypes.ProfileRenewal,
+            ProductCode = null,
+            ContractIndex = null,
+            FirstServiceDay = null,
+            LastServiceDay = null,
+            GridVersion = null,
+            AmountMillimes = 0,
+            ProofId = 5,
         };
         var blocked = Facts() with { CardStateAtSale = state, Proof = new SaleProofFact(17, true, D(2027, 6, 30)) };
         var subscription = SaleInspector.Inspect(Subscription(), blocked);

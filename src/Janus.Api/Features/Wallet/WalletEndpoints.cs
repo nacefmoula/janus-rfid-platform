@@ -4,8 +4,8 @@ using Janus.Api.Configuration;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
 using Janus.Api.Security;
-using Janus.Domain.Accounts;
 using Janus.Domain;
+using Janus.Domain.Accounts;
 using Janus.Domain.Cards;
 using Janus.Domain.Wallet;
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +23,8 @@ public static class WalletEndpoints
     {
         // LOT-3B / FIN-09 : consultation paginée du journal comptable d'une carte, avec contrôle de réconciliation
         // (isBalanced = somme des mouvements == solde figé). Noms des champs inchangés depuis le lot 7.3b (R3).
-        endpoints.MapGet("/api/cards/{uid}/ledger", async (string uid, HttpRequest http, ClaimsPrincipal user, JanusDbContext db) => {
+        endpoints.MapGet("/api/cards/{uid}/ledger", async (string uid, HttpRequest http, ClaimsPrincipal user, JanusDbContext db) =>
+        {
             if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
                 return Results.BadRequest(new { error = "invalid_uid", message = "Valid card UID is required." });
 
@@ -43,7 +44,8 @@ public static class WalletEndpoints
                 .Select(e => new LedgerEntryDto(e.Id, e.EntryType, e.AmountMillimes, e.BalanceAfterMillimes, e.Actor, e.Reason, e.CreatedAt))
                 .ToListAsync();
 
-            return Results.Ok(new {
+            return Results.Ok(new
+            {
                 cardUid = card.Uid,
                 balanceMillimes = card.BalanceMillimes,
                 ledgerSumMillimes = ledgerSum,

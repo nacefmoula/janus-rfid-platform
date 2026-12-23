@@ -1,6 +1,6 @@
-using Janus.Domain.Wallet;
-using Janus.Domain.Organizations;
 using Janus.Domain.Cards;
+using Janus.Domain.Organizations;
+using Janus.Domain.Wallet;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
