@@ -23,7 +23,10 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   http: ^1.7.0
+  integration_test:
+    sdk: flutter
   janus_testing: ^1.0.0
+  sqflite: any
 
 flutter:
   uses-material-design: true
