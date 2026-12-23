@@ -4,11 +4,13 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
-# Copie des sources et manifestes
-COPY . .
+# Dépendances : toujours celles de package-lock.json. Le node_modules du poste n'entre pas dans l'image (.dockerignore) :
+# il peut dater d'une autre version ou d'un autre système.
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
 
-# Installation des dépendances si non présentes dans le contexte (ex: environnement CI vierge)
-RUN if [ ! -d "node_modules" ]; then npm ci --ignore-scripts; fi
+# Sources
+COPY . .
 
 # Compilation de production Angular
 RUN npm run build -- --configuration production

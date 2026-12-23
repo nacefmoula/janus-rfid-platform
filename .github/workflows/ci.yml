@@ -113,7 +113,9 @@ jobs:
           python-version: '3.12'
 
       - name: Start isolated services (Docker Compose)
+        # Un poste de travail a déjà un node_modules, parfois ancien : il ne doit pas servir à construire l'image du site.
         run: |
+          mkdir -p src/Janus.Web/node_modules
           docker compose up --build -d
 
       - name: Wait for Janus API availability
