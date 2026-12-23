@@ -127,6 +127,20 @@ public class SubscriptionModelTests
     }
 
     [Fact]
+    public void ServiceDay_SameTimeOnAnotherDay_IsTheSameElapsedTime_EvenAfterAClockChange()
+    {
+        var clock = ServiceDayClock.Default();
+        Assert.Equal(Tunis(2027, 1, 3, 10, 18), clock.SameTimeOn(Day(2027, 1, 3), Tunis(2027, 1, 10, 10, 18)));
+        // 1 h du matin appartient à la journée de la veille.
+        Assert.Equal(Tunis(2027, 1, 3, 1, 0), clock.SameTimeOn(Day(2027, 1, 2), Tunis(2027, 1, 10, 1, 0)));
+
+        // Changement d'heure le 28 mars 2027 : la durée écoulée compte, pas l'écart de sept fois 24 heures.
+        var moving = new ServiceDayClock(DaylightSavingZone(), TimeSpan.FromMinutes(210));
+        var now = moving.StartOf(Day(2027, 3, 28)).AddHours(4);
+        Assert.Equal(moving.StartOf(Day(2027, 3, 21)).AddHours(4), moving.SameTimeOn(Day(2027, 3, 21), now));
+    }
+
+    [Fact]
     public void ServiceDay_IsMonotonicMinuteByMinuteAcrossClockChanges()
     {
         foreach (var endMinutes in new[] { 0, 90, 120, 150, 180, 360 })

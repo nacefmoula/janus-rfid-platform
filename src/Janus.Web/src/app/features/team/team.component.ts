@@ -7,7 +7,7 @@ import { NetworkService } from '../../core/services/network.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { SessionService } from '../../core/services/session.service';
 import { TerminalsApiService } from '../../core/services/terminals-api.service';
-import { formatCount, formatMoment } from '../../core/utils/format';
+import { formatCount, formatMoment, formatPlural } from '../../core/utils/format';
 import { Listing, Reading } from '../../core/utils/reading';
 import { firstValueFrom } from 'rxjs';
 import { AskService } from '../../shared/ask/ask.service';
@@ -41,6 +41,7 @@ export class TeamComponent {
   readonly roleNames = ROLE_NAMES;
   readonly moment = formatMoment;
   readonly count = formatCount;
+  readonly plural = formatPlural;
   readonly reportName = reportName;
 
   readonly accounts = new Reading<{ items: TeamAccount[] }>();

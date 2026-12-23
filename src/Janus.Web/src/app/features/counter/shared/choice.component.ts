@@ -16,7 +16,7 @@ import { IconComponent } from '../../../shared/components/icon/icon.component';
   styles: `
     :host { display: block; }
     button { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 84px; padding: 14px 20px; border: 0; border-radius: 16px; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-    button:hover:not(:disabled) { background: var(--fill); }
+    button:hover:not(:disabled, [aria-pressed='true']) { background: var(--fill); }
     button:disabled { cursor: not-allowed; opacity: 0.6; }
     button[aria-pressed='true'] { background: var(--action); color: #fff; }
     .text { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: 20px; line-height: 1.25; }

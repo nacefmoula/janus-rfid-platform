@@ -33,7 +33,8 @@ describe('Caisse du guichet', () => {
     await s.write('#tillFloat', '50');
     await s.press('#openTill');
     expect(s.server.bodies(`POST ${TILL}/openings`)).toEqual([{ requestId: jasmine.any(String), floatMillimes: 50_000 }]);
-    expect(s.one('h1').textContent).toBe('Comptez votre caisse');
+    expect(s.one('#till').textContent).toContain('Caisse ouverte');
+    expect(s.has('#newCard')).toBeTrue();
   });
 
   it("devrait compter les billets et les pièces, puis montrer l'écart une fois la caisse clôturée", async () => {

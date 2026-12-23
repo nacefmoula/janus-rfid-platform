@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 import { MODE_NAMES } from '../../core/services/network.service';
-import { formatCount } from '../../core/utils/format';
+import { formatPlural } from '../../core/utils/format';
 import { HourColumn, MODES, hourRank } from '../../core/utils/day-hours';
 
 /** La journée heure par heure. Une heure choisie règle la lumière de la ville et les chiffres des lignes. */
@@ -26,7 +26,7 @@ import { HourColumn, MODES, hourRank } from '../../core/utils/day-hours';
         <button
           type="button"
           [attr.aria-pressed]="hour() === column.hour"
-          [attr.aria-label]="column.hour + ' h, ' + count(column.total) + ' passages'"
+          [attr.aria-label]="column.hour + ' h, ' + plural(column.total, 'passage')"
           [class.now]="column.hour === current()"
           [disabled]="rank(column.hour) > rank(current())"
           (click)="hour.set(hour() === column.hour ? null : column.hour)"
@@ -52,12 +52,12 @@ export class DayRibbonComponent {
 
   readonly modes = MODES;
   readonly names = MODE_NAMES;
-  readonly count = formatCount;
+  readonly plural = formatPlural;
   readonly rank = hourRank;
   readonly highest = computed(() => Math.max(1, ...this.columns().map(column => column.total)));
   readonly caption = computed(() => {
     const hour = this.hour();
     const total = this.columns().find(column => column.hour === hour)?.total ?? 0;
-    return hour === null ? 'La journée heure par heure' : `De ${hour} h à ${(hour + 1) % 24} h, ${formatCount(total)} passages`;
+    return hour === null ? 'La journée heure par heure' : `De ${hour} h à ${(hour + 1) % 24} h, ${formatPlural(total, 'passage')}`;
   });
 }

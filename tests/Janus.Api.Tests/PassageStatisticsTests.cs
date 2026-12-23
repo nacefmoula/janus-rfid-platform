@@ -225,6 +225,11 @@ public sealed class PassageStatisticsTests : IAsyncLifetime
         Assert.Equal((3, 1), Counts(live));
         Assert.Equal((2, 0), Counts(live.GetProperty("lastHour")));
         Assert.Equal((1, 0), Counts(live.GetProperty("sameTimeLastWeek")));
+        // Les statistiques arrêtées à la même heure donnent le même compte que la vue en direct ; sans cela, la journée entière.
+        var lastWeek = $"/api/organizations/{code}/passages/statistics?from={Iso(today.AddDays(-7))}&to={Iso(today.AddDays(-7))}";
+        Assert.Equal((1, 0), Counts(await GetAsync($"{lastWeek}&untilNow=true")));
+        Assert.Equal((2, 0), Counts(await GetAsync(lastWeek)));
+        Assert.Equal((3, 1), Counts(await GetAsync($"/api/organizations/{code}/passages/statistics?untilNow=true")));
         var terminals = live.GetProperty("terminals").EnumerateArray().ToDictionary(t => t.GetProperty("terminalCode").GetString()!);
         Assert.Equal(("4", "S03"), (terminals["T1" + mark].GetProperty("lineCode").GetString(), terminals["T1" + mark].GetProperty("sectionCode").GetString()));
         Assert.Equal((2, 0), Counts(terminals["T1" + mark]));

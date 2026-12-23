@@ -12,7 +12,7 @@ import { NotificationService } from '../../core/services/notification.service';
 import { PassageApiService } from '../../core/services/passage-api.service';
 import { ReferentialApiService } from '../../core/services/referential-api.service';
 import { SessionService } from '../../core/services/session.service';
-import { formatCount } from '../../core/utils/format';
+import { formatCount, formatPlural } from '../../core/utils/format';
 import { PeriodKey, periodOf } from '../../core/utils/periods';
 import { addDays, formatDay } from '../../core/utils/service-day';
 import { IconComponent } from '../../shared/components/icon/icon.component';
@@ -44,6 +44,7 @@ export class LinesComponent {
   readonly periods = PERIODS;
   readonly modeNames = MODE_NAMES;
   readonly count = formatCount;
+  readonly plural = formatPlural;
   readonly formatDay = formatDay;
   readonly period = signal<PeriodKey>('today');
   readonly editing = signal<'none' | 'version' | 'new'>('none');

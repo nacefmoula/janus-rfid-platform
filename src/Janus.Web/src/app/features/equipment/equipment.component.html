@@ -17,7 +17,7 @@
         </div>
         <label class="search"><app-icon name="search" [size]="18" /><input type="search" aria-label="Chercher un équipement" placeholder="Code ou nom" [value]="search()" (input)="search.set($any($event.target).value)" /></label>
       </div>
-      <p class="sum">{{ rows().length }} équipements, {{ seen() }} bornes vues aujourd'hui</p>
+      <p class="sum">{{ plural(rows().length, 'équipement') }}, {{ plural(seen(), 'borne vue', 'bornes vues') }} aujourd'hui</p>
       <ul class="rows">
         @for (row of rows(); track row.code) {
           <li>

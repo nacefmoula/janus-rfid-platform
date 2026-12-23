@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Janus.Api.Features.Accounts;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.CardSecurity;
 using Janus.Domain.Cards;
@@ -52,6 +53,8 @@ public static partial class DemoActivitySeeder
         var db = scope.ServiceProvider.GetRequiredService<JanusDbContext>();
         var written = await WriteAsync(db, app.Services.GetRequiredService<ServiceDayClock>(), app.Services.GetRequiredService<TimeProvider>().GetUtcNow(), size, OrganizationDefaults.DemoOrganizationId);
         LogWritten(app.Logger, written.Sales, written.Passages);
+        // Le voyageur de démonstration a besoin d'une carte et de trajets : son compte ne peut être créé qu'ici.
+        await DemoAccounts.SeedAsync(app);
         return 0;
     }
 

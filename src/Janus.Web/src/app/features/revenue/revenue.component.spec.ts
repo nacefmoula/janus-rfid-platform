@@ -33,6 +33,8 @@ describe('Recette', () => {
 
   it('devrait changer de période et relire la période juste avant', async () => {
     const s = await open();
+    expect(s.server.asked('GET sales/summary').at(-1)).toBe('GET sales/summary?from=2026-10-24&to=2026-11-22&untilNow=true');
+    expect(s.one('.under').textContent).toContain('à la même heure');
     s.server.use({ 'GET sales': { items: [], nextAfterId: null }, 'GET sales/summary': { from: '', to: '', totalCount: 0, totalAmountMillimes: 0, types: [], days: [], counters: [] } });
     await s.pressText('Hier');
     expect(s.server.asked('GET sales/summary').slice(-2)).toEqual(['GET sales/summary?from=2026-12-21&to=2026-12-21', 'GET sales/summary?from=2026-12-20&to=2026-12-20']);

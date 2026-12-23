@@ -75,4 +75,6 @@ export interface StatisticsFilter {
   readonly product?: string;
   readonly fromHour?: number;
   readonly toHour?: number;
+  /** Arrête la dernière journée à l'heure qu'il est maintenant : une journée en cours se compare à la même durée. */
+  readonly untilNow?: boolean;
 }

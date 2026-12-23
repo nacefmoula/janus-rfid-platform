@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { formatCount, formatLongDay } from '../../core/utils/format';
+import { formatCount, formatLongDay, formatPlural } from '../../core/utils/format';
 import { addDays } from '../../core/utils/service-day';
 
 const MONTH = new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' });
@@ -62,7 +62,7 @@ export class YearCalendarComponent {
       const week = weeks.at(-1)!;
       if (day.endsWith('-01')) week.month = MONTH.format(new Date(`${day}T00:00:00Z`));
       const count = counts.get(day) ?? 0;
-      week.days.push({ day, count, level: count ? Math.min(LEVELS, Math.ceil((count / highest) * LEVELS)) : 0, label: `${formatLongDay(day)}, ${formatCount(count)} passages` });
+      week.days.push({ day, count, level: count ? Math.min(LEVELS, Math.ceil((count / highest) * LEVELS)) : 0, label: `${formatLongDay(day)}, ${formatPlural(count, 'passage')}` });
     }
     return weeks;
   });

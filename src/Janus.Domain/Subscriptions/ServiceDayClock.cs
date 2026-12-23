@@ -84,4 +84,10 @@ public sealed class ServiceDayClock
         }
         return new DateTimeOffset(wallClock, TimeZone.GetUtcOffset(wallClock));
     }
+
+    /// <summary>
+    /// Instant de la journée <paramref name="serviceDay"/> où il s'est écoulé la même durée que dans la journée en cours : une
+    /// journée inachevée se compare à la même heure, sans qu'un changement d'heure fausse la comparaison.
+    /// </summary>
+    public DateTimeOffset SameTimeOn(DateOnly serviceDay, DateTimeOffset now) => StartOf(serviceDay) + (now - StartOf(ServiceDayOf(now)));
 }

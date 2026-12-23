@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { JournalVerification, MonthSummary } from '../../core/models/accounting.model';
 import { AccountingApiService } from '../../core/services/accounting-api.service';
-import { formatCount, formatMoment, formatMoney } from '../../core/utils/format';
+import { formatCount, formatMoment, formatMoney, formatPlural } from '../../core/utils/format';
 import { formatMillimesInput, readAmount } from '../../core/utils/millimes-input';
 import { Reading } from '../../core/utils/reading';
 import { saleTypeName } from '../../core/utils/sale-names';
@@ -28,6 +28,7 @@ export class FinanceChainComponent {
 
   readonly money = formatMoney;
   readonly count = formatCount;
+  readonly plural = formatPlural;
   readonly moment = formatMoment;
   readonly typeName = saleTypeName;
   readonly nameOf = counterName;

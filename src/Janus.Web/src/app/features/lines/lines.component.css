@@ -156,7 +156,7 @@ dd {
   font-size: 13px;
   font-style: normal;
 }
-.route em.top {
+.route em.peak {
   color: var(--ink);
   font-weight: 700;
 }

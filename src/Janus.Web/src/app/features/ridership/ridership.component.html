@@ -157,7 +157,7 @@
     <h2>Les 7 derniers jours</h2>
     <div>
       @for (item of lastDays(); track item.day) {
-        <button type="button" [attr.aria-pressed]="period().from === item.day && period().to === item.day" [attr.aria-label]="longDay(item.day) + ', ' + count(item.count) + ' passages'" (click)="chooseDay(item.day)">
+        <button type="button" [attr.aria-pressed]="period().from === item.day && period().to === item.day" [attr.aria-label]="longDay(item.day) + ', ' + plural(item.count, 'passage')" (click)="chooseDay(item.day)">
           <i><u [style.height.%]="item.share * 100"></u></i><small>{{ item.name }}</small>
         </button>
       }

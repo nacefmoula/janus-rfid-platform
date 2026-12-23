@@ -53,9 +53,9 @@
     }
     <ol class="route" [style.--line]="current.color">
       @for (stop of stops(); track stop.code) {
-        <li [title]="stop.name + ', ' + count(stop.count) + ' passages'">
+        <li [title]="stop.name + ', ' + plural(stop.count, 'passage')">
           <b [style.height.px]="stop.count ? 4 + stop.share * 84 : 0"></b>
-          <em [class.top]="stop.top && stop.count > 0">{{ count(stop.count) }}</em>
+          <em [class.peak]="stop.top && stop.count > 0">{{ count(stop.count) }}</em>
           <i></i>
           <span>{{ stop.name }}</span>
         </li>

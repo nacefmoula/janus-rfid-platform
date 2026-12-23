@@ -18,7 +18,7 @@
       @if (forgery(); as fake) {
         <app-icon name="warning" [size]="24" />
         @if (fake.rehash) {
-          <span><b>Les empreintes se suivent, mais les signatures sont fausses.</b> Il faudrait la clé secrète du guichet pour signer de nouveau {{ count(unsigned()) }} ventes. Janus relèverait une anomalie.</span>
+          <span><b>Les empreintes se suivent, mais les signatures sont fausses.</b> Il faudrait la clé secrète du guichet pour signer de nouveau {{ plural(unsigned(), 'vente') }}. Janus relèverait une anomalie.</span>
         } @else {
           <span><b>La vente {{ fake.saleNumber }} a été modifiée.</b> Son empreinte n'est plus celle que la vente suivante a gardée, et sa signature ne correspond plus.</span>
         }

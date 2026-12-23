@@ -6,15 +6,14 @@ import { catchError, combineLatest, filter, map, of, startWith, switchMap } from
 import { CityScene, CityStageComponent } from '../../city/city-stage.component';
 import { CityService } from '../../city/city.service';
 import { lineLabelsOf, placeLabelsOf, stopLabelsOf } from '../../city/labels';
-import { PassageCell, PassageStatistics } from '../../core/models/passage.model';
+import { PassageCell, PassageStatistics, StatisticsFilter } from '../../core/models/passage.model';
 import { Product, TransportMode } from '../../core/models/referential.model';
 import { MODE_NAMES, NetworkService } from '../../core/services/network.service';
 import { PassageApiService } from '../../core/services/passage-api.service';
 import { ReferentialApiService } from '../../core/services/referential-api.service';
 import { SessionService } from '../../core/services/session.service';
-import { CLOCK } from '../../core/utils/clock';
 import { DAY_START, hourRank } from '../../core/utils/day-hours';
-import { formatChange, formatCount, formatLongDay, formatShare, formatTime } from '../../core/utils/format';
+import { formatChange, formatCount, formatLongDay, formatPlural, formatShare } from '../../core/utils/format';
 import { refusalName } from '../../core/utils/refusals';
 import { addDays, formatDay } from '../../core/utils/service-day';
 import { IconComponent } from '../../shared/components/icon/icon.component';
@@ -53,7 +52,6 @@ const NOTHING: Reading = { current: null, reference: null, failed: false };
 })
 export class RidershipComponent {
   readonly network = inject(NetworkService);
-  private readonly now = inject(CLOCK);
   private readonly api = inject(PassageApiService);
   private readonly session = inject(SessionService);
   private readonly city = inject(CityService);
@@ -64,6 +62,7 @@ export class RidershipComponent {
   readonly comparisons = Object.entries(COMPARISON_NAMES) as [ComparisonKey, string][];
   readonly modes = Object.entries(MODE_NAMES) as [TransportMode, string][];
   readonly count = formatCount;
+  readonly plural = formatPlural;
   readonly longDay = formatLongDay;
 
   readonly view = signal<RidershipView>('hours');
@@ -80,8 +79,8 @@ export class RidershipComponent {
   private readonly reading = toSignal(
     toObservable(computed(() => ({ period: this.period(), compared: this.comparedPeriod(), today: this.today() }))).pipe(
       filter(({ today }) => !!today),
-      switchMap(({ period, compared }) =>
-        combineLatest([this.read(period), this.read(compared)]).pipe(
+      switchMap(({ period, compared, today }) =>
+        combineLatest([this.read(period), this.read({ ...compared, untilNow: period.to === today || undefined })]).pipe(
           map(([current, reference]): Reading => ({ current, reference, failed: !current })),
           startWith<Reading | null>(null)
         )
@@ -93,26 +92,26 @@ export class RidershipComponent {
   private readonly shown = signal<Reading>(NOTHING);
   readonly failed = computed(() => this.reading()?.failed ?? false);
 
-  /** Les douze derniers mois, pour le calendrier et la bande des sept jours. */
-  private readonly yearReading = toSignal(
-    toObservable(this.today).pipe(filter(Boolean), switchMap(today => this.read(periodOf('year', today, today)))),
-    { initialValue: null }
-  );
+  private readonly yearReading = this.readUntilToday('year');
+  /** Lue à part : l'année est longue à lire, et la bande des sept jours est toujours visible. */
+  private readonly weekReading = this.readUntilToday('week');
   readonly year = computed(() => {
     const days = new Map(this.yearReading()?.days.map(day => [day.day, day.accepted + day.refused]));
     return { from: addDays(this.today(), -364), to: this.today(), days };
   });
   readonly lastDays = computed(() => {
-    const days = Array.from({ length: 7 }, (_, index) => addDays(this.today(), index - 6));
-    const highest = Math.max(1, ...days.map(day => this.year().days.get(day) ?? 0));
-    return days.map(day => ({ day, count: this.year().days.get(day) ?? 0, share: (this.year().days.get(day) ?? 0) / highest, name: formatLongDay(day).slice(0, 3) }));
+    const counts = new Map(this.weekReading()?.days.map(day => [day.day, day.accepted + day.refused]));
+    const days = Array.from({ length: 7 }, (_, index) => addDays(this.today(), index - 6)).map(day => ({ day, count: counts.get(day) ?? 0 }));
+    const highest = Math.max(1, ...days.map(({ count }) => count));
+    return days.map(({ day, count }) => ({ day, count, share: count / highest, name: formatLongDay(day).slice(0, 3) }));
   });
 
   private readonly modeOf = (line: string): TransportMode => this.network.line(line)?.mode ?? 'BUS';
   readonly colorOf = (line: string): string => this.network.color(line);
   readonly cells = computed(() => this.shown().current?.cells ?? []);
+  private readonly reference = computed(() => this.shown().reference?.cells ?? []);
   readonly picked = computed(() => this.keep(this.cells()));
-  readonly pickedReference = computed(() => this.keep(this.comparableCells()));
+  readonly pickedReference = computed(() => this.keep(this.reference()));
   readonly passages = computed(() => total(this.picked()));
   readonly change = computed(() => formatChange(this.passages(), total(this.pickedReference())));
   /** Une journée en cours se compare à la même durée, pas à une journée entière. */
@@ -129,13 +128,13 @@ export class RidershipComponent {
     return (point: CrowdPoint): boolean => matches(point.cell, selection, this.modeOf);
   });
   readonly hours = computed(() => {
-    const ranks = [...this.cells(), ...this.comparableCells()].map(cell => hourRank(cell.hour));
+    const ranks = [...this.cells(), ...this.reference()].map(cell => hourRank(cell.hour));
     const first = Math.min(hourRank(5), ...ranks);
     const last = Math.max(hourRank(23), ...ranks);
     return Array.from({ length: last - first + 1 }, (_, index) => (first + index + DAY_START) % 24);
   });
   readonly ghosts = computed(() => {
-    const cells = this.comparableCells().filter(cell => matches(cell, this.selection(), this.modeOf, 'hours'));
+    const cells = this.reference().filter(cell => matches(cell, this.selection(), this.modeOf, 'hours'));
     return new Map(totalsBy(cells, cell => cell.hour).map(([hour, count]) => [hour, count / this.unit()]));
   });
 
@@ -262,20 +261,16 @@ export class RidershipComponent {
     this.selection.set(next.hours || next.mode || next.line || next.product ? next : WHOLE);
   }
 
-  private read(period: Period) {
-    return this.api.statistics(this.session.organization(), period).pipe(catchError(() => of(null)));
+  private readUntilToday(key: 'week' | 'year') {
+    return toSignal(toObservable(this.today).pipe(filter(Boolean), switchMap(today => this.read(periodOf(key, today, today)))), { initialValue: null });
+  }
+
+  private read(filter: StatisticsFilter) {
+    return this.api.statistics(this.session.organization(), filter).pipe(catchError(() => of(null)));
   }
 
   private keep(cells: readonly PassageCell[]): PassageCell[] {
     return cells.filter(cell => matches(cell, this.selection(), this.modeOf));
-  }
-
-  /** Aujourd'hui n'est pas fini : la période comparée s'arrête à la dernière heure entière déjà écoulée. */
-  private comparableCells(): readonly PassageCell[] {
-    const cells = this.shown().reference?.cells ?? [];
-    if (!this.partial()) return cells;
-    const now = Number(formatTime(this.now().toISOString()).slice(0, 2));
-    return cells.filter(cell => hourRank(cell.hour) <= hourRank(now));
   }
 
   private productName(code: string): string {
@@ -306,7 +301,7 @@ export class RidershipComponent {
     const selection = this.selection();
     if (!selection.hours) {
       const [hour, count] = totalsBy(cells, cell => cell.hour)[0];
-      facts.push({ view: 'hours', title: `La pointe est à ${hour}\u00a0h`, detail: `${formatCount(count)} passages, ${formatShare(count / sum)} du total.` });
+      facts.push({ view: 'hours', title: `La pointe est à ${hour}\u00a0h`, detail: `${formatPlural(count, 'passage')}, ${formatShare(count / sum)} du total.` });
     }
     if (!selection.line) {
       const [line, count] = totalsBy(cells, cell => cell.lineCode)[0];

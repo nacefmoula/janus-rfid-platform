@@ -31,7 +31,7 @@
         }
       </dl>
       @if (reading.value()?.passagesWithoutLine; as lost) {
-        <p class="notice warn">{{ count(lost) }} passages n'ont pas de ligne connue : ils ne comptent pour aucune.</p>
+        <p class="notice warn">{{ plural(lost, 'passage') }} sans ligne connue, hors du partage.</p>
       }
     </section>
   </div>

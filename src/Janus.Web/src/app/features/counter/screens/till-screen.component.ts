@@ -61,7 +61,8 @@ export class TillScreenComponent implements AfterViewInit {
   async open(): Promise<void> {
     const amount = readAmount(this.float());
     if (amount === null || amount < 0) this.error.set('Écrivez une somme comme 50 ou 12,500.');
-    else await this.send(this.till.open(amount, this.request));
+    // Caisse ouverte : l'agent vend. L'écran de comptage ne vient qu'à la clôture.
+    else if (await this.send(this.till.open(amount, this.request))) this.flow.home();
   }
 
   async close(): Promise<void> {

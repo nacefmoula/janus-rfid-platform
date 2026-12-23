@@ -7,9 +7,12 @@ using NpgsqlTypes;
 
 namespace Janus.Api.Features.Passages;
 
-/// <summary>Période et filtres d'une lecture de la fréquentation, déjà contrôlés.</summary>
+/// <summary>
+/// Période et filtres d'une lecture de la fréquentation, déjà contrôlés. <paramref name="Until"/> écarte ce qui vient après cet
+/// instant : il coupe la dernière journée quand elle se compare à une journée en cours.
+/// </summary>
 public sealed record PassageFilter(DateOnly From, DateOnly To, string? LineCode, string? SectionCode, string? ProductCode,
-    HourRange? Hours = null);
+    HourRange? Hours = null, DateTimeOffset? Until = null);
 
 /// <summary>Heures de la journée de service, bornes comprises : de 22 h à 1 h, la nuit reste dans la même journée.</summary>
 public sealed record HourRange(int From, int To);
@@ -37,6 +40,7 @@ public static class PassageQueries
               BETWEEN (@firstHour - @dayStart + 24) % 24 AND (@lastHour - @dayStart + 24) % 24)
           AND (@line IS NULL OR e."LineId" = @line) AND (@section IS NULL OR e."SectionId" = @section)
           AND (@product IS NULL OR s."ProductCode" = @product)
+          AND (@last IS NULL OR coalesce(e."CorrectedOccurredAt", e."OccurredAt") <= @last)
         """;
 
     private const string GroupedSql = $$"""
@@ -118,6 +122,7 @@ public static class PassageQueries
         Text("product", filter.ProductCode),
         Number("firstHour", filter.Hours?.From),
         Number("lastHour", filter.Hours?.To),
+        new NpgsqlParameter("last", NpgsqlDbType.TimestampTz) { Value = (object?)filter.Until?.ToUniversalTime() ?? DBNull.Value },
         new NpgsqlParameter("dayStart", clock.EndTime.Hours),
         new NpgsqlParameter("zone", clock.TimeZone.Id)
     ];

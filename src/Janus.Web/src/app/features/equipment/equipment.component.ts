@@ -9,7 +9,7 @@ import { NotificationService } from '../../core/services/notification.service';
 import { PassageApiService } from '../../core/services/passage-api.service';
 import { SessionService } from '../../core/services/session.service';
 import { Equipment, EquipmentType, TerminalsApiService } from '../../core/services/terminals-api.service';
-import { formatCount, formatMoment, formatTime } from '../../core/utils/format';
+import { formatCount, formatMoment, formatPlural, formatTime } from '../../core/utils/format';
 import { Reading } from '../../core/utils/reading';
 import { AskService } from '../../shared/ask/ask.service';
 import { IconComponent } from '../../shared/components/icon/icon.component';
@@ -41,6 +41,7 @@ export class EquipmentComponent implements OnInit {
   readonly type = signal<EquipmentType | ''>('');
   readonly search = signal('');
   readonly count = formatCount;
+  readonly plural = formatPlural;
   readonly time = formatTime;
   readonly moment = formatMoment;
 

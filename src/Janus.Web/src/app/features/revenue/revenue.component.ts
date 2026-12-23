@@ -50,6 +50,9 @@ export class RevenueComponent {
   private readonly period = computed(() => periodOf(this.key(), this.network.serviceDay(), this.network.serviceDay()));
   private readonly window = computed(() => (this.day() ? { from: this.day()!, to: this.day()! } : this.period()));
 
+  /** La période finit aujourd'hui : elle n'est pas terminée, la précédente s'arrête à la même heure. */
+  readonly current = computed(() => this.period().to === this.network.serviceDay());
+
   /** Une barre par journée de la période, y compris celles sans vente. */
   readonly bars = computed(() => {
     const amounts = new Map(this.summary.value()?.days.map(day => [day.serviceDay, day.amountMillimes]));
@@ -78,7 +81,7 @@ export class RevenueComponent {
         const organization = this.session.organization();
         const previous = comparedWith(period, 'before');
         void this.summary.load(this.api.summary(organization, period.from, period.to));
-        void this.before.load(this.api.summary(organization, previous.from, previous.to));
+        void this.before.load(this.api.summary(organization, previous.from, previous.to, this.current()));
       });
     });
     effect(() => {

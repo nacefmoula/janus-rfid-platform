@@ -9,6 +9,7 @@ using Janus.Domain;
 using Janus.Domain.Cards;
 using Janus.Domain.Organizations;
 using Janus.Domain.Sales;
+using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
 using Microsoft.EntityFrameworkCore;
 
@@ -111,7 +112,8 @@ public static class SaleEndpoints
         return true;
     }
 
-    private static async Task<IResult> SummaryAsync(string organizationCode, string? from, string? to, JanusDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> SummaryAsync(
+        string organizationCode, string? from, string? to, bool? untilNow, JanusDbContext db, ServiceDayClock clock, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
         if (organization is null)
@@ -121,10 +123,16 @@ public static class SaleEndpoints
         if (last < first || last.DayNumber - first.DayNumber >= MaxSummaryDays)
             return Invalid("invalid_period", $"from must not be after to, and the period lasts at most {MaxSummaryDays} days.");
 
+        var sales = db.Sales.AsNoTracking().Where(s => s.OrganizationId == organization.Id && s.ServiceDay >= first && s.ServiceDay <= last);
+        if (untilNow == true)
+        {
+            // Une période en cours se compare à une période arrêtée à la même heure, sinon elle paraît toujours en baisse.
+            var until = clock.SameTimeOn(last, timeProvider.GetUtcNow()).ToUniversalTime();
+            sales = sales.Where(s => s.SoldAt <= until);
+        }
         // Toute vente enregistrée compte dans la recette, avec ou sans anomalie : l'argent a été encaissé (G4).
         // Une seule lecture : les trois regroupements viennent des mêmes lignes et se recoupent toujours.
-        var rows = await db.Sales.AsNoTracking()
-            .Where(s => s.OrganizationId == organization.Id && s.ServiceDay >= first && s.ServiceDay <= last)
+        var rows = await sales
             .GroupBy(s => new { s.Type, s.ServiceDay, s.CounterCode })
             .Select(g => new { g.Key.Type, g.Key.ServiceDay, g.Key.CounterCode, Count = g.LongCount(), Amount = g.Sum(s => (long)s.AmountMillimes) })
             .ToListAsync(cancellationToken);

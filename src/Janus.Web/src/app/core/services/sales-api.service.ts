@@ -22,8 +22,9 @@ export class SalesApiService {
     return this.get(organization, 'sales', query);
   }
 
-  summary(organization: string, from: string, to: string): Observable<SaleSummary> {
-    return this.get(organization, 'sales/summary', { from, to });
+  /** `untilNow` arrête la dernière journée à l'heure qu'il est maintenant, pour comparer une journée en cours. */
+  summary(organization: string, from: string, to: string, untilNow = false): Observable<SaleSummary> {
+    return this.get(organization, 'sales/summary', { from, to, untilNow: untilNow || undefined });
   }
 
   anomalies(organization: string, query: { type?: string; afterId?: number }): Observable<SaleAnomalyPage> {

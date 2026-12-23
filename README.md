@@ -97,10 +97,10 @@ python3 tests/test_transport_security.py
 
 | Suite | Tests |
 |---|---:|
-| Règles métier | 647 |
+| Règles métier | 648 |
 | Borne et guichet | 159 |
 | API sur PostgreSQL | 453 |
-| Site | 424 |
+| Site | 427 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |
 

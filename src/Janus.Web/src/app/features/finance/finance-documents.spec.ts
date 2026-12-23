@@ -84,7 +84,7 @@ describe('Part des lignes', () => {
     const s = await open('repartition');
     expect(s.texts('.panel li span small')).toEqual(['600 passages, 75,0 %', '200 passages, 25,0 %']);
     expect(s.texts('.panel dl div')).toEqual(['Métro480 DT', 'Train160 DT']);
-    expect(s.one('.notice.warn').textContent).toContain('3 passages n\'ont pas de ligne connue');
+    expect(s.one('.notice.warn').textContent).toContain('3\u00a0passages sans ligne connue');
     expect(s.city.state.flow!('4', 0, 0)).toBe(3300);
     await s.press('.panel li button', 1);
     expect(s.city.state.focus).toBe('TGM');

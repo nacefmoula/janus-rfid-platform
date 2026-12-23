@@ -67,7 +67,7 @@
           }
           <ul class="activity">
             @for (inspector of activity.value()?.inspectors ?? []; track inspector.login) {
-              <li><b>{{ inspector.displayName ?? inspector.login }}</b><span>{{ count(inspector.checked) }} cartes, {{ count(inspector.checked - inspector.accepted) }} refusées, {{ count(inspector.reports) }} signalements</span></li>
+              <li><b>{{ inspector.displayName ?? inspector.login }}</b><span>{{ plural(inspector.checked, 'carte') }}, {{ plural(inspector.checked - inspector.accepted, 'refusée') }}, {{ plural(inspector.reports, 'signalement') }}</span></li>
             } @empty {
               <li class="empty">Personne n'a encore contrôlé aujourd'hui.</li>
             }

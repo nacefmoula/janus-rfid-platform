@@ -1,8 +1,8 @@
 # Janus : rapport de vérification de la refonte
 
 > **Date :** 22 et 23 décembre 2026. **Objet :** l'application complète après la refonte ([plan](PLAN_REFONTE.md), lots R1 à R10).
-> **Méthode :** deux passes menées à part du développement, sur une pile locale neuve et sur la pile de production, puis correction de chaque défaut et nouvelle exécution des contrôles.
-> **Résultat :** aucun défaut critique ou élevé. 17 défauts moyens ou faibles trouvés, **17 corrigés, 0 ouvert**.
+> **Méthode :** trois passes : deux menées à part du développement, sur une pile locale neuve et sur la pile de production, puis une troisième depuis une copie neuve du dépôt, en suivant le README. Chaque défaut est corrigé, puis les contrôles sont relancés.
+> **Résultat :** aucun défaut critique ou élevé. 24 défauts moyens ou faibles trouvés, **24 corrigés, 0 ouvert**.
 
 ## 1. Ce qui a été contrôlé
 
@@ -37,6 +37,13 @@
 | 15 | Faible | « password12345678 » accepté comme mot de passe | Mots courants et suites ne comptent plus dans la longueur | `AccountRulesTests` |
 | 16 | Faible | Un mot sans fin coupait les messages et les tableaux | Retour à la ligne forcé dans tout texte libre | Contrôle automatique des écrans |
 | 17 | Faible | Texte secondaire à 4,1:1 de contraste | 5:1 au moins sur tous les fonds | Mesure sur chaque fond |
+| 18 | Moyen | Au premier démarrage, le compte `voyageur.demo` n'existait pas avant un redémarrage de l'API | Créé avec l'activité de démonstration, dont il a besoin | Étape « Seed the demo activity » de la CI |
+| 19 | Moyen | Au guichet, le tarif ou l'abonnement choisi devenait illisible tant que la souris restait dessus | Le survol ne change plus un choix déjà fait | Contraste mesuré pendant le survol sur les écrans de bureau |
+| 20 | Moyen | Une journée en cours se comparait à trop de passages (Fréquentation) ou à une journée entière (Recette) : baisse fausse | La période comparée s'arrête à la même heure (`untilNow`) ; En direct et Fréquentation donnent le même écart | `PassageStatisticsTests`, `CounterSaleTests`, `ridership.component.spec.ts` |
+| 21 | Faible | Après l'ouverture de la caisse, l'agent arrivait sur le comptage de clôture | Retour à l'accueil, prêt à vendre | `counter-till.spec.ts` |
+| 22 | Faible | Écran Lignes : le chiffre de l'arrêt le plus fréquenté était caché | Une classe de style partagée par erreur est renommée | Capture d'écran |
+| 23 | Faible | La bande des sept derniers jours restait vide pendant la lecture de l'année | Elle a sa propre lecture, courte | `ridership.component.spec.ts` |
+| 24 | Faible | « 1 janvier », « 1 cartes », « +0,0 % » | « 1er janvier », accord au singulier, pas de signe sur un écart nul | `format.spec.ts` |
 
 ## 3. Ce qui a été confirmé
 
@@ -58,10 +65,10 @@
 
 | Suite | Résultat |
 |---|---|
-| Règles métier (`Janus.Domain.Tests`) | 647 tests réussis |
+| Règles métier (`Janus.Domain.Tests`) | 648 tests réussis |
 | Borne et guichet (`Janus.Edge.Tests`) | 159 réussis |
 | API sur PostgreSQL réel (`Janus.Api.Tests`) | 453 réussis, dont environ 11 000 requêtes mal formées |
-| Site (`Janus.Web`) | 424 réussis |
+| Site (`Janus.Web`) | 427 réussis |
 | HTTP de bout en bout (`tests/test_api.py`), scénario de démonstration, métriques | 39 réussis, scénario et métriques conformes |
 | Transport (`tests/test_transport_security.py`) | 17 réussis, sur la pile locale et sur celle de production |
 

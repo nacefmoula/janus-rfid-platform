@@ -25,6 +25,15 @@ describe('Fréquentation', () => {
     expect(s.one('.bar [aria-pressed=true]').textContent).toContain('Réponses');
   });
 
+  it('devrait comparer la journée en cours à la même heure, et une journée finie à une journée entière', async () => {
+    const s = await open();
+    const asked = () => s.server.asked('GET passages/statistics');
+    expect(asked()).toContain('GET passages/statistics?from=2026-12-15&to=2026-12-15&untilNow=true');
+    expect(asked()).toContain('GET passages/statistics?from=2026-12-16&to=2026-12-22');
+    await choose(s, 'Période', 'yesterday');
+    expect(asked().at(-1)).toBe('GET passages/statistics?from=2026-12-14&to=2026-12-14');
+  });
+
   it('devrait donner les mêmes chiffres en tableau pour chaque façon de ranger', async () => {
     const s = await open();
     await s.pressText('Tableau');

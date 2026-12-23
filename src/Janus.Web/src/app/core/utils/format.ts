@@ -12,8 +12,9 @@ export const formatShare = (share: number): string => `${DECIMAL.format(share * 
 /** Écart signé, en pourcentage ; vide quand il n'y a rien à comparer. */
 export function formatChange(value: number, reference: number): string {
   if (!reference) return '';
-  const change = ((value - reference) / reference) * 100;
-  return `${change < 0 ? '−' : '+'}${DECIMAL.format(Math.abs(change))}\u00a0%`;
+  const change = Math.round(((value - reference) / reference) * 1000) / 10;
+  const sign = change < 0 ? '−' : '+';
+  return `${change ? sign : ''}${DECIMAL.format(Math.abs(change))}\u00a0%`;
 }
 
 /** Heure du réseau, quel que soit le fuseau de l'ordinateur. */
@@ -22,7 +23,7 @@ export const formatTime = (instant: string): string => TIME.format(new Date(inst
 export const formatMoment = (instant: string): string => MOMENT.format(new Date(instant));
 
 export function formatLongDay(day: string): string {
-  const text = LONG_DAY.format(new Date(`${day}T00:00:00Z`));
+  const text = LONG_DAY.format(new Date(`${day}T00:00:00Z`)).replace(' 1 ', ' 1er ');
   return text[0].toUpperCase() + text.slice(1);
 }
 

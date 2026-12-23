@@ -40,22 +40,21 @@ public static class PassageEndpoints
         var today = clock.ServiceDayOf(now);
         var filter = Whole(today);
         var lastWeek = today.AddDays(-7);
-        // Même durée écoulée depuis le début de la journée, et non « il y a 168 heures » : un changement d'heure ne fausse pas la comparaison.
-        var sameTimeLastWeek = clock.StartOf(lastWeek) + (now - clock.StartOf(today));
 
         var groups = await PassageQueries.GroupAsync(db, organization.Id, filter, clock, cancellationToken);
         var lastHour = await PassageQueries.CountBetweenAsync(db, organization.Id, new PassageFilter(today.AddDays(-1), today, null, null, null), clock, now.AddHours(-1), now, cancellationToken);
-        var previous = await PassageQueries.CountBetweenAsync(db, organization.Id, Whole(lastWeek), clock, clock.StartOf(lastWeek).AddDays(-1), sameTimeLastWeek, cancellationToken);
+        var previous = await PassageQueries.CountBetweenAsync(db, organization.Id, Whole(lastWeek), clock, clock.StartOf(lastWeek).AddDays(-1), clock.SameTimeOn(lastWeek, now), cancellationToken);
         var terminals = await PassageQueries.PositionsAsync(db, organization.Id, filter, clock, cancellationToken);
         var recent = await PassageQueries.RecentAsync(db, organization.Id, filter, clock, RecentPassages, cancellationToken);
         return Results.Ok(new LivePassagesDto(organization.Code, today, now, groups.Total.Accepted, groups.Total.Refused, lastHour, previous, groups.Hours, groups.Lines, groups.Sections, groups.Cells, terminals, recent));
     }
 
     private static async Task<IResult> StatisticsAsync(
-        string organizationCode, string? from, string? to, string? line, string? section, string? product, int? fromHour, int? toHour,
+        string organizationCode, string? from, string? to, string? line, string? section, string? product, int? fromHour, int? toHour, bool? untilNow,
         JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
     {
-        var today = clock.ServiceDayOf(timeProvider.GetUtcNow());
+        var now = timeProvider.GetUtcNow();
+        var today = clock.ServiceDayOf(now);
         if (!TryDay(from, today, out var first) || !TryDay(to, today, out var last) || first > last)
             return Results.BadRequest(new { error = "invalid_period", message = "from and to must be service days yyyy-MM-dd, from not after to." });
         if (last.DayNumber - first.DayNumber >= MaxDays)
@@ -73,7 +72,7 @@ public static class PassageEndpoints
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
         if (organization is null)
             return error!;
-        var filter = new PassageFilter(first, last, lineCode, sectionCode, productCode, hours);
+        var filter = new PassageFilter(first, last, lineCode, sectionCode, productCode, hours, untilNow == true ? clock.SameTimeOn(last, now) : null);
         var groups = await PassageQueries.GroupAsync(db, organization.Id, filter, clock, cancellationToken);
         var cards = await PassageQueries.CountCardsAsync(db, organization.Id, filter, clock, cancellationToken);
         return Results.Ok(new PassageStatisticsDto(organization.Code, first, last, lineCode, sectionCode, productCode, hours?.From, hours?.To,

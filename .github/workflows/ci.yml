@@ -210,6 +210,11 @@ jobs:
         run: |
           python3 tests/verify_metrics.py
 
+      - name: Seed the demo activity and find its traveller (README, first start)
+        run: |
+          docker compose run --rm -e Demo__Days=35 api --seed-demo-activity > /dev/null
+          curl -fsS "$JANUS_BASE_URL/api/session/demo-accounts" | grep -q '"voyageur.demo"'
+
       - name: Capture container logs on failure
         if: failure()
         run: |
