@@ -7,8 +7,13 @@ namespace Janus.Edge.Hardware;
 /// <summary>
 /// Journal local de la borne (DT §9.3) : chaque décision y est écrite avant le signal, et chaque
 /// écriture carte y est inscrite « en cours » avant la validation de la carte, puis confirmée.
-/// Implémentations : en mémoire (lot 6.0b), puis SQLite (lot 6C).
+/// Il porte aussi la file d'envoi : un passage terminé y attend la réponse de la plateforme.
+/// Implémentations : en mémoire (essais), et SQLite dans <c>Janus.Edge.Storage</c> (lot 6C), qui survit à une coupure de courant.
 /// </summary>
+/// <remarks>
+/// Un événement resté « en cours » (courant coupé entre l'écriture de la carte et sa confirmation) n'est jamais envoyé : la borne
+/// ne sait pas si la carte a été écrite. Il reste au journal ; la plateforme voit le trou de séquence (<c>TERMINAL_SEQUENCE_GAP</c>).
+/// </remarks>
 public interface IEventJournal
 {
     /// <summary>Inscrit un événement définitif (aucune écriture carte). Retourne sa séquence.</summary>
@@ -26,7 +31,30 @@ public interface IEventJournal
     /// <summary>Marque un événement en cours comme abandonné : la carte n'a pas été écrite.</summary>
     /// <exception cref="JournalUnavailableException">Journal indisponible.</exception>
     void Abort(long sequence, string reason);
+
+    /// <summary>Nombre d'événements terminés qui attendent encore la réponse de la plateforme.</summary>
+    /// <exception cref="JournalUnavailableException">Journal indisponible.</exception>
+    int UnsentCount { get; }
+
+    /// <summary>Événements terminés qui attendent encore la réponse de la plateforme, du plus ancien au plus récent.</summary>
+    /// <param name="max">Nombre maximal d'événements rendus.</param>
+    /// <exception cref="JournalUnavailableException">Journal indisponible.</exception>
+    IReadOnlyList<EdgeJournalEntry> Unsent(int max);
+
+    /// <summary>Enregistre les réponses de la plateforme, toutes ou aucune : ces événements ne seront plus envoyés.</summary>
+    /// <exception cref="JournalUnavailableException">Journal indisponible : les événements repartiront, la plateforme reconnaît un doublon.</exception>
+    void RecordUploads(IReadOnlyCollection<EdgeJournalUpload> uploads);
+
+    /// <summary>Efface les événements reçus par la plateforme et plus anciens que <paramref name="before"/>. Un événement non reçu n'est jamais effacé.</summary>
+    /// <returns>Nombre d'événements effacés.</returns>
+    /// <exception cref="JournalUnavailableException">Journal indisponible.</exception>
+    int PurgeSent(DateTimeOffset before);
 }
+
+/// <summary>Réponse de la plateforme pour un événement du journal.</summary>
+/// <param name="Sequence">Séquence de l'événement.</param>
+/// <param name="Result">RECORDED, DUPLICATE, CONFLICT, ANOMALY ou INVALID.</param>
+public sealed record EdgeJournalUpload(long Sequence, string Result);
 
 /// <summary>Type d'un événement du journal.</summary>
 public enum EdgeJournalEventType
@@ -104,9 +132,11 @@ public sealed record EdgeJournalEntry
     public CardTransactionProof? Proof { get; init; }
     /// <summary>Raison de l'abandon de l'écriture carte.</summary>
     public string? AbortReason { get; init; }
+    /// <summary>Réponse de la plateforme ; null tant qu'elle n'a pas répondu.</summary>
+    public string? UploadResult { get; init; }
 }
 
-/// <summary>Journal indisponible (disque plein, base corrompue…).</summary>
+/// <summary>Mémoire de la borne indisponible (disque plein, fichier abîmé ou déjà ouvert…).</summary>
 public sealed class JournalUnavailableException : Exception
 {
     /// <summary>Crée l'exception.</summary>

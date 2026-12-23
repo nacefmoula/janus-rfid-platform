@@ -15,7 +15,7 @@ public enum EdgeEventKind
 
 /// <summary>
 /// État d'un événement remonté. Un événement « en cours » n'est pas remontable : la borne ne sait pas
-/// encore si la carte a été écrite (lot 6C).
+/// si la carte a été écrite, même après un redémarrage.
 /// </summary>
 public enum EdgeEventStatus
 {

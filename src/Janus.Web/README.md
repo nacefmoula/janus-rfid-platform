@@ -5,7 +5,7 @@ Application Angular 22 de la plateforme : une interface par rôle, sur ordinateu
 ```bash
 npm ci
 npm start                                               # http://localhost:4200, relié à l'API locale (port 5080)
-npm test -- --watch=false --browsers=ChromeHeadless     # tests dans un navigateur
+npm test -- --watch=false                               # tests dans un navigateur
 npm run build
 ```
 

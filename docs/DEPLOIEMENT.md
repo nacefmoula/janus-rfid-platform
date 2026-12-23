@@ -62,7 +62,7 @@ Le fichier `external` empêche la plateforme de le remplacer. Son renouvellement
 
 En cas de doute (réparation, clé vue par quelqu'un), **Donner une nouvelle clé** : l'ancienne et son certificat sont refusés aussitôt. En cas de vol, **Révoquer** : c'est définitif.
 
-`Janus.Edge.Core` contient ce protocole (`EquipmentCredentialClient`, `EquipmentIdentity`).
+`Janus.Edge.Core` contient ce protocole (`EquipmentCredentialClient`, `EquipmentIdentity`), et `Janus.Edge.Storage` la mémoire de la borne : un fichier à placer sur un disque qui garde ses données sans courant, jamais dans un dossier temporaire.
 
 ## 5. Sauvegardes
 

@@ -431,6 +431,125 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
     }
 
+    // ---- lot 6C : mémoire durable de la borne ----
+
+    /// <summary>API avec le fichier de la borne et, à côté, la clé des listes : comme en service, elle ne change pas d'un démarrage à l'autre.</summary>
+    private (JanusApiFactory Factory, HttpClient Client, PlatformHolder Holder) StartOnDisk(string path)
+    {
+        var keyPath = Path.Combine(Path.GetDirectoryName(path)!, "lists.key");
+        if (!File.Exists(keyPath))
+        {
+            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportPkcs8PrivateKeyPem());
+        }
+        return Start(f =>
+        {
+            f.ExtraSettings[DevelopmentTerminalSimulator.JournalPathKey] = path;
+            f.ExtraSettings["EquipmentTls:ListSigningKeyPath"] = keyPath;
+        });
+    }
+
+    /// <summary>Éteint toutes les API de ce test : le fichier de la borne se ferme.</summary>
+    private async Task StopAsync()
+    {
+        await DisposeAsync();
+        _owned.Clear();
+    }
+
+    [Fact]
+    public async Task TermSim11_APassageNotSentYet_SurvivesARestart_AndLeavesWithTheNextOne()
+    {
+        var directory = Directory.CreateTempSubdirectory("janus-terminal-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "terminal-demo-01.db");
+            var (before, client, holder) = StartOnDisk(path);
+            var first = await IssueAsync(client);
+            var second = await IssueAsync(client);
+            long received;
+            await using (var db = before.CreateDbContext())
+                received = await db.EdgePassages.Where(p => p.TerminalId == DevelopmentTerminalSimulator.TerminalCode).MaxAsync(p => (long?)p.Sequence) ?? 0;
+            // Disque neuf : la suite reprend au dernier passage reçu par la plateforme.
+            Assert.Equal(received + 1, (await TapAsync(client, first)).GetProperty("sequence").GetInt64());
+            holder.Platform!.Offline = true;
+            var waiting = await TapAsync(client, second);
+            Assert.Equal(1, waiting.GetProperty("unsent").GetInt32());
+            await StopAsync();
+
+            var (factory, restarted, _) = StartOnDisk(path);
+            var next = await TapAsync(restarted, await IssueAsync(restarted));
+
+            Assert.Equal(0, next.GetProperty("unsent").GetInt32());
+            Assert.Equal(EdgeEventResults.Recorded, next.GetProperty("upload").GetProperty("result").GetString());
+            var sent = await PassageAsync(factory, uid: second);
+            Assert.Equal(waiting.GetProperty("sequence").GetInt64(), sent.Sequence);
+            Assert.Equal("CONFIRMED", sent.Status);
+            Assert.Equal(sent.Sequence + 1, next.GetProperty("sequence").GetInt64());
+        }
+        finally
+        {
+            await StopAsync();
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TermSim12_RestartedWithoutNetwork_TheTerminalDecidesWithTheListsItKept()
+    {
+        var directory = Directory.CreateTempSubdirectory("janus-terminal-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "terminal-demo-01.db");
+            var (_, client, _) = StartOnDisk(path);
+            await TapAsync(client, await IssueAsync(client));
+            await StopAsync();
+
+            var (_, restarted, holder) = StartOnDisk(path);
+            var uid = await IssueAsync(restarted);
+            holder.StartOffline = true;
+            var tap = await TapAsync(restarted, uid);
+
+            Assert.Equal("ACCEPTED", tap.GetProperty("decision").GetString());
+            Assert.Equal(JsonValueKind.Null, tap.GetProperty("upload").ValueKind);
+            Assert.Equal(1, tap.GetProperty("unsent").GetInt32());
+
+            // Rien ne doit rester en attente pour les autres tests : la même base sert à toute la collection.
+            holder.Platform!.Offline = false;
+            Assert.Equal(0, (await TapAsync(restarted, uid)).GetProperty("unsent").GetInt32());
+        }
+        finally
+        {
+            await StopAsync();
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TermSim13_AnUnreadableMemory_StopsTheTerminal_AndIsNeverErased()
+    {
+        var directory = Directory.CreateTempSubdirectory("janus-terminal-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "terminal-demo-01.db");
+            var damaged = new string('x', 5000);
+            await File.WriteAllTextAsync(path, damaged);
+            var (_, client, _) = StartOnDisk(path);
+            var uid = await IssueAsync(client);
+
+            using var resp = await SendAsync(client, HttpMethod.Post, PassagesUrl, body: new { cardUid = uid, lineId = "L1", sectionId = "S1" });
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, resp.StatusCode);
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            Assert.Equal("terminal_simulator_unavailable", doc.RootElement.GetProperty("error").GetString());
+            Assert.Equal(damaged, await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            await StopAsync();
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void TermSim10_TheBatchEventWriter_MatchesTheContractUsedByTheTestBench()
     {

@@ -61,7 +61,7 @@ public sealed record EdgeBatchEventBody(
     string SectionSource,
     string? AbortReason);
 
-/// <summary>Écriture des événements du journal de la borne au format du contrat v2 (lot 7.3a ; file d'envoi complète au lot 6C).</summary>
+/// <summary>Écriture des événements du journal de la borne au format du contrat v2 (lot 7.3a ; la file d'envoi est <see cref="EdgeUploader"/>).</summary>
 public static class EdgeBatchEvents
 {
     /// <summary>Événement du contrat v2 pour une entrée terminée du journal.</summary>

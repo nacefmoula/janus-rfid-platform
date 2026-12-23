@@ -346,8 +346,8 @@ public abstract class EdgeConformanceKit
 
     /// <summary>
     /// K14. Redémarrage de la borne. Tant que l'historique des compteurs est en mémoire, il est perdu :
-    /// la carte remise à un état antérieur est alors acceptée par la même borne (limite connue jusqu'au lot 6C,
-    /// rattrapée par la plateforme comme en K03). Avec un historique persistant, elle est refusée comme en K02.
+    /// la carte remise à un état antérieur est alors acceptée par la même borne (rattrapée par la plateforme comme en K03).
+    /// Avec l'historique durable du lot 6C, elle est refusée comme en K02.
     /// </summary>
     [Fact]
     public void K14_BorneRestart_TheLastKnownCounterSurvivesOnlyAPersistentHistory()

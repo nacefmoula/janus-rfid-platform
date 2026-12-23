@@ -4,6 +4,7 @@ using Janus.Domain.Subscriptions;
 using Janus.Edge.Conformance;
 using Janus.Edge.Hardware;
 using Janus.Edge.Simulated;
+using Janus.Edge.Storage;
 
 namespace Janus.Edge.Tests;
 
@@ -14,14 +15,53 @@ public sealed class SimulatedConformanceKit : EdgeConformanceKit
     protected override IConformanceTestBed CreateTestBed() => new SimulatedTestBed();
 
     [Fact]
-    public void SimulatedBed_CounterHistoryIsLostOnRestartUntilLot6C()
+    public void TheInMemoryHistory_IsLostOnRestart()
     {
         Assert.False(Bed.OpenCounterHistory("BUS-001").SurvivesRestart);
     }
 }
 
+/// <summary>
+/// Le même kit avec l'historique durable des compteurs (lot 6C) : K14 exige alors le refus d'une carte remise à un état antérieur
+/// après un redémarrage.
+/// </summary>
+public sealed class DurableConformanceKit : EdgeConformanceKit, IDisposable
+{
+    private readonly Dictionary<string, (EdgeDisk Disk, SqliteEdgeStore Store)> _bornes = [];
+
+    /// <inheritdoc />
+    protected override IConformanceTestBed CreateTestBed() => new SimulatedTestBed(Reopen);
+
+    [Fact]
+    public void TheDurableHistory_SurvivesARestart()
+    {
+        Assert.True(Bed.OpenCounterHistory("BUS-001").SurvivesRestart);
+    }
+
+    // Même disque pour la même borne : la rouvrir, c'est la redémarrer.
+    private ICardCounterHistory Reopen(string equipmentId)
+    {
+        if (_bornes.TryGetValue(equipmentId, out var before))
+            before.Store.Dispose();
+        var disk = before.Disk ?? new EdgeDisk();
+        var store = disk.Open(equipmentId);
+        _bornes[equipmentId] = (disk, store);
+        return store.CounterHistory;
+    }
+
+    public void Dispose()
+    {
+        foreach (var (disk, store) in _bornes.Values)
+        {
+            store.Dispose();
+            disk.Dispose();
+        }
+    }
+}
+
 /// <summary>Banc simulé : lecteur et SAM logiciels, injections par les inspecteurs de la carte virtuelle.</summary>
-internal sealed class SimulatedTestBed : IConformanceTestBed
+/// <param name="openHistory">Ouvre l'historique des compteurs d'une borne ; en mémoire par défaut.</param>
+internal sealed class SimulatedTestBed(Func<string, ICardCounterHistory>? openHistory = null) : IConformanceTestBed
 {
     private readonly SimulatedCardReader _reader = new();
     private readonly SoftwareSam _sam = new(SimulationKeySet.Test);
@@ -79,7 +119,7 @@ internal sealed class SimulatedTestBed : IConformanceTestBed
 
     public void SetSecureModuleAvailable(bool available) => _sam.IsAvailable = available;
 
-    public ICardCounterHistory OpenCounterHistory(string equipmentId) => new InMemoryCardCounterHistory();
+    public ICardCounterHistory OpenCounterHistory(string equipmentId) => openHistory?.Invoke(equipmentId) ?? new InMemoryCardCounterHistory();
 
     private static VirtualDesfireCard Virtual(IConformanceCard card) =>
         card is SimulatedCard simulated ? simulated.Card : throw new ArgumentException("Not a card of the simulated bed.", nameof(card));
