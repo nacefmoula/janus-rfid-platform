@@ -51,7 +51,7 @@ flowchart LR
 | 3D | three.js, chargé après la première page | La page de connexion s'affiche sans moteur 3D ; sans WebGL, une image et le plan la remplacent |
 | Entrée | nginx 1.30 sans privilège | Termine TLS, sépare le site et les équipements, vérifie les certificats clients |
 | Supervision | OpenTelemetry, Prometheus 2.54, Grafana 11.2 | Standard ouvert ; étiquettes à cardinalité bornée |
-| CI | GitHub Actions, Trivy, SonarCloud | Voir §10 |
+| CI | GitHub Actions, CodeQL, Trivy, SonarQube Cloud | [CI_CD.md](CI_CD.md) |
 
 ## 3. Organisation du code
 
@@ -364,9 +364,9 @@ Sondes : `/health` (sans dépendance), `/health/live`, `/health/ready` (base joi
 
 ## 10. Déploiement et CI
 
-**Compose.** `certificates` (une fois), `db`, `db-migrator` (une fois), `api`, `web`, `prometheus`, `grafana`, et à la demande `backup` et `restore-check`. Deux réseaux : la base n'est pas joignable depuis celui du site. Tous les ports locaux sont sur `127.0.0.1`. En production, `compose.production.yaml` retire ceux de la base et de l'API et n'a aucun secret par défaut ([DEPLOIEMENT](DEPLOIEMENT.md)).
+**Compose.** `certificates` (une fois), `db`, `db-migrator` (une fois), `api`, `web`, `prometheus`, `grafana`, et à la demande `backup` et `restore-check`. Trois réseaux : le site n'atteint pas la base, et la supervision ne voit que l'API. Tous les ports locaux sont sur `127.0.0.1`. En production, `compose.production.yaml` retire ceux de la base et de l'API et n'a aucun secret par défaut ([DEPLOIEMENT](DEPLOIEMENT.md)).
 
-**CI (`.github/workflows/ci.yml`).** 1. construction .NET, domaine et borne ; 2. tests et construction du site ; 3. pile locale, tests d'API, HTTP, scénario, métriques ; 3b. pile de production avec des secrets tirés au hasard, attaquée de l'extérieur, sauvegarde et restauration ; 4. analyse des images (Trivy) ; 5. SonarCloud. Les actions sont épinglées par empreinte.
+**CI et publication.** Contrôles, sécurité, publication et installation d'une version : [CI_CD.md](CI_CD.md).
 
 ## 11. Limites techniques actuelles
 

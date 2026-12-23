@@ -61,7 +61,7 @@ src/Janus.Api            API ASP.NET Core 10, PostgreSQL 18, une tranche par fon
 src/Janus.Web            Site Angular 22 et moteur 3D
 mobile                   Applications Android du contrôleur et du voyageur (Flutter)
 tests                    Domaine, borne, API sur vraie base, HTTP de bout en bout, transport
-scripts                  Rôles de la base, certificats, sauvegarde et essai de restauration
+scripts                  Rôles de la base, certificats, sauvegarde, installation d'une version, outils de la CI
 monitoring               Prometheus et tableau Grafana
 docs                     Architecture, règles, décisions, déploiement, rapport de vérification
 ```
@@ -87,7 +87,7 @@ Décisions et limites : [ADR-011](docs/adr/ADR-011-comptes-nominatifs-et-session
 dotnet test tests/Janus.Domain.Tests -c Release
 dotnet test tests/Janus.Edge.Tests -c Release
 
-# API : une base PostgreSQL jetable, jamais celle de la pile locale (voir le job 3 de .github/workflows/ci.yml)
+# API : une base PostgreSQL jetable, jamais celle de la pile locale (voir le travail « API on PostgreSQL » de .github/workflows/ci.yml)
 dotnet test tests/Janus.Api.Tests -c Release
 
 # Site
@@ -97,6 +97,9 @@ cd src/Janus.Web && npm ci && npm test -- --watch=false
 python3 tests/test_api.py
 python3 simulator/demo_scenario.py
 python3 tests/test_transport_security.py
+
+# Installation d'une version, sans serveur
+python3 tests/test_deploy.py
 ```
 
 | Suite | Tests |
@@ -108,8 +111,9 @@ python3 tests/test_transport_security.py
 | Applications mobiles | 123 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |
+| Installation d'une version | 6 |
 
-La CI ([`ci.yml`](.github/workflows/ci.yml)) lance tout à chaque changement, démarre la pile de production et l'attaque de l'extérieur, analyse les images (Trivy) et le code (SonarCloud).
+La CI contrôle chaque changement : style, tests, images, pile de production attaquée de l'extérieur, applications sur Android, code et dépendances. Une version publiée porte la preuve de son origine. Tout est décrit dans [docs/CI_CD.md](docs/CI_CD.md).
 
 ## Configuration
 

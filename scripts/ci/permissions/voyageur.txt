@@ -1,0 +1,14 @@
+# Parler au serveur.
+android.permission.ACCESS_NETWORK_STATE
+android.permission.INTERNET
+# Montrer les rappels, et les remettre après un redémarrage du téléphone.
+android.permission.POST_NOTIFICATIONS
+android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.VIBRATE
+# Confirmer la personne avant de bloquer sa carte.
+android.permission.USE_BIOMETRIC
+android.permission.USE_FINGERPRINT
+# Lire le code du premier accès.
+android.permission.CAMERA
+# Interne à l'application, ajoutée par AndroidX.
+tn.janus.voyageur.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

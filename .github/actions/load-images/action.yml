@@ -1,0 +1,21 @@
+name: Load the images of this run
+description: The API and web images built once by the "Images" job, under the names Docker Compose expects.
+
+runs:
+  using: composite
+  steps:
+    - name: Download the images
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: image-*
+        merge-multiple: true
+        path: ${{ runner.temp }}/images
+
+    - name: Load the images
+      shell: bash
+      run: |
+        for image in "$RUNNER_TEMP"/images/*.tar; do docker load --input "$image"; done
+        for service in api db-migrator; do docker tag janus-api:ci "janus-rfid-platform-$service"; done
+        docker tag janus-web:ci janus-rfid-platform-web
+        docker tag janus-api:ci ghcr.io/nacefmoula/janus-api:ci
+        docker tag janus-web:ci ghcr.io/nacefmoula/janus-web:ci

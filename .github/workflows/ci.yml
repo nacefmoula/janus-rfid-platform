@@ -1,595 +1,554 @@
-name: CI / DevSecOps Pipeline
+# Contrôle d'un changement. Chaque chose n'est construite et testée qu'une fois, et seules les parties touchées le sont.
+# Vue d'ensemble : docs/CI_CD.md
+name: CI
 
 on:
-  push:
-    branches:
-      - main
-      - 'feat/**'
-      - 'fix/**'
   pull_request:
-    branches:
-      - main
+  push:
+    branches: [main]
   workflow_dispatch:
 
+# Un nouvel envoi rend le précédent inutile, sauf sur la branche principale.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
 jobs:
-  build-dotnet:
-    name: 1. Build .NET 10 (Release)
+  scope:
+    name: Scope
     runs-on: ubuntu-latest
-
+    timeout-minutes: 5
+    outputs:
+      dotnet: ${{ steps.areas.outputs.dotnet }}
+      web: ${{ steps.areas.outputs.web }}
+      mobile: ${{ steps.areas.outputs.mobile }}
+      stack: ${{ steps.areas.outputs.stack }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          dotnet-version: '10.0.x'
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Find what this change touches
+        id: areas
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: scripts/ci/changed-areas.sh "$BASE" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Restore NuGet dependencies
-        run: dotnet restore
-
-      - name: Compile API and Tests in Release configuration
+  dotnet:
+    name: .NET (build, style, rules, terminal)
+    needs: scope
+    if: needs.scope.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+      - name: Restore exactly as locked
+        run: dotnet restore && dotnet tool restore
+      - name: Build without a single warning
         run: dotnet build --configuration Release --no-restore
-
-      - name: Run domain unit tests (Janus.Domain.Tests, no database)
-        run: dotnet test tests/Janus.Domain.Tests/Janus.Domain.Tests.csproj --configuration Release --no-build
-
-      - name: Run edge unit tests (Janus.Edge.Tests, simulated card and SAM, no database)
-        run: dotnet test tests/Janus.Edge.Tests/Janus.Edge.Tests.csproj --configuration Release --no-build
-
-  test-and-build-frontend:
-    name: 2. Frontend Angular (Tests & Build)
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - name: Check the code style
+        run: dotnet format --no-restore --verify-no-changes --severity warn
+      - name: Check that no model change lacks its migration
+        run: dotnet ef migrations has-pending-model-changes --project src/Janus.Api --configuration Release --no-build
+      - name: Test the business rules and the terminal
+        run: |
+          for suite in Domain Edge; do
+            dotnet test "tests/Janus.$suite.Tests" --configuration Release --no-build \
+              --collect:"XPlat Code Coverage;Format=opencover" --results-directory coverage/$suite
+          done
+      - name: Keep the coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: 'src/Janus.Web/package-lock.json'
+          name: coverage-dotnet
+          path: coverage
+          retention-days: 3
 
-      - name: Install dependencies
+  api:
+    name: API on PostgreSQL (${{ matrix.part }}/3)
+    needs: scope
+    if: needs.scope.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_DB: janus_ci_db
+          POSTGRES_USER: janus_ci_user
+          POSTGRES_PASSWORD: ci_test_password_secure_99
+        ports: ["5433:5432"]
+        # Une base de test n'a rien à garder : sans attendre le disque, la suite va nettement plus vite.
+        options: >-
+          --tmpfs /var/lib/postgresql
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Valeurs de cette base jetable, publiques par nature : elles ne servent nulle part ailleurs.
+      POSTGRES_DB: janus_ci_db
+      POSTGRES_USER: janus_ci_user
+      POSTGRES_PASSWORD: ci_test_password_secure_99
+      POSTGRES_RUNTIME_USER: janus_runtime
+      POSTGRES_RUNTIME_PASSWORD: ci_runtime_password_secure_99
+      ConnectionStrings__JanusDb: Host=localhost;Port=5433;Database=janus_ci_db;Username=janus_runtime;Password=ci_runtime_password_secure_99
+      ConnectionStrings__MigrationDb: Host=localhost;Port=5433;Database=janus_ci_db;Username=janus_ci_user;Password=ci_test_password_secure_99
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+      - name: Build
+        run: dotnet build tests/Janus.Api.Tests --configuration Release
+      - name: Test
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          dotnet test tests/Janus.Api.Tests --configuration Release --no-build \
+            --filter "$(scripts/ci/api_shard.py "$PART" 3)" \
+            --collect:"XPlat Code Coverage;Format=opencover" --results-directory "coverage/Api$PART"
+      - name: Keep the coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-api-${{ matrix.part }}
+          path: coverage
+          retention-days: 3
+
+  web:
+    name: Web site (style, tests, build)
+    needs: scope
+    if: needs.scope.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: src/Janus.Web/package-lock.json
+      - name: Install exactly as locked
         working-directory: src/Janus.Web
-        run: npm ci --ignore-scripts
-
-      - name: Run Angular unit tests (Karma / Headless Chrome) with code coverage
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check the code and the accessibility of the pages
+        working-directory: src/Janus.Web
+        run: npm run lint
+      - name: Test the screens
         working-directory: src/Janus.Web
         env:
           CHROME_BIN: /usr/bin/google-chrome
         run: |
           npm test -- --watch=false --code-coverage
           sed -i 's|^SF:src/|SF:src/Janus.Web/src/|' coverage/janus.web/lcov.info
-
-      - name: Run build script tests (node --test) with code coverage
+      - name: Test the build scripts
         run: |
           node --test --experimental-test-coverage \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=lcov --test-reporter-destination=scripts-lcov.info tests/web/*.test.mjs
           cat scripts-lcov.info >> src/Janus.Web/coverage/janus.web/lcov.info
-
-      - name: Upload frontend code coverage artifact (LCOV)
-        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
-        with:
-          name: frontend-coverage
-          path: src/Janus.Web/coverage/janus.web/lcov.info
-          if-no-files-found: error
-
-      - name: Build Angular production bundle
+      - name: Build for production
         working-directory: src/Janus.Web
         run: npm run build -- --configuration production
+      - name: Keep the coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-web
+          path: src/Janus.Web/coverage/janus.web/lcov.info
+          if-no-files-found: error
+          retention-days: 3
 
   mobile:
-    name: 2b. Mobile Applications (Analysis, Tests, Android Build)
+    name: Mobile apps (style, tests, accessibility)
+    needs: scope
+    if: needs.scope.outputs.mobile == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      FLUTTER_VERSION: 3.50.4
-
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Restore Flutter SDK
-        id: flutter
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ~/flutter
-          key: flutter-${{ runner.os }}-${{ env.FLUTTER_VERSION }}
-
-      # Le dépôt officiel, à une version précise : pas d'action tierce entre Flutter et nous.
-      - name: Install Flutter
-        if: steps.flutter.outputs.cache-hit != 'true'
-        run: git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git ~/flutter
-
-      - name: Prepare Flutter
-        run: |
-          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
-          "$HOME/flutter/bin/flutter" config --no-analytics
-          "$HOME/flutter/bin/flutter" --version
-
-      - name: Restore Dart and Gradle packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.pub-cache
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: mobile-${{ runner.os }}-${{ hashFiles('mobile/pubspec.lock', 'mobile/**/*.gradle.kts', 'mobile/**/gradle-wrapper.properties') }}
-          restore-keys: mobile-${{ runner.os }}-
-
-      - name: Resolve packages exactly as locked
-        working-directory: mobile
-        run: flutter pub get --enforce-lockfile
-
-      - name: Check formatting, generated plan and static analysis
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - name: Check the style, the generated plan and the code
         working-directory: mobile
         run: |
           dart format --output=none --set-exit-if-changed -l 120 .
           dart run tool/generate_plan.dart --check
           flutter analyze --fatal-infos
-
-      - name: Test the packages
+      - name: Test every package and application
         working-directory: mobile
         run: |
-          (cd packages/janus_core && dart test)
-          (cd packages/janus_device && flutter test)
-          (cd packages/janus_scanner && flutter test)
-
-      - name: Test the applications (functions, accessibility, reference pictures)
-        working-directory: mobile
-        run: for app in apps/*/; do (cd "$app" && flutter test); done
-
-      - name: Build the trial APKs
-        working-directory: mobile
-        run: for app in apps/*/; do (cd "$app" && flutter build apk --release --target-platform android-arm64 --dart-define-from-file=../../env.exemple.json); done
-
-      - name: Test the Android code
-        working-directory: mobile/apps/voyageur/android
-        run: ./gradlew :janus_device:testDebugUnitTest :janus_scanner:testDebugUnitTest
-
+          (cd packages/janus_core && dart test --coverage-path=coverage/lcov.info)
+          for part in packages/janus_device packages/janus_scanner apps/controle apps/voyageur; do
+            (cd "$part" && flutter test --coverage)
+          done
+          for report in packages/*/coverage/lcov.info apps/*/coverage/lcov.info; do
+            part=${report%/coverage/lcov.info}
+            sed -e "s|^SF:$PWD/|SF:mobile/|" -e "/^SF:mobile/!s|^SF:|SF:mobile/$part/|" "$report"
+          done > lcov.info
+      - name: Keep the coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-mobile
+          path: mobile/lcov.info
+          if-no-files-found: error
+          retention-days: 3
       - name: Keep the differences when a reference picture changed
         if: failure()
-        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mobile-picture-differences
+          name: picture-differences
           path: mobile/**/failures/*.png
           if-no-files-found: ignore
+          retention-days: 7
 
-  integration-tests:
-    name: 3. Integration Tests & E2E Validation
+  android:
+    name: Android build (${{ matrix.app }})
+    needs: scope
+    if: needs.scope.outputs.mobile == 'true'
     runs-on: ubuntu-latest
-    needs: [build-dotnet, test-and-build-frontend]
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [controle, voyageur]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/**/*.gradle.kts
+            mobile/**/gradle-wrapper.properties
+      - name: Build the release application
+        working-directory: mobile/apps/${{ matrix.app }}
+        run: flutter build apk --release --target-platform android-arm64 --dart-define-from-file=../../env.exemple.json
+      - name: Test the Android code
+        if: matrix.app == 'voyageur'
+        working-directory: mobile/apps/voyageur/android
+        run: ./gradlew :janus_device:testDebugUnitTest :janus_scanner:testDebugUnitTest
+      - name: Check the permissions the application asks for
+        env:
+          APP: ${{ matrix.app }}
+        run: scripts/ci/check-permissions.sh "$APP" "mobile/apps/$APP/build/app/outputs/flutter-apk/app-release.apk"
 
+  images:
+    name: Images (build, SBOM, known vulnerabilities)
+    needs: scope
+    if: needs.scope.outputs.stack == 'true' || needs.scope.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: api, context: ., file: src/Janus.Api/Dockerfile }
+          - { name: web, context: src/Janus.Web, file: src/Janus.Web/Dockerfile }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          tags: janus-${{ matrix.name }}:ci
+          outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.name }}.tar
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+      - name: Look for known vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: ${{ runner.temp }}/${{ matrix.name }}.tar
+          format: sarif
+          output: trivy-${{ matrix.name }}.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+      - name: Publish them in the Security tab
+        if: always() && github.event.pull_request.head.repo.fork != true
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-${{ matrix.name }}.sarif
+          category: image-${{ matrix.name }}
+      - name: Refuse a serious vulnerability that has a fix
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: "true"
+          TRIVY_SKIP_JAVA_DB_UPDATE: "true"
+        with:
+          input: ${{ runner.temp }}/${{ matrix.name }}.tar
+          format: table
+          exit-code: "1"
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+      - name: Hand the image over to the next jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.name }}
+          path: ${{ runner.temp }}/${{ matrix.name }}.tar
+          compression-level: 1
+          retention-days: 1
+
+  end-to-end:
+    name: End to end (demo stack)
+    needs: [scope, images]
+    if: needs.scope.outputs.stack == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
-      POSTGRES_DB: janus_ci_db
-      POSTGRES_USER: janus_ci_user
-      POSTGRES_PASSWORD: ci_test_password_secure_99
-      # Les tests .NET créent des bases et des rôles : leur rôle est ici le superutilisateur (rôles séparés : travail 3b).
-      POSTGRES_SUPERUSER: janus_ci_user
-      POSTGRES_SUPERUSER_PASSWORD: ci_test_password_secure_99
-      POSTGRES_RUNTIME_USER: janus_runtime
-      POSTGRES_RUNTIME_PASSWORD: ci_runtime_password_secure_99
+      COMPOSE_PROJECT_NAME: janus-rfid-platform
       TERMINAL_DEMO_TOKEN: ci_terminal_token_secure_99
       TERMINAL_02_TOKEN: ci_terminal_02_token_secure_99
       COUNTER_DEMO_TOKEN: ci_counter_token_secure_99
       ADMIN_DEMO_TOKEN: ci_admin_token_secure_99
       METRICS_SCRAPE_TOKEN: ci_metrics_scrape_token_secure_99
       JANUS_BASE_URL: http://localhost:5080
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Setup Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.12'
-
-      - name: Start isolated services (Docker Compose)
-        # Un poste de travail a déjà un node_modules, parfois ancien : il ne doit pas servir à construire l'image du site.
-        run: |
-          mkdir -p src/Janus.Web/node_modules
-          docker compose up --build -d
-
-      - name: Wait for Janus API availability
-        run: |
-          echo "Attente de la disponibilité de l'API Janus sur $JANUS_BASE_URL/health/ready..."
-          for i in {1..30}; do
-            if curl -sf "$JANUS_BASE_URL/health/ready" > /dev/null 2>&1; then
-              echo "✔ API Janus opérationnelle et base de données connectée !"
-              curl -s "$JANUS_BASE_URL/health/ready"
-              echo ""
-              exit 0
-            fi
-            echo "Attente du démarrage du service... tentative $i/30"
-            sleep 2
-          done
-          echo "❌ L'API n'a pas répondu dans le délai imparti."
-          docker compose logs
-          exit 1
-
-      - name: Verify Observability Stack (Prometheus & Grafana)
-        run: |
-          echo "Attente de la disponibilité de Prometheus sur http://localhost:9090/-/healthy..."
-          prom_ready=false
-          for i in {1..20}; do
-            if curl -sf "http://localhost:9090/-/healthy" > /dev/null 2>&1; then
-              echo "✔ Prometheus opérationnel !"
-              prom_ready=true
-              break
-            fi
-            sleep 2
-          done
-          if [ "$prom_ready" != "true" ]; then
-            echo "❌ Prometheus n'a pas répondu dans le délai imparti."
-            docker compose logs prometheus
-            exit 1
-          fi
-
-          echo "Attente de la disponibilité de Grafana sur http://localhost:3000/api/health..."
-          graf_ready=false
-          for i in {1..20}; do
-            if curl -sf "http://localhost:3000/api/health" > /dev/null 2>&1; then
-              echo "✔ Grafana opérationnel !"
-              graf_ready=true
-              break
-            fi
-            sleep 2
-          done
-          if [ "$graf_ready" != "true" ]; then
-            echo "❌ Grafana n'a pas répondu dans le délai imparti."
-            docker compose logs grafana
-            exit 1
-          fi
-
-      - name: Verify Janus Web availability
-        run: |
-          echo "Attente de la disponibilité du frontend Janus Web sur http://localhost:4280..."
-          web_ready=false
-          for i in {1..20}; do
-            if curl -sf "http://localhost:4280" > /dev/null 2>&1; then
-              echo "✔ Frontend Janus Web opérationnel !"
-              web_ready=true
-              break
-            fi
-            sleep 2
-          done
-          if [ "$web_ready" != "true" ]; then
-            echo "❌ Le frontend Janus Web n'a pas répondu dans le délai imparti."
-            docker compose logs web
-            exit 1
-          fi
-
-      - name: Setup .NET 10 SDK for integration tests
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Run .NET 10 Integration & Concurrency Tests (Janus.Api.Tests)
-        # La base de la pile n'accepte que TLS : sans « Require », Npgsql réessaie en clair et masque la vraie erreur.
-        run: |
-          server="Host=localhost;Port=5433;Database=$POSTGRES_DB;SSL Mode=Require"
-          export ConnectionStrings__JanusDb="$server;Username=$POSTGRES_RUNTIME_USER;Password=$POSTGRES_RUNTIME_PASSWORD"
-          export ConnectionStrings__MigrationDb="$server;Username=$POSTGRES_USER;Password=$POSTGRES_PASSWORD"
-          dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj --configuration Release --logger "console;verbosity=normal"
-
-      - name: Run HTTP Integration Tests (test_api.py)
-        run: |
-          python3 tests/test_api.py
-
-      - name: Run End-to-End Demo Scenario (demo_scenario.py)
-        run: |
-          python3 simulator/demo_scenario.py
-
-      - name: Verify Metrics Scraped by Prometheus
-        run: |
-          python3 tests/verify_metrics.py
-
-      - name: Seed the demo activity and find its traveller (README, first start)
-        # Un premier démarrage part de volumes vides : les tests ci-dessus ont déjà écrit les mêmes cartes de démonstration.
+          persist-credentials: false
+      - uses: ./.github/actions/load-images
+      - name: Start the whole demo stack
+        run: docker compose up --no-build -d --wait --wait-timeout 180
+      - name: Test the API from the outside
+        run: python3 tests/test_api.py
+      - name: Play the demo scenario
+        run: python3 simulator/demo_scenario.py
+      - name: Check that the supervision receives its measures
+        run: python3 tests/verify_metrics.py
+      - name: Start again from nothing, as the README says
         run: |
           docker compose down -v
-          docker compose up -d
+          docker compose up --no-build -d --wait --wait-timeout 180 web
           docker compose run --rm -e Demo__Days=35 api --seed-demo-activity > /dev/null
-          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$JANUS_BASE_URL/api/session/demo-accounts" | grep -q '"voyageur.demo"'
-
-      - name: Capture container logs on failure
+          accounts=$(curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$JANUS_BASE_URL/api/session/demo-accounts")
+          grep -q '"voyageur.demo"' <<< "$accounts"
+      - name: Show the logs
         if: failure()
-        run: |
-          echo "=== Logs du conteneur API et PostgreSQL ==="
-          docker compose logs
-
-      - name: Teardown isolated containers and volumes
+        run: docker compose logs
+      - name: Stop everything
         if: always()
-        run: |
-          docker compose down -v
+        run: docker compose down -v
 
   # ADR-012 : la pile de production, avec des secrets tirés ici, attaquée de l'extérieur.
-  secure-deployment:
-    name: 3b. Production Stack (TLS, mTLS, Backups)
+  production:
+    name: Production stack (TLS, certificates, backups)
+    needs: [scope, images]
+    if: needs.scope.outputs.stack == 'true'
     runs-on: ubuntu-latest
-    needs: [build-dotnet, test-and-build-frontend]
-
+    timeout-minutes: 15
     env:
+      COMPOSE_PROJECT_NAME: janus-rfid-platform
+      JANUS_VERSION: ci
       WEB_NAMES: janus.example.tn
       ADMIN_TOKEN_ENABLED: "true"
       JANUS_SITE_NAME: janus.example.tn
-      JANUS_COMPOSE_ARGS: -f compose.yaml -f compose.production.yaml
+      COMPOSE_FILE: compose.yaml:compose.production.yaml
       HTTP_PORT: "8180"
       HTTPS_PORT: "8143"
       EQUIPMENT_PORT: "8144"
       FRONTEND_PORT: "8180"
       FRONTEND_TLS_PORT: "8143"
       EQUIPMENT_TLS_PORT: "8144"
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the deployment script
+        run: python3 tests/test_deploy.py
+      - uses: ./.github/actions/load-images
       - name: Draw every secret of this run
         run: |
           for name in POSTGRES_SUPERUSER_PASSWORD POSTGRES_PASSWORD POSTGRES_RUNTIME_PASSWORD METRICS_SCRAPE_TOKEN ADMIN_DEMO_TOKEN GRAFANA_ADMIN_PASSWORD; do
             value=$(openssl rand -hex 24); echo "::add-mask::$value"; echo "$name=$value" >> "$GITHUB_ENV"
           done
           value=$(openssl rand -base64 32); echo "::add-mask::$value"; echo "ACCOUNTS_SECRET_KEY=$value" >> "$GITHUB_ENV"
-
       - name: Start the production stack
-        run: docker compose $JANUS_COMPOSE_ARGS up --build -d --wait --wait-timeout 180 db api web
-
+        run: docker compose up --no-build -d --wait --wait-timeout 180
       - name: Attack it from the outside
         run: python3 tests/test_transport_security.py
-
-      - name: Capture container logs on failure
+      - name: Show the logs
         if: failure()
-        run: docker compose $JANUS_COMPOSE_ARGS logs
-
-      - name: Teardown isolated containers and volumes
+        run: docker compose logs
+      - name: Stop everything
         if: always()
-        run: docker compose $JANUS_COMPOSE_ARGS down -v
+        run: docker compose down -v
 
-  security-scan:
-    name: 4. Container Security Scan (Trivy DevSecOps)
+  # Le seul endroit où le code du téléphone tourne sur un vrai Android, avec son coffre, contre la vraie pile.
+  phone:
+    name: Phone (Android ${{ matrix.android }}, real stack)
+    needs: [scope, images]
+    if: needs.scope.outputs.mobile == 'true' || needs.scope.outputs.stack == 'true'
     runs-on: ubuntu-latest
-    needs: integration-tests
-
-    permissions:
-      contents: read
-      security-events: write
-
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # La plus ancienne version acceptée, et une récente.
+        include:
+          - { android: "8", api: 26, target: default }
+          - { android: "15", api: 35, target: google_apis }
+    env:
+      COMPOSE_PROJECT_NAME: janus-rfid-platform
+      JANUS_CONTRACT_SERVER: http://127.0.0.1:5080
+      # Tous les essais partent de la même adresse, bien plus vite que des personnes.
+      ADMIN_PERMIT_LIMIT: "600"
+      ANONYMOUS_PERMIT_LIMIT: "600"
+      LOGIN_PERMIT_LIMIT: "600"
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Build Docker images for Janus API and Web
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/**/*.gradle.kts
+            mobile/**/gradle-wrapper.properties
+      - uses: ./.github/actions/load-images
+      - name: Start the stack with its demo data
         run: |
-          docker build -f src/Janus.Api/Dockerfile -t janus-api:${{ github.sha }} .
-          docker build -t janus-web:${{ github.sha }} src/Janus.Web
-
-      # Étape 1 : Génération des rapports SARIF pour audit complet (sévérités HIGH et CRITICAL).
-      # ignore-unfixed: true filtre les vulnérabilités amont sans correctif éditeur disponible.
-      - name: Generate Trivy SARIF report for API (HIGH & CRITICAL)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+          docker compose up --no-build -d --wait --wait-timeout 180 web
+          docker compose run --rm -e Demo__Days=10 api --seed-demo-activity > /dev/null
+      - name: Check the contract between the applications and the API
+        if: matrix.api == 35
+        working-directory: mobile
+        run: for app in apps/*/; do (cd "$app" && flutter test test_contract); done
+      - name: Build the test applications
+        working-directory: mobile
+        run: for app in apps/*/; do (cd "$app" && flutter build apk --debug --target integration_test/phone_test.dart --dart-define-from-file=../../env.essai.json); done
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the applications on Android
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          image-ref: 'janus-api:${{ github.sha }}'
-          format: 'sarif'
-          output: 'trivy-results-api.sarif'
-          severity: 'CRITICAL,HIGH'
-          ignore-unfixed: true
-          vuln-type: 'os,library'
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          working-directory: mobile
+          script: ../scripts/ci/phone-tests.sh
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs api web | tail -200
 
-      - name: Generate Trivy SARIF report for Web (HIGH & CRITICAL)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: 'janus-web:${{ github.sha }}'
-          format: 'sarif'
-          output: 'trivy-results-web.sarif'
-          severity: 'CRITICAL,HIGH'
-          ignore-unfixed: true
-          vuln-type: 'os,library'
-
-      # Étape 2 : Publication des rapports SARIF vers l'onglet GitHub Security (Code scanning alerts).
-      - name: Upload Trivy SARIF (API) to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@ce5e7eeac396d720fe2d802714996c8ce561e311 # v3.39.0
-        if: always()
-        continue-on-error: true
-        with:
-          sarif_file: 'trivy-results-api.sarif'
-          category: 'trivy-container-security-api'
-
-      - name: Upload Trivy SARIF (Web) to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@ce5e7eeac396d720fe2d802714996c8ce561e311 # v3.39.0
-        if: always()
-        continue-on-error: true
-        with:
-          sarif_file: 'trivy-results-web.sarif'
-          category: 'trivy-container-security-web'
-
-      # Étape 3 : Affichage du résumé tabulaire lisible dans la console de CI pour les sévérités HIGH et CRITICAL.
-      - name: Display Trivy audit summary for API in CI logs (HIGH & CRITICAL)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: 'janus-api:${{ github.sha }}'
-          format: 'table'
-          severity: 'CRITICAL,HIGH'
-          ignore-unfixed: true
-          vuln-type: 'os,library'
-
-      - name: Display Trivy audit summary for Web in CI logs (HIGH & CRITICAL)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: 'janus-web:${{ github.sha }}'
-          format: 'table'
-          severity: 'CRITICAL,HIGH'
-          ignore-unfixed: true
-          vuln-type: 'os,library'
-
-      # Étape 4 : Contrôle bloquant de sécurité (Quality Gate).
-      # Politique de blocage : Seules les vulnérabilités CRITICAL avec un correctif disponible (actionnables)
-      # provoquent l'échec du job (exit-code: 1).
-      - name: Enforce Trivy security gate for API (Fail ONLY on actionable CRITICAL vulnerabilities)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: 'janus-api:${{ github.sha }}'
-          format: 'table'
-          exit-code: '1'
-          severity: 'CRITICAL'
-          ignore-unfixed: true
-          vuln-type: 'os,library'
-
-      - name: Enforce Trivy security gate for Web (Fail ONLY on actionable CRITICAL vulnerabilities)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: 'janus-web:${{ github.sha }}'
-          format: 'table'
-          exit-code: '1'
-          severity: 'CRITICAL'
-          ignore-unfixed: true
-          vuln-type: 'os,library'
-
-  sonarcloud:
-    name: 5. SonarCloud Code Analysis & Quality Gate
+  quality:
+    name: Code quality (SonarQube Cloud)
+    needs: [scope, dotnet, api, web, mobile]
+    # Une partie non touchée est passée, donc « skipped » : l'analyse se fait avec ce qui a été mesuré.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
-    needs: [build-dotnet, test-and-build-frontend]
-
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: write
-
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_DB: janus_ci_db
-          POSTGRES_USER: janus_ci_user
-          POSTGRES_PASSWORD: ci_test_password_secure_99
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
     env:
-      POSTGRES_DB: janus_ci_db
-      POSTGRES_USER: janus_ci_user
-      POSTGRES_PASSWORD: ci_test_password_secure_99
-      POSTGRES_RUNTIME_USER: janus_runtime
-      POSTGRES_RUNTIME_PASSWORD: ci_runtime_password_secure_99
-      ConnectionStrings__JanusDb: "Host=localhost;Port=5433;Database=janus_ci_db;Username=janus_runtime;Password=ci_runtime_password_secure_99"
-      ConnectionStrings__MigrationDb: "Host=localhost;Port=5433;Database=janus_ci_db;Username=janus_ci_user;Password=ci_test_password_secure_99"
-      TERMINAL_DEMO_TOKEN: ci_terminal_token_secure_99
-      TERMINAL_02_TOKEN: ci_terminal_02_token_secure_99
-      COUNTER_DEMO_TOKEN: ci_counter_token_secure_99
-      ADMIN_DEMO_TOKEN: ci_admin_token_secure_99
-      METRICS_SCRAPE_TOKEN: ci_metrics_scrape_token_secure_99
-
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
-      - name: Checkout repository (full git history for SonarCloud)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Say when there is nothing to analyse
+        if: env.SONAR_TOKEN == ''
+        run: echo "::notice title=SonarQube Cloud::No SONAR_TOKEN here (fork or Dependabot) - analysis skipped."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SONAR_TOKEN != ''
         with:
+          persist-credentials: false
           fetch-depth: 0
-
-      - name: Check SonarCloud Token availability
-        id: check_token
-        run: |
-          if [ -z "${{ secrets.SONAR_TOKEN }}" ]; then
-            echo "has_token=false" >> $GITHUB_OUTPUT
-            echo "::warning title=SonarCloud::SONAR_TOKEN secret is not configured in GitHub repository secrets. Skipping SonarCloud analysis."
-          else
-            echo "has_token=true" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Setup Java 21 (required by SonarScanner)
-        if: steps.check_token.outputs.has_token == 'true'
-        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: env.SONAR_TOKEN != ''
         with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Setup .NET 10 SDK
-        if: steps.check_token.outputs.has_token == 'true'
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: env.SONAR_TOKEN != ''
         with:
-          dotnet-version: '10.0.x'
-
-      - name: Download frontend code coverage artifact (LCOV)
-        if: steps.check_token.outputs.has_token == 'true'
-        uses: actions/download-artifact@cc203385981b70ca67e1cc392babf9cc229d5806 # v4.1.9
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+      - name: Collect the coverage measured by the other jobs
+        if: env.SONAR_TOKEN != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: frontend-coverage
-          path: src/Janus.Web/coverage/janus.web
-
-      - name: Install SonarScanner for .NET
-        if: steps.check_token.outputs.has_token == 'true'
-        run: dotnet tool install --global dotnet-sonarscanner
-
-      - name: Begin SonarCloud analysis session
-        if: steps.check_token.outputs.has_token == 'true'
+          pattern: coverage-*
+          path: coverage
+      - name: Analyse
+        if: env.SONAR_TOKEN != ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
+          # Les mesures viennent d'autres machines : leurs chemins complets sont les mêmes, le dépôt y étant au même endroit.
+          dotnet tool restore
           dotnet sonarscanner begin \
-            /k:"nacefmoula_janus-rfid-platform" \
-            /o:"nacefmoula-1" \
-            /d:sonar.host.url="https://sonarcloud.io" \
-            /d:sonar.token="${{ secrets.SONAR_TOKEN }}" \
+            /k:"nacefmoula_janus-rfid-platform" /o:"nacefmoula-1" \
+            /d:sonar.host.url="https://sonarcloud.io" /d:sonar.token="$SONAR_TOKEN" \
             /d:sonar.cs.opencover.reportsPaths="coverage/**/coverage.opencover.xml" \
-            /d:sonar.javascript.lcov.reportPaths="src/Janus.Web/coverage/janus.web/lcov.info" \
+            /d:sonar.javascript.lcov.reportPaths="coverage/coverage-web/lcov.info" \
+            /d:sonar.dart.lcov.reportPaths="coverage/coverage-mobile/lcov.info" \
             /d:sonar.scanner.scanAll=true \
-            /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/.angular/**,**/bin/**,**/obj/**,**/Migrations/**" \
-            /d:sonar.coverage.exclusions="tests/**,**/*.spec.ts,**/src/testing/**,**/Program.cs,**/Migrations/**" \
-            /d:sonar.cpd.exclusions="**/Migrations/**,**/src/testing/**" \
+            /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/.angular/**,**/bin/**,**/obj/**,**/Migrations/**,coverage/**,mobile/**/l10n/*_texts*.dart,mobile/**/generated/**,mobile/**/build/**" \
+            /d:sonar.coverage.exclusions="tests/**,**/*.spec.ts,**/src/testing/**,**/Program.cs,**/Migrations/**,scripts/**,simulator/**,mobile/tool/**,mobile/packages/janus_testing/**,mobile/**/test/**,mobile/**/test_contract/**,mobile/**/integration_test/**,mobile/**/*.kt,mobile/**/*.kts" \
+            /d:sonar.cpd.exclusions="**/Migrations/**,**/src/testing/**,mobile/**/test/**,mobile/**/integration_test/**" \
             /d:sonar.qualitygate.wait=true
+          dotnet build --configuration Release
+          dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
-      - name: Restore NuGet dependencies
-        if: steps.check_token.outputs.has_token == 'true'
-        run: dotnet restore
-
-      - name: Compile solution under Sonar analysis
-        if: steps.check_token.outputs.has_token == 'true'
-        run: dotnet build --configuration Release --no-restore
-
-      - name: Initialize PostgreSQL least-privilege role for SonarCloud test suite
-        if: steps.check_token.outputs.has_token == 'true'
-        run: |
-          ./scripts/init-postgres-least-privilege.sh
-          dotnet run --project src/Janus.Api/Janus.Api.csproj --configuration Release --no-build -- --migrate-only
-
-      - name: Execute .NET tests with OpenCover collection
-        if: steps.check_token.outputs.has_token == 'true'
-        run: |
-          dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj \
-            --configuration Release \
-            --no-build \
-            --collect:"XPlat Code Coverage;Format=opencover" \
-            --results-directory ./coverage
-          dotnet test tests/Janus.Domain.Tests/Janus.Domain.Tests.csproj \
-            --configuration Release \
-            --no-build \
-            --collect:"XPlat Code Coverage;Format=opencover" \
-            --results-directory ./coverage
-          dotnet test tests/Janus.Edge.Tests/Janus.Edge.Tests.csproj \
-            --configuration Release \
-            --no-build \
-            --collect:"XPlat Code Coverage;Format=opencover" \
-            --results-directory ./coverage
-
-      - name: End SonarCloud analysis session and evaluate Quality Gate
-        if: steps.check_token.outputs.has_token == 'true'
+  # Le seul contrôle à exiger dans la protection de la branche : il attend tous les autres et refuse le moindre échec.
+  passed:
+    name: CI passed
+    needs: [scope, dotnet, api, web, mobile, android, images, end-to-end, production, phone, quality]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every result
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: dotnet sonarscanner end /d:sonar.token="${{ secrets.SONAR_TOKEN }}"
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped") and .scope.result == "success"' <<< "$RESULTS" > /dev/null
