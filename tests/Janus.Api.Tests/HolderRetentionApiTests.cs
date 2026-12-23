@@ -370,7 +370,10 @@ public sealed class HolderRetentionApiTests : IAsyncLifetime
         var contractLast = Today.AddDays(29);
         var subscription = Subscription(uid, holder) with
         {
-            ProfileCode = "CIVIL", ProfileLastServiceDay = null, LastServiceDay = contractLast, AmountMillimes = 60_000,
+            ProfileCode = "CIVIL",
+            ProfileLastServiceDay = null,
+            LastServiceDay = contractLast,
+            AmountMillimes = 60_000,
         };
         var results = await PostOkAsync(counter.Token, counter.Next(issue), counter.Next(subscription, cardCounter: 1));
         Assert.All(results, r => Assert.Equal(SaleResults.Recorded, Result(r)));

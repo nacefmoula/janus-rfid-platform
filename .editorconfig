@@ -1,0 +1,28 @@
+# Une seule mise en forme pour tout le dépôt. La CI la vérifie : dotnet format, npm run lint, dart format.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,kt,py}]
+indent_size = 4
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+dotnet_sort_system_directives_first = true
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_new_line_before_members_in_object_initializers = false
+csharp_new_line_before_members_in_anonymous_types = false
+csharp_new_line_between_query_expression_clauses = false
+dotnet_diagnostic.IDE0005.severity = none
+
+# Écrites par « dotnet ef » : elles ne se retouchent pas.
+[**/Migrations/*.cs]
+generated_code = true

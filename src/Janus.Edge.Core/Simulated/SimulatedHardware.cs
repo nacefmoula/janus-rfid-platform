@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
+using Janus.CardSecurity;
 using Janus.Domain.Offline;
 using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
-using Janus.CardSecurity;
 using Janus.Edge.Hardware;
 
 namespace Janus.Edge.Simulated;

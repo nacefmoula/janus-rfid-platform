@@ -1,10 +1,10 @@
 using System.Security.Claims;
-using Microsoft.EntityFrameworkCore;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
 using Janus.Domain.Accounts;
 using Janus.Domain.Cards;
 using Janus.Domain.Validations;
+using Microsoft.EntityFrameworkCore;
 
 namespace Janus.Api.Features.Dashboard;
 
@@ -16,7 +16,8 @@ public static class DashboardEndpoints
     {
         // REV-02 : synthèse du tableau de bord (agrégats SQL regroupés). Depuis le lot 7.3b (ADR-010, R3), plus aucun montant :
         // passages acceptés et refusés (lots des bornes et historique) et nombre de cartes par statut.
-        endpoints.MapGet("/api/dashboard/summary", async (ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider) => {
+        endpoints.MapGet("/api/dashboard/summary", async (ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider) =>
+        {
             var validationCounts = await db.Validations.AsNoTracking().VisibleTo(user)
                 .GroupBy(v => v.Decision)
                 .Select(g => new { Decision = g.Key, Count = g.Count() })
@@ -31,7 +32,8 @@ public static class DashboardEndpoints
             var activeCardsCount = cardStats.FirstOrDefault(x => x.Status == CardStatus.Active)?.Count ?? 0;
             var revokedCardsCount = cardStats.FirstOrDefault(x => x.Status == CardStatus.Revoked)?.Count ?? 0;
 
-            return Results.Ok(new {
+            return Results.Ok(new
+            {
                 totalValidations = acceptedValidations + rejectedValidations,
                 acceptedValidations,
                 rejectedValidations,

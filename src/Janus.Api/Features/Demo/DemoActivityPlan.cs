@@ -251,7 +251,8 @@ public sealed class DemoActivityPlan
             var write = new SealedCardWrite(at, code, ++draft.Card.Counter, number + 1, 0);
             line = line with
             {
-                CardCounter = draft.Card.Counter, KeyVersion = _keys.KeyVersion,
+                CardCounter = draft.Card.Counter,
+                KeyVersion = _keys.KeyVersion,
                 CardSeal = Convert.ToHexString(JanusCardSeals.ComputeCardWriteSeal(JanusCardKeys.DeriveCardKey(_keys.MacMasterKey(), draft.Card.Uid), draft.Card.Uid, write))
             };
         }
