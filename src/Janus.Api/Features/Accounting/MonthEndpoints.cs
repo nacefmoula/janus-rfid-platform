@@ -59,7 +59,7 @@ public static class MonthEndpoints
     }
 
     private static Task<IResult> SummaryAsync(string organizationCode, string month, JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken) =>
-        WithMonthAsync(organizationCode, month, db, cancellationToken, async window =>
+        WithMonthAsync(organizationCode, month, db, async window =>
         {
             var sales = AccountingStore.SalesOf(db, window);
             var groups = await AccountingStore.MonthGroupsAsync(db, window, cancellationToken);
@@ -98,7 +98,7 @@ public static class MonthEndpoints
                 earned, deferred, tills.Where(t => t.Review is not null).Sum(t => t.DifferenceMillimes),
                 [.. counters.OrderByDescending(c => c.AmountMillimes).ThenBy(c => c.CounterCode, StringComparer.Ordinal)],
                 EarnedIn(window, groups), Flows(window, groups, await ProductNamesAsync(db, window, cancellationToken)), money, await AccountingStore.BlockersAsync(db, window, clock.ServiceDayOf(timeProvider.GetUtcNow()), cancellationToken)));
-        });
+        }, cancellationToken);
 
     /// <summary>Mois où les ventes du mois sont gagnées.</summary>
     private static List<MonthShare> EarnedIn(MonthWindow window, List<SaleGroup> groups)
@@ -138,7 +138,7 @@ public static class MonthEndpoints
     }
 
     private static Task<IResult> CompensationAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken) =>
-        WithMonthAsync(organizationCode, month, db, cancellationToken, async window =>
+        WithMonthAsync(organizationCode, month, db, async window =>
         {
             // Prix plein : celui du profil civil, pour le même produit et la même grille que la vente.
             var rows = await AccountingStore.SalesOf(db, window)
@@ -172,14 +172,14 @@ public static class MonthEndpoints
                     own.Where(r => r.Key.HasProof && r.Key.Full is null).Sum(r => r.Count), full, paid, kept.Sum(r => Math.Max(0L, r.Key.Full!.Value - r.Key.AmountMillimes) * r.Count));
             }).ToList();
             return Results.Ok(new CompensationView(window.Code, window.Closed is not null, lines, lines.Sum(l => l.DueMillimes)));
-        });
+        }, cancellationToken);
 
     private static Task<IResult> SpreadAsync(string organizationCode, string month, int? months, JanusDbContext db, CancellationToken cancellationToken)
     {
         var length = months ?? 3;
         if (length is < 1 or > MaxSpreadMonths)
             return Task.FromResult(Results.BadRequest(new { error = "invalid_months", message = $"months must be between 1 and {MaxSpreadMonths}." }));
-        return WithMonthAsync(organizationCode, month, db, cancellationToken, async window =>
+        return WithMonthAsync(organizationCode, month, db, async window =>
         {
             var groups = await AccountingStore.MonthGroupsAsync(db, window, cancellationToken);
             var days = AccountingRules.EndOf(window.Month.AddMonths(length - 1)).DayNumber - window.Month.DayNumber + 1;
@@ -199,14 +199,14 @@ public static class MonthEndpoints
                 .OrderBy(g => g.Key.Week).ThenBy(g => g.Key.Product, StringComparer.Ordinal)
                 .Select(g => new SpreadWeek(g.Key.Week, g.Key.Product, products.GetValueOrDefault(g.Key.Product, g.Key.Product), g.Min(x => x.First!.Value), g.Max(x => x.Last!.Value), g.Sum(x => x.Net))).ToList();
             return Results.Ok(new SpreadView(window.Month, sold, earned, weeks));
-        });
+        }, cancellationToken);
     }
 
     /// <summary>Lundi de la semaine d'une journée.</summary>
     private static DateOnly WeekOf(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
 
     private static Task<IResult> LineSharesAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken) =>
-        WithMonthAsync(organizationCode, month, db, cancellationToken, async window =>
+        WithMonthAsync(organizationCode, month, db, async window =>
         {
             var groups = await AccountingStore.MonthGroupsAsync(db, window, cancellationToken);
             var running = await AccountingStore.RunningGroupsAsync(db, window, cancellationToken);
@@ -217,17 +217,17 @@ public static class MonthEndpoints
             var lines = passages.Where(p => p.Line is not null).OrderByDescending(p => p.Count).ThenBy(p => p.Line, StringComparer.Ordinal).ToList();
             var shares = LargestRemainder.Split(earned, [.. lines.Select(l => l.Count)]);
             return Results.Ok(new LineSharesView(window.Code, earned, [.. lines.Select((l, i) => new LineShare(l.Line!, l.Count, shares[i]))], passages.Where(p => p.Line is null).Sum(p => p.Count)));
-        });
+        }, cancellationToken);
 
     private static Task<IResult> EntriesAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken) =>
-        WithMonthAsync(organizationCode, month, db, cancellationToken, async window =>
+        WithMonthAsync(organizationCode, month, db, async window =>
         {
             var entries = await ReadEntriesAsync(db, window, cancellationToken);
             return Results.Ok(new EntriesView(AccountingStore.ItemOf(window.Month, window.Closed), entries, entries.Sum(e => e.DebitMillimes), entries.Sum(e => e.CreditMillimes)));
-        });
+        }, cancellationToken);
 
     private static Task<IResult> EntriesCsvAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken) =>
-        WithMonthAsync(organizationCode, month, db, cancellationToken, async window =>
+        WithMonthAsync(organizationCode, month, db, async window =>
         {
             var text = new StringBuilder("Date;Journal;Compte;Libellé;Débit;Crédit\r\n");
             foreach (var e in await ReadEntriesAsync(db, window, cancellationToken))
@@ -236,7 +236,7 @@ public static class MonthEndpoints
             var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(text.ToString())).ToArray();
             var state = window.Closed is null ? "provisoires" : "definitives";
             return Results.File(bytes, "text/csv; charset=utf-8", $"ecritures-{window.Code}-{state}.csv");
-        });
+        }, cancellationToken);
 
     private static async Task<List<EntryView>> ReadEntriesAsync(JanusDbContext db, MonthWindow window, CancellationToken cancellationToken) =>
         window.Closed is { } closed
@@ -284,7 +284,7 @@ public static class MonthEndpoints
     internal static IResult InvalidMonth() => Results.BadRequest(new { error = "invalid_month", message = "month must be yyyy-MM." });
 
     /// <summary>Lit la société et le mois, puis exécute la lecture.</summary>
-    internal static async Task<IResult> WithMonthAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken, Func<MonthWindow, Task<IResult>> read)
+    internal static async Task<IResult> WithMonthAsync(string organizationCode, string month, JanusDbContext db, Func<MonthWindow, Task<IResult>> read, CancellationToken cancellationToken)
     {
         if (!AccountingRules.TryParseMonth(month, out var first))
             return InvalidMonth();

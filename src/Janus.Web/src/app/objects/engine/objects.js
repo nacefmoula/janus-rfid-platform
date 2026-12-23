@@ -428,7 +428,7 @@ export function createObjects() {
 
   const canvas = gl.domElement;
   document.addEventListener('visibilitychange', wake);
-  document.fonts?.ready.then(() => Object.values(scenes).forEach(scene => scene.redraw()));
+  void document.fonts?.ready.then(() => Object.values(scenes).forEach(scene => scene.redraw()));
   canvas.addEventListener('pointerdown', event => {
     pointer.drag = { x: event.clientX, y: event.clientY, ...turn };
     canvas.setPointerCapture(event.pointerId);

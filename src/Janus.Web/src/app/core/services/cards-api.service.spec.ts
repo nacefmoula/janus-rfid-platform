@@ -17,16 +17,16 @@ describe('CardsApiService', () => {
 
   it('devrait n\'envoyer que les filtres choisis', () => {
     api.getCards(1, 25, '', null).subscribe();
-    http.expectOne('/api/cards?page=1&pageSize=25');
+    expect(http.expectOne('/api/cards?page=1&pageSize=25').request.method).toBe('GET');
     api.getCards(2, 25, '04A B', 'Revoked').subscribe();
-    http.expectOne(r => r.urlWithParams === '/api/cards?page=2&pageSize=25&q=04A%20B&status=Revoked');
+    expect(http.expectOne(r => r.urlWithParams === '/api/cards?page=2&pageSize=25&q=04A%20B&status=Revoked').request.method).toBe('GET');
   });
 
   it('devrait protéger l\'adresse d\'un numéro saisi à la main', () => {
     api.getCard('../sales?x=1').subscribe();
-    http.expectOne('/api/cards/..%2Fsales%3Fx%3D1');
+    expect(http.expectOne('/api/cards/..%2Fsales%3Fx%3D1').request.method).toBe('GET');
     api.getCardLedger('04 AA').subscribe();
-    http.expectOne('/api/cards/04%20AA/ledger');
+    expect(http.expectOne('/api/cards/04%20AA/ledger').request.method).toBe('GET');
   });
 
   it('devrait changer le libellé ou l\'état avec un motif', () => {

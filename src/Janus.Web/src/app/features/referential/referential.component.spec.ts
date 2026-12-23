@@ -35,6 +35,7 @@ describe('ReferentialComponent', () => {
     grid('2027-02-01');
     h.click('#dayToday');
     grid('2026-12-15');
+    expect(h.component.day()).toBe('2026-12-15');
   });
 
   it('devrait charger chaque onglet seulement à son ouverture', () => {

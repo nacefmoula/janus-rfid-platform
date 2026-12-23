@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { CityScene, CityStageComponent } from '../../city/city-stage.component';
 import { CityLabel, lineLabelsOf } from '../../city/labels';
@@ -25,7 +25,7 @@ const CODE = '[A-Z0-9][A-Z0-9\\-]{2,79}';
   templateUrl: './equipment.component.html',
   styleUrl: './equipment.component.css'
 })
-export class EquipmentComponent {
+export class EquipmentComponent implements OnInit {
   readonly network = inject(NetworkService);
   private readonly api = inject(TerminalsApiService);
   private readonly passages = inject(PassageApiService);
@@ -77,7 +77,7 @@ export class EquipmentComponent {
     };
   });
 
-  constructor() {
+  ngOnInit(): void {
     void this.network.load();
     void this.list.load(this.api.list());
     void this.live.load(this.passages.live(this.session.organization()));

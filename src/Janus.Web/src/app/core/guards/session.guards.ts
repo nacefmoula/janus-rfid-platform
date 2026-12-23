@@ -54,11 +54,6 @@ export const signOut: CanActivateFn = async () => {
   const session = inject(SessionService);
   const signIn = inject(Router).parseUrl('/connexion');
   // Adresse ouverte directement : sans la session relue, la demande partirait sans son secret et le serveur la refuserait.
-  if (!(session.account() ?? (await session.load()))) return signIn;
-  try {
-    await firstValueFrom(session.signOut());
-  } catch {
-    session.forget();
-  }
+  if (session.account() ?? (await session.load())) await firstValueFrom(session.signOut()).catch(() => session.forget());
   return signIn;
 };

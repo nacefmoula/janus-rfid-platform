@@ -169,7 +169,7 @@ public static class BankEndpoints
     }
 
     private static Task<IResult> ReconciliationAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken) =>
-        MonthEndpoints.WithMonthAsync(organizationCode, month, db, cancellationToken, async window =>
+        MonthEndpoints.WithMonthAsync(organizationCode, month, db, async window =>
         {
             var tills = await AccountingStore.TillsAsync(db, window.OrganizationId, window.Month, window.End, cancellationToken);
             var ownSales = db.Sales.AsNoTracking().Where(s => s.OrganizationId == window.OrganizationId && s.ServiceDay >= window.Month && s.ServiceDay <= window.End);
@@ -213,7 +213,7 @@ public static class BankEndpoints
                 settlements.Add(e with { SuggestedBankLineId = line?.Id });
             }
             return Results.Ok(new ReconciliationView(window.Code, days, settlements, unmatched));
-        });
+        }, cancellationToken);
 
     /// <summary>Remises et paiements par carte du mois qui n'ont pas encore de ligne de banque.</summary>
     private static async Task<List<ExpectedSettlement>> ExpectedAsync(

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { CardState, Holder, HolderProof, HolderSearchResult, KnownCard } from '../../core/models/counter.model';
@@ -33,7 +33,7 @@ const PROOF_STATES: Readonly<Record<string, readonly [label: string, tone: strin
   templateUrl: './clients.component.html',
   styleUrl: './clients.component.css'
 })
-export class ClientsComponent {
+export class ClientsComponent implements OnInit {
   private readonly api = inject(HoldersApiService);
   private readonly referential = inject(ReferentialApiService);
   private readonly session = inject(SessionService);
@@ -70,12 +70,15 @@ export class ClientsComponent {
   private searching?: ReturnType<typeof setTimeout>;
 
   constructor() {
-    void this.readProfiles();
-    if (this.canErase()) void this.purge.load(this.api.purgePreview());
     effect(() => {
       const id = Number(this.client());
       untracked(() => (id > 0 ? this.read(id) : this.close()));
     });
+  }
+
+  ngOnInit(): void {
+    void this.readProfiles();
+    if (this.canErase()) void this.purge.load(this.api.purgePreview());
   }
 
   /** La recherche attend la fin de la frappe, et au moins deux lettres du nom. */

@@ -200,7 +200,7 @@ public static class TillEndpoints
         return new Totals(rows.Count == 0 ? covered : rows.Max(r => r.Last), rows.Sum(r => r.Count), rows.Where(r => !r.ByCard).Sum(r => r.Amount), rows.Where(r => r.ByCard).Sum(r => r.Amount));
     }
 
-    private static Task LockAsync(JanusDbContext db, int counterId, CancellationToken cancellationToken) =>
+    private static Task<int> LockAsync(JanusDbContext db, int counterId, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({TillLockKey}, {counterId})", cancellationToken);
 
     private static IResult InvalidRequestId() =>

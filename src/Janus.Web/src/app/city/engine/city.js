@@ -188,7 +188,7 @@ export function createCity() {
         return false;
       }));
 
-    let alt = () => 0;
+    let alt = (_x, _y) => 0;
     const tuiles = { boites: [], blocs: [], rues: [], arbres: [] },
       L = (M.lines = {});
     let veh, haut;
@@ -208,8 +208,8 @@ export function createCity() {
       alt = M.alt = (x, y) => {
         const u = clamp((x + H) / 100, 0, n - 1.001),
           v = clamp((y + H) / 100, 0, n - 1.001),
-          i = u | 0,
-          j = v | 0,
+          i = Math.trunc(u),
+          j = Math.trunc(v),
           a = u - i,
           b = v - j,
           g = (p, q) => D.sol[q * n + p] / 10;
@@ -306,8 +306,8 @@ export function createCity() {
         new T.Sphere(
           new T.Vector3(
             (t % 22) * 20 - 220 + 10,
-            alt((t % 22) * 2000 - H + 1000, ((t / 22) | 0) * 2000 - H + 1000) * EXA * 0.01 + h * 0.3,
-            -(((t / 22) | 0) * 20 - 220 + 10),
+            alt((t % 22) * 2000 - H + 1000, Math.trunc(t / 22) * 2000 - H + 1000) * EXA * 0.01 + h * 0.3,
+            -(Math.trunc(t / 22) * 20 - 220 + 10),
           ),
           15.5,
         );
@@ -354,8 +354,8 @@ export function createCity() {
         cz = 0;
       file.sort(
         (a, b) =>
-          Math.hypot((a[0] % 22) * 20 - 210 - cx, ((a[0] / 22) | 0) * 20 - 210) -
-          Math.hypot((b[0] % 22) * 20 - 210 - cx, ((b[0] / 22) | 0) * 20 - 210),
+          Math.hypot((a[0] % 22) * 20 - 210 - cx, Math.trunc(a[0] / 22) * 20 - 210) -
+          Math.hypot((b[0] % 22) * 20 - 210 - cx, Math.trunc(b[0] / 22) * 20 - 210),
       );
       const bloc = ([t, a, b, c]) => {
         const po = [],
@@ -865,7 +865,7 @@ export function createCity() {
     };
     const rect = e => {
       const b = e.getBoundingClientRect();
-      return { x: b.left, y: b.top, w: b.width, h: b.height, r: parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0 };
+      return { x: b.left, y: b.top, w: b.width, h: b.height, r: Number.parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0 };
     };
     M.update = o => {
       if (o.follow && !etat.follow) hs = o.hour ?? etat.hour;

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { CardImage } from '../../core/models/counter.model';
 import { Product, ProfileVersion } from '../../core/models/referential.model';
@@ -28,7 +28,7 @@ const SHOWN_CARDS = 8;
   templateUrl: './workshop.component.html',
   styleUrl: './workshop.component.css'
 })
-export class WorkshopComponent {
+export class WorkshopComponent implements OnInit {
   readonly network = inject(NetworkService);
   private readonly api = inject(WorkshopApiService);
   private readonly counter = inject(CounterApiService);
@@ -66,7 +66,7 @@ export class WorkshopComponent {
     return result && failedStep(result.signal.accepted, result.signal.reason);
   });
 
-  constructor() {
+  ngOnInit(): void {
     void this.open();
   }
 

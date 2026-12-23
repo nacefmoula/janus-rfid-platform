@@ -182,9 +182,10 @@ export class FinanceBankComponent {
       );
       return;
     }
+    const days = lines.map(line => line.day).sort((a, b) => a.localeCompare(b));
     const answer = await this.ask.open({
       title: 'Importer le relevé',
-      text: `${formatPlural(lines.length, 'ligne')}, du ${formatDay(lines.map(line => line.day).sort()[0])} au ${formatDay(lines.map(line => line.day).sort().at(-1)!)}. Une ligne déjà importée n'est jamais ajoutée deux fois.`,
+      text: `${formatPlural(lines.length, 'ligne')}, du ${formatDay(days[0])} au ${formatDay(days.at(-1)!)}. Une ligne déjà importée n'est jamais ajoutée deux fois.`,
       action: 'Importer',
       run: () => this.api.importBankLines(lines)
     });

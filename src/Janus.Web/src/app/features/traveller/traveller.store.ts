@@ -30,7 +30,7 @@ export class TravellerStore {
   constructor() {
     this.readCards();
     this.readTrips();
-    void this.readNetwork();
+    this.readNetwork();
   }
 
   readCards(): void {
@@ -41,9 +41,10 @@ export class TravellerStore {
     void this.trips.load(this.api.trips());
   }
 
-  async readNetwork(): Promise<void> {
-    const network = await this.network.load(this.api.network());
-    if (network) this.lines.adopt(network.serviceDay, network.lines.map(asLine));
+  readNetwork(): void {
+    void this.network.load(this.api.network()).then(network => {
+      if (network) this.lines.adopt(network.serviceDay, network.lines.map(asLine));
+    });
   }
 
   /** La ville tournée vers un arrêt, vers une ligne, ou vers tout le réseau. */

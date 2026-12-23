@@ -191,8 +191,12 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Run .NET 10 Integration & Concurrency Tests (Janus.Api.Tests)
+        # La base de la pile n'accepte que TLS : sans « Require », Npgsql réessaie en clair et masque la vraie erreur.
         run: |
-          dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj --configuration Release --logger "console;verbosity=detailed"
+          server="Host=localhost;Port=5433;Database=$POSTGRES_DB;SSL Mode=Require"
+          export ConnectionStrings__JanusDb="$server;Username=$POSTGRES_RUNTIME_USER;Password=$POSTGRES_RUNTIME_PASSWORD"
+          export ConnectionStrings__MigrationDb="$server;Username=$POSTGRES_USER;Password=$POSTGRES_PASSWORD"
+          dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj --configuration Release --logger "console;verbosity=normal"
 
       - name: Run HTTP Integration Tests (test_api.py)
         run: |

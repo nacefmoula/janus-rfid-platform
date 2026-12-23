@@ -76,8 +76,11 @@ li::after {
   border-radius: 50%;
   background: #fff;
 }
-li input {
+li label {
   min-width: 0;
+}
+li input {
+  width: 100%;
   min-height: 42px;
   padding: 0 12px;
   border: 1px solid var(--field-rule);
@@ -118,7 +121,7 @@ li input {
   li {
     grid-template-columns: minmax(0, 1fr) repeat(3, 38px);
   }
-  li input:nth-child(2) {
+  li label:nth-child(2) {
     grid-column: 1 / -1;
     grid-row: 2;
   }

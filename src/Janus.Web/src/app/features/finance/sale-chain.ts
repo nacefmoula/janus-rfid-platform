@@ -25,7 +25,7 @@ export interface Forgery {
   readonly rehash: boolean;
 }
 
-const bytesOfHex = (hex: string): Uint8Array<ArrayBuffer> => Uint8Array.from(hex.match(/../g) ?? [], pair => parseInt(pair, 16));
+const bytesOfHex = (hex: string): Uint8Array<ArrayBuffer> => Uint8Array.from(hex.match(/../g) ?? [], pair => Number.parseInt(pair, 16));
 const bytesOfBase64 = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(text), letter => letter.charCodeAt(0));
 
 function withField(line: string, rank: number, value: string): string {
