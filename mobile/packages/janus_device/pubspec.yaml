@@ -1,0 +1,31 @@
+name: janus_device
+description: Le téléphone vu par Janus, avec son coffre matériel, sa mémoire chiffrée et son lecteur sans contact.
+version: 1.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.7.0
+  janus_core: ^1.0.0
+  path: ^1.9.0
+  sqflite: ^2.4.2
+  sqflite_common: ^2.5.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  janus_testing: ^1.0.0
+  sqflite_common_ffi: ^2.4.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: tn.janus.device
+        pluginClass: JanusDevicePlugin

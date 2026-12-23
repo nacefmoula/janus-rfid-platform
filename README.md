@@ -59,6 +59,7 @@ src/Janus.Edge.Core      Borne et guichet : passage, vente, journal, identité, 
 src/Janus.Edge.Storage   Mémoire de la borne sur disque (SQLite) : elle survit à une coupure de courant
 src/Janus.Api            API ASP.NET Core 10, PostgreSQL 18, une tranche par fonctionnalité
 src/Janus.Web            Site Angular 22 et moteur 3D
+mobile                   Applications Android du contrôleur et du voyageur (Flutter)
 tests                    Domaine, borne, API sur vraie base, HTTP de bout en bout, transport
 scripts                  Rôles de la base, certificats, sauvegarde et essai de restauration
 monitoring               Prometheus et tableau Grafana
@@ -104,6 +105,7 @@ python3 tests/test_transport_security.py
 | Borne et guichet | 216 |
 | API sur PostgreSQL | 493 |
 | Site | 430 |
+| Applications mobiles | 88 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |
 

@@ -1,0 +1,61 @@
+# Janus sur téléphone
+
+Deux applications Android en Flutter, un seul espace de travail. Décisions : [ADR-014](../docs/adr/ADR-014-applications-mobiles.md). Lots : [plan mobile](../docs/PLAN_MOBILE.md).
+
+| Dossier | Contenu |
+|---|---|
+| `apps/controle` | **Janus Contrôle** : lire une carte, montrer la réponse, dresser un constat, signaler, avec ou sans réseau |
+| `packages/janus_core` | Client de l'API, preuve signée, session, dernières données, file d'envoi. Dart pur |
+| `packages/janus_device` | Coffre matériel, mémoire chiffrée, lecteur sans contact (Kotlin) |
+| `packages/janus_ui` | Couleurs, polices, composants, écrans du compte |
+| `packages/janus_testing` | Doublures des tests. Jamais dans une application |
+
+## Démarrer
+
+Il faut Flutter 3.50 et Android Studio (SDK 36). La pile locale de Janus doit tourner (`docker compose up`, à la racine du dépôt).
+
+```bash
+cd mobile
+flutter pub get
+cd apps/controle
+flutter run --dart-define-from-file=../../env.essai.json
+```
+
+`env.essai.json` vise l'émulateur : `10.0.2.2` y désigne votre ordinateur. Sur un vrai téléphone branché en USB, gardez le même fichier et lancez une fois `adb reverse tcp:4280 tcp:4280`, avec `"JANUS_SERVER": "http://127.0.0.1:4280"` dans votre copie (`env.moi.json`, ignorée par git).
+
+**Sans carte ni lecteur :** `JANUS_SIMULATION` affiche les cartes de démonstration du serveur, à « approcher » d'un doigt, et le compte de démonstration à la connexion.
+
+**Avec une vraie carte sans contact** à numéro fixe : enregistrez-la au guichet de démonstration avec son numéro, puis construisez avec `"JANUS_SIMULATION": false`.
+
+## Réglages
+
+Ils sont écrits dans l'application à sa construction. Rien ne se change sur le téléphone : une adresse modifiable serait une porte pour un faux serveur.
+
+| Réglage | Rôle |
+|---|---|
+| `JANUS_SERVER` | Adresse du serveur. HTTPS obligatoire dans une application publiée |
+| `JANUS_AUTHORITY` | Certificat de votre autorité (PEM en base64). Seul un serveur signé par elle est alors accepté |
+| `JANUS_SIMULATION` | Cartes de démonstration au lieu du lecteur |
+| `JANUS_SCREENSHOTS` | Autorise les captures d'écran, pour préparer une présentation |
+
+## Tester
+
+```bash
+dart format --output=none --set-exit-if-changed -l 120 .
+flutter analyze
+(cd packages/janus_core && dart test)        # client, session, file d'envoi
+(cd packages/janus_device && flutter test)   # mémoire chiffrée, `kill -9`, autorité du serveur
+(cd apps/controle && flutter test)           # chaque fonction, accessibilité, images de référence
+(cd apps/controle && JANUS_CONTRACT_SERVER=http://127.0.0.1:5080 flutter test test_contract)  # contre la vraie API
+(cd apps/controle/android && ./gradlew :janus_device:testDebugUnitTest)                       # Kotlin
+```
+
+Une image de référence qui change se vérifie à l'œil, puis se remplace avec `flutter test --update-goldens`. Elles se comparent sous Linux, comme dans la CI.
+
+## Publier
+
+1. Une clé de publication, gardée hors du dépôt : `keytool -genkeypair -v -keystore janus.jks -keyalg EC -groupname secp256r1 -validity 10000 -alias janus`.
+2. Un fichier `apps/<application>/android/key.properties` : `storeFile`, `storePassword`, `keyAlias`, `keyPassword`.
+3. `flutter build appbundle --release --obfuscate --split-debug-info=../../symbols/<version> --dart-define-from-file=../../env.production.json`
+
+Sans `key.properties`, l'application se construit avec la clé d'essai et porte `-essai` dans sa version.

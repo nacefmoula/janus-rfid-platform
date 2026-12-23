@@ -1,0 +1,30 @@
+name: janus_controle
+description: Janus Contrôle, l'application du contrôleur.
+version: 1.0.0+1
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  janus_core: ^1.0.0
+  janus_device: ^1.0.0
+  janus_ui: ^1.0.0
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  http: ^1.7.0
+  janus_testing: ^1.0.0
+
+flutter:
+  uses-material-design: true
+  generate: true

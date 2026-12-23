@@ -1,0 +1,26 @@
+# Construit ou résolu par les outils
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+coverage/
+**/android/local.properties
+**/android/.gradle/
+**/GeneratedPluginRegistrant.java
+*.iml
+.idea/
+
+# Images d'un test d'apparence qui échoue
+**/failures/
+
+# Jamais dans le dépôt : clé de publication et réglages d'un vrai serveur
+key.properties
+*.jks
+*.keystore
+env.*.json
+!env.essai.json
+!env.exemple.json
+
+# Symboles d'une application publiée : gardés avec la version, pas avec le code
+symbols/
+app.*.symbols
+app.*.map.json

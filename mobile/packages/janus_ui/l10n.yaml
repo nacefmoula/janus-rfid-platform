@@ -1,0 +1,8 @@
+arb-dir: lib/l10n
+template-arb-file: ui_fr.arb
+output-dir: lib/src/l10n
+output-localization-file: ui_texts.dart
+output-class: UiTexts
+nullable-getter: false
+use-escaping: true
+format: true
