@@ -1,0 +1,114 @@
+{
+  "@@locale": "fr",
+  "signInTitle": "Connexion",
+  "signInLogin": "Identifiant",
+  "signInPassword": "Mot de passe",
+  "signInCode": "Code à 6 chiffres de votre application",
+  "signInEnter": "Entrer",
+  "signInChecking": "Vérification…",
+  "signInLoginMissing": "Saisissez votre identifiant.",
+  "signInPasswordMissing": "Saisissez votre mot de passe.",
+  "signInCodeMissing": "Saisissez les 6 chiffres du code.",
+  "sessionEnded": "Votre session est terminée. Connectez-vous de nouveau.",
+  "showPassword": "Montrer le mot de passe",
+  "hidePassword": "Cacher le mot de passe",
+  "planLabel": "Plan des lignes de métro, de TGM et de bus du Grand Tunis",
+  "passwordTitle": "Choisir un mot de passe",
+  "passwordProvisional": "Votre mot de passe est provisoire. Remplacez-le pour continuer.",
+  "passwordAdvice": "Quatre ou cinq mots suffisent : une phrase est facile à retenir et difficile à deviner.",
+  "passwordCurrent": "Mot de passe actuel",
+  "passwordNew": "Nouveau mot de passe",
+  "passwordRepeat": "Le même, une seconde fois",
+  "passwordCurrentMissing": "Saisissez votre mot de passe actuel.",
+  "passwordDifferent": "Les deux saisies sont différentes.",
+  "passwordSave": "Enregistrer le mot de passe",
+  "passwordSaving": "Enregistrement…",
+  "passwordSaved": "Votre mot de passe est changé. Vos autres appareils sont déconnectés.",
+  "accountTitle": "Mon compte",
+  "accountLogin": "Identifiant",
+  "accountCompany": "Société",
+  "accountChangePassword": "Changer le mot de passe",
+  "accountSignOut": "Se déconnecter",
+  "devicesTitle": "Appareils connectés",
+  "devicesThis": "Cet appareil",
+  "devicesWeb": "Navigateur web",
+  "devicesDisconnect": "Déconnecter",
+  "loading": "Lecture en cours…",
+  "retry": "Réessayer",
+  "back": "Retour",
+  "close": "Fermer",
+  "failureNoConnection": "Le serveur ne répond pas. Vérifiez le réseau, puis réessayez.",
+  "failureUntrusted": "Ce réseau ne mène pas au vrai serveur de Janus. Changez de réseau avant de continuer.",
+  "failureVersion": "Cette version de l’application n’est plus à jour. Installez la dernière.",
+  "failurePhone": "Le téléphone n’a pas pu enregistrer. Libérez de la place, puis réessayez.",
+  "failureBusy": "Le serveur est très demandé. Réessayez dans un instant.",
+  "failureCredentials": "L’identifiant ou le mot de passe n’est pas le bon, ou il y a eu trop d’essais. Attendez quelques minutes.",
+  "failureCode": "Ce code n’est pas valable. Attendez le suivant.",
+  "failureApplication": "Ce compte n’utilise pas cette application.",
+  "failureSuspended": "Votre société est suspendue. Contactez votre responsable.",
+  "failureClock": "L’heure du téléphone n’a pas pu être vérifiée. Réessayez.",
+  "failureCurrentPassword": "Le mot de passe actuel n’est pas le bon, ou il y a eu trop d’essais. Attendez quelques minutes.",
+  "failurePasswordCommon": "Ce mot de passe est trop courant. Prenez une phrase.",
+  "failurePasswordLogin": "Le mot de passe ne doit pas contenir votre identifiant.",
+  "failurePasswordSimple": "Ce mot de passe répète les mêmes caractères. Prenez une phrase.",
+  "failurePasswordSame": "Choisissez un mot de passe différent de l’actuel.",
+  "failurePasswordLong": "Ce mot de passe est trop long : 128 caractères au plus.",
+  "failureDevice": "Cet appareil n’est déjà plus connecté.",
+  "passwordTooShort": "Il faut au moins {count} caractères.",
+  "@passwordTooShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "passwordLength": "{length} caractères sur {count}",
+  "@passwordLength": {
+    "placeholders": {
+      "length": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "devicesSeen": "Vu le {date} à {time}",
+  "@devicesSeen": {
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMd"
+      },
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      }
+    }
+  },
+  "devicesDisconnected": "{name} est déconnecté.",
+  "@devicesDisconnected": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesDisconnectName": "Déconnecter {name}",
+  "@devicesDisconnectName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "failureOther": "La demande n’a pas abouti ({code}).",
+  "@failureOther": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "demoAccount": "Compte de démonstration"
+}

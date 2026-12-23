@@ -89,6 +89,80 @@ jobs:
         working-directory: src/Janus.Web
         run: npm run build -- --configuration production
 
+  mobile:
+    name: 2b. Mobile Applications (Analysis, Tests, Android Build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FLUTTER_VERSION: 3.50.4
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Restore Flutter SDK
+        id: flutter
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/flutter
+          key: flutter-${{ runner.os }}-${{ env.FLUTTER_VERSION }}
+
+      # Le dépôt officiel, à une version précise : pas d'action tierce entre Flutter et nous.
+      - name: Install Flutter
+        if: steps.flutter.outputs.cache-hit != 'true'
+        run: git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git ~/flutter
+
+      - name: Prepare Flutter
+        run: |
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" config --no-analytics
+          "$HOME/flutter/bin/flutter" --version
+
+      - name: Restore Dart and Gradle packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.pub-cache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: mobile-${{ runner.os }}-${{ hashFiles('mobile/pubspec.lock', 'mobile/**/*.gradle.kts', 'mobile/**/gradle-wrapper.properties') }}
+          restore-keys: mobile-${{ runner.os }}-
+
+      - name: Resolve packages exactly as locked
+        working-directory: mobile
+        run: flutter pub get --enforce-lockfile
+
+      - name: Check formatting, generated plan and static analysis
+        working-directory: mobile
+        run: |
+          dart format --output=none --set-exit-if-changed -l 120 .
+          dart run tool/generate_plan.dart --check
+          flutter analyze --fatal-infos
+
+      - name: Test the packages
+        working-directory: mobile
+        run: |
+          (cd packages/janus_core && dart test)
+          (cd packages/janus_device && flutter test)
+
+      - name: Test the applications (functions, accessibility, reference pictures)
+        working-directory: mobile
+        run: for app in apps/*/; do (cd "$app" && flutter test); done
+
+      - name: Build a trial APK and test the Android code
+        working-directory: mobile/apps/controle
+        run: |
+          flutter build apk --release --target-platform android-arm64 --dart-define-from-file=../../env.exemple.json
+          cd android && ./gradlew :janus_device:testDebugUnitTest
+
+      - name: Keep the differences when a reference picture changed
+        if: failure()
+        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        with:
+          name: mobile-picture-differences
+          path: mobile/**/failures/*.png
+          if-no-files-found: ignore
+
   integration-tests:
     name: 3. Integration Tests & E2E Validation
     runs-on: ubuntu-latest

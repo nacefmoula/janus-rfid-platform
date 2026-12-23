@@ -1,0 +1,17 @@
+name: janus_core
+description: Client de Janus, session liée au téléphone et file d'envoi. Dart pur, sans Flutter ni matériel.
+version: 1.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  crypto: ^3.0.7
+  http: ^1.7.0
+  meta: ^1.17.0
+
+dev_dependencies:
+  janus_testing: ^1.0.0
+  test: ^1.26.0

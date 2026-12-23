@@ -1,0 +1,13 @@
+name: janus_testing
+description: Doublures des tests mobiles, avec une clé logicielle et un faux serveur. Jamais dans une application.
+version: 1.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  http: ^1.7.0
+  janus_core: ^1.0.0
+  pointycastle: ^4.0.0
