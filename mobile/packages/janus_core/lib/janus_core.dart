@@ -6,6 +6,8 @@ export 'src/foundation/failure.dart';
 export 'src/foundation/json.dart';
 export 'src/foundation/request_id.dart';
 export 'src/foundation/server_clock.dart';
+export 'src/foundation/tunis_time.dart';
+export 'src/network/service_line.dart';
 export 'src/outbox/outbox.dart';
 export 'src/security/device_key.dart';
 export 'src/security/proof_signer.dart';

@@ -12,7 +12,6 @@ import 'duty_screen.dart';
 import 'incident_screen.dart';
 import 'messages_screen.dart';
 import 'scope.dart';
-import 'tunis_time.dart';
 
 /// Les quatre écrans du contrôleur, et son compte.
 class HomeShell extends StatefulWidget {

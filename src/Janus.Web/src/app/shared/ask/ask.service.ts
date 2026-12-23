@@ -28,6 +28,8 @@ export interface AskRequest {
   readonly danger?: boolean;
   /** Valeur à copier, montrée une seule fois. */
   readonly secret?: string;
+  /** Même valeur sous forme de code, à scanner avec un téléphone. */
+  readonly scan?: { readonly text: string; readonly label: string };
   /** Envoi au serveur : la fenêtre reste ouverte tant qu'il n'a pas accepté, avec la saisie et la raison du refus. */
   readonly run?: (values: AskValues) => Observable<unknown>;
 }

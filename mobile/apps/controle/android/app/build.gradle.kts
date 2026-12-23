@@ -14,7 +14,8 @@ val signing = Properties().apply {
 
 android {
     namespace = "tn.janus.controle"
-    compileSdk = flutter.compileSdkVersion
+    // Les notifications locales et AndroidX se compilent avec Android 17 ; le comportement visé (targetSdk) reste celui de Flutter.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

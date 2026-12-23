@@ -1,9 +1,9 @@
 import 'dart:async';
 
+import 'package:janus_core/janus_core.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../data/inspection.dart';
 import '../src/l10n/texts.dart';
 import 'duty.dart';
 
@@ -165,18 +165,7 @@ class _StopChoice extends StatelessWidget {
                 child: IntrinsicHeight(
                   child: Row(
                     children: [
-                      SizedBox(
-                        width: 36,
-                        child: CustomPaint(
-                          size: Size.infinite,
-                          painter: _StopPainter(
-                            color: color,
-                            ground: colors.surface,
-                            first: index == 0,
-                            last: index == line.stops.length - 1,
-                          ),
-                        ),
-                      ),
+                      StopRail(color: color, first: index == 0, last: index == line.stops.length - 1),
                       const SizedBox(width: 12),
                       Expanded(
                         child: ConstrainedBox(
@@ -199,35 +188,4 @@ class _StopChoice extends StatelessWidget {
       ),
     );
   }
-}
-
-class _StopPainter extends CustomPainter {
-  const _StopPainter({required this.color, required this.ground, required this.first, required this.last});
-
-  final Color color;
-  final Color ground;
-  final bool first;
-  final bool last;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final rail = Paint()
-      ..color = color
-      ..strokeWidth = 6;
-    if (!first) {
-      canvas.drawLine(Offset(center.dx, 0), center, rail);
-    }
-    if (!last) {
-      canvas.drawLine(center, Offset(center.dx, size.height), rail);
-    }
-    final end = first || last;
-    canvas
-      ..drawCircle(center, end ? 11 : 8, Paint()..color = color)
-      ..drawCircle(center, end ? 5.5 : 4.5, Paint()..color = ground);
-  }
-
-  @override
-  bool shouldRepaint(_StopPainter old) =>
-      old.color != color || old.first != first || old.last != last || old.ground != ground;
 }

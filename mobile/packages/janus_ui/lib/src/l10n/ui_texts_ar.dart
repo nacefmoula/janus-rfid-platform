@@ -182,13 +182,8 @@ class UiTextsAr extends UiTexts {
   }
 
   @override
-  String devicesSeen(DateTime date, DateTime time) {
-    final intl.DateFormat dateDateFormat = intl.DateFormat.yMd(localeName);
-    final String dateString = dateDateFormat.format(date);
-    final intl.DateFormat timeDateFormat = intl.DateFormat.Hm(localeName);
-    final String timeString = timeDateFormat.format(time);
-
-    return 'آخر ظهور يوم $dateString على الساعة $timeString';
+  String devicesSeen(String date, String time) {
+    return 'آخر ظهور يوم $date على الساعة $time';
   }
 
   @override

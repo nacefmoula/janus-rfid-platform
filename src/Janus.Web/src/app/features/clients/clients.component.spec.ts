@@ -1,6 +1,7 @@
 import { CARD, CLIENTS, HOLDER } from '../../../testing/answers/back-office';
 import { NETWORK } from '../../../testing/answers/network';
 import { Screen } from '../../../testing/screen';
+import { qrPath } from '../../shared/components/qr/qr.component';
 
 const PATH = '/exploitation/clients';
 
@@ -74,6 +75,8 @@ describe('Clients', () => {
     await s.press('#giveAccess');
     await s.answer();
     expect(s.one('app-ask').textContent).toContain('provisoire');
+    expect(s.one('app-ask app-qr svg').getAttribute('aria-label')).toBe("Accès à scanner avec l'application Janus Voyageur");
+    expect(s.one('app-ask app-qr path').getAttribute('d')).toBe(qrPath('JANUS1:sana.trabelsi\nprovisoire').path);
     await s.pressText('Fermer', 'app-ask button');
     expect(s.text).not.toContain('provisoire');
   });

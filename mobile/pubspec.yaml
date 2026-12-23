@@ -10,9 +10,11 @@ environment:
 workspace:
   - packages/janus_core
   - packages/janus_device
+  - packages/janus_scanner
   - packages/janus_testing
   - packages/janus_ui
   - apps/controle
+  - apps/voyageur
 
 dev_dependencies:
   flutter_lints: ^6.0.0
