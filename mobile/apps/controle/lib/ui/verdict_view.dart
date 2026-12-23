@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'package:janus_core/janus_core.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,7 +7,6 @@ import '../data/inspection.dart';
 import '../src/l10n/texts.dart';
 import 'advice.dart';
 import 'duty.dart';
-import 'tunis_time.dart';
 
 /// Réponse à un contrôle, lisible à bout de bras : une couleur, un signe et un mot. Le détail vient en dessous.
 class VerdictView extends StatelessWidget {

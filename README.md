@@ -104,8 +104,8 @@ python3 tests/test_transport_security.py
 | Règles métier | 659 |
 | Borne et guichet | 216 |
 | API sur PostgreSQL | 493 |
-| Site | 430 |
-| Applications mobiles | 88 |
+| Site | 431 |
+| Applications mobiles | 123 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |
 

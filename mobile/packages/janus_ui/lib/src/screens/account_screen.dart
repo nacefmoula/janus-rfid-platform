@@ -57,6 +57,16 @@ class _AccountScreenState extends State<AccountScreen> {
 
   String _nameOf(ConnectedDevice device) => device.name ?? UiTexts.of(context).devicesWeb;
 
+  /// Mêmes chiffres dans les deux langues, et une date qui reste entière dans une phrase arabe.
+  String _seen(ConnectedDevice device) {
+    final at = widget.localTime(device.lastSeenAt);
+    String two(int number) => '$number'.padLeft(2, '0');
+    return UiTexts.of(context).devicesSeen(
+      '\u2068${two(at.day)}/${two(at.month)}/${at.year}\u2069',
+      '\u2068${two(at.hour)}:${two(at.minute)}\u2069',
+    );
+  }
+
   Future<void> _disconnect(ConnectedDevice device) async {
     final done = await _task.run(() => widget.sessions.disconnect(device));
     if (mounted) {
@@ -167,15 +177,7 @@ class _AccountScreenState extends State<AccountScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(_nameOf(device), style: styles.titleMedium),
-                                Text(
-                                  device.current
-                                      ? texts.devicesThis
-                                      : texts.devicesSeen(
-                                          widget.localTime(device.lastSeenAt),
-                                          widget.localTime(device.lastSeenAt),
-                                        ),
-                                  style: styles.bodySmall,
-                                ),
+                                Text(device.current ? texts.devicesThis : _seen(device), style: styles.bodySmall),
                               ],
                             ),
                           ),

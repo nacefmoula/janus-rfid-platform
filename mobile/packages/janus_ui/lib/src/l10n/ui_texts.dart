@@ -429,7 +429,7 @@ abstract class UiTexts {
   ///
   /// In fr, this message translates to:
   /// **'Vu le {date} à {time}'**
-  String devicesSeen(DateTime date, DateTime time);
+  String devicesSeen(String date, String time);
 
   /// No description provided for @devicesDisconnected.
   ///

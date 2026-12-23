@@ -20,3 +20,4 @@ export 'src/widgets/line_badge.dart';
 export 'src/widgets/mark.dart';
 export 'src/widgets/notice.dart';
 export 'src/widgets/panel.dart';
+export 'src/widgets/stop_rail.dart';

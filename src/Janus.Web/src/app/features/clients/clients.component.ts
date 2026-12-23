@@ -9,6 +9,7 @@ import { NetworkService } from '../../core/services/network.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { ReferentialApiService } from '../../core/services/referential-api.service';
 import { SessionService } from '../../core/services/session.service';
+import { accessCode } from '../../core/utils/access-code';
 import { shortCardNumber } from '../../core/utils/card-number';
 import { formatCount } from '../../core/utils/format';
 import { Reading } from '../../core/utils/reading';
@@ -168,8 +169,9 @@ export class ClientsComponent implements OnInit {
     const { login, temporaryPassword } = answer.result as TravellerAccess;
     await this.ask.open({
       title: `Accès : ${login}`,
-      text: 'Remettez cet identifiant et ce mot de passe provisoire au client. Le mot de passe ne sera plus jamais montré.',
-      secret: temporaryPassword
+      text: "Remettez cet identifiant et ce mot de passe provisoire au client, ou laissez-le scanner le code avec l'application Janus Voyageur. Ils ne seront plus jamais montrés.",
+      secret: temporaryPassword,
+      scan: { text: accessCode(login, temporaryPassword), label: "Accès à scanner avec l'application Janus Voyageur" }
     });
   }
 

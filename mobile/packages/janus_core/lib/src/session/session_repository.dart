@@ -48,8 +48,11 @@ class SessionRepository {
   static const String _document = 'session';
   static const String _login = 'last-login';
 
-  /// Documents qui survivent à la déconnexion : l'identifiant proposé la fois suivante.
-  static const Set<String> kept = {_login};
+  /// Langue choisie dans l'application.
+  static const String languageDocument = 'language';
+
+  /// Documents qui survivent à la déconnexion : l'identifiant proposé la fois suivante, et la langue.
+  static const Set<String> kept = {_login, languageDocument};
 
   final JanusApp app;
   final JanusApi _api;

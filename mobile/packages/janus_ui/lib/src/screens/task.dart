@@ -86,6 +86,15 @@ class Loader<T> extends ChangeNotifier {
     _announce();
   }
 
+  /// Oublie tout : une autre personne arrive. Une lecture en cours est ignorée.
+  void reset() {
+    _rank++;
+    _value = null;
+    _failure = null;
+    _busy = false;
+    _announce();
+  }
+
   /// Pose une valeur connue autrement, comme la dernière gardée dans le téléphone.
   void show(T value) {
     _value = value;

@@ -12,7 +12,6 @@ import 'duty.dart';
 import 'reader_target.dart';
 import 'report_sheet.dart';
 import 'scope.dart';
-import 'tunis_time.dart';
 import 'verdict_view.dart';
 
 /// Contrôle des cartes. Le lecteur écoute en continu : la carte suivante remplace la réponse affichée, sans toucher l'écran.

@@ -1,0 +1,24 @@
+name: janus_scanner
+description: Lecture d'un code QR de Janus par l'appareil photo, sur le téléphone, sans rien garder ni envoyer.
+version: 1.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: tn.janus.scanner
+        pluginClass: JanusScannerPlugin

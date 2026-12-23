@@ -186,13 +186,8 @@ class UiTextsFr extends UiTexts {
   }
 
   @override
-  String devicesSeen(DateTime date, DateTime time) {
-    final intl.DateFormat dateDateFormat = intl.DateFormat.yMd(localeName);
-    final String dateString = dateDateFormat.format(date);
-    final intl.DateFormat timeDateFormat = intl.DateFormat.Hm(localeName);
-    final String timeString = timeDateFormat.format(time);
-
-    return 'Vu le $dateString à $timeString';
+  String devicesSeen(String date, String time) {
+    return 'Vu le $date à $time';
   }
 
   @override
