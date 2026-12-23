@@ -1,5 +1,7 @@
+using Janus.Api.Configuration;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
+using Janus.Domain.Accounts;
 using Janus.Domain.Terminals;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,12 +22,17 @@ namespace Janus.Api.Security;
 /// Authentification Bearer. Administrateur et collecteur de métriques : jetons de configuration comparés en temps constant.
 /// Bornes (Lot 5A) : jeton opaque recherché par son empreinte SHA-256 dans <c>Terminals</c> (aucun cache : une révocation
 /// est effective dès son COMMIT), puis règle <see cref="TerminalAccessPolicy"/> (révocation, expiration, organisation suspendue).
+/// Comptes (ADR-011) : sans en-tête Authorization, la session du cookie est reconnue par <see cref="AccountSessionAuthenticator"/>.
 /// L'authentification a lieu avant la transaction financière : une requête authentifiée juste avant une révocation peut encore aboutir.
 /// </summary>
 public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {
     public const string SchemeName = "JanusToken";
     public const string AuthFailureRecordedItemKey = "JanusAuthFailureRecorded";
+
+    /// <summary>Droits du jeton d'administration : tous ceux des comptes, sauf ceux d'une personne sur son propre compte.</summary>
+    private static readonly string[] AdminPermissions =
+        [.. AccountPermissions.All.Except([AccountPermissions.Self], StringComparer.Ordinal), "cards:read", "metrics:scrape"];
 
     private readonly IConfiguration _configuration;
     private readonly TimeProvider _timeProvider;
@@ -44,6 +51,12 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
+        // Un en-tête Authorization l'emporte toujours : un équipement ou un script n'utilise jamais le cookie d'une personne.
+        if (string.IsNullOrWhiteSpace(Request.Headers.Authorization) && SessionCookie.Read(Request) is { } sessionToken)
+        {
+            return await AuthenticateSessionAsync(sessionToken);
+        }
+
         var staticResult = AuthenticateStaticOrRejectMalformed(out var suppliedToken);
         if (staticResult is not null)
         {
@@ -51,6 +64,19 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         }
 
         return await AuthenticateTerminalAsync(suppliedToken!);
+    }
+
+    private async Task<AuthenticateResult> AuthenticateSessionAsync(string sessionToken)
+    {
+        var authenticator = Context.RequestServices.GetRequiredService<AccountSessionAuthenticator>();
+        var (principal, refusal) = await authenticator.AuthenticateAsync(sessionToken, SchemeName, Context.RequestAborted);
+        if (principal is not null)
+        {
+            return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
+        }
+
+        RecordAuthFailure(SecurityPathHelper.NormalizeEndpoint(Request.Path), refusal!, "account session refused");
+        return AuthenticateResult.Fail("Session refused.");
     }
 
     private AuthenticateResult? AuthenticateStaticOrRejectMalformed(out string? suppliedToken)
@@ -97,9 +123,9 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         var scrapeExpected = _configuration["MetricsAuth:ScrapeToken"];
 
         // 3. Admin
-        if (CheckToken(suppliedToken, adminExpected))
+        if (AccountsConfiguration.IsAdminTokenEnabled(_configuration) && CheckToken(suppliedToken, adminExpected))
         {
-            var principal = CreatePrincipal("ADMIN", "Admin", ["cards:admin", "cards:read", "audit:read", "metrics:scrape", "demo:read", "dashboard:read"]);
+            var principal = CreatePrincipal("ADMIN", JanusRoles.Admin, AdminPermissions);
             var ticket = new AuthenticationTicket(principal, SchemeName);
             return AuthenticateResult.Success(ticket);
         }
@@ -183,7 +209,7 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         };
         foreach (var perm in permissions)
         {
-            claims.Add(new Claim("permission", perm));
+            claims.Add(new Claim(JanusClaims.Permission, perm));
         }
 
         var identity = new ClaimsIdentity(claims, SchemeName);

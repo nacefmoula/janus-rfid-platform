@@ -22,6 +22,204 @@ namespace Janus.Api.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Janus.Domain.Accounts.Account", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int?>("CounterId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("HolderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Login")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("SecondFactorEnabledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("SecondFactorLastStep")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SecondFactorSecret")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HolderId")
+                        .IsUnique();
+
+                    b.HasIndex("Login")
+                        .IsUnique();
+
+                    b.HasIndex("CounterId", "OrganizationId");
+
+                    b.HasIndex("HolderId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "Id");
+
+                    b.ToTable("Accounts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Accounts_Counter", "\"CounterId\" IS NULL OR \"Role\" = 'COUNTER_CLERK'");
+
+                            t.HasCheckConstraint("CK_Accounts_DisplayName", "(\"Role\" = 'TRAVELLER') = (\"DisplayName\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_Accounts_FailedAttempts", "\"FailedAttempts\" >= 0");
+
+                            t.HasCheckConstraint("CK_Accounts_Holder", "(\"Role\" = 'TRAVELLER') = (\"HolderId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Accounts_Login", "\"Login\" ~ '^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$'");
+
+                            t.HasCheckConstraint("CK_Accounts_Organization", "(\"Role\" = 'PLATFORM') = (\"OrganizationId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_Accounts_Role", "\"Role\" IN ('MANAGER', 'COUNTER_CLERK', 'INSPECTOR', 'ACCOUNTANT', 'TRAVELLER', 'PLATFORM')");
+
+                            t.HasCheckConstraint("CK_Accounts_SecondFactor", "\"SecondFactorSecret\" IS NOT NULL OR (\"SecondFactorEnabledAt\" IS NULL AND \"SecondFactorLastStep\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_Accounts_Status", "\"Status\" IN (0, 1)");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Accounts.AccountAuditLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId", "Id");
+
+                    b.HasIndex("OrganizationId", "Id");
+
+                    b.ToTable("AccountAuditLogs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AccountAuditLogs_Action", "\"Action\" IN ('ACCOUNT_CREATED', 'LOGIN_SUCCEEDED', 'LOGIN_LOCKED', 'PASSWORD_CHANGED', 'ACCESS_RESET', 'SECOND_FACTOR_ENABLED', 'ACCOUNT_DISABLED', 'ACCOUNT_ENABLED', 'COUNTER_ASSIGNED')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Accounts.AccountSession", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId")
+                        .HasFilter("\"RevokedAt\" IS NULL");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("AccountSessions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AccountSessions_End", "(\"RevokedAt\" IS NULL) = (\"EndReason\" IS NULL) AND (\"EndReason\" IS NULL OR \"EndReason\" IN ('LOGGED_OUT', 'PASSWORD_CHANGED', 'ACCESS_RESET', 'ACCOUNT_DISABLED'))");
+
+                            t.HasCheckConstraint("CK_AccountSessions_ExpiresAfterCreation", "\"ExpiresAt\" > \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_AccountSessions_TokenHash", "\"TokenHash\" ~ '^[0-9A-F]{64}$'");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.Cards.CardAuditLog", b =>
                 {
                     b.Property<long>("Id")
@@ -2012,6 +2210,49 @@ namespace Janus.Api.Migrations
 
                             t.HasCheckConstraint("CK_WalletLedgerEntries_EntryType", "\"EntryType\" IN ('OPENING_BALANCE', 'FARE_DEBIT', 'ADMIN_CREDIT', 'ADMIN_ADJUSTMENT', 'ACTION_CREDIT', 'RECONCILIATION_ADJUSTMENT')");
                         });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Accounts.Account", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Janus.Domain.Terminals.Terminal", null)
+                        .WithMany()
+                        .HasForeignKey("CounterId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Janus.Domain.Holders.Holder", null)
+                        .WithMany()
+                        .HasForeignKey("HolderId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Janus.Domain.Accounts.AccountAuditLog", b =>
+                {
+                    b.HasOne("Janus.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Janus.Domain.Accounts.AccountSession", b =>
+                {
+                    b.HasOne("Janus.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Janus.Domain.Cards.CardAuditLog", b =>

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain.Network;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
@@ -18,23 +19,23 @@ public static class HolidayEndpoints
     public static IEndpointRouteBuilder MapHolidayEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/organizations/{organizationCode}/holidays", ListAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapGet("/api/organizations/{organizationCode}/holidays/events", ListEventsAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapPost("/api/organizations/{organizationCode}/holidays", AddAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapPost("/api/organizations/{organizationCode}/holidays/{day}/move", MoveAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapPost("/api/organizations/{organizationCode}/holidays/{day}/removal", RemoveAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.ReferentialManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         return endpoints;

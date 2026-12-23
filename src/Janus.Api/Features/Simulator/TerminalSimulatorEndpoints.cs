@@ -1,4 +1,5 @@
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain.EdgeSync;
 using Janus.Domain.Network;
 using Janus.Domain.Subscriptions;
@@ -74,7 +75,7 @@ public static class TerminalSimulatorEndpoints
         if (!CounterSimulatorServiceCollectionExtensions.IsEnabled(environment, configuration))
             return endpoints;
         endpoints.MapPost("/api/simulator/terminal/passages", PassageAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.TerminalWorkshop)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         return endpoints;
     }

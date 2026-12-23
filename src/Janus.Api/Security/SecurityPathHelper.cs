@@ -27,6 +27,8 @@ public static class SecurityPathHelper
             return "/api/dashboard/summary";
         if (p.Equals("/metrics", StringComparison.OrdinalIgnoreCase))
             return "/metrics";
+        if (p.StartsWith("/api/session", StringComparison.OrdinalIgnoreCase))
+            return "/api/session";
         if (p.Equals("/health", StringComparison.OrdinalIgnoreCase))
             return "/health";
 

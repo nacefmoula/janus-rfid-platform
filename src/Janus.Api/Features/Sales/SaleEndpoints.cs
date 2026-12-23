@@ -1,8 +1,10 @@
 using System.Globalization;
+using System.Security.Claims;
 using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Features.Cards;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain;
 using Janus.Domain.Cards;
 using Janus.Domain.Organizations;
@@ -30,19 +32,19 @@ public static class SaleEndpoints
     public static IEndpointRouteBuilder MapSaleEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/organizations/{organizationCode}/sales", ListAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.SalesRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapGet("/api/organizations/{organizationCode}/sales/summary", SummaryAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.SalesRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapGet("/api/organizations/{organizationCode}/sale-anomalies", AnomaliesAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.AnomaliesRead)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapGet("/api/organizations/{organizationCode}/holders/{holderId:long}/cards", HolderCardsAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.HoldersManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapGet("/api/cards/{uid}/holder", CardHolderAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.CardsServe)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         return endpoints;
     }
@@ -174,12 +176,12 @@ public static class SaleEndpoints
             StateOf(x.Id, x.Status), issued.GetValueOrDefault(x.Uid)?.CardUid)).ToList());
     }
 
-    private static async Task<IResult> CardHolderAsync(string uid, JanusDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> CardHolderAsync(string uid, ClaimsPrincipal user, JanusDbContext db, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
             return Invalid("invalid_card_uid", "Invalid card UID.");
         var normalized = ValidationPolicy.NormalizeCardUid(uid);
-        var card = await db.Cards.AsNoTracking().Where(c => c.Uid == normalized)
+        var card = await db.Cards.AsNoTracking().VisibleTo(user).Where(c => c.Uid == normalized)
             .Join(db.Organizations, c => c.OrganizationId, o => o.Id, (c, o) => new { c.Id, c.Uid, OrganizationCode = o.Code })
             .SingleOrDefaultAsync(cancellationToken);
         if (card is null)

@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Janus.Api.Configuration;
+using Janus.Api.Features.Accounts;
+using Janus.Domain.Accounts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -21,16 +23,19 @@ public static class SecurityServiceCollectionExtensions
         services.AddAuthentication(JanusTokenAuthHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, JanusTokenAuthHandler>(JanusTokenAuthHandler.SchemeName, null);
 
-        services.AddAuthorizationBuilder()
-            .AddPolicy(JanusPolicies.TerminalOnly, p => p.RequireRole(JanusRoles.Terminal).RequireClaim("permission", "validations:create"))
-            .AddPolicy(JanusPolicies.CounterOnly, p => p.RequireRole(JanusRoles.Counter).RequireClaim("permission", "sales:upload"))
-            .AddPolicy(JanusPolicies.AdminOnly, p => p.RequireRole("Admin").RequireClaim("permission", "cards:admin"))
-            .AddPolicy(JanusPolicies.CardsRead, p => p.RequireAssertion(ctx => ctx.User.HasClaim("permission", "cards:read")))
-            // LOT-3C / SEC-19 : la synthèse d'exploitation expose des agrégats financiers (masse monétaire, total débité) -> administrateurs uniquement
-            .AddPolicy(JanusPolicies.DashboardRead, p => p.RequireRole("Admin").RequireClaim("permission", "dashboard:read"))
-            .AddPolicy(JanusPolicies.AuditRead, p => p.RequireRole("Admin").RequireClaim("permission", "audit:read"))
-            .AddPolicy(JanusPolicies.MetricsScrape, p => p.RequireAssertion(ctx => ctx.User.HasClaim("permission", "metrics:scrape") || ctx.User.IsInRole("Admin")));
+        var policies = services.AddAuthorizationBuilder()
+            .AddPolicy(JanusPolicies.TerminalOnly, p => p.RequireRole(JanusRoles.Terminal).RequireClaim(JanusClaims.Permission, "validations:create"))
+            .AddPolicy(JanusPolicies.CounterOnly, p => p.RequireRole(JanusRoles.Counter).RequireClaim(JanusClaims.Permission, "sales:upload"))
+            .AddPolicy(JanusPolicies.CardsRead, p => p.RequireClaim(JanusClaims.Permission, "cards:read", AccountPermissions.TerminalWorkshop))
+            .AddPolicy(JanusPolicies.MetricsScrape, p => p.RequireClaim(JanusClaims.Permission, "metrics:scrape"));
+        // ADR-011 : une politique par droit, du même nom. Une route exige un droit, jamais un rôle.
+        foreach (var permission in AccountPermissions.All)
+            policies.AddPolicy(permission, p => p.RequireClaim(JanusClaims.Permission, permission));
 
+        services.AddSingleton(provider => AccountsConfiguration.Read(provider.GetRequiredService<IConfiguration>(), provider.GetRequiredService<IHostEnvironment>()));
+        services.AddSingleton<SecondFactorProtector>();
+        services.AddSingleton<PasswordVerifier>();
+        services.AddScoped<AccountSessionAuthenticator>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, JanusAuthorizationMiddlewareResultHandler>();
         return services;
     }
@@ -121,6 +126,18 @@ public static class SecurityServiceCollectionExtensions
 
             options.AddPolicy(JanusRateLimitPolicies.CardsRead, httpContext =>
                 PerIdentitySlidingWindow(httpContext, "read", "unknown_reader", "RateLimiting:CardsReadPermitLimit", "CARDS_READ_PERMIT_LIMIT", 60));
+
+            // ADR-011 : essais de connexion par adresse d'origine, en plus de l'attente propre à chaque compte.
+            options.AddPolicy(JanusRateLimitPolicies.Login, httpContext =>
+                RateLimitPartition.GetSlidingWindowLimiter($"login:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown_ip"}", _ => new SlidingWindowRateLimiterOptions
+                {
+                    PermitLimit = ConfigurationReader.GetPositiveInt(
+                        httpContext.RequestServices.GetRequiredService<IConfiguration>(), "RateLimiting:LoginPermitLimit", "LOGIN_PERMIT_LIMIT", 30),
+                    Window = TimeSpan.FromMinutes(1),
+                    SegmentsPerWindow = 6,
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
         });
     }
 

@@ -4,6 +4,7 @@ using Janus.Api.Common;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain;
 using Janus.Domain.Cards;
 using Janus.Domain.Organizations;
@@ -18,9 +19,9 @@ public static class CardsEndpoints
     public static IEndpointRouteBuilder MapCardsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // PAG-01: Endpoint administratif paginé pour l'inventaire des cartes (avec filtres recherche et statut, tri déterministe)
-        endpoints.MapGet("/api/cards", async (HttpRequest http, JanusDbContext db) => {
+        endpoints.MapGet("/api/cards", async (HttpRequest http, ClaimsPrincipal user, JanusDbContext db) => {
             var paging = PageRequest.FromQuery(http.Query);
-            var query = db.Cards.AsNoTracking();
+            var query = db.Cards.AsNoTracking().VisibleTo(user);
 
             if (http.Query.TryGetValue("status", out var statusStr) && !string.IsNullOrWhiteSpace(statusStr)) {
                 var statusVal = statusStr.ToString().Trim();
@@ -53,15 +54,15 @@ public static class CardsEndpoints
 
             return Results.Ok(paging.ToResult(items, totalCount));
         })
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.CardsManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
-        endpoints.MapGet("/api/cards/{uid}", async (string uid, HttpRequest http, JanusDbContext db) => {
+        endpoints.MapGet("/api/cards/{uid}", async (string uid, HttpRequest http, ClaimsPrincipal user, JanusDbContext db) => {
             if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
                 return Results.BadRequest(new { error = "invalid_uid", message = "Valid card UID is required." });
 
             var normalized = uid.Trim().ToUpperInvariant();
-            var card = await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Uid == normalized);
+            var card = await db.Cards.AsNoTracking().VisibleTo(user).SingleOrDefaultAsync(c => c.Uid == normalized);
             if (card is null) return Results.NotFound(new { error = "card_not_found" });
 
             var (limit, offset) = OffsetRequest.FromQuery(http.Query, defaultLimit: 50, maxLimit: 100);
@@ -92,14 +93,14 @@ public static class CardsEndpoints
                 transactions = txs
             });
         // JANUS-SEC-002: L'accès aux détails financiers et à l'historique complet est strictement restreint aux administrateurs
-        }).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        }).RequireAuthorization(AccountPermissions.CardsServe).RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
-        endpoints.MapGet("/api/cards/{uid}/audit", async (string uid, HttpRequest http, JanusDbContext db) => {
+        endpoints.MapGet("/api/cards/{uid}/audit", async (string uid, HttpRequest http, ClaimsPrincipal user, JanusDbContext db) => {
             if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
                 return Results.BadRequest(new { error = "invalid_uid", message = "Valid card UID is required." });
 
             var normalized = uid.Trim().ToUpperInvariant();
-            var card = await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Uid == normalized);
+            var card = await db.Cards.AsNoTracking().VisibleTo(user).SingleOrDefaultAsync(c => c.Uid == normalized);
             if (card is null) return Results.NotFound(new { error = "card_not_found" });
 
             var paging = PageRequest.FromQuery(http.Query);
@@ -133,10 +134,10 @@ public static class CardsEndpoints
                 totalCount = totalAudits,
                 totalPages = paging.TotalPages(totalAudits)
             });
-        }).RequireAuthorization(JanusPolicies.AuditRead).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        }).RequireAuthorization(AccountPermissions.AuditRead).RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         endpoints.MapPut("/api/cards/{uid}", UpdateCardAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.CardsManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         return endpoints;
@@ -209,7 +210,7 @@ public static class CardsEndpoints
             ExecuteAsync = async (db, _) =>
             {
                 var card = await db.Cards.FromSqlInterpolated($"SELECT * FROM \"Cards\" WHERE \"Uid\" = {normalized} FOR UPDATE").SingleOrDefaultAsync();
-                if (card is null)
+                if (card is null || !JanusClaims.CanSee(user, card.OrganizationId))
                 {
                     return FinancialStep.Abort(Results.NotFound(new {
                         error = "card_not_found",
@@ -226,7 +227,7 @@ public static class CardsEndpoints
                         return FinancialStep.Abort(Results.NotFound(new { error = "organization_not_found" }));
                 }
 
-                // Note 5B : avec des opérateurs par organisation, cette réponse ne devra pas révéler l'existence de la carte ailleurs.
+                // Un compte rattaché à une société n'arrive jamais ici pour la carte d'une autre : il a déjà reçu 404 (ADR-011).
                 if (CardOrganizationPolicy.ValidateForExistingCard(requestedOrganizationId, card.OrganizationId) == CardOrganizationRejection.OrganizationMismatch)
                     return FinancialStep.Abort(Results.Conflict(new { error = "organization_mismatch", message = "A card never changes organization." }));
 

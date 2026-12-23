@@ -1,5 +1,6 @@
 using Janus.Api.Configuration;
 using Janus.Api.Features;
+using Janus.Api.Features.Accounts;
 using Janus.Api.Features.EdgeSync;
 using Janus.Api.Features.Holders;
 using Janus.Api.Features.Network;
@@ -15,6 +16,8 @@ using Janus.Api.Security;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services
+    // Même réponse JSON pour une requête illisible dans tous les environnements (voir UseJanusExceptionHandler).
+    .Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true)
     .AddSingleton(TimeProvider.System)
     .AddJanusPersistence()
     .AddJanusSecurity()
@@ -30,13 +33,14 @@ var app = builder.Build();
 // Validation fail-fast de la configuration (secrets, rôles PostgreSQL, tarif) avant toute connexion.
 var startupMode = StartupConfigurationValidator.Validate(app.Configuration, app.Environment, args);
 
-// REV-03 : ordre strict du pipeline : ExceptionHandler -> Routing -> ForwardedHeaders -> Authentication -> RateLimiter -> Authorization
+// REV-03 : ordre strict du pipeline : ExceptionHandler -> Routing -> ForwardedHeaders -> Authentication -> RateLimiter -> Authorization -> contrôles de session
 app.UseJanusExceptionHandler();
 app.UseRouting();
 app.UseJanusTrustedForwardedHeaders(app.Configuration);
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+app.UseJanusSessionGuards();
 
 app.MapJanusMetrics();
 
@@ -52,6 +56,9 @@ if (await DemoTerminalEnrollment.RunAsync(app) is int enrollmentExitCode)
 {
     return enrollmentExitCode;
 }
+
+// ADR-011 : un compte de démonstration par rôle (Development uniquement, si Accounts:DemoPassword est donné).
+await DemoAccounts.SeedAsync(app);
 
 app.MapJanusEndpoints(app.Environment, app.Configuration);
 

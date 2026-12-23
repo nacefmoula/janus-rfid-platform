@@ -4,6 +4,7 @@ using Janus.Api.Configuration;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain;
 using Janus.Domain.Cards;
 using Janus.Domain.Wallet;
@@ -22,12 +23,12 @@ public static class WalletEndpoints
     {
         // LOT-3B / FIN-09 : consultation paginée du journal comptable d'une carte, avec contrôle de réconciliation
         // (isBalanced = somme des mouvements == solde figé). Noms des champs inchangés depuis le lot 7.3b (R3).
-        endpoints.MapGet("/api/cards/{uid}/ledger", async (string uid, HttpRequest http, JanusDbContext db) => {
+        endpoints.MapGet("/api/cards/{uid}/ledger", async (string uid, HttpRequest http, ClaimsPrincipal user, JanusDbContext db) => {
             if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
                 return Results.BadRequest(new { error = "invalid_uid", message = "Valid card UID is required." });
 
             var normalized = uid.Trim().ToUpperInvariant();
-            var card = await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Uid == normalized);
+            var card = await db.Cards.AsNoTracking().VisibleTo(user).SingleOrDefaultAsync(c => c.Uid == normalized);
             if (card is null) return Results.NotFound(new { error = "card_not_found" });
 
             var paging = PageRequest.FromQuery(http.Query);
@@ -53,7 +54,7 @@ public static class WalletEndpoints
                 totalCount,
                 totalPages = paging.TotalPages(totalCount)
             });
-        }).RequireAuthorization(JanusPolicies.AdminOnly).RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        }).RequireAuthorization(AccountPermissions.CardsManage).RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
         return endpoints;
     }

@@ -1,21 +1,20 @@
+using Janus.Domain.Accounts;
+
 namespace Janus.Api.Security;
 
-/// <summary>Noms des politiques d'autorisation (évite les chaînes magiques dans les endpoints).</summary>
+/// <summary>
+/// Noms des politiques d'autorisation. Une route de compte exige un droit de <see cref="AccountPermissions"/> (la politique porte
+/// le nom du droit) ; les politiques ci-dessous sont celles des équipements et du collecteur de métriques.
+/// </summary>
 public static class JanusPolicies
 {
     /// <summary>Rôle Terminal + permission validations:create (envoi des lots de passages de la borne).</summary>
     public const string TerminalOnly = "TerminalOnly";
     /// <summary>Guichet de vente authentifié (lot 7.2a) : envoi des ventes et catalogue en vigueur.</summary>
     public const string CounterOnly = "CounterOnly";
-    /// <summary>Rôle Admin + permission cards:admin.</summary>
-    public const string AdminOnly = "AdminOnly";
-    /// <summary>Permission cards:read (Terminal ou Admin), sans accès aux soldes.</summary>
+    /// <summary>Permission cards:read (borne, ou agent autorisé), sans accès aux soldes.</summary>
     public const string CardsRead = "CardsRead";
-    /// <summary>Rôle Admin + permission dashboard:read (agrégats financiers).</summary>
-    public const string DashboardRead = "DashboardRead";
-    /// <summary>Rôle Admin + permission audit:read.</summary>
-    public const string AuditRead = "AuditRead";
-    /// <summary>Permission metrics:scrape ou rôle Admin.</summary>
+    /// <summary>Permission metrics:scrape.</summary>
     public const string MetricsScrape = "MetricsScrape";
 }
 
@@ -26,11 +25,15 @@ public static class JanusRateLimitPolicies
     public const string Admin = "AdminPolicy";
     /// <summary>Fenêtre glissante par identité en lecture.</summary>
     public const string CardsRead = "CardsReadPolicy";
+    /// <summary>Connexion : fenêtre d'une minute par adresse d'origine.</summary>
+    public const string Login = "LoginPolicy";
 }
 
-/// <summary>Rôles des principaux authentifiés par jeton.</summary>
+/// <summary>Rôles des principaux authentifiés par jeton (les rôles des comptes sont dans <see cref="AccountRoles"/>).</summary>
 public static class JanusRoles
 {
+    /// <summary>Jeton d'administration de configuration (automatisation, premiers comptes).</summary>
+    public const string Admin = "Admin";
     /// <summary>Borne de validation.</summary>
     public const string Terminal = "Terminal";
     /// <summary>Guichet de vente (lot 7.2a).</summary>

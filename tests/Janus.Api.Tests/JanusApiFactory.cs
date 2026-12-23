@@ -19,6 +19,9 @@ public class JanusApiFactory : WebApplicationFactory<Program>
     public static string AdminToken => Environment.GetEnvironmentVariable("ADMIN_DEMO_TOKEN") ?? "dev-admin-token-change-me";
     public static string ScrapeToken => Environment.GetEnvironmentVariable("METRICS_SCRAPE_TOKEN") ?? "dev-metrics-scrape-token-change-me";
 
+    /// <summary>Clé des seconds facteurs (exigée hors Development), tirée au hasard à chaque exécution des tests.</summary>
+    public static readonly string AccountsSecretKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+
     public string RuntimeConnectionString { get; private set; } = "";
     public string MigrationConnectionString { get; private set; } = "";
 
@@ -56,7 +59,11 @@ public class JanusApiFactory : WebApplicationFactory<Program>
                 ["CardSecurity:Mode"] = context.HostingEnvironment.IsDevelopment() ? "Simulation" : null,
                 // Lot 7.2c : pas de purge automatique dans les tests (base partagée) ; les tests de la purge l'appellent
                 // pour leur propre organisation, ou réactivent la tâche explicitement.
-                ["Holders:PurgeIntervalHours"] = "0"
+                ["Holders:PurgeIntervalHours"] = "0",
+                // ADR-011 : clé des seconds facteurs (exigée hors Development) ; le serveur de test n'a pas d'adresse d'origine,
+                // donc tous les tests d'une classe partagent la même fenêtre d'essais de connexion.
+                ["Accounts:SecretKey"] = AccountsSecretKey,
+                ["RateLimiting:LoginPermitLimit"] = "100000"
             };
             foreach (var (key, value) in ExtraSettings)
             {

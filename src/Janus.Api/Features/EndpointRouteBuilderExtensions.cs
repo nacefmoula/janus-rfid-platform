@@ -1,3 +1,4 @@
+using Janus.Api.Features.Accounts;
 using Janus.Api.Features.Cards;
 using Janus.Api.Features.Catalog;
 using Janus.Api.Features.Dashboard;
@@ -20,6 +21,9 @@ public static class EndpointRouteBuilderExtensions
     public static IEndpointRouteBuilder MapJanusEndpoints(this IEndpointRouteBuilder endpoints, IHostEnvironment environment, IConfiguration configuration)
     {
         endpoints.MapHealthEndpoints(environment, configuration);
+        endpoints.MapSessionEndpoints();
+        endpoints.MapAccountEndpoints();
+        endpoints.MapDemoAccountEndpoints(environment);
         endpoints.MapCardsEndpoints();
         endpoints.MapCardLossEndpoints();
         endpoints.MapSimulatorEndpoints();

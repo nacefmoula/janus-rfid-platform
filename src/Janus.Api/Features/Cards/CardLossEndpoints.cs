@@ -4,6 +4,7 @@ using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
 using Janus.Api.Security;
+using Janus.Domain.Accounts;
 using Janus.Domain;
 using Janus.Domain.Cards;
 using Janus.Domain.Subscriptions;
@@ -47,13 +48,13 @@ public static class CardLossEndpoints
     public static IEndpointRouteBuilder MapCardLossEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/cards/{uid}/loss-declarations", DeclareAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.CardsServe)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapGet("/api/cards/{uid}/replacement-plan", PlanAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.CardsServe)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         endpoints.MapGet("/api/organizations/{organizationCode}/replacements/incomplete", IncompleteAsync)
-            .RequireAuthorization(JanusPolicies.AdminOnly)
+            .RequireAuthorization(AccountPermissions.CardsServe)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         return endpoints;
     }
@@ -84,7 +85,7 @@ public static class CardLossEndpoints
         // Rejeu : même requestId sur la même carte avec le même motif → réponse d'origine ; autre carte ou autre motif → 409.
         async Task<IResult?> FindCommittedAsync(JanusDbContext db)
         {
-            var card = await db.Cards.AsNoTracking().Where(c => c.Uid == normalized).Select(c => new { c.Id, c.OrganizationId }).SingleOrDefaultAsync();
+            var card = await db.Cards.AsNoTracking().VisibleTo(user).Where(c => c.Uid == normalized).Select(c => new { c.Id, c.OrganizationId }).SingleOrDefaultAsync();
             if (card is null)
                 return null;
             var stored = await db.CardLossDeclarations.AsNoTracking()
@@ -109,7 +110,7 @@ public static class CardLossEndpoints
                 // concurrente sur la même carte (ou sous le même requestId) est rejouée une fois et relit sous verrou.
                 attempt.RetryOnceOnUniqueViolation = true;
                 var card = await db.Cards.FromSqlInterpolated($"SELECT * FROM \"Cards\" WHERE \"Uid\" = {normalized} FOR UPDATE").SingleOrDefaultAsync();
-                if (card is null)
+                if (card is null || !JanusClaims.CanSee(user, card.OrganizationId))
                     return FinancialStep.Abort(Results.NotFound(new { error = "card_not_found" }));
 
                 var existing = await db.CardLossDeclarations.AsNoTracking().SingleOrDefaultAsync(d => d.CardId == card.Id);
@@ -169,11 +170,11 @@ public static class CardLossEndpoints
         });
     }
 
-    private static async Task<IResult> PlanAsync(string uid, JanusDbContext db, ServiceDayClock clock, TimeProvider timeProvider, CancellationToken cancellationToken)
+    private static async Task<IResult> PlanAsync(string uid, ClaimsPrincipal user, JanusDbContext db, ServiceDayClock clock, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         if (NormalizeUid(uid) is not { } normalized)
             return Results.BadRequest(new { error = "invalid_uid", message = "Valid card UID is required." });
-        var card = await db.Cards.AsNoTracking().Where(c => c.Uid == normalized).Select(c => new { c.Id, c.OrganizationId }).SingleOrDefaultAsync(cancellationToken);
+        var card = await db.Cards.AsNoTracking().VisibleTo(user).Where(c => c.Uid == normalized).Select(c => new { c.Id, c.OrganizationId }).SingleOrDefaultAsync(cancellationToken);
         if (card is null)
             return Results.NotFound(new { error = "card_not_found" });
         var plan = await ReplacementPlans.LoadAsync(db, card.OrganizationId, card.Id, clock.ServiceDayOf(timeProvider.GetUtcNow()), cancellationToken);

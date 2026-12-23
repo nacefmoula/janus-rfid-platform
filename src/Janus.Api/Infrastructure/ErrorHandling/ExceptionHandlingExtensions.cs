@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Diagnostics;
 
 namespace Janus.Api.Infrastructure.ErrorHandling;
 
-/// <summary>JANUS-SEC-009 : gestion globale des exceptions non gérées.</summary>
+/// <summary>JANUS-SEC-009 : gestion globale des exceptions non gérées, et des requêtes que le serveur n'a pas pu lire.</summary>
 public static class ExceptionHandlingExtensions
 {
     /// <summary>
@@ -19,6 +19,14 @@ public static class ExceptionHandlingExtensions
                 var exception = exceptionHandlerFeature?.Error;
                 var logger = context.RequestServices.GetRequiredService<ILogger<Program>>();
                 var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
+
+                // Corps illisible, paramètre d'adresse du mauvais type, corps trop gros : la faute est à l'appelant, pas au serveur.
+                if (exception is BadHttpRequestException badRequest)
+                {
+                    context.Response.StatusCode = badRequest.StatusCode;
+                    await context.Response.WriteAsJsonAsync(new { error = "invalid_request", message = "The request could not be read.", traceId });
+                    return;
+                }
 
                 logger.LogError(exception, "Unhandled exception occurred. TraceId: {TraceId}", traceId);
 
