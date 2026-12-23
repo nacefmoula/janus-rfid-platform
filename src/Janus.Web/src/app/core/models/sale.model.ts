@@ -5,7 +5,9 @@ export interface Sale {
   saleNumber: number;
   type: string;
   serviceDay: string;
+  soldAt: string;
   cardUid: string;
+  profileCode: string | null;
   productCode: string | null;
   firstServiceDay: string | null;
   lastServiceDay: string | null;
@@ -20,5 +22,32 @@ export interface Sale {
 export interface SalePage {
   items: Sale[];
   /** Valeur de `afterId` pour la suite ; nul à la dernière page. */
+  nextAfterId: number | null;
+}
+
+export interface SaleSummary {
+  from: string;
+  to: string;
+  types: { type: string; count: number; amountMillimes: number }[];
+  totalCount: number;
+  totalAmountMillimes: number;
+  days: { serviceDay: string; count: number; amountMillimes: number }[];
+  counters: { counterCode: string; count: number; amountMillimes: number }[];
+}
+
+/** Anomalie d'une vente : la vente compte, et ce qui n'allait pas reste écrit. */
+export interface SaleAnomaly {
+  id: number;
+  counterCode: string;
+  type: string;
+  saleId: number | null;
+  saleNumber: number | null;
+  cardUid: string | null;
+  detail: string | null;
+  detectedAt: string;
+}
+
+export interface SaleAnomalyPage {
+  items: SaleAnomaly[];
   nextAfterId: number | null;
 }

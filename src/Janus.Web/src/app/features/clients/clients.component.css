@@ -1,0 +1,71 @@
+.purge {
+  margin: 0;
+  color: var(--ink-3);
+}
+.find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.find .search {
+  flex: 1 1 260px;
+}
+.born {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.born input {
+  width: auto;
+}
+.sheet-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.sheet-head h2 {
+  font-size: 30px;
+}
+.sheet-head p {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+}
+.close {
+  width: 40px;
+  padding: 0;
+}
+.block {
+  padding: 16px 0;
+  border-top: 1px solid var(--rule);
+}
+.block h3 {
+  color: var(--ink-3);
+  font-size: 15px;
+}
+.plain li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+.plain li > :first-child {
+  margin-right: auto;
+}
+.proof b,
+.proof small {
+  display: block;
+}
+.proof small,
+.kept {
+  color: var(--ink-3);
+}
+.kept {
+  margin: 0 0 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}

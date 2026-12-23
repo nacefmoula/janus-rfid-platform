@@ -1,10 +1,9 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { IconComponent } from './icon.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 
 /** Réponse à une question : un grand bouton, avec son prix s'il y en a un. */
 @Component({
   selector: 'app-choice',
-  standalone: true,
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -16,16 +15,15 @@ import { IconComponent } from './icon.component';
   `,
   styles: `
     :host { display: block; }
-    button { width: 100%; min-height: 84px; display: flex; align-items: center; gap: 16px; padding: 14px 20px; border: 2px solid var(--border-strong); border-radius: 14px; background: var(--bg-surface); color: var(--color-text-main); font: inherit; text-align: left; cursor: pointer; }
-    button:hover:not(:disabled) { border-color: var(--color-primary); }
-    button:focus-visible { outline: 4px solid #0284C7; outline-offset: 2px; }
-    button:disabled { cursor: not-allowed; opacity: .6; }
-    button[aria-pressed=true] { background: #E0F2FE; border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
-    .text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 1.3125rem; line-height: 1.25; }
-    .detail { font-size: 1rem; line-height: 1.45; color: var(--color-text-muted); }
-    .price { font-size: 1.4375rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    app-icon { color: var(--color-primary); }
-    @media (max-width: 640px) { .text { font-size: 1.125rem; } .price { font-size: 1.1875rem; } }
+    button { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 84px; padding: 14px 20px; border: 0; border-radius: 16px; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+    button:hover:not(:disabled, [aria-pressed='true']) { background: var(--fill); }
+    button:disabled { cursor: not-allowed; opacity: 0.6; }
+    button[aria-pressed='true'] { background: var(--action); color: #fff; }
+    .text { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: 20px; line-height: 1.25; }
+    .detail { color: var(--ink-3); font-size: 16px; line-height: 1.45; }
+    [aria-pressed='true'] .detail { color: rgba(255, 255, 255, 0.82); }
+    .price { font: 700 23px/1 var(--display); white-space: nowrap; }
+    @media (max-width: 640px) { .text { font-size: 18px; } }
   `
 })
 export class ChoiceComponent {

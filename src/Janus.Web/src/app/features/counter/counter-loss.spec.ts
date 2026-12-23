@@ -1,10 +1,10 @@
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { CounterJournalEntry } from '../../core/models/counter.model';
-import { PermissionService } from '../../core/services/permission.service';
-import { SessionService } from '../../core/services/session.service';
+import { signInAs } from '../../../testing/session';
 import { BASE, ReferentialHarness } from '../referential/shared/referential-harness.spec';
 import { CounterComponent } from './counter.component';
+import { forgetTill } from '../../../testing/till-requests';
 import { PAGE_RETRY_MS } from './shared/counter-store';
 import { LossFlow } from './shared/loss-flow';
 
@@ -43,7 +43,6 @@ describe('CounterComponent, carte perdue ou volée', () => {
   const readPlan = (change: object = {}) => h.reply('GET', `/api/cards/${LOST}/replacement-plan`, plan(change));
   const readHolder = (...proofs: object[]) => h.reply('GET', `${BASE}/holders/7`, { ...person, erased: false, retentionEndsOn: null, proofs });
   const open = async (entries: CounterJournalEntry[] = [], change: object = {}) => {
-    TestBed.inject(SessionService).setAdminToken('jeton-admin');
     h.refresh();
     readJournal(entries, change);
     h.reply('GET', `${BASE}/lines`, { serviceDay: DAY, lines: [] });
@@ -105,7 +104,7 @@ describe('CounterComponent, carte perdue ou volée', () => {
   const pay = async () => {
     h.click('#agreed');
     await h.settle();
-    await next('J\'ai encaissé 5,000 TND');
+    await next('J\'ai encaissé 5\u00a0DT');
     return h.expect('POST', `${SIM}/replacements`);
   };
   const answer = (request: { flush: (body: object) => void }, outcomes: object[], change: object = {}) => {
@@ -120,10 +119,14 @@ describe('CounterComponent, carte perdue ou volée', () => {
   beforeEach(() => {
     ReferentialHarness.configure();
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    signInAs('COUNTER_CLERK');
     h = ReferentialHarness.create(CounterComponent);
   });
 
-  afterEach(() => h.http.verify());
+  afterEach(() => {
+    forgetTill(h);
+    h.http.verify();
+  });
 
   describe('accueil', () => {
     it('devrait suivre la liste jusqu\'à la dernière page, même après une page vide', async () => {
@@ -163,15 +166,6 @@ describe('CounterComponent, carte perdue ou volée', () => {
       expect(h.all('#incomplete').length).toBe(0);
       list([{ lostCardUid: LOST, replacementCardUid: NEW, state: 'READY' }]);
       expect(h.all('#incomplete li').length).toBe(1);
-    });
-
-    it('ne devrait pas proposer la déclaration sans son droit', async () => {
-      const can = PermissionService.prototype.can;
-      spyOn(TestBed.inject(PermissionService), 'can').and.callFake(function (this: PermissionService, p) { return p !== 'counter.declareLoss' && can.call(TestBed.inject(PermissionService), p); });
-      await open();
-      list();
-      expect(h.all('#newCard').length).toBe(1);
-      expect(h.all('#lostCard').length).toBe(0);
     });
 
     it('devrait avertir quand le guichet a redémarré avec des ventes non envoyées', async () => {
@@ -429,8 +423,8 @@ describe('CounterComponent, carte perdue ou volée', () => {
       h.type('#given', '4');
       expect(primary().disabled).withContext('somme trop petite').toBeTrue();
       h.type('#given', '20');
-      expect(h.one('#change').textContent).toContain('15,000 TND');
-      await next('J\'ai encaissé 5,000 TND');
+      expect(h.one('#change').textContent).toContain('15\u00a0DT');
+      await next('J\'ai encaissé 5\u00a0DT');
       const request = h.expect('POST', `${SIM}/replacements`);
       expect(request.request.body).toEqual({
         lostCardUid: LOST, newCardUid: jasmine.stringMatching(/^04[0-9A-F]{12}$/), holderId: null, proofId: null, proofLastValidDay: null
@@ -438,7 +432,7 @@ describe('CounterComponent, carte perdue ou volée', () => {
       answer(request, [good('CARD_ISSUE'), good('RECONSTITUTION'), good('NEW_CARD_FEE')]);
       readJournal();
       expect(title()).toBe('Carte remplacée');
-      expect(h.one('#replacedFacts').textContent).toContain('5,000 TND encaissés');
+      expect(h.one('#replacedFacts').textContent).toContain('5\u00a0DT encaissés');
       expect(h.one('#replacedFacts').textContent).toContain('Abonnements remis sur la carte : 1');
       expect(h.one('#cardNumber').textContent).toContain('le client doit noter son nouveau numéro : 0411 2233 4455 66');
       expect(h.all('#resume, #stillDue, #stopped').length).toBe(0);
@@ -467,7 +461,7 @@ describe('CounterComponent, carte perdue ou volée', () => {
       answer(third, [], { resumed: true });
       readJournal();
       expect(title()).toBe('Carte remplacée');
-      expect(h.one('#replacedFacts').textContent).toContain('5,000 TND encaissés');
+      expect(h.one('#replacedFacts').textContent).toContain('5\u00a0DT encaissés');
     });
 
     it('devrait dire que rien n\'est fait quand le refus est certain, et relire le plan', async () => {
@@ -479,10 +473,10 @@ describe('CounterComponent, carte perdue ou volée', () => {
       readPlan({ newCardFeeMillimes: 6000 });
       readJournal();
       expect(h.one<HTMLInputElement>('#agreed').checked).withContext('un autre prix demande un nouvel accord').toBeFalse();
-      expect(primary().textContent).toContain('6,000 TND');
+      expect(primary().textContent).toContain('6\u00a0DT');
       h.click('#agreed');
       await h.settle();
-      await next('J\'ai encaissé 6,000 TND');
+      await next('J\'ai encaissé 6\u00a0DT');
       answer(h.expect('POST', `${SIM}/replacements`), [bad('PROFILE_NOT_SOLD')], { newCardUid: null });
       readPlan({ newCardFeeMillimes: 6000 });
       readJournal();
@@ -531,7 +525,7 @@ describe('CounterComponent, carte perdue ou volée', () => {
       readJournal();
       expect(title()).toBe('Remplacement à terminer');
       expect(h.one('#stopped').textContent).toContain('L\'abonnement déjà payé reste dû : demandez au client de revenir');
-      expect(h.one('#feeNotCharged').textContent).toContain('5,000 TND ne sont pas enregistrés : rendez-les au client');
+      expect(h.one('#feeNotCharged').textContent).toContain('5\u00a0DT ne sont pas enregistrés : rendez-les au client');
       expect(h.all('#resume').length).toBe(0);
     });
 
@@ -620,7 +614,7 @@ describe('CounterComponent, carte perdue ou volée', () => {
       answer(request, [good('CARD_ISSUE')]);
       readJournal();
       expect(h.one('#cardNumber').textContent).toContain('Numéro de la nouvelle carte');
-      expect(h.one('app-card-visual').textContent).toContain('Amel Trabelsi');
+      expect(h.one('#cardNumber').classList).not.toContain('warn');
     });
 
     it('ne devrait pas redemander de document pour une carte déjà émise', async () => {

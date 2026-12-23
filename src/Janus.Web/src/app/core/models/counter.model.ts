@@ -129,11 +129,14 @@ export interface HolderProof {
   documentReference: string | null;
   issuer: string | null;
   lastValidDay: string;
+  /** VALID, EXPIRED ou WITHDRAWN. */
   status: string;
 }
 
 export interface Holder {
   id: number;
+  /** Change à chaque correction : une correction part toujours de la dernière lecture. */
+  revision: number;
   erased: boolean;
   lastName: string | null;
   firstName: string | null;

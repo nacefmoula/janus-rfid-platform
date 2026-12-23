@@ -35,8 +35,48 @@ public static class LineStatuses
     };
 }
 
+/// <summary>Modes de transport d'une ligne (valeurs stockées, contrainte CK_NetworkLineVersions_Mode).</summary>
+public static class TransportModes
+{
+    /// <summary>Autobus.</summary>
+    public const string Bus = "BUS";
+    /// <summary>Métro léger ou tramway.</summary>
+    public const string Metro = "METRO";
+    /// <summary>Train de banlieue.</summary>
+    public const string Train = "TRAIN";
+
+    /// <summary>Normalise un mode saisi ; null s'il est inconnu.</summary>
+    public static string? Normalize(string? mode) => mode?.Trim().ToUpperInvariant() switch
+    {
+        Bus => Bus,
+        Metro => Metro,
+        Train => Train,
+        _ => null
+    };
+}
+
+/// <summary>Couleur d'une ligne sur les plans et les écrans, au format <c>#RRGGBB</c>.</summary>
+public static partial class LineColors
+{
+    /// <summary>Couleur d'une ligne dont la société n'a choisi aucune couleur.</summary>
+    public const string Default = "#3346A8";
+
+    /// <summary>Même règle, pour la contrainte CK_NetworkLineVersions_Color.</summary>
+    public const string SqlPattern = "^#[0-9A-F]{6}$";
+
+    /// <summary>Normalise une couleur saisie ; null si elle n'est pas au format <c>#RRGGBB</c>.</summary>
+    public static string? Normalize(string? color)
+    {
+        var normalized = color?.Trim().ToUpperInvariant();
+        return normalized is not null && Pattern().IsMatch(normalized) ? normalized : null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A#[0-9A-F]{6}\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex Pattern();
+}
+
 /// <summary>
-/// Version d'une ligne : nom, statut et liste ordonnée des sections, en vigueur à partir d'une journée de service.
+/// Version d'une ligne : nom, mode, couleur, statut et liste ordonnée des sections, en vigueur à partir d'une journée de service.
 /// Une version n'est jamais modifiée ; une correction est une nouvelle version (ADR-010 §10.1, lot 7.1a).
 /// </summary>
 public sealed class NetworkLineVersion : IDatedVersion
@@ -55,6 +95,10 @@ public sealed class NetworkLineVersion : IDatedVersion
     public required string Status { get; set; }
     /// <summary>Nom lisible de la ligne.</summary>
     public required string Name { get; set; }
+    /// <summary>Mode de transport (voir <see cref="TransportModes"/>).</summary>
+    public string Mode { get; set; } = TransportModes.Bus;
+    /// <summary>Couleur de la ligne (voir <see cref="LineColors"/>).</summary>
+    public string Color { get; set; } = LineColors.Default;
     /// <summary>Motif obligatoire de la publication.</summary>
     public required string Reason { get; set; }
     /// <summary>Acteur authentifié qui a publié la version.</summary>

@@ -1,463 +1,99 @@
-import { Component, inject, OnInit, OnDestroy, signal, HostListener, ChangeDetectionStrategy } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { Subscription, Subject, debounceTime, distinctUntilChanged } from 'rxjs';
-import { JanusApiService } from '../../core/services/api.service';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { Observable, Subject, catchError, debounceTime, map, merge, of, startWith, switchMap } from 'rxjs';
+import { CardStatus, PagedResult, TransitCard } from '../../core/models/card.model';
+import { CardsApiService } from '../../core/services/cards-api.service';
+import { CardOpening } from '../../core/services/card-opening.service';
 import { SessionService } from '../../core/services/session.service';
-import { NotificationService } from '../../core/services/notification.service';
-import { PermissionService } from '../../core/services/permission.service';
-import { TransitCard, CardUpdateRequest, CardStatus } from '../../core/models/card.model';
-import { BadgeComponent } from '../../shared/components/badge/badge.component';
+import { IconComponent } from '../../shared/components/icon/icon.component';
+import { cardNumber } from '../../core/utils/card-number';
 import { CardEdit, CardFileComponent } from './card-file/card-file.component';
+import { CardEditComponent } from './card-edit.component';
 
+type StatusFilter = 'ALL' | CardStatus;
+
+const PAGE_SIZE = 25;
+
+/** Un numéro de carte se lit par groupes de quatre : les espaces ne comptent pas. Un libellé garde les siens. */
+export function searchTerm(text: string): string {
+  const compact = text.replace(/[\s-]/g, '');
+  return /^(?=.*\d)[0-9a-f]+$/i.test(compact) ? compact.toUpperCase() : text.trim();
+}
+
+/** Cartes de la société : une recherche, une liste, et la fiche de la carte choisie à côté. */
 @Component({
   selector: 'app-cards',
-  standalone: true,
-  imports: [CommonModule, FormsModule, BadgeComponent, CardFileComponent],
-  templateUrl: './cards.component.html',
-  changeDetection: ChangeDetectionStrategy.Eager,
-  styleUrls: ['./cards.component.css']
+  imports: [CardEditComponent, CardFileComponent, IconComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './cards.component.html'
 })
-export class CardsComponent implements OnInit, OnDestroy {
-  private readonly api = inject(JanusApiService);
+export class CardsComponent {
+  private readonly api = inject(CardsApiService);
   readonly session = inject(SessionService);
-  readonly permissions = inject(PermissionService);
-  private readonly notification = inject(NotificationService);
+  readonly cardNumber = cardNumber;
 
-  readonly cards = signal<TransitCard[]>([]);
-  readonly totalCardsCount = signal<number>(0);
-  readonly totalPagesCount = signal<number>(1);
-  readonly isLoading = signal(false);
-  readonly searchFilter = signal('');
-  readonly statusFilter = signal<'ALL' | 'Active' | 'Revoked'>('ALL');
+  readonly filters: readonly { value: StatusFilter; label: string }[] = [
+    { value: 'ALL', label: 'Toutes' },
+    { value: 'Active', label: 'En service' },
+    { value: 'Revoked', label: 'Bloquées, perdues ou volées' }
+  ];
+  readonly search = signal('');
+  readonly status = signal<StatusFilter>('ALL');
+  readonly page = signal(1);
+  /** Carte ouverte. Le numéro reste ici, jamais dans l'adresse de la page : l'historique du navigateur ne le garde pas. */
+  readonly openUid = signal(inject(CardOpening).take());
+  readonly editing = signal<CardEdit | null>(null);
 
-  // Pagination (tailles autorisées : 10, 25, 50)
-  readonly pageSize = signal<number>(10);
-  readonly currentPage = signal<number>(1);
+  private readonly reload = new Subject<void>();
+  private readonly query = computed(() => ({ search: searchTerm(this.search()), status: this.status(), page: this.page() }));
+  /** `undefined` pendant la lecture, `null` si elle a échoué. */
+  readonly result = toSignal(
+    merge(toObservable(this.query).pipe(debounceTime(250)), this.reload).pipe(
+      switchMap(() => this.read()),
+      takeUntilDestroyed()
+    )
+  );
+  readonly range = computed(() => {
+    const result = this.result();
+    if (!result?.totalCount) return '';
+    const first = (result.page - 1) * result.pageSize + 1;
+    return `${first} à ${first + result.items.length - 1} sur ${result.totalCount}`;
+  });
 
-  /** Carte dont la fiche est ouverte. Le numéro reste ici, jamais dans l'adresse de la page (historique du navigateur). */
-  readonly fileUid = signal<string | null>(null);
-
-  // Modale d'administration (statut et libellé ; lot 7.3b : plus de recharge)
-  readonly showEditModal = signal(false);
-  readonly isSubmitting = signal(false);
-  readonly modalErrorMessage = signal<string | null>(null);
-  readonly selectedCardForEdit = signal<TransitCard | null>(null);
-  /** Carte déclarée perdue ou volée : seul son libellé peut encore changer. */
-  readonly statusLocked = signal(false);
-
-  // Focus management pour l'accessibilité
-  private lastFocusedElement: HTMLElement | null = null;
-  private fileTrigger: HTMLElement | null = null;
-
-  // Formulaire d'édition
-  targetCardUid = '';
-  editLabel = '';
-  editStatus: CardStatus = 'Active';
-  private originalLabel = '';
-  private originalStatus: CardStatus = 'Active';
-  editReason = '';
-
-  private readonly searchSubject = new Subject<string>();
-  private searchSub?: Subscription;
-  private sessionSub?: Subscription;
-  private cardsSub?: Subscription;
-  private updateSub?: Subscription;
-
-  ngOnInit(): void {
-    this.searchSub = this.searchSubject.pipe(
-      debounceTime(300),
-      distinctUntilChanged()
-    ).subscribe((term) => {
-      this.searchFilter.set(term);
-      this.currentPage.set(1);
-      this.loadCards();
-    });
-
-    this.loadCards();
-    this.sessionSub = this.session.sessionChanges$.subscribe((role) => {
-      this.onSessionChanged(role);
-    });
+  type(search: string): void {
+    this.search.set(search);
+    this.page.set(1);
   }
 
-  ngOnDestroy(): void {
-    this.searchSub?.unsubscribe();
-    this.sessionSub?.unsubscribe();
-    this.cardsSub?.unsubscribe();
-    this.updateSub?.unsubscribe();
+  filter(status: StatusFilter): void {
+    this.status.set(status);
+    this.page.set(1);
   }
 
-  private onSessionChanged(role: string): void {
-    this.cardsSub?.unsubscribe();
-    this.updateSub?.unsubscribe();
-
-    // Purge immédiate des données et fermeture des modales
-    this.cards.set([]);
-    this.totalCardsCount.set(0);
-    this.totalPagesCount.set(1);
-    this.fileUid.set(null);
-    this.fileTrigger = null;
-    this.selectedCardForEdit.set(null);
-    this.showEditModal.set(false);
-    this.isSubmitting.set(false);
-    this.modalErrorMessage.set(null);
-    this.isLoading.set(false);
-    this.targetCardUid = '';
-    this.editReason = '';
-    this.lastFocusedElement = null;
-    this.currentPage.set(1);
-
-    if (role !== 'ANONYMOUS') {
-      this.loadCards();
-    }
+  refresh(): void {
+    this.reload.next();
   }
 
-  loadCards(): void {
-    this.cardsSub?.unsubscribe();
-    const expectedVersion = this.session.sessionVersion();
-    this.isLoading.set(true);
-
-    const isTerminal = this.session.activeRole() === 'TERMINAL';
-
-    if (isTerminal) {
-      // Pour les terminaux opérationnels, interrogation de la route simulateur minimale
-      this.cardsSub = this.api.getSimulatorCards().subscribe({
-        next: (data) => {
-          if (this.session.sessionVersion() !== expectedVersion) return;
-          const query = this.searchFilter().trim().toUpperCase();
-          const status = this.statusFilter();
-          const filtered = data.filter(c => {
-            const matchQ = !query || c.uid.toUpperCase().includes(query) || (c.label && c.label.toUpperCase().includes(query));
-            const matchS = status === 'ALL' || c.status === status;
-            return matchQ && matchS;
-          });
-          const total = filtered.length;
-          const pages = Math.max(1, Math.ceil(total / this.pageSize()));
-          if (this.currentPage() > pages) {
-            this.currentPage.set(pages);
-          }
-          const start = (this.currentPage() - 1) * this.pageSize();
-          this.cards.set(filtered.slice(start, start + this.pageSize()));
-          this.totalCardsCount.set(total);
-          this.totalPagesCount.set(pages);
-          this.isLoading.set(false);
-        },
-        error: () => {
-          if (this.session.sessionVersion() !== expectedVersion) return;
-          this.cards.set([]);
-          this.totalCardsCount.set(0);
-          this.totalPagesCount.set(1);
-          this.isLoading.set(false);
-        }
-      });
-    } else {
-      // Pour les administrateurs, pagination et filtrage 100% côté serveur via GET /api/cards
-      const q = this.searchFilter().trim() || undefined;
-      const status = this.statusFilter() !== 'ALL' ? this.statusFilter() : undefined;
-
-      this.cardsSub = this.api.getCards(this.currentPage(), this.pageSize(), q, status).subscribe({
-        next: (res) => {
-          if (this.session.sessionVersion() !== expectedVersion) return;
-          this.cards.set(res.items);
-          this.totalCardsCount.set(res.totalCount);
-          this.totalPagesCount.set(res.totalPages);
-          this.isLoading.set(false);
-
-          // Si la page courante dépasse le nombre total de pages disponible (ex: suppression ou filtre restrictif)
-          if (res.totalCount > 0 && this.currentPage() > res.totalPages) {
-            this.currentPage.set(res.totalPages);
-            this.loadCards();
-          }
-        },
-        error: () => {
-          if (this.session.sessionVersion() !== expectedVersion) return;
-          this.cards.set([]);
-          this.totalCardsCount.set(0);
-          this.totalPagesCount.set(1);
-          this.isLoading.set(false);
-        }
-      });
-    }
+  /** La fiche se ferme pendant la modification, puis relit la carte. */
+  edit(edit: CardEdit): void {
+    this.editing.set(edit);
   }
 
-  get filteredCards(): TransitCard[] {
-    return this.cards();
+  edited(changed: boolean): void {
+    this.editing.set(null);
+    if (changed) this.refresh();
   }
 
-  get paginatedCards(): TransitCard[] {
-    return this.cards();
-  }
-
-  get totalFilteredCards(): number {
-    return this.totalCardsCount();
-  }
-
-  get totalPages(): number {
-    return Math.max(1, this.totalPagesCount());
-  }
-
-  get startIndex(): number {
-    return this.totalFilteredCards === 0 ? 0 : (this.currentPage() - 1) * this.pageSize() + 1;
-  }
-
-  get endIndex(): number {
-    return Math.min(this.currentPage() * this.pageSize(), this.totalFilteredCards);
-  }
-
-  get hasActiveFilters(): boolean {
-    return !!this.searchFilter().trim() || this.statusFilter() !== 'ALL';
-  }
-
-  onSearchInput(value: string): void {
-    this.currentPage.set(1);
-    this.searchSubject.next(value);
-  }
-
-  onStatusFilterChange(value: 'ALL' | 'Active' | 'Revoked'): void {
-    this.statusFilter.set(value);
-    this.currentPage.set(1);
-    this.loadCards();
-  }
-
-  onPageSizeChange(newSize: number | string): void {
-    const parsed = Number(newSize);
-    if (parsed === 10 || parsed === 25 || parsed === 50) {
-      this.pageSize.set(parsed);
-      this.currentPage.set(1);
-      this.loadCards();
-    }
-  }
-
-  resetFilters(): void {
-    this.searchFilter.set('');
-    this.statusFilter.set('ALL');
-    this.currentPage.set(1);
-    this.loadCards();
-  }
-
-  goToFirstPage(): void {
-    if (this.currentPage() > 1) {
-      this.currentPage.set(1);
-      this.loadCards();
-    }
-  }
-
-  goToPreviousPage(): void {
-    if (this.currentPage() > 1) {
-      this.currentPage.update(p => p - 1);
-      this.loadCards();
-    }
-  }
-
-  goToNextPage(): void {
-    if (this.currentPage() < this.totalPages) {
-      this.currentPage.update(p => p + 1);
-      this.loadCards();
-    }
-  }
-
-  goToLastPage(): void {
-    if (this.currentPage() < this.totalPages) {
-      this.currentPage.set(this.totalPages);
-      this.loadCards();
-    }
-  }
-
-  private clampCurrentPage(): void {
-    const max = this.totalPages;
-    if (this.currentPage() > max) {
-      this.currentPage.set(max);
-    }
-  }
-
-  // --- Gestion du focus & Raccourcis clavier accessibles ---
-  // Angular 21 type $event comme Event pour les écouteurs document:* ; seul preventDefault() est utilisé.
-  @HostListener('document:keydown.escape', ['$event'])
-  onEscapeKey(event: Event): void {
-    if (this.showEditModal()) {
-      if (!this.isSubmitting()) {
-        event.preventDefault();
-        this.closeEditModal();
-      }
-    }
-  }
-
-  @HostListener('keydown', ['$event'])
-  onTabTrap(event: KeyboardEvent): void {
-    if (event.key !== 'Tab' || (!this.showEditModal() && !this.fileUid())) return;
-
-    const modalDialog = document.querySelector('.modal-dialog[role="dialog"]');
-    if (!modalDialog) return;
-
-    const focusables = Array.from(
-      modalDialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      )
-    ).filter(el => el.offsetParent !== null);
-
-    if (focusables.length === 0) return;
-
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-
-    if (event.shiftKey) {
-      if (document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      }
-    } else {
-      if (document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-  }
-
-  onBackdropClick(event: MouseEvent): void {
-    if (event.target === event.currentTarget && !this.isSubmitting()) {
-      this.closeEditModal();
-    }
-  }
-
-  // --- Fiche de la carte : elle se ferme pendant une modification et relit la carte ensuite ---
-  openFile(uid: string, trigger?: HTMLElement): void {
-    if (!this.permissions.can('cards.openFile')) return;
-    this.fileTrigger = trigger ?? this.fileTrigger;
-    this.fileUid.set(uid);
-  }
-
-  closeFile(): void {
-    this.fileUid.set(null);
-    // Après une déclaration, la liste est relue : le bouton d'origine n'existe plus.
-    const target = this.fileTrigger?.isConnected ? this.fileTrigger : document.getElementById('cardSearchInput');
-    target?.focus();
-    this.fileTrigger = null;
-  }
-
-  editFromFile({ card, declared }: CardEdit): void {
-    this.openEditModal(card, undefined, declared);
-  }
-
-  // --- Modale d'administration (statut et libellé) ---
-  openEditModal(card: TransitCard, triggerElement?: HTMLElement, statusLocked = false): void {
-    if (!this.permissions.can('cards.edit')) {
-      this.notification.warning('Accès restreint', 'Le rôle Administrateur est requis pour modifier une carte.');
-      return;
-    }
-
-    this.lastFocusedElement = triggerElement || (document.activeElement as HTMLElement) || null;
-    this.targetCardUid = card.uid;
-    this.selectedCardForEdit.set(card);
-    this.statusLocked.set(statusLocked);
-    this.editLabel = card.label || '';
-    this.originalLabel = this.editLabel;
-    this.editStatus = (card.status as CardStatus) || 'Active';
-    this.originalStatus = this.editStatus;
-    this.editReason = '';
-    this.modalErrorMessage.set(null);
-    this.showEditModal.set(true);
-
-    setTimeout(() => {
-      const modalDialog = document.querySelector('.modal-dialog[role="dialog"]');
-      const firstInput = modalDialog?.querySelector<HTMLElement>('#cardLabelInput, input, button');
-      firstInput?.focus();
-    }, 50);
-  }
-
-  closeEditModal(): void {
-    if (this.isSubmitting()) return;
-    this.updateSub?.unsubscribe();
-    this.isSubmitting.set(false);
-    this.modalErrorMessage.set(null);
-    this.showEditModal.set(false);
-    this.selectedCardForEdit.set(null);
-
-    if (this.lastFocusedElement) {
-      try {
-        this.lastFocusedElement.focus();
-      } catch {}
-      this.lastFocusedElement = null;
-    }
-  }
-
-  private get hasMetadataChange(): boolean {
-    return this.editLabel.trim() !== this.originalLabel.trim() || this.editStatus !== this.originalStatus;
-  }
-
-  private rejectSubmission(title: string, message: string): void {
-    this.modalErrorMessage.set(message);
-    this.notification.warning(title, message);
-  }
-
-  submitCardUpdate(): void {
-    if (!this.permissions.can('cards.edit')) {
-      this.notification.warning('Accès restreint', 'Le rôle Administrateur est requis pour soumettre des modifications.');
-      this.closeEditModal();
-      return;
-    }
-    if (!this.targetCardUid) return;
-
-    const reason = this.editReason.trim();
-    if (!reason) {
-      this.rejectSubmission('Motif requis', 'Un motif explicite est obligatoire pour alimenter le journal d\'audit.');
-      return;
-    }
-
-    if (!this.hasMetadataChange) {
-      this.rejectSubmission('Aucune modification', 'Aucune modification à enregistrer : modifiez le libellé ou le statut.');
-      return;
-    }
-
-    this.modalErrorMessage.set(null);
-    this.updateSub?.unsubscribe();
-    const expectedVersion = this.session.sessionVersion();
-    const uid = this.targetCardUid;
-    this.isSubmitting.set(true);
-
-    // Lot 7.3b (ADR-010, R1) : le PUT ne porte que le statut, le libellé et le motif ; jamais de solde.
-    const body: CardUpdateRequest = {
-      label: this.editLabel.trim() || undefined,
-      status: this.editStatus,
-      reason
-    };
-
-    this.updateSub = this.api.updateCard(uid, body).subscribe({
-      next: (result) => {
-        if (this.session.sessionVersion() !== expectedVersion) return;
-        this.isSubmitting.set(false);
-        this.showEditModal.set(false);
-        this.selectedCardForEdit.set(null);
-        this.originalLabel = result.label ?? this.editLabel.trim();
-        this.originalStatus = result.status as CardStatus;
-        this.notification.success('Carte mise à jour', `Carte ${uid} : libellé / statut mis à jour.`);
-        this.loadCards();
-
-        if (this.lastFocusedElement) {
-          try {
-            this.lastFocusedElement.focus();
-          } catch {}
-          this.lastFocusedElement = null;
-        }
-      },
-      error: (err: { status?: number; error?: { error?: string; message?: string } }) => {
-        if (this.session.sessionVersion() !== expectedVersion) return;
-        this.isSubmitting.set(false);
-        const code = err?.error?.error;
-
-        if (err?.status === 409 && code === 'card_declared_lost') {
-          this.modalErrorMessage.set('Carte déclarée perdue ou volée : c\'est définitif, elle ne peut pas être remise en service.');
-          return;
-        }
-        if (err?.status === 404 && code === 'card_not_found') {
-          this.modalErrorMessage.set('Carte inconnue : une carte ne naît que d\'une vente d\'émission au guichet.');
-          return;
-        }
-        if (err?.status === 400 && err.error?.message) {
-          this.modalErrorMessage.set(err.error.message);
-          return;
-        }
-        this.modalErrorMessage.set('Échec de la mise à jour de la carte. Vérifiez vos droits administrateur ou la validité des données.');
-      }
-    });
+  private read(): Observable<PagedResult<TransitCard> | null | undefined> {
+    const { search, status, page } = this.query();
+    return this.api.getCards(page, PAGE_SIZE, search, status === 'ALL' ? null : status).pipe(
+      map(result => {
+        // La dernière page a pu disparaître depuis : on revient à celle qui existe.
+        if (result.totalCount > 0 && page > result.totalPages) this.page.set(result.totalPages);
+        return result;
+      }),
+      catchError(() => of(null)),
+      startWith(this.result())
+    );
   }
 }

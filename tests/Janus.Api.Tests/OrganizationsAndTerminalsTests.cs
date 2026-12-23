@@ -500,7 +500,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PRV01_PRV02_ColumnLevelPrivileges_OnTerminals_AndNoUpdateOnOrganizations()
+    public async Task PRV01_PRV02_ColumnLevelPrivileges_OnTerminals_AndOnlyTheStatusOfOrganizations()
     {
         var mig = _factory.MigrationConnectionString;
         foreach (var column in new[] { "Status", "RevokedAt", "RevokedBy", "RevocationReason" })
@@ -514,9 +514,12 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
         Assert.Equal("42501", (await SqlFailsAsync(rt, "UPDATE \"Terminals\" SET \"OrganizationId\" = 1 WHERE \"Code\" = 'TERMINAL-DEMO-01'")).SqlState);
         Assert.Equal("42501", (await SqlFailsAsync(rt, "DELETE FROM \"Terminals\" WHERE \"Code\" = 'TERMINAL-DEMO-01'")).SqlState);
 
-        // PRV02 : décision B — aucune modification des organisations par le runtime en 5A.
-        Assert.False((bool)(await ScalarAsync(mig, "SELECT has_any_column_privilege('janus_runtime', 'public.\"Organizations\"', 'UPDATE')"))!);
-        Assert.Equal("42501", (await SqlFailsAsync(rt, "UPDATE \"Organizations\" SET \"Status\" = 1 WHERE \"Id\" = 1")).SqlState);
+        // PRV02 : la plateforme peut suspendre une société. Son code et son nom ne changent jamais.
+        foreach (var column in new[] { "Id", "Code", "Name", "CreatedAt" })
+            Assert.False((bool)(await ScalarAsync(mig, $"SELECT has_column_privilege('janus_runtime', 'public.\"Organizations\"', '{column}', 'UPDATE')"))!, column);
+        Assert.True((bool)(await ScalarAsync(mig, "SELECT has_column_privilege('janus_runtime', 'public.\"Organizations\"', 'Status', 'UPDATE')"))!);
+        Assert.Equal("42501", (await SqlFailsAsync(rt, "UPDATE \"Organizations\" SET \"Code\" = 'AUTRE' WHERE \"Id\" = 1")).SqlState);
+        Assert.Equal("42501", (await SqlFailsAsync(rt, "DELETE FROM \"Organizations\" WHERE \"Id\" = 1")).SqlState);
     }
 
     [Fact]
@@ -718,6 +721,7 @@ public class OrganizationsAndTerminalsTests : IAsyncLifetime
                     ["ConnectionStrings:MigrationDb"] = "",
                     ["AdminAuth:DemoToken"] = adminToken,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = "prod-scrape-" + Guid.NewGuid().ToString("N"),
                     ["TerminalAuth:DemoToken"] = staticTerminalToken
                 }));

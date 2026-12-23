@@ -7,11 +7,12 @@ import { Product } from '../../../core/models/referential.model';
 import { addDays } from '../../../core/utils/service-day';
 import { counterErrorMessage, newCardUid, refusalMessage } from './counter-messages';
 import { CounterStore, WriteResult } from './counter-store';
+import { TillStore } from './till-store';
 
 /** Ce que veut le client. */
 export type Journey = 'newCard' | 'renewal' | 'sale' | 'loss';
 export type Step = 'tariff' | 'client' | 'agreement' | 'confirmation' | 'subscription' | 'payment' | 'lostCard' | 'declaration' | 'replacement';
-export type Screen = 'home' | 'card' | 'journey' | 'done' | 'replaced';
+export type Screen = 'home' | 'card' | 'journey' | 'done' | 'replaced' | 'till';
 
 const STEPS: Readonly<Record<Journey, readonly Step[]>> = {
   newCard: ['tariff', 'client', 'agreement', 'subscription', 'payment'],
@@ -49,6 +50,7 @@ export interface Offer {
 export class CounterFlow implements OnDestroy {
   private readonly api = inject(CounterApiService);
   private readonly store = inject(CounterStore);
+  private readonly till = inject(TillStore);
   /** Réponses effacées : le parcours de perte efface aussi les siennes. */
   readonly restarted = new Subject<void>();
   private quoteReading?: Subscription;
@@ -134,6 +136,14 @@ export class CounterFlow implements OnDestroy {
     this.screen.set('card');
   }
 
+  /** Ouvre la caisse à l'écran. */
+  showTill(): void {
+    if (this.store.locked()) return;
+    this.clear();
+    this.store.selectCard(null);
+    this.screen.set('till');
+  }
+
   /** Une carte se pose avant de commencer : la changer au milieu d'une vente vendrait sur une autre carte. */
   readonly canPresentCard = computed(() => !this.store.locked() && (this.screen() === 'home' || this.screen() === 'card'));
 
@@ -145,6 +155,12 @@ export class CounterFlow implements OnDestroy {
 
   start(journey: Journey): void {
     if (this.store.locked()) return;
+    // L'argent d'une vente faite caisse fermée irait dans la caisse suivante. Bloquer une carte perdue, en revanche, n'attend pas.
+    if (journey !== 'loss' && this.till.closed()) {
+      this.showTill();
+      return;
+    }
+    this.till.load();
     this.reset();
     this.journey.set(journey);
     if (journey === 'newCard' || journey === 'loss') this.store.selectCard(null);
@@ -275,6 +291,7 @@ export class CounterFlow implements OnDestroy {
     const { sale } = quote;
     this.run(this.store.write('SUBSCRIPTION', sale, request => this.api.sell(request)), result => {
       if (result.done) {
+        if (sale.expectedAmountMillimes) this.till.record(result.saleNumber);
         this.finish({
           journey: this.journey() === 'newCard' ? 'newCard' : 'sale', saleNumber: result.saleNumber,
           sold: { name: offer.product.name, lastDay: sale.expectedLastServiceDay, amountMillimes: sale.expectedAmountMillimes }
@@ -325,6 +342,7 @@ export class CounterFlow implements OnDestroy {
 
   private reset(): void {
     this.restarted.next();
+    this.till.method.set('CASH');
     this.asksDocument.set(false);
     this.dropQuote();
     this.error.set(null);

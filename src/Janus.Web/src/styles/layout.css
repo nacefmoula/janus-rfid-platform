@@ -1,0 +1,190 @@
+/* Page de travail : un titre, puis des panneaux blancs sur le fond gris. */
+.page {
+  width: 100%;
+  max-width: 1560px;
+  padding: 26px clamp(16px, 2.4vw, 40px) 60px;
+}
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 18px;
+}
+.page-head .spacer {
+  flex: 1;
+}
+/* Sur le fond de la page, un bouton secondaire est blanc : le gris des panneaux s'y perdrait. */
+.page-head .btn:not(.btn-primary, .btn-danger, .btn-link) {
+  background: #fff;
+}
+.page-head .btn:not(.btn-primary, .btn-danger, .btn-link):hover:not(:disabled) {
+  background: var(--fill-hover);
+}
+.panel {
+  min-width: 0;
+  padding: 24px 28px;
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+/* Recherche */
+.search {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: 10px;
+  max-width: 440px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--fill);
+  color: var(--ink-3);
+}
+.search:focus-within {
+  background: #fff;
+  outline: 3px solid var(--link);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  outline: none;
+}
+
+/* Une liste, et la fiche de l'élément choisi à côté */
+.split {
+  display: grid;
+  gap: var(--gap);
+  align-items: start;
+}
+.split.open {
+  grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.25fr);
+}
+.sheet {
+  position: sticky;
+  top: 18px;
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+}
+
+/* Lignes à choisir */
+.rows > li > button,
+.rows > li > a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 58px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.rows > li + li {
+  border-top: 1px solid var(--rule);
+}
+.rows > li > button:hover,
+.rows > li > a:hover {
+  background: var(--ground);
+  text-decoration: none;
+}
+.rows > li > [aria-current='true'] {
+  background: var(--fill);
+}
+.rows .main {
+  flex: 1;
+  min-width: 0;
+}
+.rows .main b,
+.rows .main small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rows small {
+  color: var(--ink-3);
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  color: var(--ink-3);
+}
+.pager div {
+  display: flex;
+  gap: 8px;
+}
+
+/* Dialogue */
+.dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  padding: 28px 30px;
+  border: 0;
+  border-radius: 24px;
+  background: #fff;
+  color: var(--ink);
+  overflow: auto;
+}
+.dialog::backdrop {
+  background: rgba(11, 23, 53, 0.62);
+}
+.dialog h2 {
+  margin-bottom: 16px;
+  font-size: 24px;
+}
+.dialog form {
+  display: grid;
+  gap: 16px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 1100px) {
+  .split.open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .split.open .sheet {
+    position: fixed;
+    z-index: 30;
+    inset: 0;
+    max-height: none;
+    border-radius: 0;
+  }
+}
+@media (max-width: 640px) {
+  .panel {
+    padding: 18px 16px;
+  }
+}
+/* Textes écrits par une personne ou reçus d'une banque : un mot sans fin ne pousse jamais une page ou un tableau hors de l'écran. */
+.free,
+.feed li,
+.panel :is(p, h2, h3, small, dd, li),
+.notice {
+  overflow-wrap: anywhere;
+}
+td.free {
+  min-width: 130px;
+}

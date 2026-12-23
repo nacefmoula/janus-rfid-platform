@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { CounterStore } from '../shared/counter-store';
-import { IconComponent } from '../shared/icon.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 
 /** Carte perdue : la déclaration n'attend pas l'envoi des ventes, le remplacement si. */
 @Component({

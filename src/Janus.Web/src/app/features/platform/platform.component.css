@@ -1,0 +1,219 @@
+/* La plateforme veille la nuit : c'est le seul écran sombre, on ne le confond pas avec celui d'une société. */
+:host {
+  display: block;
+  min-height: 100dvh;
+  color: #eaf0fb;
+  --panel: #111d3d;
+  --line: #24345e;
+  --soft: #a9b8d8;
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 28px;
+  --menu-hover: rgba(255, 255, 255, 0.1);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 680 20px/1 var(--display);
+  letter-spacing: -0.02em;
+}
+.brand b {
+  font-weight: inherit;
+}
+main {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 4px 28px 34px;
+}
+p {
+  max-width: none;
+  margin: 0;
+}
+.btn-link {
+  color: #9cc2ff;
+}
+.light {
+  background: #223467;
+  color: #fff;
+}
+.light:hover:not(:disabled) {
+  background: #2f4688;
+}
+.state {
+  display: grid;
+  grid-template-columns: minmax(340px, 5fr) 7fr;
+  gap: 14px;
+  min-height: 390px;
+}
+app-city-stage {
+  border-radius: 22px;
+}
+.state > div {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 34px 34px 28px;
+  border-radius: 22px;
+  background: var(--panel);
+}
+h1 {
+  font-size: clamp(32px, 3.4vw, 50px);
+}
+.state p {
+  color: var(--soft);
+}
+.lamps {
+  margin-top: auto;
+}
+.lamps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.lamps span {
+  flex: 1;
+  color: var(--soft);
+}
+.lamps b {
+  font-weight: 650;
+}
+.lamps i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #54648d;
+}
+.lamps .on i {
+  background: #2be383;
+  box-shadow: 0 0 12px 1px rgba(43, 227, 131, 0.7);
+}
+.block {
+  padding: 24px 28px;
+  border-radius: 22px;
+  background: var(--panel);
+}
+.block > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+h2 {
+  font-size: 24px;
+}
+.block > p {
+  margin: 6px 0 8px;
+  color: var(--soft);
+}
+.organizations li {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) repeat(4, 86px) 100px 192px;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+}
+.organizations li + li {
+  border-top: 1px solid var(--line);
+}
+.organizations h3 {
+  font: 650 19px/1.25 var(--display);
+}
+.organizations p {
+  color: var(--soft);
+  font-size: 14.5px;
+}
+.organizations p b {
+  display: block;
+  color: #fff;
+  font: 680 22px/1.2 var(--display);
+}
+.who p {
+  margin-top: 4px;
+}
+code {
+  color: var(--soft);
+  font-size: 14px;
+}
+.status {
+  justify-self: start;
+  padding: 5px 12px;
+  border-radius: 14px;
+  background: #0b3d2a;
+  color: #7ff0b4;
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.suspended .status {
+  background: #4a1d20;
+  color: #ffb3ae;
+}
+.organizations .btn {
+  justify-self: end;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.rows li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.rows b {
+  font-weight: 650;
+}
+.rows span {
+  color: var(--soft);
+}
+@media (max-width: 1080px) {
+  .state,
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .state app-city-stage {
+    height: 280px;
+  }
+  .organizations li {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .who {
+    grid-column: 1 / -1;
+  }
+  .status {
+    grid-column: 1 / 3;
+  }
+  .organizations .btn {
+    grid-column: 3 / 5;
+  }
+}
+@media (max-width: 640px) {
+  .top,
+  main {
+    padding-inline: 14px;
+  }
+  .state > div,
+  .block {
+    padding: 22px 18px;
+  }
+  .organizations p b {
+    font-size: 18px;
+  }
+  .organizations p {
+    font-size: 13px;
+  }
+}

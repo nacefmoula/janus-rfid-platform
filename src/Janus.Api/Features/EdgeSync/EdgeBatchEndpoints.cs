@@ -7,6 +7,7 @@ using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
 using Janus.Api.Security;
 using Janus.CardSecurity;
+using Janus.Domain;
 using Janus.Domain.EdgeSync;
 using Janus.Domain.Validations;
 using Microsoft.AspNetCore.Http.Features;
@@ -132,7 +133,7 @@ public static class EdgeBatchEndpoints
         }
 
         RecordMetrics(results, recorded);
-        var batchResponse = await StoreBatchAsync(db, new StoredBatchKey(terminalId, organizationId, request.BatchId, contentHash, body), results, receivedAt, timeProvider);
+        var batchResponse = await StoreBatchAsync(db, new StoredBatchKey(terminalId, organizationId, request.BatchId, contentHash, body, ShortText.ReadOrNull(request.EdgeSoftwareVersion, JanusSchemaLimits.SoftwareVersionMaxLength)), results, receivedAt, timeProvider);
         // Lot 6A.2 (S1) : règlement des cartes touchées, après l'enregistrement. Il ne change pas la réponse et
         // ne fait jamais échouer le lot (déjà enregistré) : la tâche périodique reprend un règlement interrompu.
         if (recorded.Count > 0)
@@ -327,12 +328,12 @@ public static class EdgeBatchEndpoints
 
     private static string Invariant(FormattableString value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private sealed record StoredBatchKey(string TerminalId, int OrganizationId, Guid BatchId, string ContentHash, byte[] Body);
+    private sealed record StoredBatchKey(string TerminalId, int OrganizationId, Guid BatchId, string ContentHash, byte[] Body, string? SoftwareVersion);
 
     private static async Task<IResult> StoreBatchAsync(
         JanusDbContext db, StoredBatchKey key, EdgeEventResult[] results, DateTimeOffset receivedAt, TimeProvider timeProvider)
     {
-        var (terminalId, organizationId, batchId, contentHash, body) = key;
+        var (terminalId, organizationId, batchId, contentHash, body, softwareVersion) = key;
         db.EdgeBatches.Add(new EdgeBatch
         {
             OrganizationId = organizationId,
@@ -342,6 +343,7 @@ public static class EdgeBatchEndpoints
             EventCount = results.Length,
             ResultsJson = JsonSerializer.Serialize(results, Json),
             ReceivedAt = receivedAt,
+            SoftwareVersion = softwareVersion,
         });
         try
         {

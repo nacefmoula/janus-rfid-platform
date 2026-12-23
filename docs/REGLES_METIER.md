@@ -1,6 +1,6 @@
-# JANUS — Règles métier et décisions fonctionnelles
+# Janus : règles métier et décisions fonctionnelles
 
-> **État :** `main` au commit `e301a0b`, décembre 2026.
+> **État :** refonte complète, décembre 2026.
 > **Public :** porteurs du produit, exploitants, jury, développeurs. Le texte explique **ce que fait le système, pour qui, et pourquoi** ; l'implémentation est dans [ARCHITECTURE.md](ARCHITECTURE.md) et les ADR.
 > **Unité monétaire :** le **millime** (1 TND = 1 000 millimes). Tous les montants sont des entiers.
 
@@ -8,21 +8,27 @@
 
 ## 1. Acteurs
 
-| Acteur | Qui | Ce qu'il peut faire | Ce qu'il ne peut jamais faire |
-|---|---|---|---|
-| **Porteur** | Usager qui présente sa carte | Passer sur une borne | N'interagit pas avec JANUS directement. |
-| **Borne** (terminal) | Valideur d'une organisation | Envoyer des passages ; consulter la présence et le statut des cartes **de son organisation** | Voir un solde, un agrégat financier, ou une carte d'une autre organisation. |
-| **Administrateur de plateforme** | Exploitant JANUS (un seul compte pour l'instant) | Créer des organisations, enrôler et révoquer des bornes et des guichets, changer le statut et le libellé d'une carte, déclarer une perte, consulter l'audit, les ventes et le journal historique du porte-monnaie figé (lot 7.3b : plus de création de carte hors vente, ni de recharge, ni de correction de solde) | Modifier ou supprimer une écriture de ledger ou d'audit. |
-| **Collecteur de métriques** | Prometheus | Lire `/metrics` | Rien d'autre. |
-| **Organisation** | Client (réseau de transport, campus…) | Possède ses cartes et ses bornes | — Les opérateurs par organisation sont prévus au lot 5B. |
+| Acteur | Ce qu'il fait | Ce qu'il ne peut jamais faire |
+|---|---|---|
+| **Voyageur** | Passer à une borne ; voir sa carte, ses trajets, les lignes et ses rappels ; déclarer sa perte | Voir la carte d'un autre, acheter en ligne |
+| **Contrôleur** | Contrôler une carte, dresser un constat, signaler une panne, lire les messages | Lire un nom, écrire sur une carte |
+| **Agent de guichet** | Vendre, renouveler, remplacer, tenir sa caisse | Voir le montant attendu avant d'avoir compté, corriger une caisse fermée |
+| **Comptable** | Valider les caisses, rapprocher la banque, fermer un mois, contrôler la preuve des ventes | Vendre, modifier une vente ou une écriture |
+| **Responsable** | Suivre l'activité ; gérer cartes, clients, lignes, tarifs, équipements, comptes et messages ; lire la comptabilité | Changer la comptabilité, effacer une trace |
+| **Plateforme** | Créer, suspendre et réactiver une société ; créer son premier responsable | Voir une carte, un nom ou un montant d'une société |
+| **Borne** | Décider hors réseau, envoyer ses passages, lire ses listes signées | Voir un montant, un nom, ou une carte d'une autre société |
+| **Guichet** | Signer et envoyer ses ventes, lire le catalogue du jour | Fabriquer une vente sans sa clé |
+| **Prometheus** | Lire les métriques | Rien d'autre |
 
-*Pourquoi les bornes ne voient-elles jamais de soldes ?* Une borne est un équipement exposé physiquement. Si elle est volée ou piratée, elle ne doit pas permettre de lire des données financières. La borne reçoit seulement une décision (`ACCEPTED` ou `REJECTED`, avec une raison). Cette règle est remise en question par l'ADR-006 pour la validation hors ligne (§8).
+*Pourquoi une borne ne voit-elle jamais un montant ?* C'est un équipement exposé dans la rue. Volée ou piratée, elle ne doit rien apprendre à personne.
+
+*Pourquoi séparer guichet et comptabilité ?* Celui qui encaisse n'est pas celui qui valide la caisse.
 
 ## 2. La carte
 
 - Identifiée par son **UID** (au plus 64 caractères), normalisé en majuscules sans espaces de bord ; `04a1b2…` et `04A1B2…` désignent la même carte.
 - **Appartient à une organisation, définitivement** : elle ne change jamais d'organisation (règle de domaine et trigger de base de données). *Raison :* un transfert effacerait la responsabilité comptable et l'historique de l'organisation émettrice.
-- **Deux statuts :** `Active` (utilisable) et `Revoked` (opposition). La révocation est **réversible** par un administrateur (réactivation), contrairement à celle d'une borne, sauf si la carte est déclarée perdue ou volée (§8.12). Les écrans disent « En service » et « Bloquée », et la fiche de la carte distingue « Perdue » et « Volée ».
+- **Deux statuts :** `Active` (utilisable) et `Revoked` (opposition). La révocation est **réversible** par le responsable (réactivation), contrairement à celle d'un équipement, sauf si la carte est déclarée perdue ou volée (§8.12). Les écrans disent « En service » et « Bloquée », et la fiche de la carte distingue « Perdue » et « Volée ».
 - **Un solde historique figé** en millimes (lot 7.3b) : il ne change plus, reste égal à la somme des écritures du journal comptable (§4) et vaut 0 pour toute nouvelle carte. *Raison :* le porte-monnaie est retiré (ADR-010 §10.4) ; on garde la preuve de ce qui a été payé, sans pouvoir la modifier.
 - **Création :** uniquement par une vente `CARD_ISSUE` reçue d'un guichet (§8.10), dans l'organisation du guichet. `PUT /api/cards/{uid}` ne change que le statut et le libellé d'une carte existante (`404 card_not_found` sinon ; tout champ de solde est refusé par `400 wallet_removed`).
 
@@ -110,24 +116,25 @@ La révocation d'une carte fait refuser tous ses futurs passages (`CARD_REVOKED`
 
 Une carte **déclarée perdue ou volée** (lot 7.2b-2, §8.12) est révoquée pour toujours : la réactiver est refusé (`409 card_declared_lost`, et un trigger en base). Le client reçoit une carte de remplacement au guichet.
 
-## 5. Organisations et bornes
+## 5. Sociétés et équipements
 
-### 5.1 Organisations
+### 5.1 Sociétés
 
-Une organisation est un client avec un **code public** stable (majuscules, chiffres, tirets, 2 à 32 caractères). Elle est `Active` ou `Suspended` ; une organisation suspendue voit **toutes ses bornes refusées**, même avec un jeton valide. Une organisation de reprise `DEMO-TRANSIT` regroupe les données antérieures au multi-organisation.
+Une société cliente a un **code public** stable (majuscules, chiffres, tirets, 2 à 32 caractères). La plateforme la crée, avec son premier responsable, et peut la **suspendre** ou la réactiver avec un motif. Suspendue, elle voit aussitôt toutes ses sessions coupées et tous ses équipements refusés ; aucune donnée n'est effacée.
 
-*Pourquoi une organisation possède-t-elle ses cartes ?* Chaque client est responsable de son argent et de ses usagers : l'isolation des cartes, du ledger, de l'audit et des validations entre organisations est le fondement commercial du produit.
+*Pourquoi une société possède-t-elle ses cartes ?* Chaque client répond de son argent et de ses voyageurs : la séparation des données est le fondement commercial du produit. Une adresse qui nomme une autre société répond comme si elle n'existait pas.
 
-### 5.2 Bornes
+### 5.2 Bornes et guichets
 
-- **Enrôlement :** par l'administrateur, avec un code unique sur toute la plateforme (3 à 80 caractères) et un libellé. Le **jeton est affiché une seule fois** à l'enrôlement : s'il est perdu, on enrôle une nouvelle borne. *Raison :* le système n'en conserve qu'une empreinte et ne peut donc pas le redonner.
-- **Durée de vie du jeton :** 365 jours par défaut (1 à 3 650). Une borne dont le jeton a expiré est refusée.
-- **Révocation :** motif obligatoire, **effective immédiatement** (dès l'enregistrement), **définitive**, et tracée. *Raison :* après un vol ou une compromission, aucune exception ne doit permettre de réactiver l'équipement.
-- **Aucune suppression :** une borne n'est jamais effacée (on conserve son historique d'audit et de validations).
+- **Enrôlement :** par le responsable, avec un code unique sur la plateforme et un libellé. La clé de départ est **affichée une seule fois**.
+- **Identité :** l'équipement échange cette clé contre un certificat et un nouveau jeton, valables 90 jours, et les renouvelle seul aux deux tiers. Les deux vont ensemble : en voler un seul ne sert à rien ([ADR-012](adr/ADR-012-transport-et-identite-des-equipements.md)).
+- **Nouvelle clé :** en cas de doute, le responsable en donne une autre ; l'ancienne et son certificat sont refusés aussitôt.
+- **Révocation :** motif obligatoire, **immédiate** et **définitive**. *Raison :* après un vol, aucune exception ne doit permettre de réactiver l'équipement.
+- **Aucune suppression :** un équipement garde son historique.
 
-### 5.3 Ordre des refus d'accès d'une borne
+### 5.3 Ordre des refus d'accès d'un équipement
 
-Révoquée, puis expirée, puis organisation suspendue. Chaque cas a un code d'erreur distinct (`revoked_token`, `expired_token`, `organization_suspended`) pour que l'exploitant sache quoi faire, sans que ce code ne révèle de données sensibles.
+Révoqué, puis clé remplacée ou expirée, puis certificat absent, étranger ou expiré, puis société suspendue. Chaque cas a son code d'erreur, pour que l'exploitant sache quoi faire sans rien apprendre à un attaquant.
 
 ## 6. Audit et traçabilité
 
@@ -137,9 +144,11 @@ Révoquée, puis expirée, puis organisation suspendue. Chaque cas a un code d'e
 | `FareTransactions` | Chaque débit effectif (registre billettique) ; figé, plus aucune écriture depuis le lot 7.3b | Le serveur, jusqu'au lot 7.3b |
 | `WalletLedgerEntries` | Chaque mouvement de solde (journal comptable) ; figé, plus aucune écriture depuis le lot 7.3b | Le serveur, jusqu'au lot 7.3b |
 | `CardAuditLogs` | Création, correction, recharge, révocation d'une carte, avec solde et statut avant/après, motif et acteur | Le serveur à l'occasion d'une action admin |
-| `TerminalAuditLogs` | Enrôlement et révocation d'une borne (sans jeton ni empreinte) | Le serveur |
+| `TerminalAuditLogs` | Enrôlement, nouvelle clé, certificat remis et révocation d'un équipement (sans jeton ni empreinte) | Le serveur |
+| `AccountAuditLogs` | Création, connexions, attentes après échecs, changements d'accès et désactivation d'un compte | Le serveur |
+| `OrganizationStatusChanges` | Suspension et réactivation d'une société, avec leur motif | Le serveur |
 
-**Principes :** l'**acteur** est toujours l'identité authentifiée, jamais une valeur saisie ; l'**horloge** est celle du serveur ; ces journaux ne se **modifient** pas, on corrige par une nouvelle écriture. *Limite :* aujourd'hui, tous les actes d'administration sont signés `ADMIN` (un seul compte). Les opérateurs nominatifs du lot 5B règleront ce point.
+**Principes :** l'**acteur** est toujours l'identité authentifiée, jamais une valeur saisie ; l'**horloge** est celle du serveur ; ces journaux ne se **modifient** pas, on corrige par une nouvelle écriture. Depuis la refonte, chaque acte porte le nom d'un compte ; seule l'automatisation signe `ADMIN`.
 
 ## 7. Garanties de service et erreurs
 
@@ -153,7 +162,9 @@ Révoquée, puis expirée, puis organisation suspendue. Chaque cas a un code d'e
 | Jeton refusé | 401 avec la raison | Contacter l'exploitant (révocation, expiration ou suspension). |
 | Entrée invalide | 400 explicite | Corriger la requête. Aucune erreur 500 pour une entrée trop longue. |
 
-## 8. Ce qui change avec la validation hors ligne (ADR-009, accepté)
+## 8. Validation hors ligne, ventes et gestion
+
+> Le porte-monnaie décrit dans ce premier tableau a été retiré par l'[ADR-010](adr/ADR-010-abonnements-sans-porte-monnaie.md) : la carte porte des abonnements, pas d'argent. Les règles en vigueur sont celles des §8.1 à §8.19.
 
 Le cahier des charges retient un **porte-monnaie hybride** : les titres et un porte-monnaie plafonné à 50 TND sont sur la carte DESFire EV3, et la plateforme tient un **compte miroir** qui fait référence pour le remboursement et la comptabilité. Le véhicule décide seul, débite la carte, journalise, puis remonte ses passages par lots. Les décisions 4a à 4e de l'ADR-006 sont tranchées par l'[ADR-009](adr/ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md) :
 
@@ -283,7 +294,7 @@ La borne décide avec la règle en 6 étapes de l'ADR-010 §5 (`Janus.Domain/Sub
 
 ### 8.7 Référentiel du réseau : lignes, sections et jours fériés (lot 7.1a)
 
-Chaque organisation tient son référentiel par l'API d'administration ; les bornes le recevront dans le paquet signé du lot 7.4.
+Le responsable tient les lignes et les jours fériés de sa société. Les bornes reçoivent les jours fériés et la fin de la journée de service dans leurs listes signées.
 
 | Règle | Détail |
 |---|---|
@@ -298,11 +309,11 @@ Chaque organisation tient son référentiel par l'API d'administration ; les bor
 | Jours fériés | Tenus en journal (ajout, retrait, déplacement) avec un nom et un motif. Les fêtes religieuses tunisiennes suivent le calendrier lunaire et ne sont confirmées que quelques jours avant : un jour férié futur peut être ajouté, déplacé ou retiré **jusqu'à la veille**. Le jour même, il ne change plus. |
 | Organisation suspendue | Son référentiel ne peut plus changer. |
 
-**Données de démonstration.** En `Development`, `DEMO-TRANSIT` reçoit 5 lignes réelles du réseau de bus de Kairouan exploité par la SORETRAK (3, 264, 316, 320 et 360), avec leurs arrêts réels dans l'ordre (source : pages publiques Moovit). Les sections (une par arrêt, codes `S01`, `S02`…) et les tarifs du fichier [`docs/data/lignes-demo-soretrak.json`](data/lignes-demo-soretrak.json) sont **fictifs**. Le GTFS officiel de la SORETRAK, publié sur catalog.data.gov.tn, est la source à intégrer plus tard.
+**Données de démonstration.** En `Development`, `DEMO-TRANSIT` reçoit douze lignes réelles du Grand Tunis (métro léger, TGM et bus) avec leurs arrêts dans l'ordre, tirées d'OpenStreetMap ([`lignes-demo-grand-tunis.json`](data/lignes-demo-grand-tunis.json)). Les sections (une par arrêt), les couleurs et les tarifs sont des choix de démonstration.
 
 ### 8.8 Catalogue : profils, produits et grilles de prix (lot 7.1b)
 
-Chaque organisation tient son catalogue par l'API d'administration, selon le même principe que le référentiel du réseau : versions datées, au plus tôt le lendemain, jamais de réécriture. La vente au guichet qui l'utilise arrive au lot 7.2.
+Le responsable tient les tarifs de sa société selon le même principe que le réseau : versions datées, au plus tôt le lendemain, jamais de réécriture.
 
 | Règle | Détail |
 |---|---|
@@ -322,7 +333,7 @@ Chaque organisation tient son catalogue par l'API d'administration, selon le mê
 
 ### 8.9 Porteurs et justificatifs (lot 7.1c)
 
-Chaque organisation tient ses porteurs et leurs justificatifs par l'API d'administration. Le lien entre une carte et son porteur, et l'usage d'un justificatif à la vente, arrivent avec le guichet (§8.10). Ce sont des **données personnelles** : voir le README, §16, risque 14 (loi organique n° 2004-63 du 27 juillet 2004, INPDP).
+L'agent de guichet et le responsable tiennent les clients et leurs justificatifs ; l'effacement est réservé au responsable. Le lien entre une carte et son porteur est posé par une vente (§8.10). Ce sont des **données personnelles** : elles n'apparaissent ni dans une adresse, ni dans un journal, ni dans une métrique (loi organique n° 2004-63 du 27 juillet 2004, INPDP).
 
 | Règle | Détail |
 |---|---|
@@ -335,7 +346,7 @@ Chaque organisation tient ses porteurs et leurs justificatifs par l'API d'admini
 | Effacement | Irréversible, avec un code motif. Nom, prénom, date de naissance, références et émetteurs des justificatifs sont effacés. L'identifiant du porteur reste, pour l'historique des ventes du lot 7.2, et chaque justificatif garde son profil, sans identité associée. Un porteur effacé n'est plus rectifié, ne reçoit plus de justificatif et n'apparaît plus dans la recherche. |
 | Motifs | Codes fermés, jamais de texte libre : `HOLDER_REQUEST`, `DATA_ENTRY_ERROR`, `DOCUMENT_INVALID`, `FRAUD_SUSPECTED`, `PURPOSE_ENDED`. Un texte libre pourrait contenir des données personnelles qui resteraient dans un journal en ajout seul, hors d'atteinte de l'effacement. |
 | Recherche | Par préfixe du nom (2 caractères au moins, sans distinction de casse) et, au choix, date de naissance. Le nom voyage dans le corps de la requête, jamais dans l'URL, que les journaux d'accès enregistrent. |
-| Confidentialité | Administrateur seul. Aucun message d'erreur ne reprend une valeur saisie ; aucune valeur personnelle dans les journaux applicatifs ni dans les métriques. |
+| Confidentialité | Guichet et responsable seulement. Aucun message d'erreur ne reprend une valeur saisie ; aucune valeur personnelle dans les journaux applicatifs ni dans les métriques. |
 
 ### 8.10 Vente au guichet (lot 7.2a)
 
@@ -346,7 +357,7 @@ Le guichet est un équipement enrôlé comme une borne, avec un type distinct et
 | Journal signé | Chaque vente est une ligne chaînée à la précédente par son empreinte et signée par le guichet. La plateforme vérifie la signature avec la clé publique enregistrée à l'enrôlement : elle ne peut pas fabriquer une vente. |
 | Numérotation | Continue par guichet, à partir de 1. Un numéro manquant lève `SALE_SEQUENCE_GAP` ; une ligne réécrite ou un journal bifurqué est refusé (`SALE_CHAIN_BROKEN`) ; deux ventes différentes sous le même numéro lèvent `SALE_NUMBER_CONFLICT`. Rejouer un lot renvoie les mêmes résultats. |
 | Refus | Seules les ventes mal formées, mal signées, à la chaîne rompue ou qui citent une carte, un porteur ou un justificatif d'une autre organisation sont refusées. Elles ne comptent pas dans la recette. |
-| Vente avec anomalie | Une vente bien signée n'est jamais refusée pour une raison métier : l'argent a été encaissé. Elle est enregistrée, compte dans la recette, et l'anomalie est levée pour l'administrateur (prix différent de la grille, produit absent, justificatif qui ne couvre pas le jour, début hors délai, emplacement occupé…). |
+| Vente avec anomalie | Une vente bien signée n'est jamais refusée pour une raison métier : l'argent a été encaissé. Elle est enregistrée, compte dans la recette, et l'anomalie est levée pour le responsable (prix différent de la grille, produit absent, justificatif qui ne couvre pas le jour, début hors délai, emplacement occupé…). |
 | Prix | Celui de la grille en vigueur le jour de la vente pour le couple produit et profil ; 0 pour une gratuité. L'émission d'une carte est gratuite ; les frais de nouvelle carte ne s'appliquent qu'au remplacement d'une carte déclarée perdue ou volée (§8.12). Une reconstitution est à 0. |
 | Début et fin | Début entre le jour de la vente et 30 journées après. Dernière journée : début plus la durée du produit, tronquée à la fin du profil. Une reconstitution garde la dernière journée de la vente d'origine. |
 | Emplacements | Quatre par carte ; un emplacement n'est réutilisé qu'une fois son contrat terminé. |
@@ -356,7 +367,7 @@ Le guichet est un équipement enrôlé comme une borne, avec un type distinct et
 | Suite des compteurs | Une vente qui écrit la carte porte le compteur et le sceau de cette écriture ; elle est réglée avec les passages, dans l'ordre du compteur. Un sceau faux lève `SALE_CARD_SEAL_INVALID` et n'entre pas dans la suite. |
 | Contrat sans vente | Un passage qui cite une vente encore inconnue 7 jours après sa réception lève `CONTRACT_WITHOUT_SALE` (guichet perdu, vente non envoyée ou carte falsifiée). |
 | Carte bloquée | Un abonnement ou un renouvellement vendu sur une carte déjà déclarée perdue ou volée, ou en opposition, **à l'heure de la vente** lève `SALE_CARD_BLOCKED` : il est enregistré et compte dans la recette (le guichet était hors réseau). Une vente faite avant la déclaration reste normale, même reçue après. La reconstitution n'est jamais concernée. |
-| Confidentialité | Le guichet ne lit que le catalogue en vigueur ; les ventes et la recette sont réservées à l'administrateur ; un porteur n'apparaît dans une vente que par son identifiant. |
+| Confidentialité | Le guichet ne lit que le catalogue en vigueur ; les ventes et la recette sont réservées au responsable et au comptable ; un porteur n'apparaît dans une vente que par son identifiant. |
 
 ### 8.11 Guichet simulé (lot 7.2b-1)
 
@@ -371,7 +382,7 @@ Le logiciel du guichet vit dans `Janus.Edge.Core` (`Counter/`), à côté de cel
 | Carte présentée | Authentifiée et ses sceaux de données vérifiés par le SAM du guichet : une carte clonée, modifiée sans la clé ou d'une autre version de clés est refusée avant toute écriture. |
 | Reconstitution | Même produit et même dernière journée que le contrat d'origine, au même emplacement s'il est libre, sinon au premier libre (carte pleine : `CARD_FULL`, l'abonnement reste dû) ; première journée = journée de la reconstitution, ou début d'origine s'il est encore à venir (`SaleRules.ReconstitutionFirstDay`) ; un contrat terminé n'est pas reconstitué. Les frais de nouvelle carte sont une vente sans écriture carte, au montant de la grille. |
 | Contrôle de la carte | En ligne, avant un devis, une vente ou un renouvellement, le guichet lit l'état de la carte à la plateforme (`card-checks`) et refuse sans rien écrire : `CARD_DECLARED_LOST` (perdue ou volée) ou `CARD_BLOCKED` (opposition). `REPLACEMENT_INCOMPLETE` refuse un abonnement, jamais un renouvellement, sur une carte de remplacement à qui il manque un abonnement reçu ou les frais : le nouvel abonnement prendrait une place due. Carte inconnue de la plateforme (émise ici, pas encore envoyée) : vente permise. Hors réseau, il ne peut pas savoir et vend ; la plateforme le relèvera (§8.10). |
-| Envoi | Les ventes confirmées partent dans l'ordre du journal, jamais une vente en attente ou abandonnée. Une vente déjà reçue (`DUPLICATE`) compte comme acceptée ; un refus (`INVALID`) ou un conflit (`CONFLICT`) arrête la file jusqu'à l'intervention d'un administrateur. Sans réseau, rien ne change et le guichet continue de vendre. |
+| Envoi | Les ventes confirmées partent dans l'ordre du journal, jamais une vente en attente ou abandonnée. Une vente déjà reçue (`DUPLICATE`) compte comme acceptée ; un refus (`INVALID`) ou un conflit (`CONFLICT`) arrête la file jusqu'à l'intervention du responsable. Sans réseau, rien ne change et le guichet continue de vendre. |
 | Redémarrage | Journal en mémoire jusqu'au lot 6C : voir K14 bis (§8.3). |
 
 ### 8.12 Perte, vol et reconstitution (lot 7.2b-2)
@@ -380,7 +391,7 @@ Une carte perdue ou volée ne fait perdre aucun argent (il n'y en a plus sur la 
 
 | Règle | Détail |
 |---|---|
-| Déclaration | Par l'administrateur seul, motif « perdue » ou « volée ». La carte passe en opposition dans la même transaction, avec une ligne d'audit ; son solde historique n'est pas touché. Rejouer la même déclaration renvoie la même réponse ; une seconde déclaration de la même carte est refusée. |
+| Déclaration | Par l'agent, le responsable, ou le voyageur pour sa propre carte ; motif « perdue » ou « volée ». La carte passe en opposition dans la même transaction, avec une ligne d'audit ; son solde historique n'est pas touché. Rejouer la même déclaration renvoie la même réponse ; une seconde déclaration de la même carte est refusée. |
 | Où déclarer | Au guichet, avec le client, pour une carte en service ; ou dans la fiche de la carte, par le responsable, pour une carte en service ou bloquée (lot 2a). L'avertissement et la confirmation sont les mêmes. Le guichet ne déclare pas une carte bloquée : il adresse le client au responsable, puis fait le remplacement. Une carte déjà déclarée ailleurs n'est pas une erreur : la fiche montre son état. |
 | Irréversible | Une carte déclarée ne redevient jamais active, même retrouvée : le client garde la carte de remplacement. |
 | Plan de reconstitution | Calculé à la demande à partir des ventes **reçues** de la carte perdue : pour chaque emplacement, le dernier contrat écrit, s'il n'est ni terminé ni déjà reconstitué. Il est rendu avec le même produit et la même dernière journée, à son emplacement d'origine s'il est libre sur la nouvelle carte, sinon au premier libre, à partir du jour de la reconstitution, ou de son début d'origine s'il est encore à venir. Le profil est celui de la dernière attribution ; le justificatif n'est repris que s'il justifie encore le profil ce jour-là, sinon l'agent en contrôle un nouveau. |
@@ -395,21 +406,74 @@ Une carte perdue ou volée ne fait perdre aucun argent (il n'y en a plus sur la 
 
 ### 8.13 Conservation et purge des porteurs (lot 7.2c)
 
-Les données d'un porteur ne sont gardées que le temps du but : vendre et contrôler ses abonnements et ses profils, puis une durée de conservation ([ADR-010 §10.3](adr/ADR-010-abonnements-sans-porte-monnaie.md), décisions G9 et G10, plan P1 à P8). Voir aussi le README, §16, risque 14.
+Les données d'un porteur ne sont gardées que le temps du but : vendre et contrôler ses abonnements et ses profils, puis une durée de conservation ([ADR-010 §10.3](adr/ADR-010-abonnements-sans-porte-monnaie.md), décisions G9 et G10, plan P1 à P8).
 
 | Règle | Détail |
 |---|---|
 | Fin du but | La plus tardive de ces journées : création du porteur ; chaque vente reçue qui le cite ou cite une de ses cartes ; la dernière journée de chaque contrat de ces ventes ; la fin de profil de chaque attribution ; la fin de chaque justificatif, ou sa journée de retrait si elle est plus tôt. La fin de vie de la carte (5 ans) ne compte pas. |
 | Durée de conservation | 365 journées après la fin du but (réglable de 30 à 3650 par `Holders__RetentionDays` ; une valeur hors bornes empêche l'API de démarrer). Le porteur est gardé jusqu'à la dernière de ces journées incluse et purgé le lendemain. La fiche du porteur affiche cette dernière journée (`retentionEndsOn`), qui recule à chaque nouvelle vente ou nouveau justificatif. |
 | Purge | Automatique, une fois par jour (et au démarrage), par l'acteur `SYSTEM` avec le motif `PURPOSE_ENDED` : c'est l'effacement du §8.9, avec son audit sans valeur. Au plus 200 porteurs par passage ; le reste au passage suivant. Ventes, recettes et lien carte-porteur restent : le lien ne relie plus la carte qu'à un identifiant sans identité. |
-| Voir avant de purger | L'administrateur lit le nombre de porteurs dus et leurs identifiants (jamais leurs noms) : `GET /api/organizations/{code}/holders/purge-preview`. |
+| Voir avant de purger | Le responsable lit le nombre de porteurs dus et leurs identifiants (jamais leurs noms) : `GET /api/organizations/{code}/holders/purge-preview`. |
 | Effacement manuel bloqué | Refusé (`holder_has_running_contracts`) tant qu'une carte du porteur a un contrat en cours (dernière journée aujourd'hui ou plus tard), quel que soit le motif. Une carte déclarée perdue ou volée ne compte plus : ses contrats passent sur la carte de remplacement, qui compte. Un porteur mal saisi qui a un contrat en cours se corrige par rectification. |
 | Vente pendant une purge | Une purge attend une vente en cours qui cite le porteur, puis la voit et garde le porteur. Une vente qui arrive pendant une purge attend, voit le porteur effacé et reste enregistrée avec l'anomalie `SALE_PROOF_MISSING` : l'argent a été encaissé. |
 | Limites | Les sauvegardes et les journaux de la base gardent les anciennes valeurs jusqu'à leur rotation. Remplacer la carte d'un porteur purgé demande un nouveau porteur. |
 
+### 8.14 Comptes et connexion
+
+| Règle | Détail |
+|---|---|
+| Un compte, une personne, un rôle | Le rôle, la société et l'identifiant ne changent jamais. Une personne qui change de métier reçoit un autre compte : le journal reste lisible. |
+| Mot de passe | 15 à 128 caractères, sans règle de composition ni changement périodique. Les mots de passe courants, les suites et l'identifiant sont refusés : il doit rester au moins six autres caractères. |
+| Premier accès | Le responsable remet un mot de passe provisoire, montré une fois. La personne le change à la première connexion. |
+| Double vérification | Obligatoire hors Development pour le responsable, le comptable et la plateforme. Un code ne sert qu'une fois. |
+| Échecs | Cinq échecs : une minute d'attente, doublée ensuite, quinze minutes au plus. Jamais de blocage définitif. |
+| Session | Trente minutes sans activité, dix heures au plus. Désactiver un compte ou suspendre sa société la coupe aussitôt. |
+| Son propre compte | Un responsable ne peut ni se désactiver ni remettre son accès à zéro lui-même. |
+
+### 8.15 Caisse du guichet
+
+| Règle | Détail |
+|---|---|
+| Ouverture | Avec un fond compté. Une seule caisse ouverte par guichet. |
+| Vendre | À l'écran, il faut une caisse ouverte. Seule la déclaration d'une perte reste possible sans caisse : bloquer une carte n'attend pas. |
+| Moyen de paiement | Espèces ou carte bancaire. Une vente sans moyen déclaré compte en espèces. Un paiement par carte pas encore enregistré reste sur le poste et repart seul ; la caisse ne se ferme pas avant. |
+| Fermeture à l'aveugle | L'agent compte billets, pièces et total du terminal de paiement, puis voit le montant attendu. *Raison :* un écart montré avant le comptage serait caché, pas expliqué. |
+| Une fermeture ne change plus | Les fermetures d'un guichet couvrent ses numéros de vente sans trou ni recouvrement. Une vente faite caisse fermée compte dans la caisse suivante. |
+
+### 8.16 Comptabilité
+
+| Règle | Détail |
+|---|---|
+| Source | Les ventes signées, et rien d'autre ([ADR-013](adr/ADR-013-comptabilite-calculee-des-ventes-signees.md)). |
+| Validation d'une caisse | Par le comptable. Une explication est obligatoire s'il reste un écart. |
+| Banque | Une remise contient des caisses validées entières. Le relevé s'importe en entier ou pas du tout ; une ligne déjà connue n'est pas ajoutée deux fois. Un écart avec la banque demande une explication. |
+| Recette gagnée | Un abonnement se gagne jour après jour, du premier au dernier jour. Les frais de carte sont gagnés tout de suite. |
+| Part des lignes | La recette gagnée du mois, partagée selon les passages acceptés. La somme des parts est toujours égale au total. |
+| Compensation | Pour les titres à tarif réduit avec justificatif : prix plein moins prix payé. Un titre sans justificatif est compté à part. |
+| Fermeture d'un mois | Mois terminé, mois précédent fermé, toutes les ventes dans une caisse, toutes les caisses fermées et validées. Ensuite, rien n'y change ; une vente reçue plus tard va dans le premier mois ouvert. |
+| Preuve | Le journal signé d'un guichet peut être relu en entier : empreintes refaites, signatures vérifiées. |
+
+### 8.17 Contrôle à bord
+
+| Règle | Détail |
+|---|---|
+| Même règle que la borne | Le contrôleur obtient la même réponse, avec le même motif. La carte n'est jamais écrite. |
+| Aucun nom | Ni nom ni date de naissance. Une carte inconnue et celle d'une autre société donnent la même réponse. |
+| Constat | Après un contrôle négatif, avec un motif d'une liste fermée. |
+| Panne | Signalée au responsable avec sa ligne et, au besoin, une note courte. |
+| Messages | Du responsable à tous les contrôleurs, 160 caractères. |
+
+### 8.18 Espace du voyageur
+
+L'accès est remis au guichet, après contrôle de l'identité ; l'identifiant est le numéro du dossier, sans donnée personnelle. Le voyageur voit ses cartes, ses derniers trajets, les lignes et les jours fériés. Il peut déclarer sa carte perdue ou volée : elle est bloquée pour de bon, et le remplacement se fait au guichet. Il n'achète rien en ligne (ADR-010).
+
+### 8.19 Listes signées des bornes
+
+Cartes bloquées, équipements révoqués, jours fériés et fin de la journée de service, en une seule liste signée. Une borne refuse une liste falsifiée, d'une autre société, ou plus ancienne que la sienne. Au-delà de 24 heures sans liste neuve, elle passe en mode dégradé et ses passages le disent.
+
 ## 9. Hors périmètre actuel
 
-- Produits et titres (carnet de 10 trajets), tarifs par ligne, zone ou heure.
-- Modules « accès » (hôtels, campus, événementiel) et « paiement » : le modèle sait déjà rattacher des cartes à des organisations, mais seul le transport est livré.
-- Vraies cartes DESFire EV3 et lecteurs : l'UID seul est clonable ; l'authentification cryptographique de la carte (clés diversifiées, SAM) est prévue avec le matériel (ADR-006, option A).
-- Opérateurs par organisation, suspension et réactivation d'organisation, rotation de jeton de borne (lot 5B).
+- Paiement par le voyageur, carnets de trajets, tarif selon la distance ou l'heure.
+- Vraies cartes DESFire EV3, vrais lecteurs et modules de sécurité : le protocole est simulé derrière les mêmes interfaces.
+- Taux de remboursement des tarifs réduits par l'État et plan de comptes officiel : la société saisit les siens.
+- Isolation des sociétés par la base elle-même (Row-Level Security, [ADR-007](adr/ADR-007-isolation-multi-organisation-rls.md)) : suspendue.

@@ -1,24 +1,19 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, computed, inject, viewChild } from '@angular/core';
 import { MillimesPipe } from '../../../shared/pipes/millimes.pipe';
-import { CardVisualComponent } from '../shared/card-visual.component';
 import { CounterFlow } from '../shared/counter-flow';
 import { cardNumber, refusalMessage } from '../shared/counter-messages';
 import { CounterStore } from '../shared/counter-store';
-import { IconComponent } from '../shared/icon.component';
-import { fullName } from '../shared/labels';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 import { LossFlow } from '../shared/loss-flow';
 
 /** Nouvelle carte remise au client, ou remplacement arrêté en route : ce qui est fait et ce qui reste dû. */
 @Component({
   selector: 'app-replaced-screen',
-  standalone: true,
-  imports: [CardVisualComponent, IconComponent, MillimesPipe],
+  imports: [IconComponent, MillimesPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let r = loss.result()!;
-    <div class="page">
-      <div class="side"><app-card-visual [name]="name()" line="Carte de remplacement" [uid]="r.newUid"></app-card-visual></div>
-      <div class="main-part stack">
+    <div class="stack">
         <h1 #title tabindex="-1" [class.unfinished]="r.stoppedBy !== null">{{ r.stoppedBy === null ? 'Carte remplacée' : 'Remplacement à terminer' }}</h1>
         @if (r.stoppedBy === null) {
           <p class="lead">Rendez la nouvelle carte au client. L'ancienne ne fonctionne plus.</p>
@@ -44,7 +39,6 @@ import { LossFlow } from '../shared/loss-flow';
           <button type="button" class="big main" id="nextClient" (click)="flow.home()">Client suivant</button>
           @if (r.stoppedBy !== null && !full()) { <button type="button" class="big" id="resume" (click)="loss.open(r.lostUid)">Reprendre maintenant</button> }
         </div>
-      </div>
     </div>
   `,
   styleUrls: ['../shared/counter.shared.css', './done-screen.css']
@@ -58,7 +52,6 @@ export class ReplacedScreenComponent implements AfterViewInit {
 
   readonly full = computed(() => this.loss.result()!.stoppedBy === 'CARD_FULL');
   readonly refusal = computed(() => refusalMessage(this.loss.result()!.stoppedBy));
-  readonly name = computed(() => this.store.holder() ? fullName(this.store.holder()!) : this.loss.result()!.named ? 'Carte du client' : 'Carte sans nom');
 
   ngAfterViewInit(): void {
     this.title().nativeElement.focus();

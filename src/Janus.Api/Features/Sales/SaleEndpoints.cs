@@ -9,6 +9,7 @@ using Janus.Domain;
 using Janus.Domain.Cards;
 using Janus.Domain.Organizations;
 using Janus.Domain.Sales;
+using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
 using Microsoft.EntityFrameworkCore;
 
@@ -64,13 +65,8 @@ public static class SaleEndpoints
             return Invalid("invalid_counter", "counter is too long.");
         if (cardUid.Length > JanusSchemaLimits.CardUidMaxLength)
             return Invalid("invalid_card_uid", "cardUid is too long.");
-        DateOnly? day = null;
-        if (query["day"].ToString() is { Length: > 0 } dayText)
-        {
-            if (!ReferentialTransaction.TryParseDay(dayText, out var parsed))
-                return Invalid("invalid_day", "day must be a service day yyyy-MM-dd.");
-            day = parsed;
-        }
+        if (!TryReadDay(query, "day", out var day) || !TryReadDay(query, "from", out var from) || !TryReadDay(query, "to", out var to))
+            return Invalid("invalid_day", "day, from and to must be service days yyyy-MM-dd.");
         if (!TryPage(query, out var limit, out var afterId, out var pageError))
             return pageError!;
 
@@ -83,6 +79,10 @@ public static class SaleEndpoints
             sales = sales.Where(s => s.CardUid == cardUid);
         if (day is { } serviceDay)
             sales = sales.Where(s => s.ServiceDay == serviceDay);
+        if (from is { } first)
+            sales = sales.Where(s => s.ServiceDay >= first);
+        if (to is { } last)
+            sales = sales.Where(s => s.ServiceDay <= last);
         if (afterId is { } cursor)
             sales = sales.Where(s => s.Id < cursor);
 
@@ -100,7 +100,20 @@ public static class SaleEndpoints
         return Results.Ok(new { items, limit, nextAfterId = hasMore ? items[^1].Id : (long?)null });
     }
 
-    private static async Task<IResult> SummaryAsync(string organizationCode, string? from, string? to, JanusDbContext db, CancellationToken cancellationToken)
+    /// <summary>Lit une journée facultative : absente, elle ne filtre rien.</summary>
+    private static bool TryReadDay(IQueryCollection query, string name, out DateOnly? day)
+    {
+        day = null;
+        if (query[name].ToString() is not { Length: > 0 } text)
+            return true;
+        if (!ReferentialTransaction.TryParseDay(text, out var parsed))
+            return false;
+        day = parsed;
+        return true;
+    }
+
+    private static async Task<IResult> SummaryAsync(
+        string organizationCode, string? from, string? to, bool? untilNow, JanusDbContext db, ServiceDayClock clock, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
         if (organization is null)
@@ -110,16 +123,26 @@ public static class SaleEndpoints
         if (last < first || last.DayNumber - first.DayNumber >= MaxSummaryDays)
             return Invalid("invalid_period", $"from must not be after to, and the period lasts at most {MaxSummaryDays} days.");
 
+        var sales = db.Sales.AsNoTracking().Where(s => s.OrganizationId == organization.Id && s.ServiceDay >= first && s.ServiceDay <= last);
+        if (untilNow == true)
+        {
+            // Une période en cours se compare à une période arrêtée à la même heure, sinon elle paraît toujours en baisse.
+            var until = clock.SameTimeOn(last, timeProvider.GetUtcNow()).ToUniversalTime();
+            sales = sales.Where(s => s.SoldAt <= until);
+        }
         // Toute vente enregistrée compte dans la recette, avec ou sans anomalie : l'argent a été encaissé (G4).
-        var rows = await db.Sales.AsNoTracking()
-            .Where(s => s.OrganizationId == organization.Id && s.ServiceDay >= first && s.ServiceDay <= last)
-            .GroupBy(s => s.Type)
-            .Select(g => new { Type = g.Key, Count = g.LongCount(), Amount = g.Sum(s => (long)s.AmountMillimes) })
+        // Une seule lecture : les trois regroupements viennent des mêmes lignes et se recoupent toujours.
+        var rows = await sales
+            .GroupBy(s => new { s.Type, s.ServiceDay, s.CounterCode })
+            .Select(g => new { g.Key.Type, g.Key.ServiceDay, g.Key.CounterCode, Count = g.LongCount(), Amount = g.Sum(s => (long)s.AmountMillimes) })
             .ToListAsync(cancellationToken);
         var lines = SaleTypes.All
-            .Select(t => rows.SingleOrDefault(r => r.Type == t) is { } r ? new SaleSummaryLine(t, r.Count, r.Amount) : new SaleSummaryLine(t, 0, 0))
+            .Select(t => new SaleSummaryLine(t, rows.Where(r => r.Type == t).Sum(r => r.Count), rows.Where(r => r.Type == t).Sum(r => r.Amount)))
             .ToList();
-        return Results.Ok(new SaleSummaryDto(organization.Code, first, last, lines, lines.Sum(l => l.Count), lines.Sum(l => l.AmountMillimes)));
+        var days = rows.GroupBy(r => r.ServiceDay).OrderBy(g => g.Key).Select(g => new SaleSummaryDay(g.Key, g.Sum(r => r.Count), g.Sum(r => r.Amount))).ToList();
+        var counters = rows.GroupBy(r => r.CounterCode, StringComparer.Ordinal).OrderByDescending(g => g.Sum(r => r.Amount)).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new SaleSummaryCounter(g.Key, g.Sum(r => r.Count), g.Sum(r => r.Amount))).ToList();
+        return Results.Ok(new SaleSummaryDto(organization.Code, first, last, lines, lines.Sum(l => l.Count), lines.Sum(l => l.AmountMillimes), days, counters));
     }
 
     private static async Task<IResult> AnomaliesAsync(string organizationCode, HttpRequest http, JanusDbContext db)

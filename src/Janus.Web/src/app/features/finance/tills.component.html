@@ -1,0 +1,75 @@
+<div class="page fill">
+  <header class="page-head">
+    <h1>Caisses</h1>
+    <span class="spacer"></span>
+    <app-month-picker />
+    @if (finance.manages()) {
+      <button type="button" class="btn btn-primary" id="deposit" [disabled]="!toDeposit().length" (click)="deposit()">Préparer la remise en banque</button>
+    }
+  </header>
+
+  @if (reading.error()) {
+    <p class="notice bad" role="alert">{{ reading.error() }} <button type="button" class="btn-link" (click)="load()">Réessayer</button></p>
+  }
+  @if (days().length) {
+    <nav class="days" aria-label="Journées du mois">
+      @for (item of days(); track item.day) {
+        <button type="button" [attr.aria-pressed]="item.day === day()" [class.wait]="item.waiting" [class.open]="!item.waiting && item.open" (click)="chooseDay(item.day)"
+          [attr.aria-label]="longDay(item.day) + (item.waiting ? ', ' + item.waiting + ' à vérifier' : item.open ? ', ' + item.open + ' pas clôturées' : ', tout est validé')">{{ shortDay(item.day) }}</button>
+      }
+      <p>{{ waiting() ? waiting() + (waiting() > 1 ? ' caisses à vérifier' : ' caisse à vérifier') : 'Toutes les caisses clôturées sont vérifiées' }}</p>
+    </nav>
+
+    <div class="cabinet">
+      <section class="drawers" aria-labelledby="dayTitle">
+        <h2 id="dayTitle">{{ longDay(day()) }}</h2>
+        <div>
+          @for (item of drawers(); track item.key) {
+            <button type="button" [class]="item.tone" [attr.aria-pressed]="item.key === drawer()?.key" (click)="choose(item.key)">
+              <span><b>{{ item.name }}</b>{{ item.state }}</span><em>{{ money(item.amountMillimes) }}</em><i aria-hidden="true"></i>
+            </button>
+          }
+        </div>
+      </section>
+
+      @if (drawer(); as item) {
+        <section class="panel count" aria-live="polite">
+          <h2>{{ item.name }}</h2>
+          @if (item.till; as till) {
+            <p class="who">Clôturée le {{ moment(till.closing.closedAt) }} par {{ till.closing.closedBy }}, {{ plural(till.closing.saleCount, 'vente') }}, fond de {{ money(till.closing.floatMillimes) }}.</p>
+            <dl class="three">
+              <div><dt>Attendu en espèces</dt><dd>{{ money(till.closing.expectedCashMillimes) }}</dd></div>
+              <div><dt>Compté</dt><dd>{{ money(counted()) }}</dd></div>
+              <div [class.good]="!cashGap()" [class.gap]="cashGap()"><dt>Écart</dt><dd>{{ gap(cashGap()) }}</dd></div>
+            </dl>
+            <app-cash-pieces [(pieces)]="pieces" [locked]="!recounting()" />
+            <p class="cards"><app-icon name="cards" [size]="18" /><span>Cartes bancaires : <b>{{ money(till.closing.countedCardMillimes) }}</b> sur le ticket, {{ cardGap() ? gap(cardGap()) : 'juste' }}.</span></p>
+            @if (till.closing.note) {
+              <p class="cards"><app-icon name="person" [size]="18" /><span>L'agent a écrit : « {{ till.closing.note }} »</span></p>
+            }
+            @if (till.review; as review) {
+              <p class="notice ok">Validée le {{ moment(review.reviewedAt) }} par {{ review.reviewedBy }}.{{ review.note ? ' « ' + review.note + ' »' : '' }} {{ till.depositReference ? 'Remise ' + till.depositReference + '.' : 'Pas encore remise en banque.' }}</p>
+            } @else if (finance.manages()) {
+              @if (cashGap() || cardGap()) {
+                <label class="field"><span>D'où vient l'écart</span><input id="reviewNote" maxlength="240" autocomplete="off" [value]="note()" (input)="note.set($any($event.target).value)" /></label>
+              }
+              @if (error()) {
+                <p class="notice bad" role="alert">{{ error() }}</p>
+              }
+              <div class="row">
+                <button type="button" class="btn btn-primary" id="validateTill" [disabled]="busy()" (click)="validate()">{{ busy() ? 'Envoi…' : cashGap() || cardGap() ? 'Valider avec cet écart' : 'Valider la caisse' }}</button>
+                @if (!recounting()) {
+                  <button type="button" class="btn" id="recount" (click)="recounting.set(true)">Recompter</button>
+                }
+              </div>
+            }
+          } @else {
+            <p class="who">{{ money(item.amountMillimes) }} vendus et pas encore comptés. L'agent doit clôturer sa caisse au guichet ; elle apparaîtra ici.</p>
+          }
+        </section>
+      }
+    </div>
+  } @else if (!reading.error()) {
+    <p class="empty" role="status">{{ reading.busy() || !reading.value() ? 'Lecture des caisses…' : 'Aucune caisse ce mois.' }}</p>
+  }
+</div>

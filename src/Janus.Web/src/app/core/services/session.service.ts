@@ -1,136 +1,114 @@
-import { Injectable, inject, signal, computed } from '@angular/core';
-import { Subject } from 'rxjs';
-import { ValidationSessionService } from './validation-session.service';
-
-export type UserRole = 'ANONYMOUS' | 'TERMINAL' | 'ADMIN';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { HttpClient, HttpContext } from '@angular/common/http';
+import { Observable, catchError, firstValueFrom, map, of, tap } from 'rxjs';
+import { SKIP_ERROR_TOAST_CONTEXT } from '../interceptors/error.interceptor';
+import { AccountSession, DemoAccount, Permission, SecondFactorEnrollment } from '../models/session.model';
 
 /**
- * Service de session en mémoire volatile.
- * Conformément aux directives de sécurité :
- * - Aucun token n'est persisté dans localStorage ou sessionStorage.
- * - Tout rafraîchissement réinitialise la session.
- * - Les tokens ne sont jamais codés en dur dans le code source ou le bundle.
- * - Le rôle actif détermine strictement le jeton émis (aucune fuite du jeton Admin en mode Terminal ou Anonyme).
+ * Session de la personne connectée (ADR-011). Le jeton vit dans un cookie que la page ne peut pas lire ; ici, seulement ce
+ * que le serveur dit de la session. Rien n'est écrit dans le navigateur : une page rechargée redemande sa session.
  */
-@Injectable({
-  providedIn: 'root'
-})
+@Injectable({ providedIn: 'root' })
 export class SessionService {
-  private readonly validationSession = inject(ValidationSessionService);
+  private readonly http = inject(HttpClient);
+  private readonly current = signal<AccountSession | null>(null);
+  private readonly silent = { context: new HttpContext().set(SKIP_ERROR_TOAST_CONTEXT, true) };
+  private loading?: Promise<AccountSession | null>;
 
-  private readonly terminalTokenSignal = signal<string | null>(null);
-  private readonly adminTokenSignal = signal<string | null>(null);
-  private readonly activeRoleSignal = signal<UserRole>('ANONYMOUS');
-  private readonly sessionVersionSignal = signal<number>(0);
+  /** Session en cours ; null si personne n'est connecté. */
+  readonly account = this.current.asReadonly();
+  readonly signedIn = computed(() => this.current() !== null);
+  /** Société de la session, pour composer les adresses ; vide pour la plateforme. */
+  readonly organization = computed(() => this.current()?.organizationCode ?? '');
+  /** La session s'est terminée sans que la personne l'ait demandé. */
+  readonly expired = signal(false);
+  /** Le serveur n'a pas répondu à la lecture de la session. */
+  readonly unreachable = signal(false);
+  /** Quelqu'un est parti de cette page : elle garde peut-être encore ce qu'il a lu. */
+  readonly used = signal(false);
 
-  private readonly sessionChangesSubject = new Subject<UserRole>();
-  readonly sessionChanges$ = this.sessionChangesSubject.asObservable();
-
-  readonly terminalToken = computed(() => this.terminalTokenSignal());
-  readonly adminToken = computed(() => this.adminTokenSignal());
-  readonly activeRole = computed(() => this.activeRoleSignal());
-  readonly sessionVersion = computed(() => this.sessionVersionSignal());
-
-  readonly hasTerminalAuth = computed(() => !!this.terminalTokenSignal());
-  readonly hasAdminAuth = computed(() => !!this.adminTokenSignal());
-
-  setTerminalToken(token: string | null): void {
-    const normalized = token?.trim() || null;
-    this.terminalTokenSignal.set(normalized);
-    if (normalized && this.activeRoleSignal() === 'ANONYMOUS') {
-      this.activeRoleSignal.set('TERMINAL');
-    } else if (!normalized && this.activeRoleSignal() === 'TERMINAL') {
-      this.activeRoleSignal.set('ANONYMOUS');
-    }
-    this.notifySessionChanged();
+  /** Lit la session du cookie, une seule fois par chargement de page. */
+  load(): Promise<AccountSession | null> {
+    return (this.loading ??= firstValueFrom(
+      this.http.get<AccountSession | null>('/api/session', this.silent).pipe(
+        tap(session => {
+          this.unreachable.set(false);
+          this.current.set(session);
+        }),
+        catchError(() => {
+          this.unreachable.set(true);
+          this.loading = undefined;
+          return of(null);
+        })
+      )
+    ));
   }
 
-  setAdminToken(token: string | null): void {
-    const normalized = token?.trim() || null;
-    this.adminTokenSignal.set(normalized);
-    if (normalized) {
-      this.activeRoleSignal.set('ADMIN');
-    } else if (this.activeRoleSignal() === 'ADMIN') {
-      this.activeRoleSignal.set(this.terminalTokenSignal() ? 'TERMINAL' : 'ANONYMOUS');
-    }
-    this.notifySessionChanged();
+  signIn(login: string, password: string, code: string | null): Observable<AccountSession> {
+    return this.http.post<AccountSession>('/api/session', { login, password, code }, this.silent).pipe(tap(session => this.open(session)));
   }
 
-  setActiveRole(role: UserRole): void {
-    this.activeRoleSignal.set(role);
-    this.notifySessionChanged();
+  signOut(): Observable<void> {
+    return this.http.post<void>('/api/session/end', {}, this.silent).pipe(tap(() => this.close()));
   }
 
-  /**
-   * Vérifie que le rôle demandé dispose bien du jeton correspondant.
-   */
-  isRoleCompatible(
-    role: UserRole,
-    terminalToken: string | null = this.terminalTokenSignal(),
-    adminToken: string | null = this.adminTokenSignal()
-  ): boolean {
-    if (role === 'ANONYMOUS') return true;
-    if (role === 'TERMINAL') return !!terminalToken?.trim();
-    if (role === 'ADMIN') return !!adminToken?.trim();
-    return false;
+  changePassword(currentPassword: string, newPassword: string): Observable<AccountSession> {
+    return this.http
+      .post<AccountSession>('/api/session/password', { currentPassword, newPassword }, this.silent)
+      .pipe(tap(session => this.open(session)));
   }
 
-  /**
-   * Configure de façon atomique les jetons et le rôle actif après validation de cohérence.
-   * Retourne false sans modifier la session si le rôle choisi ne dispose pas du jeton requis.
-   */
-  configureSession(config: {
-    terminalToken: string | null;
-    adminToken: string | null;
-    role: UserRole;
-  }): boolean {
-    const normalizedTerminal = config.terminalToken?.trim() || null;
-    const normalizedAdmin = config.adminToken?.trim() || null;
+  requestSecondFactor(currentPassword: string): Observable<SecondFactorEnrollment> {
+    return this.http.post<SecondFactorEnrollment>('/api/session/second-factor', { currentPassword }, this.silent);
+  }
 
-    if (!this.isRoleCompatible(config.role, normalizedTerminal, normalizedAdmin)) {
-      return false;
-    }
+  activateSecondFactor(code: string): Observable<AccountSession> {
+    return this.http
+      .post<AccountSession>('/api/session/second-factor/activation', { code }, this.silent)
+      .pipe(tap(session => this.open(session)));
+  }
 
-    this.terminalTokenSignal.set(normalizedTerminal);
-    this.adminTokenSignal.set(normalizedAdmin);
-    this.activeRoleSignal.set(config.role);
-    this.notifySessionChanged();
+  /** Comptes de démonstration ; la route n'existe pas hors Development. */
+  demoAccounts(): Observable<DemoAccount[]> {
+    return this.http.get<DemoAccount[]>('/api/session/demo-accounts', this.silent).pipe(
+      map(accounts => (Array.isArray(accounts) ? accounts : [])),
+      catchError(() => of([]))
+    );
+  }
+
+  /** Vrai si le compte porte ce droit. L'écran s'en sert pour ne pas proposer une action inutile ; le serveur, lui, la refuse. */
+  can(permission: Permission): boolean {
+    return this.current()?.permissions.includes(permission) ?? false;
+  }
+
+  /** Le serveur ne reconnaît plus la session. Faux si la page le savait déjà. */
+  expire(): boolean {
+    if (!this.current()) return false;
+    this.close();
+    this.expired.set(true);
     return true;
   }
 
-  clearTokens(): void {
-    this.terminalTokenSignal.set(null);
-    this.adminTokenSignal.set(null);
-    this.activeRoleSignal.set('ANONYMOUS');
-    this.notifySessionChanged();
+  /** Le serveur n'a pas pu fermer la session : la page l'oublie, et le dit. */
+  forget(): void {
+    this.close();
+    this.unreachable.set(true);
   }
 
-  /**
-   * Retourne strictement le jeton associé au rôle actif :
-   * - ANONYMOUS : null (aucun jeton envoyé)
-   * - TERMINAL  : terminalToken uniquement (jamais adminToken)
-   * - ADMIN     : adminToken uniquement (jamais terminalToken)
-   */
-  getEffectiveToken(preferAdmin = false): string | null {
-    const role = this.activeRoleSignal();
-    if (role === 'ANONYMOUS') {
-      return null;
-    }
-    if (role === 'ADMIN') {
-      return this.adminTokenSignal();
-    }
-    if (role === 'TERMINAL') {
-      return preferAdmin ? null : this.terminalTokenSignal();
-    }
-    return null;
+  private open(session: AccountSession): void {
+    this.expired.set(false);
+    this.unreachable.set(false);
+    this.set(session);
   }
 
-  private notifySessionChanged(): void {
-    const currentRole = this.activeRoleSignal();
-    if (currentRole === 'ANONYMOUS') {
-      this.validationSession.clear();
-    }
-    this.sessionVersionSignal.update(v => v + 1);
-    this.sessionChangesSubject.next(currentRole);
+  private close(): void {
+    this.used.set(true);
+    this.set(null);
+  }
+
+  /** La lecture faite au chargement ne vaut plus : une garde ne doit pas y retrouver la personne partie. */
+  private set(session: AccountSession | null): void {
+    this.current.set(session);
+    this.loading = Promise.resolve(session);
   }
 }

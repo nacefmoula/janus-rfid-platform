@@ -124,7 +124,7 @@ public static class DatabaseMigrationRunner
         }
     }
 
-    // Lot 7.1a : réseau de démonstration SORETRAK (lignes et arrêts réels, sections fictives) et jours fériés fixes officiels ;
+    // Lot 7.1a : réseau de démonstration du Grand Tunis (lignes et arrêts réels, sections fictives) et jours fériés fixes officiels ;
     // lot 7.1b : catalogue fictif. Development uniquement.
     private static async Task SeedDemoNetworkAsync(WebApplication app, JanusDbContext db)
     {

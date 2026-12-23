@@ -1,5 +1,7 @@
 # JANUS : plan de la refonte complète
 
+> **État :** lots R1 à R11 terminés le 23 décembre 2026.
+>
 > **Décision du propriétaire, 22 décembre 2026 :** la maquette « Grand Tunis » (version 4) est la base du développement. L'ouverture de la porte de la page de connexion est abandonnée : elle est trop lente au premier lancement. Tous les lots s'enchaînent sans nouvelle validation, puis le travail complet est testé.
 >
 > **Rôle de ce document :** la liste fermée de ce qui est construit, dans l'ordre, avec la preuve attendue pour chaque lot. Tout ce qui n'est pas écrit ici n'est pas fait dans cette refonte. Une décision qui change ce plan est ajoutée au §8, jamais appliquée en silence.
@@ -80,4 +82,14 @@ Le jeton d'administration de configuration reste pour l'automatisation et les te
 
 ## 8. Écarts décidés en cours de route
 
-Aucun pour le moment.
+| Prévu | Fait | Raison |
+|---|---|---|
+| Répartition par ligne | Selon les passages acceptés seulement | La distance n'est pas mesurée ; aucun chiffre n'est supposé |
+| TVA | Un taux par mois | C'est un réglage versionné de la société ; plusieurs taux attendront un besoin |
+| Accueil du guichet | Le lecteur et la carte en 3D ; la caisse montre le nombre de ventes, pas le montant | Montrer le montant attendu fausserait le comptage à l'aveugle |
+| Recomptage par le comptable | Le total seulement | Le détail des coupures est déjà dans la fermeture |
+| Vente avec une caisse fermée | Refusée à l'écran, acceptée par le serveur | Une vente signée peut venir d'un guichet hors réseau ; la refuser perdrait de l'argent encaissé |
+| Listes signées des bornes | Instantané complet à chaque appel | Quelques kilo-octets : les différences et l'`ETag` attendront un besoin |
+| Clés des cartes et versions des équipements (plateforme) | Lues dans les ventes et les lots reçus | Aucun équipement ne les déclare encore de lui-même |
+| Une demande de fusion par lot | R1 à part, R2 à R11 ensemble | La vérification finale a corrigé écrans, routes et transport à la fois : les séparer aurait livré des versions aux défauts déjà connus |
+| Page de la plateforme | Une seule couleur de ligne pour toutes les sociétés | La plateforme ne lit pas le réseau de ses clients |

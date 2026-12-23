@@ -2,10 +2,10 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { routes } from '../../app.routes';
 import { CounterJournalEntry } from '../../core/models/counter.model';
-import { LayoutService } from '../../core/services/layout.service';
-import { SessionService } from '../../core/services/session.service';
+import { signInAs } from '../../../testing/session';
 import { BASE, ReferentialHarness } from '../referential/shared/referential-harness.spec';
 import { CounterComponent } from './counter.component';
+import { forgetTill } from '../../../testing/till-requests';
 import { RETRY_MS } from './shared/counter-store';
 
 const SIM = '/api/simulator/counter';
@@ -35,12 +35,7 @@ const contract = (index: number, productCode: string, firstServiceDay: string, l
 
 describe('CounterComponent', () => {
   let h: ReferentialHarness<CounterComponent>;
-  let session: SessionService;
 
-  const signIn = () => {
-    session.setAdminToken('jeton-admin');
-    h.refresh();
-  };
   const readJournal = (entries: CounterJournalEntry[] = [], change: object = {}) => h.reply('GET', `${SIM}/journal`, journal(entries, change));
   const loseJournal = () => h.fail('GET', `${SIM}/journal`, 0, {});
   const readCard = (uid = CARD, change: object = {}) => h.reply('GET', `/api/simulator/cards/${uid}/image`, {
@@ -67,7 +62,6 @@ describe('CounterComponent', () => {
     });
   };
   const ready = async (entries: CounterJournalEntry[] = [], change: object = {}) => {
-    signIn();
     readJournal(entries, change);
     catalog();
     await h.settle();
@@ -129,7 +123,7 @@ describe('CounterComponent', () => {
   };
   const issued = [sale(1, 'CARD_ISSUE')];
   const pay = async () => {
-    await next('J\'ai encaissé 35,500 TND');
+    await next('J\'ai encaissé 35,500\u00a0DT');
     readJournal(issued);
     return h.expect('POST', `${SIM}/sales`);
   };
@@ -137,82 +131,71 @@ describe('CounterComponent', () => {
   beforeEach(() => {
     ReferentialHarness.configure();
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
-    session = TestBed.inject(SessionService);
+    signInAs('COUNTER_CLERK');
     h = ReferentialHarness.create(CounterComponent);
   });
 
   afterEach(() => {
-    // La liste de l'accueil est vérifiée dans counter-loss.spec.ts.
+    // La liste de l'accueil est vérifiée dans counter-loss.spec.ts, la caisse dans counter-till.spec.ts.
+    forgetTill(h);
     h.http.match(r => r.url === `${BASE}/replacements/incomplete`);
     h.http.verify();
   });
 
   describe('ouverture', () => {
-    it('devrait être servi par /counter et demander avant de quitter', async () => {
-      const route = routes.find(r => r.path === 'counter')!;
+    it('devrait être servi par /guichet et demander avant de quitter', async () => {
+      const route = routes.find(r => r.path === 'guichet')!;
       expect(await route.loadComponent!()).toBe(CounterComponent);
       const guard = route.canDeactivate![0] as (c: CounterComponent) => unknown;
       spyOn(h.component, 'canLeave').and.returnValue(true);
       expect(guard(h.component)).toBeTrue();
+      h.http.match(`${SIM}/journal`);
     });
 
-    it('ne devrait appeler aucune route ni prendre toute la page sans le droit de vendre', () => {
-      session.setTerminalToken('jeton-borne');
-      h.refresh();
-      expect(h.all('#adminRequired').length).toBe(1);
-      expect(TestBed.inject(LayoutService).fullPage()).toBeFalse();
-    });
-
-    it('devrait prendre toute la page, poser une seule question et ne montrer aucun mot technique', async () => {
+    it('devrait poser une seule question et ne montrer aucun mot technique', async () => {
       await ready();
-      expect(TestBed.inject(LayoutService).fullPage()).toBeTrue();
       expect(title()).toBe('Que veut le client ?');
       expect(h.text).toContain('mardi 15 décembre 2026');
       h.one('app-demo-tools').remove();
       expect(h.text).not.toMatch(/COUNTER|DEMO|API|JSON|profil|porteur|journal/i);
-      h.fixture.destroy();
-      expect(TestBed.inject(LayoutService).fullPage()).toBeFalse();
     });
 
     it('devrait expliquer l\'absence du guichet hors démonstration, sans lire le référentiel', () => {
-      signIn();
       h.fail('GET', `${SIM}/journal`, 404, {});
       expect(h.all('#counterMissing').length).toBe(1);
       expect(errors()).toBe('');
     });
 
     it('devrait afficher une erreur de chargement et permettre de réessayer', async () => {
-      signIn();
       h.fail('GET', `${SIM}/journal`, 503, { error: 'counter_simulator_unavailable' });
       expect(errors()).toContain('ne peut pas démarrer');
       h.click('#counterRetry');
       readJournal();
       h.fail('GET', `${BASE}/lines`, 500, { message: 'Panne' });
-      expect(errors()).toContain('Panne');
+      expect(errors()).toContain('a rencontré un problème');
       h.click('#counterRetry');
       readJournal();
       catalog();
       expect(errors()).toBe('');
       h.component.store.refreshJournal();
       h.fail('GET', `${SIM}/journal`, 429, {});
-      expect(errors()).toContain('Trop de requêtes');
+      expect(errors()).toContain('Trop de demandes');
       h.click('#counterRetry');
       readJournal();
       expect(errors()).toBe('');
     });
 
-    it('devrait effacer toute donnée personnelle et tout parcours à la fin de la session', async () => {
+    it('devrait oublier le client et le parcours en quittant la page', async () => {
       await presentCard({}, 7);
       readHolder();
       expect(h.text).toContain('Trabelsi');
       h.click('#sell');
-      session.clearTokens();
-      h.refresh();
-      expect(h.component.store.holder()).toBeNull();
-      signIn();
-      readJournal();
-      catalog();
+      forgetTill(h);
+      h.fixture.destroy();
+      h = ReferentialHarness.create(CounterComponent);
+      await ready();
       expect(title()).toBe('Que veut le client ?');
+      expect(h.component.store.holder()).toBeNull();
       expect(h.text).not.toContain('Trabelsi');
     });
 
@@ -230,7 +213,7 @@ describe('CounterComponent', () => {
     const state = () => h.one('#sendState').textContent!.trim();
 
     it('devrait reprendre l\'envoi à l\'ouverture et dire combien de ventes attendent', async () => {
-      signIn();
+      h.refresh();
       readJournal([sale(1, 'CARD_ISSUE'), kept(2, 'SUBSCRIPTION'), kept(3, 'SUBSCRIPTION'), sale(4, 'SUBSCRIPTION', CARD, { status: 'Abandoned', upload: 'NotSent' })]);
       expect(state()).toBe('Ventes en attente d\'envoi : 2');
       synced();
@@ -311,7 +294,7 @@ describe('CounterComponent', () => {
       readJournal(issued);
       h.click('#networkToggle');
       h.fail('PUT', `${SIM}/network`, 429, {});
-      expect(h.one('#toolsError').textContent).toContain('Trop de requêtes');
+      expect(h.one('#toolsError').textContent).toContain('Trop de demandes');
     });
   });
 
@@ -387,12 +370,12 @@ describe('CounterComponent', () => {
       expect(blocked()).toBeTrue();
       choose('Carte sans nom');
       await next('Continuer');
-      expect(h.all('#offers .price').map(p => p.textContent)).toEqual(['35,500 TND', '12,000 TND']);
+      expect(h.all('#offers .price').map(p => p.textContent)).toEqual(['35,500\u00a0DT', '12\u00a0DT']);
       expect(h.one('#offers').textContent).toContain('Bab Jdid');
       expect(blocked()).toBeTrue();
       expect(h.all('#agreed').length).toBe(0);
       choose('Réseau 30');
-      expect(h.one('.check').textContent).toContain('35,500 TND');
+      expect(h.one('.check').textContent).toContain('35,500\u00a0DT');
       expect(blocked()).toBeTrue();
       h.component.flow.issue();
       h.click('#agreed');
@@ -425,7 +408,7 @@ describe('CounterComponent', () => {
       expect(h.one('#recap').textContent).toContain('14/01/2027 inclus');
       await next('Continuer');
       expect(h.all('#abandon').length).withContext('le numéro de la carte doit encore être donné').toBe(0);
-      await next('J\'ai encaissé 35,500 TND');
+      await next('J\'ai encaissé 35,500\u00a0DT');
       readJournal([sale(1, 'CARD_ISSUE', uid)]);
       const sold = h.reply('POST', `${SIM}/sales`, ok(kept(2, 'SUBSCRIPTION', uid)));
       expect(sold.request.body).toEqual({
@@ -434,7 +417,7 @@ describe('CounterComponent', () => {
       readCard(uid);
       readJournal([sale(1, 'CARD_ISSUE', uid), kept(2, 'SUBSCRIPTION', uid)]);
       expect(title()).toBe('C\'est fait');
-      expect(h.one('#doneFacts').textContent).toContain('35,500 TND encaissés, vente n°\u00a02');
+      expect(h.one('#doneFacts').textContent).toContain('35,500\u00a0DT encaissés, vente n°\u00a02');
       expect(h.one('#doneWaiting').textContent).toContain('tout seul');
       expect(h.one('#cardNumber').textContent).toContain(`${uid.slice(0, 4)} ${uid.slice(4, 8)}`);
       expect(h.one('#cardNumber').textContent).toContain('doit noter son numéro');
@@ -492,11 +475,11 @@ describe('CounterComponent', () => {
       expect(h.all('#priceChanged, #truncated').length).toBe(0);
       choose('Réseau 30');
       quoted({ amountMillimes: 40000, truncatedByProfile: true });
-      expect(h.one('#priceChanged').textContent).toContain('40,000 TND');
+      expect(h.one('#priceChanged').textContent).toContain('40\u00a0DT');
       expect(h.one('#truncated').textContent).toContain('14/01/2027');
       await next();
       expect(h.all('#priceChanged').length).toBe(1);
-      expect(h.one('#primary').textContent).toContain('40,000 TND');
+      expect(h.one('#primary').textContent).toContain('40\u00a0DT');
     });
 
     it('devrait garder l\'UID et le requestId quand la réponse se perd et que rien n\'est enregistré', async () => {
@@ -917,15 +900,15 @@ describe('CounterComponent', () => {
 
     it('devrait calculer le rendu et refuser une somme insuffisante', async () => {
       await atPayment();
-      expect(h.all('.given button').map(b => b.textContent!.trim())).toEqual(['35,500 TND', '40,000 TND', '50,000 TND']);
+      expect(h.all('.given button').map(b => b.textContent!.trim())).toEqual(['35,500\u00a0DT', '40\u00a0DT', '50\u00a0DT']);
       expect(blocked()).withContext('le rendu est facultatif').toBeFalse();
       h.click('.given button', 2);
-      expect(h.one('#change strong').textContent!.trim()).toBe('14,500 TND');
+      expect(h.one('#change strong').textContent!.trim()).toBe('14,500\u00a0DT');
       h.type('#given', '35,499');
-      expect(h.one('#change').textContent).toContain('Il manque 0,001 TND');
+      expect(h.one('#change').textContent).toContain('Il manque 0,001\u00a0DT');
       expect(blocked()).toBeTrue();
       h.type('#given', '35,5');
-      expect(h.one('#change strong').textContent!.trim()).toBe('0,000 TND');
+      expect(h.one('#change strong').textContent!.trim()).toBe('0\u00a0DT');
       expect(blocked()).toBeFalse();
       h.type('#given', 'abc');
       expect(h.one('#change').textContent).toContain('Écrivez une somme');
@@ -1104,7 +1087,7 @@ describe('CounterComponent', () => {
       expect(h.reply('POST', `${SIM}/profile-renewals`, ok(sale(2, 'PROFILE_RENEWAL'))).request.body.holderId).toBe(7);
       readCard();
       readJournal([...issued, sale(2, 'PROFILE_RENEWAL')]);
-      expect(h.one('app-card-visual').textContent).toContain('Amel Trabelsi');
+      expect(h.component.face()!.title).toBe('Amel Trabelsi');
       h.click('#sellNow');
       h.click('#back');
       expect(h.one<HTMLButtonElement>('#renew').disabled).toBeFalse();

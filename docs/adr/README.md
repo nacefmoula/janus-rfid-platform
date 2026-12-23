@@ -13,10 +13,14 @@ Un ADR (*Architecture Decision Record*) consigne **une décision structurante, s
 | [007](ADR-007-isolation-multi-organisation-rls.md) | Isolation par Row-Level Security et opérateurs (lot 5B) | Décisions de principe prises, mise en œuvre **suspendue** |
 | [008](ADR-008-contrats-de-pagination-uniques.md) | Un seul contrat par liste : suppression de `/api/demo/cards` et du contrat d'audit historique | Proposé (lot qualité) |
 | [009](ADR-009-porte-monnaie-hybride-et-actions-de-recharge.md) | Porte-monnaie hybride et actions de recharge (aligné sur le cahier des charges) | Accepté (7 décembre 2026), lots 6.0 et 6A (6A.1 et 6A.2) mis en œuvre ; remplacé en partie par l'ADR-010 (porte-monnaie, compte miroir en argent, actions, lot 6B) |
-| [010](ADR-010-abonnements-sans-porte-monnaie.md) | Abonnements sans porte-monnaie (vente au guichet, journée de service, profils) | Accepté (9 décembre 2026) ; lot 7.0a mis en œuvre, lots 7.0b à 7.4 à venir |
+| [010](ADR-010-abonnements-sans-porte-monnaie.md) | Abonnements sans porte-monnaie (vente au guichet, journée de service, profils) | Accepté (9 décembre 2026) ; lots 7.0 à 7.3 mis en œuvre ; listes signées du 7.4 reprises par l'ADR-012 |
 | [011](ADR-011-comptes-nominatifs-et-sessions.md) | Comptes nominatifs, sessions et droits par rôle | Accepté (22 décembre 2026), implémenté (lot R1) |
+| [012](ADR-012-transport-et-identite-des-equipements.md) | Transport chiffré et identité des équipements | Accepté (22 décembre 2026), implémenté (lot R10) |
+| [013](ADR-013-comptabilite-calculee-des-ventes-signees.md) | Comptabilité calculée des ventes signées | Accepté (22 décembre 2026), implémenté (lots R6 et R7) |
 
 Les ADR 001 à 005 et 007 ont été rédigés **a posteriori** (décembre 2026) à partir du code, de l'historique des lots et des décisions du propriétaire ; ils documentent des choix réellement appliqués. L'ADR 006 a été écrit avant tout code. Le numéro 007 vient de l'ordre de rédaction, pas de l'ordre des décisions.
+
+Les renvois « README §… » des ADR 001 à 010 visent l'ancien README, gardé tel quel dans [HISTORIQUE_TECHNIQUE.md](../HISTORIQUE_TECHNIQUE.md).
 
 ## Convention
 

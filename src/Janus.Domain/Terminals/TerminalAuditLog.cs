@@ -1,6 +1,6 @@
 namespace Janus.Domain.Terminals;
 
-/// <summary>Trace append-only de l'enrôlement et de la révocation d'une borne (jamais de jeton ni d'empreinte).</summary>
+/// <summary>Trace append-only de l'enrôlement, des identifiants et de la révocation d'une borne (jamais de jeton ni d'empreinte).</summary>
 public sealed class TerminalAuditLog
 {
     /// <summary>Identifiant technique (ordre d'engagement).</summary>
@@ -13,9 +13,9 @@ public sealed class TerminalAuditLog
     public required string TerminalCode { get; set; }
     /// <summary>Action (voir <see cref="TerminalAuditActions"/>).</summary>
     public required string Action { get; set; }
-    /// <summary>Motif (obligatoire pour une révocation).</summary>
+    /// <summary>Motif (obligatoire pour une révocation ou une remise à zéro).</summary>
     public string? Reason { get; set; }
-    /// <summary>Fin de validité du jeton émis (enrôlement).</summary>
+    /// <summary>Fin de validité du jeton émis (enrôlement, renouvellement, remise à zéro).</summary>
     public DateTimeOffset? TokenExpiresAt { get; set; }
     /// <summary>Identité authentifiée de l'acteur.</summary>
     public required string Actor { get; set; }

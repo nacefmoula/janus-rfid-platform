@@ -91,6 +91,9 @@ jobs:
       POSTGRES_DB: janus_ci_db
       POSTGRES_USER: janus_ci_user
       POSTGRES_PASSWORD: ci_test_password_secure_99
+      # Les tests .NET créent des bases et des rôles : leur rôle est ici le superutilisateur (rôles séparés : travail 3b).
+      POSTGRES_SUPERUSER: janus_ci_user
+      POSTGRES_SUPERUSER_PASSWORD: ci_test_password_secure_99
       POSTGRES_RUNTIME_USER: janus_runtime
       POSTGRES_RUNTIME_PASSWORD: ci_runtime_password_secure_99
       TERMINAL_DEMO_TOKEN: ci_terminal_token_secure_99
@@ -164,7 +167,7 @@ jobs:
             exit 1
           fi
 
-      - name: Verify Janus Web Demonstrator availability
+      - name: Verify Janus Web availability
         run: |
           echo "Attente de la disponibilité du frontend Janus Web sur http://localhost:4280..."
           web_ready=false
@@ -188,10 +191,14 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Run .NET 10 Integration & Concurrency Tests (Janus.Api.Tests)
+        # La base de la pile n'accepte que TLS : sans « Require », Npgsql réessaie en clair et masque la vraie erreur.
         run: |
-          dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj --configuration Release --logger "console;verbosity=detailed"
+          server="Host=localhost;Port=5433;Database=$POSTGRES_DB;SSL Mode=Require"
+          export ConnectionStrings__JanusDb="$server;Username=$POSTGRES_RUNTIME_USER;Password=$POSTGRES_RUNTIME_PASSWORD"
+          export ConnectionStrings__MigrationDb="$server;Username=$POSTGRES_USER;Password=$POSTGRES_PASSWORD"
+          dotnet test tests/Janus.Api.Tests/Janus.Api.Tests.csproj --configuration Release --logger "console;verbosity=normal"
 
-      - name: Run 41 Integration Tests (test_api.py)
+      - name: Run HTTP Integration Tests (test_api.py)
         run: |
           python3 tests/test_api.py
 
@@ -203,6 +210,14 @@ jobs:
         run: |
           python3 tests/verify_metrics.py
 
+      - name: Seed the demo activity and find its traveller (README, first start)
+        # Un premier démarrage part de volumes vides : les tests ci-dessus ont déjà écrit les mêmes cartes de démonstration.
+        run: |
+          docker compose down -v
+          docker compose up -d
+          docker compose run --rm -e Demo__Days=35 api --seed-demo-activity > /dev/null
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$JANUS_BASE_URL/api/session/demo-accounts" | grep -q '"voyageur.demo"'
+
       - name: Capture container logs on failure
         if: failure()
         run: |
@@ -213,6 +228,49 @@ jobs:
         if: always()
         run: |
           docker compose down -v
+
+  # ADR-012 : la pile de production, avec des secrets tirés ici, attaquée de l'extérieur.
+  secure-deployment:
+    name: 3b. Production Stack (TLS, mTLS, Backups)
+    runs-on: ubuntu-latest
+    needs: [build-dotnet, test-and-build-frontend]
+
+    env:
+      WEB_NAMES: janus.example.tn
+      ADMIN_TOKEN_ENABLED: "true"
+      JANUS_SITE_NAME: janus.example.tn
+      JANUS_COMPOSE_ARGS: -f compose.yaml -f compose.production.yaml
+      HTTP_PORT: "8180"
+      HTTPS_PORT: "8143"
+      EQUIPMENT_PORT: "8144"
+      FRONTEND_PORT: "8180"
+      FRONTEND_TLS_PORT: "8143"
+      EQUIPMENT_TLS_PORT: "8144"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Draw every secret of this run
+        run: |
+          for name in POSTGRES_SUPERUSER_PASSWORD POSTGRES_PASSWORD POSTGRES_RUNTIME_PASSWORD METRICS_SCRAPE_TOKEN ADMIN_DEMO_TOKEN GRAFANA_ADMIN_PASSWORD; do
+            value=$(openssl rand -hex 24); echo "::add-mask::$value"; echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          value=$(openssl rand -base64 32); echo "::add-mask::$value"; echo "ACCOUNTS_SECRET_KEY=$value" >> "$GITHUB_ENV"
+
+      - name: Start the production stack
+        run: docker compose $JANUS_COMPOSE_ARGS up --build -d --wait --wait-timeout 180 db api web
+
+      - name: Attack it from the outside
+        run: python3 tests/test_transport_security.py
+
+      - name: Capture container logs on failure
+        if: failure()
+        run: docker compose $JANUS_COMPOSE_ARGS logs
+
+      - name: Teardown isolated containers and volumes
+        if: always()
+        run: docker compose $JANUS_COMPOSE_ARGS down -v
 
   security-scan:
     name: 4. Container Security Scan (Trivy DevSecOps)
@@ -406,8 +464,8 @@ jobs:
             /d:sonar.javascript.lcov.reportPaths="src/Janus.Web/coverage/janus.web/lcov.info" \
             /d:sonar.scanner.scanAll=true \
             /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/.angular/**,**/bin/**,**/obj/**,**/Migrations/**" \
-            /d:sonar.coverage.exclusions="tests/**,**/*.spec.ts,**/Program.cs,**/Migrations/**" \
-            /d:sonar.cpd.exclusions="**/Migrations/**" \
+            /d:sonar.coverage.exclusions="tests/**,**/*.spec.ts,**/src/testing/**,**/Program.cs,**/Migrations/**" \
+            /d:sonar.cpd.exclusions="**/Migrations/**,**/src/testing/**" \
             /d:sonar.qualitygate.wait=true
 
       - name: Restore NuGet dependencies

@@ -1,0 +1,36 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 100%;
+  padding: 20px 18px 24px;
+}
+h1 {
+  font-size: 28px;
+}
+h2 {
+  font-size: 19px;
+}
+p {
+  max-width: none;
+  margin: 0;
+  color: var(--ink-2);
+}
+.wide {
+  width: 100%;
+}
+.feed {
+  display: grid;
+  gap: 8px;
+}
+.feed li {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #fff;
+}
+.feed small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-3);
+  font-size: 14px;
+}

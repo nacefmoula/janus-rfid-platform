@@ -5,7 +5,7 @@ import { SKIP_ERROR_TOAST_CONTEXT } from '../interceptors/error.interceptor';
 import { CardDetail, CardLedgerResponse } from '../models/card.model';
 import { Holder, LossReason, ReplacementPlan } from '../models/counter.model';
 import { SalePage } from '../models/sale.model';
-import { JanusApiService } from './api.service';
+import { CardsApiService } from './cards-api.service';
 import { CounterApiService } from './counter-api.service';
 
 /** Tout ce que la fiche d'une carte demande au serveur (administrateur). La fiche affiche elle-même les erreurs. */
@@ -14,7 +14,7 @@ import { CounterApiService } from './counter-api.service';
 })
 export class CardFileApiService {
   private readonly http = inject(HttpClient);
-  private readonly cards = inject(JanusApiService);
+  private readonly cards = inject(CardsApiService);
   private readonly counter = inject(CounterApiService);
 
   getCard(uid: string): Observable<CardDetail> {

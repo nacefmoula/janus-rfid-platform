@@ -1,0 +1,83 @@
+<div class="page">
+  <header class="page-head">
+    <h1>Équipements</h1>
+    <span class="spacer"></span>
+    <button type="button" class="btn btn-primary" id="addEquipment" (click)="add()"><app-icon name="plus" [size]="18" /> Ajouter</button>
+  </header>
+  @if (list.error()) {
+    <p class="notice bad" role="alert">{{ list.error() }}</p>
+  }
+  <div class="layout">
+    <section class="panel list">
+      <div class="toolbar">
+        <div class="segmented" role="group" aria-label="Type d'équipement">
+          @for (item of types; track item[0]) {
+            <button type="button" [attr.aria-pressed]="type() === item[0]" (click)="type.set(item[0])">{{ item[1] }}</button>
+          }
+        </div>
+        <label class="search"><app-icon name="search" [size]="18" /><input type="search" aria-label="Chercher un équipement" placeholder="Code ou nom" [value]="search()" (input)="search.set($any($event.target).value)" /></label>
+      </div>
+      <p class="sum">{{ plural(rows().length, 'équipement') }}, {{ plural(seen(), 'borne vue', 'bornes vues') }} aujourd'hui</p>
+      <ul class="rows">
+        @for (row of rows(); track row.code) {
+          <li>
+            <button type="button" [attr.aria-current]="row.code === code()" (click)="choose(row.code === code() ? null : row.code)">
+              @if (row.position; as position) {
+                <app-line-badge [code]="position.lineCode" [color]="network.color(position.lineCode)" />
+              } @else {
+                <app-icon [name]="row.type === 'COUNTER' ? 'till' : 'reader'" [size]="22" />
+              }
+              <span class="main"><b>{{ row.code }}</b><small>{{ row.label }}</small></span>
+              @if (row.status !== 'Active') {
+                <span class="status bad">Révoqué</span>
+              } @else if (row.position) {
+                <small>{{ time(row.position.at) }}</small>
+              }
+            </button>
+          </li>
+        } @empty {
+          <li class="empty">{{ list.busy() ? 'Lecture…' : 'Aucun équipement ne correspond.' }}</li>
+        }
+      </ul>
+    </section>
+
+    <div class="view">
+      <app-city-stage free [scene]="scene()" description="Les bornes vues aujourd'hui, à l'arrêt de leur dernier passage" (pick)="choose($event.key)" />
+      @if (chosen(); as item) {
+        <section class="panel" aria-live="polite">
+          <header>
+            <div><h2>{{ item.code }}</h2><p>{{ item.label }}</p></div>
+            <span class="status" [class.ok]="item.status === 'Active'" [class.bad]="item.status !== 'Active'">{{ item.status === 'Active' ? 'En service' : 'Révoqué' }}</span>
+          </header>
+          <dl>
+            <div><dt>Type</dt><dd>{{ item.type === 'COUNTER' ? 'Guichet' : 'Borne à bord' }}</dd></div>
+            @if (item.position; as position) {
+              <div><dt>Dernier passage</dt><dd>{{ time(position.at) }}, {{ network.stopName(position.lineCode, position.sectionCode) }}</dd></div>
+              <div><dt>Aujourd'hui</dt><dd>{{ count(position.accepted) }} acceptés, {{ count(position.refused) }} refusés</dd></div>
+            } @else if (item.type === 'TERMINAL' && item.status === 'Active') {
+              <div><dt>Dernier passage</dt><dd>Aucun aujourd'hui</dd></div>
+            }
+            @if (item.status === 'Active') {
+              <div><dt>Clé valable jusqu'au</dt><dd>{{ moment(item.expiresAt) }}</dd></div>
+              <div><dt>Certificat valable jusqu'au</dt><dd>{{ item.certificateExpiresAt ? moment(item.certificateExpiresAt) : 'Pas encore demandé par l\'équipement' }}</dd></div>
+            } @else {
+              <div><dt>Révoqué le</dt><dd>{{ moment(item.revokedAt!) }}, par {{ item.revokedBy }}</dd></div>
+              <div><dt>Motif</dt><dd>{{ item.revocationReason }}</dd></div>
+            }
+            <div><dt>Ajouté le</dt><dd>{{ moment(item.createdAt) }}, par {{ item.createdBy }}</dd></div>
+          </dl>
+          <div class="actions">
+            @if (item.position) {
+              <a class="btn" routerLink="/exploitation/direct" [queryParams]="{ borne: item.code }">Suivre en direct</a>
+            }
+            @if (item.status === 'Active') {
+              <button type="button" class="btn" id="resetEquipment" (click)="resetKey(item)">Donner une nouvelle clé</button>
+              <button type="button" class="btn btn-danger" id="revokeEquipment" (click)="revoke(item)">Révoquer</button>
+            }
+            <button type="button" class="btn" (click)="choose(null)">Fermer</button>
+          </div>
+        </section>
+      }
+    </div>
+  </div>
+</div>

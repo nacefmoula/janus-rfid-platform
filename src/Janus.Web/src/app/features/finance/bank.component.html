@@ -1,0 +1,119 @@
+<div class="page fill">
+  <header class="page-head">
+    <h1>Ventes, caisses, banque</h1>
+    <span class="spacer"></span>
+    <app-month-picker />
+    @if (finance.manages()) {
+      <label class="btn" for="statementFile">Importer un relevé</label>
+      <input #file id="statementFile" class="visually-hidden" type="file" accept=".csv,.txt,text/csv" (change)="import(file)" />
+    }
+  </header>
+
+  @if (reading.error() || error()) {
+    <p class="notice bad" role="alert">{{ reading.error() || error() }} <button type="button" class="btn-link" (click)="load()">Relire</button></p>
+  }
+  @if (reading.value(); as r) {
+    <div class="reconcile" [attr.aria-busy]="reading.busy()">
+      <section class="panel threads">
+        <header aria-hidden="true">
+          <span></span>
+          <b>Ventes signées<small>{{ money(totals().sales) }}</small></b><i></i>
+          <b>Caisses comptées<small>{{ money(totals().counted) }}</small></b><i></i>
+          <b>Banque<small>{{ money(totals().banked) }}</small></b>
+        </header>
+        <ol>
+          @for (item of days(); track item.day.day) {
+            <li>
+              <span class="visually-hidden">{{ formatDay(item.day.day) }} : {{ money(item.day.salesMillimes) }} vendus, {{ money(item.day.countedMillimes) }} comptés, {{ money(item.day.bankedMillimes) }} en banque, {{ item.said }}</span>
+              <time aria-hidden="true">{{ +item.day.day.slice(8) }} {{ weekday(item.day.day) }}</time>
+              <b aria-hidden="true">{{ money(item.day.salesMillimes) }}</b>
+              <i aria-hidden="true" [class]="item.toTill" [style.--e.px]="thickness(item.day.salesMillimes)"><u></u></i>
+              <b aria-hidden="true">{{ money(item.day.countedMillimes) }}</b>
+              <i aria-hidden="true" [class]="item.toBank" [style.--e.px]="thickness(item.day.countedMillimes)"><u></u></i>
+              <b aria-hidden="true">{{ money(item.day.bankedMillimes) }}</b>
+            </li>
+          } @empty {
+            <li class="empty">Aucune vente ce mois.</li>
+          }
+        </ol>
+        <p class="legend"><span><i class="whole"></i>Passé</span><span><i class="cut"></i>À faire</span><span><i class="mended"><u></u></i>Passé, avec un écart expliqué</span></p>
+      </section>
+
+      <aside class="panel knots">
+        <h2>{{ left() ? count(left()) + (left() > 1 ? ' fils à renouer' : ' fil à renouer') : 'Tous les fils sont renoués' }}</h2>
+        @if (certain().length > 1 && finance.manages()) {
+          <button type="button" class="btn btn-primary" id="matchCertain" [disabled]="busy()" (click)="matchCertain()">{{ busy() ? 'Envoi…' : 'Rapprocher les ' + certain().length + ' montants exacts' }}</button>
+        }
+        <ul>
+          @for (settlement of expected(); track settlement.kind + settlement.day + settlement.label) {
+            <li>
+              <b>{{ title(settlement) }}</b>
+              <p>
+                {{ money(settlement.expectedMillimes) }} attendus.
+                @if (line(settlement.suggestedBankLineId); as found) {
+                  La banque a le même montant le {{ formatDay(found.day) }}.
+                } @else {
+                  Pas encore vus à la banque.
+                }
+              </p>
+              @if (finance.manages() && (settlement.suggestedBankLineId || strangers().length)) {
+                <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="match(settlement)">Rapprocher</button>
+              }
+            </li>
+          }
+          @for (line of strangers(); track line.id) {
+            <li>
+              <b>{{ line.label }}</b>
+              <p>{{ money(line.amountMillimes) }} à la banque le {{ formatDay(line.day) }}, référence {{ line.reference }}. Rien ne l'explique encore.</p>
+              @if (finance.manages()) {
+                <button type="button" class="btn btn-sm" (click)="explain(line)">Expliquer</button>
+              }
+            </li>
+          }
+        </ul>
+      </aside>
+    </div>
+
+    <section class="panel statement">
+      <header class="toolbar">
+        <h2>Relevé de la banque</h2>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-sm" id="toggleStatement" [attr.aria-expanded]="showsStatement()" (click)="toggleStatement()">{{ showsStatement() ? 'Masquer' : 'Voir les lignes du mois' }}</button>
+      </header>
+      @if (showsStatement()) {
+        @if (statement.error()) {
+          <p class="notice bad" role="alert">{{ statement.error() }}</p>
+        }
+        <div class="table-container">
+          <table class="data-table stack">
+            <thead><tr><th>Jour</th><th>Libellé</th><th>Référence</th><th class="number">Montant</th><th>Rapprochée avec</th><th></th></tr></thead>
+            <tbody>
+              @for (line of statement.value()?.items ?? []; track line.id) {
+                <tr>
+                  <td data-label="Jour">{{ formatDay(line.day) }}</td>
+                  <td data-label="Libellé" class="free">{{ line.label }}</td>
+                  <td data-label="Référence" class="free">{{ line.reference }}</td>
+                  <td data-label="Montant" class="number">{{ money(line.amountMillimes) }}</td>
+                  <td data-label="Rapprochée avec">
+                    @if (line.match; as match) {
+                      {{ match.kind === 'DEPOSIT' ? 'Une remise en banque' : match.kind === 'CARDS' ? 'Les cartes du ' + formatDay(match.cardDay!) : 'Autre opération' }}
+                      @if (match.expectedMillimes !== line.amountMillimes) { <span class="status warn">{{ gap(line.amountMillimes - match.expectedMillimes) }}</span> }
+                      @if (match.note) { <small class="free">{{ match.note }}</small> }
+                    } @else {
+                      <span class="status warn">À rapprocher</span>
+                    }
+                  </td>
+                  <td>@if (line.match && finance.manages() && !finance.closed()) { <button type="button" class="btn-link" (click)="undo(line)">Défaire</button> }</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">Aucune ligne ce mois.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  } @else if (!reading.error()) {
+    <p class="empty" role="status">Lecture du rapprochement…</p>
+  }
+</div>

@@ -10,7 +10,7 @@ import { ChoiceComponent } from '../shared/choice.component';
 import { counterErrorMessage } from '../shared/counter-messages';
 import { CounterFlow } from '../shared/counter-flow';
 import { COUNTER_ORGANIZATION, CounterStore } from '../shared/counter-store';
-import { IconComponent } from '../shared/icon.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 import { fullName } from '../shared/labels';
 import { StepComponent } from '../shared/step.component';
 

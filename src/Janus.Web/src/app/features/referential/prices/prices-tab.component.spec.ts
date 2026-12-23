@@ -47,8 +47,8 @@ describe('PricesTabComponent', () => {
   it('devrait distinguer un prix nul d\'un couple non vendu', () => {
     load();
     const rows = h.all('#gridTable tbody tr').map(row => Array.from(row.querySelectorAll('td')).map(td => td.textContent?.trim()));
-    expect(rows[0].slice(1)).toEqual(['1,005 TND', 'non vendu', '0,000 TND', 'non vendu']);
-    expect(h.text).toContain('5,000 TND');
+    expect(rows[0].slice(1)).toEqual(['1,005\u00a0DT', 'non vendu', 'Gratuit', 'non vendu']);
+    expect(h.text).toContain('nouvelle carte : 5 DT');
   });
 
   it('devrait publier la grille complète en millimes entiers, sans les cases vides', async () => {
@@ -162,14 +162,14 @@ describe('PricesTabComponent', () => {
     await open();
     h.click('#changeSubmit');
     h.fail('POST', GRIDS, 409, { error: 'stale_version', currentVersion: null });
-    expect(error()).toContain('Rechargez');
+    expect(error()).toContain('Relisez');
   });
 
   it('devrait afficher une autre erreur 404 au lieu de la prendre pour une absence de grille', () => {
     h.http.expectOne(`${BASE}/products`);
     h.http.expectOne(`${BASE}/profiles?day=2026-12-15`);
     h.fail('GET', `${GRIDS}?day=2026-12-15`, 404, { error: 'organization_not_found' });
-    expect(error()).toContain('organisation n\'existe pas');
+    expect(error()).toContain('Cette société n\'existe pas');
     expect(h.one<HTMLButtonElement>('#newGrid').disabled).toBeTrue();
   });
 });

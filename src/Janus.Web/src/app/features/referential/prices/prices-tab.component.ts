@@ -111,8 +111,8 @@ export class PricesTabComponent extends ReferentialTab<PricesData> {
     const error = firstError(
       checkOpenDay(draft.effectiveFrom, this.serviceDay()),
       draft.profiles ? null : 'Les profils de la journée d\'effet ne sont pas encore chargés.',
-      fee === null ? 'Frais de nouvelle carte : un montant de 0 à 1 000 TND, avec au plus 3 décimales.' : null,
-      prices === null ? 'Un prix est invalide : de 0 à 1 000 TND, avec au plus 3 décimales (exemple : 3,500).' : null,
+      fee === null ? 'Frais de nouvelle carte : un montant de 0 à 1 000 DT, avec au plus 3 décimales.' : null,
+      prices === null ? 'Un prix est invalide : de 0 à 1 000 DT, avec au plus 3 décimales (exemple : 3,500).' : null,
       prices?.length === 0 ? 'La grille doit contenir au moins un prix.' : null,
       checkReason(draft.reason)
     );

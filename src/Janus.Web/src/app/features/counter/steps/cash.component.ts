@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { formatMillimesInput, parseMillimes } from '../../../core/utils/millimes-input';
 import { MillimesPipe } from '../../../shared/pipes/millimes.pipe';
+import { TillStore } from '../shared/till-store';
 
 /** Billets en circulation, en millimes. */
 const NOTES = [5_000, 10_000, 20_000, 50_000];
@@ -12,21 +13,27 @@ export function usualPayments(amountMillimes: number): number[] {
   return [...new Set(sums)].sort((a, b) => a - b);
 }
 
-/** Paiement en espèces : le rendu est un calcul à l'écran, rien n'en est enregistré. */
+/** Encaissement : par carte, le terminal de paiement fait foi ; en espèces, l'écran calcule le rendu, qui n'est pas enregistré. */
 @Component({
   selector: 'app-cash',
-  standalone: true,
   imports: [FormsModule, MillimesPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="panel" id="cash">
       <p class="due"><span>À encaisser</span><strong class="amount">{{ amount() | millimes }}</strong></p>
+      <div class="segmented" role="group" aria-label="Moyen de paiement">
+        <button type="button" id="payCash" [attr.aria-pressed]="till.method() === 'CASH'" (click)="till.method.set('CASH')">Espèces</button>
+        <button type="button" id="payCard" [attr.aria-pressed]="till.method() === 'CARD'" (click)="till.method.set('CARD')">Carte bancaire</button>
+      </div>
+      @if (till.method() === 'CARD') {
+        <p class="by-card">Faites payer sur le terminal de paiement, attendez son ticket, puis validez.</p>
+      } @else {
       <div class="row given" role="group" aria-label="Le client donne">
         <span class="label">Le client donne</span>
         @for (sum of usual(); track sum) {
           <button type="button" class="big" [attr.aria-pressed]="sum === given()" (click)="pick(sum)">{{ sum | millimes }}</button>
         }
-        <label class="field">Autre somme, en TND
+        <label class="field">Autre somme, en dinars
           <input id="given" inputmode="decimal" autocomplete="off" maxlength="8" [ngModel]="text()" (ngModelChange)="text.set($event)" (keydown.enter)="$event.preventDefault()" />
         </label>
       </div>
@@ -34,29 +41,32 @@ export function usualPayments(amountMillimes: number): number[] {
         @if (problem(); as p) { <strong class="missing">{{ p }}</strong> }
         @else if (given() !== null) { <span>À rendre</span><strong class="amount">{{ given()! - amount() | millimes }}</strong> }
       </p>
+      }
     </div>
   `,
   styleUrl: '../shared/counter.shared.css',
   styles: `
-    :host { flex: none; }
-    .due { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 1.375rem; font-weight: 600; }
-    .due strong { font-size: min(3.5rem, 12vw); line-height: 1; font-weight: 800; color: var(--color-primary); }
-    .change { min-height: 3.5rem; border-top: 1px solid var(--border-strong); padding-top: 16px; }
-    .change strong { font-size: 2rem; color: inherit; }
-    .change .missing { font-size: 1.375rem; color: var(--color-danger-text); }
+    :host { display: block; flex: none; }
+    .due { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; max-width: none; margin: 0; font-size: 20px; }
+    .segmented { align-self: flex-start; }
+    .due strong { font: 700 min(72px, 15vw) / 0.95 var(--display); letter-spacing: -0.05em; }
+    .change { min-height: 52px; padding-top: 14px; border-top: 1px solid var(--rule); }
+    .change strong { font-size: 34px; letter-spacing: -0.03em; }
+    .change .missing { color: var(--bad); font-size: 20px; letter-spacing: 0; }
     .given { align-items: center; }
-    .label { flex: 1 1 100%; font-weight: 600; }
-    .big { padding: 0 18px; }
-    .big[aria-pressed=true] { border-color: var(--color-primary); background: #E0F2FE; }
+    .label { flex: 1 1 100%; color: var(--ink-3); }
+    .given .big { min-height: 52px; padding: 0 20px; background: var(--fill); }
+    .given .big[aria-pressed='true'] { background: var(--action); color: #fff; }
   `
 })
 export class CashComponent {
+  readonly till = inject(TillStore);
   readonly amount = input.required<number>();
   readonly text = signal('');
   readonly usual = computed(() => usualPayments(this.amount()));
   readonly given = computed(() => parseMillimes(this.text()));
   readonly problem = computed(() => {
-    if (!this.text().trim()) return null;
+    if (this.till.method() === 'CARD' || !this.text().trim()) return null;
     const given = this.given();
     if (given === null) return 'Écrivez une somme comme 50 ou 12,500.';
     return given < this.amount() ? `Il manque ${new MillimesPipe().transform(this.amount() - given)}` : null;

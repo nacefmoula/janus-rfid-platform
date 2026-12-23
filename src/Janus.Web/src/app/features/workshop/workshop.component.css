@@ -1,0 +1,91 @@
+.trial {
+  display: grid;
+  grid-template-columns: minmax(300px, 1.1fr) minmax(320px, 1fr) minmax(260px, 0.8fr);
+  gap: var(--gap);
+}
+.stage {
+  min-height: calc(100dvh - 118px);
+}
+h2 {
+  margin-bottom: 14px;
+  font-size: 22px;
+}
+.cards {
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+.cards legend {
+  margin-bottom: 6px;
+  color: var(--ink-3);
+}
+.cards .rows {
+  max-height: 300px;
+  overflow: auto;
+}
+.cards .actions {
+  margin-top: 10px;
+}
+.where {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.btn-lg {
+  width: 100%;
+  margin-bottom: 14px;
+}
+.rule li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+}
+.rule li + li {
+  border-top: 1px solid var(--rule);
+}
+.rule i {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--ink-2);
+  font-style: normal;
+  font-weight: 700;
+  place-items: center;
+}
+.rule .passed i {
+  background: var(--ok);
+  color: #fff;
+}
+.rule .failed i {
+  background: var(--bad-strong);
+  color: #fff;
+}
+.rule b {
+  display: block;
+  color: var(--bad);
+}
+.rule + p {
+  margin-top: 16px;
+}
+@media (max-width: 1240px) {
+  .trial {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stage {
+    grid-column: 1 / -1;
+    min-height: 420px;
+  }
+}
+@media (max-width: 760px) {
+  .trial {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stage {
+    min-height: 340px;
+  }
+}

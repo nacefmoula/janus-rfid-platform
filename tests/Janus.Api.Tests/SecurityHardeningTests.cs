@@ -532,6 +532,7 @@ public class SecurityHardeningTests : IAsyncLifetime
                     ["TerminalAuth:Terminal2Token"] = strongTerm2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = "dev-metrics-scrape-token-change-me"
                 });
             });
@@ -553,6 +554,7 @@ public class SecurityHardeningTests : IAsyncLifetime
                     ["TerminalAuth:Terminal2Token"] = strongTerm2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = strongAdmin // Reused admin token!
                 });
             });
@@ -587,6 +589,7 @@ public class SecurityHardeningTests : IAsyncLifetime
                     ["TerminalAuth:Terminal2Token"] = strongTerminal2,
                     ["AdminAuth:DemoToken"] = strongAdmin,
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = strongScrape
                 });
             });
@@ -625,6 +628,7 @@ public class SecurityHardeningTests : IAsyncLifetime
                         ["TerminalAuth:Terminal2Token"] = "dev-terminal-02-token-change-me",
                         ["AdminAuth:DemoToken"] = strongAdmin,
                         ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                        ["EquipmentTls:Required"] = "false",
                         ["MetricsAuth:ScrapeToken"] = strongScrape
                         });
                 });
@@ -721,6 +725,7 @@ public class SecurityHardeningTests : IAsyncLifetime
                     ["TerminalAuth:Terminal2Token"] = "prod-strong-terminal2-key-32chars!",
                     ["AdminAuth:DemoToken"] = "prod-strong-admin-token-32chars!",
                     ["Accounts:SecretKey"] = JanusApiFactory.AccountsSecretKey,
+                    ["EquipmentTls:Required"] = "false",
                     ["MetricsAuth:ScrapeToken"] = "prod-strong-scrape-token-32chars!"
                 });
             });

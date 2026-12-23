@@ -390,6 +390,11 @@ public class CounterSaleTests : IAsyncLifetime
             Assert.Equal(uid, (await JsonAsync(cards))[0].GetProperty("cardUid").GetString());
         using (var anonymous = await AdminAsync(HttpMethod.Get, $"/api/cards/{EdgeBench.NewUid()}/holder"))
             Assert.Equal(HttpStatusCode.NotFound, anonymous.StatusCode);
+
+        // Le lendemain, à l'ouverture : la veille arrêtée à la même heure n'a encore rien vendu.
+        _factory.SimulatedTime.SetUtcNow(Clock.StartOf(Today.AddDays(1)).ToUniversalTime());
+        using (var summary = await AdminAsync(HttpMethod.Get, $"/api/organizations/{org}/sales/summary?from={day}&to={day}&untilNow=true"))
+            Assert.Equal(0, (await JsonAsync(summary)).GetProperty("totalCount").GetInt64());
     }
 
     [Fact]

@@ -1,0 +1,191 @@
+.fill {
+  max-width: none;
+}
+label.btn {
+  cursor: pointer;
+}
+label.btn:has(+ input:focus-visible) {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+.reconcile {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.threads header,
+.threads li {
+  display: grid;
+  grid-template-columns: 52px 112px 1fr 112px 1fr 112px;
+  align-items: center;
+  gap: 10px;
+}
+.threads header {
+  padding-bottom: 12px;
+}
+.threads header b {
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.threads small {
+  display: block;
+  color: var(--ink);
+  font: 680 20px/1.2 var(--display);
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.threads li {
+  position: relative;
+  min-height: 27px;
+  border-radius: 7px;
+  font-size: 15px;
+}
+.threads li:hover {
+  background: var(--ground);
+}
+.threads .empty {
+  display: block;
+}
+.threads time {
+  padding-left: 6px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.threads li > b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.threads i {
+  position: relative;
+  height: 100%;
+  min-height: 16px;
+}
+.threads i::before,
+.threads i::after {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: var(--e, 5px);
+  margin-top: calc(var(--e, 5px) / -2);
+  border-radius: 3px;
+  background: #2c5fc0;
+  content: '';
+}
+.threads i::after,
+.threads header i::before,
+.threads .none::before {
+  display: none;
+}
+.threads .cut::before {
+  right: 58%;
+  background: var(--bad-strong);
+}
+.threads .cut::after {
+  display: block;
+  left: 58%;
+  background: var(--bad-strong);
+}
+.threads .mended::before {
+  background: #0a7f40;
+}
+.threads .mended u {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: 13px;
+  height: 13px;
+  margin: -6.5px;
+  border-radius: 50%;
+  background: var(--brass);
+  box-shadow: 0 0 0 2px #fff;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  max-width: none;
+  margin-top: 14px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.legend i {
+  width: 44px;
+}
+.knots {
+  position: sticky;
+  top: 18px;
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+}
+.knots h2 {
+  margin-bottom: 12px;
+}
+.knots li {
+  padding: 14px 0;
+}
+.knots li + li {
+  border-top: 1px solid var(--rule);
+}
+.knots b {
+  font-size: 17px;
+  font-weight: 600;
+}
+.knots p {
+  margin: 3px 0 9px;
+  color: var(--ink-2);
+}
+.statement {
+  margin-top: var(--gap);
+}
+.statement .toolbar {
+  margin: 0;
+}
+.statement .table-container {
+  margin-top: 14px;
+}
+.statement td small {
+  display: block;
+  color: var(--ink-3);
+}
+.toolbar .spacer {
+  flex: 1;
+}
+@media (max-width: 1240px) {
+  .reconcile {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .knots {
+    position: static;
+    max-height: none;
+  }
+}
+@media (max-width: 640px) {
+  .threads {
+    padding: 16px 12px;
+  }
+  .threads header,
+  .threads li {
+    grid-template-columns: 38px minmax(0, 1fr) 20px minmax(0, 1fr) 20px minmax(0, 1fr);
+    gap: 4px;
+    font-size: 12.5px;
+  }
+  .threads small {
+    font-size: 14px;
+  }
+  .threads header b {
+    font-size: 12.5px;
+  }
+  .threads time {
+    padding: 0;
+  }
+}

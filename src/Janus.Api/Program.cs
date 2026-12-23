@@ -1,6 +1,7 @@
 using Janus.Api.Configuration;
 using Janus.Api.Features;
 using Janus.Api.Features.Accounts;
+using Janus.Api.Features.Demo;
 using Janus.Api.Features.EdgeSync;
 using Janus.Api.Features.Holders;
 using Janus.Api.Features.Network;
@@ -14,10 +15,12 @@ using Janus.Api.Security;
 // La logique métier vit dans Janus.Domain et Features/* ; l'infrastructure dans Infrastructure/*.
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 builder.Services
     // Même réponse JSON pour une requête illisible dans tous les environnements (voir UseJanusExceptionHandler).
     .Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true)
+    .AddJanusJson()
     .AddSingleton(TimeProvider.System)
     .AddJanusPersistence()
     .AddJanusSecurity()
@@ -33,9 +36,11 @@ var app = builder.Build();
 // Validation fail-fast de la configuration (secrets, rôles PostgreSQL, tarif) avant toute connexion.
 var startupMode = StartupConfigurationValidator.Validate(app.Configuration, app.Environment, args);
 
-// REV-03 : ordre strict du pipeline : ExceptionHandler -> Routing -> ForwardedHeaders -> Authentication -> RateLimiter -> Authorization -> contrôles de session
+// REV-03 : ordre strict du pipeline : ExceptionHandler -> en-têtes de réponse -> Routing -> ClientCertificate -> ForwardedHeaders -> Authentication -> RateLimiter -> Authorization -> contrôles de session
 app.UseJanusExceptionHandler();
+app.UseJanusResponseHeaders();
 app.UseRouting();
+app.UseJanusClientCertificate();
 app.UseJanusTrustedForwardedHeaders(app.Configuration);
 app.UseAuthentication();
 app.UseRateLimiter();
@@ -59,6 +64,12 @@ if (await DemoTerminalEnrollment.RunAsync(app) is int enrollmentExitCode)
 
 // ADR-011 : un compte de démonstration par rôle (Development uniquement, si Accounts:DemoPassword est donné).
 await DemoAccounts.SeedAsync(app);
+
+// Une année d'activité fictive pour montrer les statistiques (Development uniquement, sur demande).
+if (await DemoActivitySeeder.RunAsync(app, args) is int demoExitCode)
+{
+    return demoExitCode;
+}
 
 app.MapJanusEndpoints(app.Environment, app.Configuration);
 

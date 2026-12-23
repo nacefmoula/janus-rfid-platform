@@ -1,0 +1,59 @@
+<div class="page fill">
+  <header class="page-head">
+    <h1>{{ finance.month() ? title() : 'Le mois' }}</h1>
+    <span class="spacer"></span>
+    <app-month-picker />
+    <div class="segmented" role="group" aria-label="Ce que montre le dessin">
+      <button type="button" [attr.aria-pressed]="view() === 'months'" (click)="show('months')">À quel mois il appartient</button>
+      <button type="button" [attr.aria-pressed]="view() === 'places'" (click)="show('places')">Où est l'argent</button>
+    </div>
+    <button type="button" class="btn btn-primary" id="followDinar" [disabled]="!plan()" (click)="follow()"><app-icon name="forward" [size]="18" />Suivre un dinar</button>
+  </header>
+
+  @if (reading.error()) {
+    <p class="notice bad" role="alert">{{ reading.error() }} <button type="button" class="btn-link" (click)="load()">Réessayer</button></p>
+  }
+  @if (summary(); as s) {
+    <div class="keys" [attr.aria-busy]="reading.busy()">
+      <div class="main">
+        <span>Encaissé, taxe comprise</span><b>{{ dinars(s.collectedMillimes) }}</b>
+        <small>{{ plural(s.saleCount, 'vente') }}{{ s.lateSaleCount ? ', dont ' + plural(s.lateSaleCount, 'reçue') + ' en retard' : '' }}</small>
+      </div>
+      <a routerLink="/finance/etalement"><span>Gagné en {{ monthName() }}, hors taxe</span><b>{{ dinars(s.earnedNetMillimes) }}</b><small>Ventes d'avant comprises</small></a>
+      <a routerLink="/finance/etalement"><span>Encore dû en voyages</span><b>{{ dinars(s.deferredNetMillimes) }}</b><small>Au {{ lastDay() }} {{ monthName() }}, hors taxe</small></a>
+      <a routerLink="/finance/caisses"><span>Écarts de caisse</span><b>{{ gap(s.tillDifferenceMillimes) }}</b><small>Dans les caisses vérifiées</small></a>
+    </div>
+    <div class="river">
+      <app-city-stage [scene]="scene()" description="Le Grand Tunis en 3D : un pic à chaque guichet, aussi haut que sa recette du mois" />
+      <section class="panel"><app-money-flow [plan]="plan()!" [caption]="caption()" /></section>
+    </div>
+    <section class="panel closing">
+      @if (s.month.closed) {
+        <app-icon name="lock" [size]="22" />
+        <div>
+          <h2>Mois fermé le {{ moment(s.month.closedAt!) }}</h2>
+          <p>{{ count(s.month.entryCount!) }} écritures figées, chaînées avec celles du mois d'avant. Empreinte : <code class="code-mono">{{ s.month.entriesHash!.slice(0, 24) }}…</code></p>
+        </div>
+        <a class="btn" routerLink="/finance/ecritures">Voir les écritures</a>
+      } @else if (blockers().length) {
+        <app-icon name="warning" [size]="22" />
+        <div>
+          <h2>Avant de fermer le mois</h2>
+          <ul>
+            @for (blocker of blockers(); track blocker.text) {
+              <li>{{ blocker.text }} @if (blocker.link) { <a [routerLink]="blocker.link">Voir</a> }</li>
+            }
+          </ul>
+        </div>
+      } @else {
+        <app-icon name="check" [size]="22" />
+        <div><h2>Tout est prêt</h2><p>Les caisses sont vérifiées et le mois est terminé.</p></div>
+        @if (finance.manages()) {
+          <button type="button" class="btn btn-primary" id="closeMonth" (click)="close()">Fermer le mois</button>
+        }
+      }
+    </section>
+  } @else if (!reading.error()) {
+    <p role="status" class="empty">Lecture du mois…</p>
+  }
+</div>

@@ -1,0 +1,108 @@
+:host {
+  display: grid;
+  gap: 8px;
+  padding: 12px 18px 8px;
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: 0 14px 34px -18px rgba(9, 18, 42, 0.8);
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  min-height: 34px;
+}
+header p {
+  flex: 1;
+  margin: 0;
+}
+.key {
+  display: flex;
+  gap: 14px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.key li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.key i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.METRO {
+  background: #d9622b;
+}
+.TRAIN {
+  background: #12a3a0;
+}
+.BUS {
+  background: #3346a8;
+}
+.columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  height: clamp(74px, 13vh, 118px);
+}
+.columns button {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-3);
+}
+.columns button:not(:disabled):hover {
+  background: var(--ground);
+}
+.columns [aria-pressed='true'] {
+  background: var(--fill);
+}
+.columns .now small {
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+}
+.bar {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+  width: min(100%, 44px);
+  margin: 0 auto;
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+  transition: height 0.5s var(--ease);
+}
+.bar i {
+  flex-basis: 0;
+}
+small {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .unit {
+    display: none;
+  }
+  .columns {
+    gap: 1px;
+  }
+  small {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    transition: none;
+  }
+}

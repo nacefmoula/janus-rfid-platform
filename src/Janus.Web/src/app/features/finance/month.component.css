@@ -1,0 +1,119 @@
+.fill {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  max-width: none;
+  padding-bottom: 24px;
+}
+.keys {
+  display: grid;
+  grid-template-columns: 1.4fr repeat(3, 1fr);
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+.keys > * {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-height: 104px;
+  padding: 14px 22px;
+  border-radius: 18px;
+  background: #fff;
+  color: var(--ink);
+}
+.keys a:hover {
+  box-shadow: 0 10px 24px -14px rgba(14, 26, 51, 0.7);
+  text-decoration: none;
+}
+.keys span {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+.keys b {
+  font: 680 28px/1.1 var(--display);
+  letter-spacing: -0.035em;
+}
+.keys small {
+  color: var(--ink-3);
+  font-size: 14px;
+}
+.keys .main {
+  background: var(--action);
+  color: #fff;
+}
+.keys .main b {
+  font-size: clamp(36px, 3.4vw, 50px);
+}
+.keys .main :is(span, small) {
+  color: #c6d1ec;
+}
+.river {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(250px, 28%) minmax(0, 1fr);
+  gap: var(--gap);
+  min-height: 460px;
+}
+.river app-city-stage {
+  min-height: 0;
+  border-radius: var(--radius-panel);
+}
+.river .panel {
+  display: flex;
+  min-height: 0;
+  padding: 18px 22px 20px;
+}
+.river app-money-flow {
+  flex: 1;
+}
+.closing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: var(--gap);
+  padding: 18px 24px;
+}
+.closing > div {
+  flex: 1 1 320px;
+}
+.closing h2 {
+  font-size: 18px;
+}
+.closing p,
+.closing li {
+  max-width: none;
+  margin: 4px 0 0;
+  color: var(--ink-2);
+}
+.closing a:not(.btn) {
+  margin-left: 6px;
+  font-weight: 600;
+}
+@media (max-width: 1100px) {
+  .keys {
+    grid-template-columns: 1fr 1fr;
+  }
+  .river {
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  .river app-city-stage {
+    height: 320px;
+  }
+  .river .panel {
+    height: 560px;
+  }
+}
+@media (max-width: 640px) {
+  .keys {
+    grid-template-columns: 1fr;
+  }
+  .keys > * {
+    min-height: 0;
+  }
+  .river .panel {
+    padding: 14px 12px;
+  }
+}

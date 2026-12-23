@@ -1,0 +1,46 @@
+<div class="page">
+  <header class="page-head">
+    <h1>Anomalies</h1>
+    @if (todo()) {
+      <span class="status bad">{{ todo() }} à faire</span>
+    }
+    <span class="spacer"></span>
+    <div class="segmented" role="group" aria-label="D'où vient l'anomalie">
+      @for (item of sources; track item[0]) {
+        <button type="button" [attr.aria-pressed]="source() === item[0]" (click)="source.set(item[0])">{{ item[1] }}</button>
+      }
+    </div>
+  </header>
+
+  @if (list.error()) {
+    <p class="notice bad" role="alert">{{ list.error() }}</p>
+  }
+  <ul class="groups">
+    @for (group of groups(); track group.type) {
+      <li class="panel">
+        <div>
+          <span class="status" [class.bad]="group.level === 'do'" [class.warn]="group.level === 'watch'">{{ levelNames[group.level] }}</span>
+          <h2>{{ group.what }}</h2>
+          <p>{{ group.todo }}</p>
+        </div>
+        <ul class="cases">
+          @for (item of group.items; track item.id) {
+            <li>
+              <span><b>{{ item.from }}</b>{{ item.saleNumber ? 'vente n° ' + item.saleNumber : '' }}</span>
+              <time [attr.datetime]="item.at">{{ moment(item.at) }}</time>
+              @if (item.cardUid) {
+                <button type="button" class="btn btn-sm" (click)="cards.open(item.cardUid)">Ouvrir la carte {{ shortCard(item.cardUid) }}</button>
+              }
+            </li>
+          }
+        </ul>
+      </li>
+    }
+  </ul>
+  @if (!list.busy() && !list.error() && !groups().length) {
+    <p class="panel empty">{{ source() === 'sales' ? 'Aucune vente ne pose problème.' : 'Aucune borne ne pose problème.' }}</p>
+  }
+  @if (list.more()) {
+    <button type="button" class="btn" [disabled]="list.busy()" (click)="list.append()">Voir les anomalies précédentes</button>
+  }
+</div>

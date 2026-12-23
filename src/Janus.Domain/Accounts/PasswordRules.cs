@@ -24,6 +24,17 @@ public static class PasswordRules
         "bienvenuebienvenue", "changezmoichangezmoi", "local-dev-password-change-me"
     };
 
+    /// <summary>Mots que l'on met d'abord dans un mot de passe : ils ne comptent pas dans ce qu'il reste à deviner.</summary>
+    private static readonly string[] CommonWords =
+    [
+        "motdepasse", "password", "passe", "administrateur", "administrator", "administration", "admin", "azertyuiop", "qwertyuiop", "azerty", "qwerty",
+        "bienvenue", "welcome", "iloveyou", "jetaime", "letmein", "changeme", "changezmoi", "secret", "janus", "tunisie", "tunis", "transport", "guichet",
+        "responsable", "comptable", "plateforme"
+    ];
+
+    // Un mot courant suivi d'une suite (« password12345678 ») se devine en quelques essais, quelle que soit sa longueur.
+    private const int MinUncommonLength = 6;
+
     /// <summary>
     /// Contrôle un mot de passe choisi. Retourne null s'il est accepté, sinon le code de refus (<c>password_too_short</c>,
     /// <c>password_too_long</c>, <c>password_too_common</c>, <c>password_too_simple</c>, <c>password_contains_login</c>).
@@ -39,7 +50,7 @@ public static class PasswordRules
         if (length < MinLength)
             return "password_too_short";
         var comparable = Comparable(password);
-        if (Refused.Contains(comparable))
+        if (Refused.Contains(comparable) || Uncommon(comparable).Length < MinUncommonLength && comparable.Distinct().Count() >= 5)
             return "password_too_common";
         if (comparable.Replace(login, "", StringComparison.Ordinal).Length < 8)
             return "password_contains_login";
@@ -59,6 +70,26 @@ public static class PasswordRules
         const string alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
         var characters = RandomNumberGenerator.GetItems<char>(alphabet, 20);
         return string.Join('-', characters.Chunk(4).Select(group => new string(group)));
+    }
+
+    // Ce qui reste sans les mots courants, les suites (« 1234 », « cba », « 000 ») et la ponctuation.
+    private static string Uncommon(string text)
+    {
+        var letters = string.Concat(text.Where(char.IsLetterOrDigit));
+        foreach (var word in CommonWords)
+            letters = letters.Replace(word, " ", StringComparison.Ordinal);
+        var kept = new StringBuilder(letters.Length);
+        for (var start = 0; start < letters.Length;)
+        {
+            var end = start + 1;
+            var step = end < letters.Length ? letters[end] - letters[start] : 0;
+            while (end < letters.Length && Math.Abs(step) <= 1 && letters[end] - letters[end - 1] == step)
+                end++;
+            if (end - start < 3)
+                kept.Append(letters, start, end - start);
+            start = end;
+        }
+        return kept.Replace(" ", "").ToString();
     }
 
     private static string Comparable(string password) => Canonical(password).ToLowerInvariant().Trim();

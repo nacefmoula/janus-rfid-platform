@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { formatDay } from '../../../core/utils/service-day';
 import { MillimesPipe } from '../../../shared/pipes/millimes.pipe';
 import { CounterFlow } from '../shared/counter-flow';
-import { IconComponent } from '../shared/icon.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 
 /** Ce que le client doit savoir avant de payer. */
 @Component({

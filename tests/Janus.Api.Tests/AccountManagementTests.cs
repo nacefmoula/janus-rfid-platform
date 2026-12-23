@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Janus.Api.Security;
 using Janus.Domain.Accounts;
 using Microsoft.AspNetCore.Authorization;
@@ -14,7 +15,7 @@ namespace Janus.Api.Tests;
 
 /// <summary>Gestion des comptes, frontières entre sociétés, et droits de chaque rôle sur chaque route (ADR-011).</summary>
 [Collection(ProfilesAndHoldersCollection.Name)]
-public sealed class AccountManagementTests(AccountManagementTests.Factory factory) : IClassFixture<AccountManagementTests.Factory>
+public sealed partial class AccountManagementTests(AccountManagementTests.Factory factory) : IClassFixture<AccountManagementTests.Factory>
 {
     private const string Accounts = "/api/organizations/DEMO-TRANSIT/accounts";
 
@@ -306,7 +307,7 @@ public sealed class AccountManagementTests(AccountManagementTests.Factory factor
     private static readonly string[] AnonymousRoutes =
         ["GET /health", "GET /health/live", "GET /health/ready", "GET /api/session", "POST /api/session", "GET /api/session/demo-accounts"];
 
-    private static readonly string[] EquipmentPolicies = [JanusPolicies.TerminalOnly, JanusPolicies.CounterOnly, JanusPolicies.CardsRead, JanusPolicies.MetricsScrape];
+    private static readonly string[] EquipmentPolicies = [JanusPolicies.TerminalOnly, JanusPolicies.CounterOnly, JanusPolicies.CardsRead, JanusPolicies.ListsRead, JanusPolicies.EquipmentSelf, JanusPolicies.MetricsScrape];
 
     private IEnumerable<(string Method, string Pattern, RouteEndpoint Endpoint)> Routes() =>
         factory.Services.GetServices<EndpointDataSource>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
@@ -353,9 +354,9 @@ public sealed class AccountManagementTests(AccountManagementTests.Factory factor
             if (policies.Count == 0 || pattern == "/api/session/end")
                 continue;
             var allowed = policies.All(p => rights.Contains(p!) || p == JanusPolicies.CardsRead && rights.Contains(AccountPermissions.TerminalWorkshop));
-            var path = System.Text.RegularExpressions.Regex.Replace(pattern, @"\{organizationCode\}", "DEMO-TRANSIT");
-            path = System.Text.RegularExpressions.Regex.Replace(path, @"\{\w+:long\}|\{\w+:int\}", "987654321");
-            path = System.Text.RegularExpressions.Regex.Replace(path, @"\{\w+\}", "INCONNU-0");
+            var path = pattern.Replace("{organizationCode}", "DEMO-TRANSIT", StringComparison.Ordinal);
+            path = NumericParameter().Replace(path, "987654321");
+            path = TextParameter().Replace(path, "INCONNU-0");
             using var request = new HttpRequestMessage(new HttpMethod(method), path);
             if (method is not "GET")
                 request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
@@ -404,4 +405,10 @@ public sealed class AccountManagementTests(AccountManagementTests.Factory factor
         await using var db = again.CreateDbContext();
         Assert.Equal(1, await db.Accounts.CountAsync(a => a.Login == "leila.hamdi"));
     }
+
+    [GeneratedRegex(@"\{\w+:(?:long|int)\}")]
+    private static partial Regex NumericParameter();
+
+    [GeneratedRegex(@"\{\w+\}")]
+    private static partial Regex TextParameter();
 }

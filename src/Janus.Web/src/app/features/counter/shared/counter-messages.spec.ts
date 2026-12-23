@@ -4,12 +4,12 @@ import { cardNumber, counterErrorMessage, isOutcomeUnknown, newCardUid, refusalM
 const error = (status: number, body: unknown = null) => new HttpErrorResponse({ status, error: body });
 
 describe('messages du guichet', () => {
-  it('devrait traduire les erreurs connues et garder le message du serveur sinon', () => {
+  it('devrait traduire les erreurs connues, et jamais montrer le message technique du serveur', () => {
     expect(counterErrorMessage(error(409, { error: 'simulator_full' }))).toContain('500 cartes');
-    expect(counterErrorMessage(error(403))).toContain('session administrateur');
-    expect(counterErrorMessage(error(429))).toContain('Trop de requêtes');
-    expect(counterErrorMessage(error(400, { error: 'toString', message: 'Détail' }))).toBe('Détail');
-    expect(counterErrorMessage(error(500))).toContain('HTTP 500');
+    expect(counterErrorMessage(error(403))).toContain('pas le droit');
+    expect(counterErrorMessage(error(429))).toContain('Trop de demandes');
+    expect(counterErrorMessage(error(400, { error: 'toString', message: 'Technical' }))).toBe('Le serveur a refusé la demande (toString).');
+    expect(counterErrorMessage(error(500))).toContain('Le serveur a rencontré un problème');
   });
 
   it('devrait traduire les refus et les opérations, et citer un code inconnu', () => {

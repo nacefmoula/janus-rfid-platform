@@ -7,8 +7,8 @@
     <ProjectReference Include="..\Janus.Edge.Core\Janus.Edge.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Lot 7.1a : lignes de démonstration SORETRAK (Development uniquement ; arrêts réels, sections et tarifs fictifs). -->
-    <EmbeddedResource Include="..\..\docs\data\lignes-demo-soretrak.json" LogicalName="Janus.Api.DemoData.lignes-demo-soretrak.json" />
+    <!-- Lot 7.1a : lignes de démonstration du Grand Tunis (Development uniquement ; arrêts réels, sections fictives). -->
+    <EmbeddedResource Include="..\..\docs\data\lignes-demo-grand-tunis.json" LogicalName="Janus.Api.DemoData.lignes-demo-grand-tunis.json" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />

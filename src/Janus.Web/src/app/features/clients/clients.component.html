@@ -1,0 +1,125 @@
+<div class="page">
+  <header class="page-head">
+    <h1>Clients</h1>
+    <span class="spacer"></span>
+    @if (purge.value(); as preview) {
+      <p class="purge" id="purge">
+        {{ preview.dueCount === 0 ? 'Aucun dossier à effacer.' : preview.dueCount === 1 ? '1 dossier sera effacé cette nuit.' : count(preview.dueCount) + ' dossiers seront effacés cette nuit.' }}
+        Un dossier inutile est gardé {{ count(preview.retentionDays) }} jours.
+      </p>
+    }
+  </header>
+
+  <div class="split" [class.open]="client()">
+    <section class="panel" aria-label="Rechercher un client">
+      <div class="find">
+        <label class="search">
+          <app-icon name="search" [size]="18" />
+          <input id="clientName" type="search" autocomplete="off" maxlength="64" [value]="name()" (input)="name.set($any($event.target).value); search()" placeholder="Nom de famille" aria-label="Nom de famille" />
+        </label>
+        <label class="field born"><span>Né le</span><input id="clientBirth" type="date" autocomplete="off" [value]="birthDate()" (input)="birthDate.set($any($event.target).value); search()" /></label>
+      </div>
+
+      @if (results.error()) {
+        <p class="notice bad" role="alert">{{ results.error() }}</p>
+      }
+      @if (results.value(); as found) {
+        <ul class="rows" id="clientList">
+          @for (person of found.items; track person.id) {
+            <li>
+              <button type="button" [attr.aria-current]="client() === '' + person.id" (click)="open(person.id)">
+                <span class="main"
+                  ><b>{{ person.lastName }} {{ person.firstName }}</b
+                  ><small>Date de naissance : {{ formatDay(person.birthDate) }}</small></span
+                >
+              </button>
+            </li>
+          } @empty {
+            <li class="empty">Personne à ce nom.</li>
+          }
+        </ul>
+        @if (found.totalCount > found.items.length) {
+          <p class="text-muted">{{ found.items.length }} personnes sur {{ count(found.totalCount) }}. Ajoutez la date de naissance.</p>
+        }
+      } @else if (!results.error()) {
+        <p class="empty">{{ results.busy() ? 'Recherche…' : 'Écrivez au moins deux lettres du nom.' }}</p>
+      }
+    </section>
+
+    @if (client()) {
+      <section class="panel sheet" aria-labelledby="clientTitle">
+        @if (holder.value(); as person) {
+          <header class="sheet-head">
+            <div>
+              <h2 id="clientTitle">{{ fullName() }}</h2>
+              <p>
+                @if (person.erased) {
+                  Le dossier n'a plus aucune donnée personnelle.
+                } @else {
+                  Date de naissance : {{ formatDay(person.birthDate!) }}
+                }
+              </p>
+            </div>
+            <button type="button" class="btn btn-sm close" (click)="open(null)" aria-label="Fermer le dossier"><app-icon name="close" [size]="16" /></button>
+          </header>
+
+          <section class="block" aria-labelledby="cardsTitle">
+            <h3 id="cardsTitle">Cartes</h3>
+            @if (cards.error()) {
+              <p class="notice bad" role="alert">{{ cards.error() }}</p>
+            }
+            <ul class="plain">
+              @for (card of cards.value() ?? []; track card.cardUid) {
+                <li>
+                  <button type="button" class="btn-link" (click)="cardOpening.open(card.cardUid)">Carte {{ shortCard(card.cardUid) }}</button>
+                  <span class="status" [class]="card.state === 'USABLE' ? 'ok' : 'bad'">{{ cardState(card.state) }}</span>
+                </li>
+              } @empty {
+                <li class="empty">{{ cards.busy() ? 'Lecture…' : 'Aucune carte.' }}</li>
+              }
+            </ul>
+          </section>
+
+          <section class="block" aria-labelledby="proofsTitle">
+            <h3 id="proofsTitle">Documents</h3>
+            <ul class="plain">
+              @for (proof of person.proofs; track proof.id) {
+                <li>
+                  <span class="proof">
+                    <b>{{ profileName(proof.profileCode) }}</b>
+                    <small>{{ proof.documentReference ?? 'Référence effacée' }}{{ proof.issuer ? ', ' + proof.issuer : '' }}, jusqu'au {{ formatDay(proof.lastValidDay) }}</small>
+                  </span>
+                  <span class="status" [class]="proofState(proof)[1]">{{ proofState(proof)[0] }}</span>
+                  @if (proof.status === 'VALID' && !person.erased) {
+                    <button type="button" class="btn btn-sm" (click)="withdraw(person, proof)">Retirer</button>
+                  }
+                </li>
+              } @empty {
+                <li class="empty">Aucun document : le client paie le tarif normal.</li>
+              }
+            </ul>
+          </section>
+
+          @if (!person.erased) {
+            @if (person.retentionEndsOn) {
+              <p class="kept">Dossier gardé jusqu'au {{ formatDay(person.retentionEndsOn) }}. Chaque nouvelle vente recule cette date.</p>
+            }
+            <footer class="actions">
+              <button type="button" class="btn btn-primary" id="correctClient" (click)="correct(person)">Corriger</button>
+              <button type="button" class="btn" id="addProof" (click)="addProof(person)">Ajouter un document</button>
+              <button type="button" class="btn" id="giveAccess" (click)="giveAccess(person)">Donner un accès</button>
+              @if (canErase()) {
+                <button type="button" class="btn btn-danger" id="eraseClient" (click)="erase(person)">Effacer</button>
+              }
+            </footer>
+          }
+        } @else if (holder.error()) {
+          <p class="notice bad" role="alert">{{ holder.error() }}</p>
+          <button type="button" class="btn" (click)="open(null)">Fermer</button>
+        } @else {
+          <p class="empty" role="status">Lecture du dossier…</p>
+        }
+      </section>
+    }
+  </div>
+</div>

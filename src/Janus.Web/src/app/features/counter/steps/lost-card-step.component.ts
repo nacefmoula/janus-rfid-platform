@@ -9,7 +9,7 @@ import { formatDay } from '../../../core/utils/service-day';
 import { ChoiceComponent } from '../shared/choice.component';
 import { cardNumber, counterErrorMessage, parseCardNumber } from '../shared/counter-messages';
 import { COUNTER_ORGANIZATION, CounterStore } from '../shared/counter-store';
-import { IconComponent } from '../shared/icon.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 import { fullName } from '../shared/labels';
 import { LossFlow, lostCardDetail } from '../shared/loss-flow';
 import { StepComponent } from '../shared/step.component';

@@ -14,7 +14,7 @@ public static class ObservabilityExtensions
     /// Ajoute les instruments ASP.NET Core, runtime, Npgsql et métier, avec export Prometheus. Les journaux du framework
     /// web sont limités à <see cref="LogLevel.Warning"/> : aux niveaux inférieurs, ils citent le chemin de chaque requête,
     /// et les routes <c>/api/cards/{uid}…</c> y portent l'UID d'une carte, donnée pseudonyme depuis le lien carte-porteur
-    /// (README §16, risque 14). Ce filtre, ajouté après la configuration, l'emporte sur <c>Logging__LogLevel__Microsoft.AspNetCore</c>.
+    /// (REGLES_METIER §8.9). Ce filtre, ajouté après la configuration, l'emporte sur <c>Logging__LogLevel__Microsoft.AspNetCore</c>.
     /// </summary>
     public static IServiceCollection AddJanusObservability(this IServiceCollection services)
     {

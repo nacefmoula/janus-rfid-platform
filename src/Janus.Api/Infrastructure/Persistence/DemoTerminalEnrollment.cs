@@ -15,7 +15,7 @@ namespace Janus.Api.Infrastructure.Persistence;
 /// <item>sûr en démarrage concurrent (<c>ON CONFLICT DO NOTHING</c>, audit uniquement si la ligne a été insérée).</item>
 /// </list>
 /// Si une borne de démo existe déjà avec une autre empreinte (jeton de .env modifié), l'API refuse de démarrer avec un message
-/// explicite plutôt que de répondre 401 sans explication. Procédure : README §11.6.
+/// explicite plutôt que de répondre 401 sans explication. Procédure : README, « Dépannage ».
 /// </summary>
 public static partial class DemoTerminalEnrollment
 {
@@ -171,7 +171,7 @@ RETURNING ""Id"" AS ""Value""").ToListAsync();
     [LoggerMessage(Level = LogLevel.Critical,
         Message = "Demo terminal {TerminalCode} cannot be enrolled: the token configured in '{ConfigKey}' is already used by another terminal. " +
                   "The API refuses to start so that this terminal never fails silently with 401. Set a distinct value for {EnvVar} in .env, " +
-                  "then run 'docker compose up -d api' (no data is lost). See README §11.6.")]
+                  "then run 'docker compose up -d api' (no data is lost). See README, 'Dépannage'.")]
     private static partial void LogTokenAlreadyUsed(ILogger logger, string terminalCode, string configKey, string envVar);
 
     [LoggerMessage(Level = LogLevel.Critical,
@@ -179,11 +179,11 @@ RETURNING ""Id"" AS ""Value""").ToListAsync();
                   "(the token in .env was probably changed after the database was created). Enrolled token hashes are immutable. " +
                   "The API refuses to start so that this terminal never fails silently with 401. Fix without deleting data: " +
                   "(1) restore the previous value of {EnvVar} in .env, then run 'docker compose up -d api'; or " +
-                  "(2) enroll a new terminal with POST /api/organizations/{OrganizationCode}/terminals and use the returned token. See README §11.6.")]
+                  "(2) enroll a new terminal with POST /api/organizations/{OrganizationCode}/terminals and use the returned token. See README, 'Dépannage'.")]
     private static partial void LogTokenMismatch(ILogger logger, string terminalCode, string configKey, string envVar, string organizationCode);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Demo terminal {TerminalCode} is enrolled but refused: its requests are answered 401 {Reason}. " +
-                  "Enroll a new terminal with POST /api/organizations/{OrganizationCode}/terminals to keep testing. See README §11.6.")]
+                  "Enroll a new terminal with POST /api/organizations/{OrganizationCode}/terminals to keep testing. See README, 'Dépannage'.")]
     private static partial void LogTerminalRefused(ILogger logger, string terminalCode, string reason, string organizationCode);
 }

@@ -48,12 +48,23 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
             if (Refusing) throw new EdgePlatformException(401, "invalid_token");
             return inner.SendBatchAsync(batchId, listVersion, events, cancellationToken);
         }
+
+        /// <summary>Document servi à la place des vraies listes : un faux, ou un ancien rejoué.</summary>
+        public string? ForgedLists { get; set; }
+
+        public async Task<string> GetListsAsync(CancellationToken cancellationToken)
+        {
+            if (Offline) throw new EdgePlatformUnavailableException();
+            return ForgedLists ?? await inner.GetListsAsync(cancellationToken);
+        }
     }
 
     /// <summary>Plateforme de la borne, créée par l'API au premier passage.</summary>
     private sealed class PlatformHolder
     {
         public SwitchableEdgePlatform? Platform { get; set; }
+
+        public bool StartOffline { get; set; }
     }
 
     /// <summary>
@@ -74,7 +85,7 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
             services.AddSingleton(sp => new CounterSimulatorPlatformFactory(token =>
                 new HttpCounterPlatform(((TestServer)sp.GetRequiredService<IServer>()).CreateClient(), token)));
             services.AddSingleton(sp => new TerminalSimulatorPlatformFactory(token => holder.Platform = new SwitchableEdgePlatform(
-                new HttpEdgePlatform(((TestServer)sp.GetRequiredService<IServer>()).CreateClient(), token, DevelopmentTerminalSimulator.SoftwareVersion))));
+                new HttpEdgePlatform(((TestServer)sp.GetRequiredService<IServer>()).CreateClient(), token, DevelopmentTerminalSimulator.SoftwareVersion)) { Offline = holder.StartOffline }));
         }));
         _owned.Add(app);
         return (factory, app.CreateClient(), holder);
@@ -199,12 +210,27 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
         Assert.Equal("CONFIRMED", passage.Status);
         Assert.Equal("ACCEPTED", passage.EdgeDecision);
         Assert.Equal("GPS", passage.SectionSource);
-        Assert.Equal(DevelopmentTerminalSimulator.ListVersion, passage.ListVersion);
+        Assert.Equal(factory.SimulatedTime.GetUtcNow().ToUnixTimeSeconds(), passage.ListVersion);
         await using var db = factory.CreateDbContext();
         Assert.Empty(await db.EdgeAnomalies.AsNoTracking().Where(a => a.EventId == passage.EventId).ToListAsync());
         var batch = await db.EdgeBatches.AsNoTracking().SingleAsync(b => b.BatchId == passage.BatchId);
         Assert.Equal("TERMINAL-DEMO-01", batch.TerminalId);
         Assert.Equal(1, batch.EventCount);
+    }
+
+    [Fact]
+    public async Task TermSim02b_TheStatistics_NameTheProduct_OnceTheSaleHasReachedThePlatform()
+    {
+        var (_, client, _) = Start();
+        var uid = await IssueAsync(client);
+        await TapAsync(client, uid);
+        const string passages = "/api/organizations/DEMO-TRANSIT/passages";
+        var statistics = await OkAsync(client, HttpMethod.Get, $"{passages}/statistics?product=RESEAU-30&line=L1");
+        Assert.True(statistics.GetProperty("accepted").GetInt32() >= 1);
+        Assert.Equal("RESEAU-30", Assert.Single(statistics.GetProperty("products").EnumerateArray()).GetProperty("productCode").GetString());
+        var live = await OkAsync(client, HttpMethod.Get, $"{passages}/live");
+        Assert.Contains(live.GetProperty("terminals").EnumerateArray(), t => t.GetProperty("terminalCode").GetString() == DevelopmentTerminalSimulator.TerminalCode);
+        Assert.Contains(live.GetProperty("recent").EnumerateArray(), r => r.GetProperty("cardEnd").GetString() == uid[^4..] && r.GetProperty("productCode").GetString() == "RESEAU-30");
     }
 
     [Fact]
@@ -378,6 +404,31 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
         var sent = await PassageAsync(factory, uid: second);
         Assert.Equal(waiting.GetProperty("sequence").GetInt64(), sent.Sequence);
         Assert.Equal(sent.Sequence + 1, (await PassageAsync(factory, uid: first)).Sequence);
+    }
+
+    [Fact]
+    public async Task TermSim09b_ForgedLists_AreNeverApplied_TheLastGoodOnesStay()
+    {
+        var (factory, client, holder) = Start();
+        var uid = await IssueAsync(client);
+        Assert.Equal("ACCEPTED", (await TapAsync(client, uid)).GetProperty("decision").GetString());
+        var version = (await PassageAsync(factory, uid: uid)).ListVersion;
+
+        // Quelqu'un sur le réseau veut bloquer cette carte : ses listes ne sont pas signées par la plateforme.
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        factory.SimulatedTime.Advance(TimeSpan.FromMinutes(2));
+        var now = factory.SimulatedTime.GetUtcNow().ToUnixTimeSeconds();
+        holder.Platform!.ForgedLists = Janus.Domain.EdgeSync.SignedLists.Sign(new Janus.Domain.EdgeSync.EquipmentLists("DEMO-TRANSIT", now, now, [uid], [], [], "Africa/Tunis", 180), key);
+        Assert.Equal("ACCEPTED", (await TapAsync(client, uid)).GetProperty("decision").GetString());
+        await using var db = factory.CreateDbContext();
+        Assert.Equal(version, await db.EdgePassages.AsNoTracking().Where(p => p.CardUid == uid).MaxAsync(p => p.ListVersion));
+
+        // Une borne qui n'a encore jamais reçu de vraies listes ne décide rien.
+        var (_, fresh, freshHolder) = Start();
+        var card = await IssueAsync(fresh);
+        freshHolder.StartOffline = true;
+        using var refused = await SendAsync(fresh, HttpMethod.Post, PassagesUrl, body: new { cardUid = card, lineId = "L1", sectionId = "S1" });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
     }
 
     [Fact]

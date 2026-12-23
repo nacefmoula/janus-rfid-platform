@@ -65,15 +65,15 @@
             @for (p of data(); track p.profileCode) {
               <tr>
                 <td class="code-tag">{{ p.profileCode }}</td>
-                <td>{{ p.name }}</td>
+                <td class="free">{{ p.name }}</td>
                 <td>{{ natureLabels[p.nature] }}</td>
-                <td>{{ p.endOfYear ?? '—' }}</td>
+                <td>{{ p.endOfYear ?? 'Aucune' }}</td>
                 <td><app-status-badge [status]="p.status"></app-status-badge></td>
                 <td>{{ p.version }}, depuis le {{ formatDay(p.effectiveFrom) }}</td>
                 <td>
                   <div class="row-actions">
-                    <button type="button" class="btn btn-secondary btn-sm profile-history" [attr.aria-expanded]="expanded() === p.profileCode" (click)="toggleHistory(p.profileCode)">Historique</button>
-                    <button type="button" class="btn btn-secondary btn-sm profile-version" [disabled]="saving()" (click)="startVersion(p.profileCode)">Nouvelle version</button>
+                    <button type="button" class="btn btn-sm profile-history" [attr.aria-expanded]="expanded() === p.profileCode" (click)="toggleHistory(p.profileCode)">Historique</button>
+                    <button type="button" class="btn btn-sm profile-version" [disabled]="saving()" (click)="startVersion(p.profileCode)">Nouvelle version</button>
                   </div>
                 </td>
               </tr>

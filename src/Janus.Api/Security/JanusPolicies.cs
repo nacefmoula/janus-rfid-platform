@@ -14,6 +14,10 @@ public static class JanusPolicies
     public const string CounterOnly = "CounterOnly";
     /// <summary>Permission cards:read (borne, ou agent autorisé), sans accès aux soldes.</summary>
     public const string CardsRead = "CardsRead";
+    /// <summary>Listes signées des bornes (ADR-012).</summary>
+    public const string ListsRead = "ListsRead";
+    /// <summary>Un équipement renouvelle ses propres jeton et certificat (ADR-012) ; le droit porte le même nom.</summary>
+    public const string EquipmentSelf = "equipment:self";
     /// <summary>Permission metrics:scrape.</summary>
     public const string MetricsScrape = "MetricsScrape";
 }

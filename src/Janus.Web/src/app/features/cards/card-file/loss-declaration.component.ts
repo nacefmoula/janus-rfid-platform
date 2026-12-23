@@ -5,7 +5,6 @@ import { LOSS_DEFINITIVE, LOSS_REASONS, lossAction, lossConfirmation } from '../
 /** « Perdue ou volée ? » : le même avertissement et la même confirmation qu'au guichet. */
 @Component({
   selector: 'app-loss-declaration',
-  standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <fieldset [disabled]="busy()">
@@ -26,7 +25,7 @@ import { LOSS_DEFINITIVE, LOSS_REASONS, lossAction, lossConfirmation } from '../
       @if (error()) { <p class="text-danger" id="declareError" role="alert">{{ error() }}</p> }
       <div class="line">
         <button type="button" class="btn btn-danger" id="declare" [disabled]="!ready()" (click)="submit()">{{ busy() ? 'Déclaration en cours…' : action() }}</button>
-        <button type="button" class="btn btn-secondary" id="cancelDeclare" (click)="cancelled.emit()">Annuler</button>
+        <button type="button" class="btn" id="cancelDeclare" (click)="cancelled.emit()">Annuler</button>
       </div>
     </fieldset>
   `,

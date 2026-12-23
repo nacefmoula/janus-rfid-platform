@@ -11,7 +11,10 @@ public sealed record SectionRequest(string? Code, string? Name);
 /// <param name="EffectiveFrom">Première journée de service (yyyy-MM-dd), au plus tôt le lendemain.</param>
 /// <param name="Sections">Sections dans l'ordre de la ligne ; la première est la section par défaut.</param>
 /// <param name="Reason">Motif obligatoire (1 à 256 caractères).</param>
-public sealed record LineCreateRequest(string? Code, string? Name, DateOnly? EffectiveFrom, IReadOnlyList<SectionRequest>? Sections, string? Reason);
+/// <param name="Mode">Mode de transport : BUS, METRO ou TRAIN. Absent : BUS.</param>
+/// <param name="Color">Couleur #RRGGBB. Absente : couleur par défaut.</param>
+public sealed record LineCreateRequest(string? Code, string? Name, DateOnly? EffectiveFrom, IReadOnlyList<SectionRequest>? Sections, string? Reason,
+    string? Mode = null, string? Color = null);
 
 /// <summary>Publication d'une nouvelle version d'une ligne.</summary>
 /// <param name="BaseVersion">Dernière version connue du client : si une autre version a été publiée depuis, la publication est refusée (409 stale_version).</param>
@@ -20,7 +23,10 @@ public sealed record LineCreateRequest(string? Code, string? Name, DateOnly? Eff
 /// <param name="EffectiveFrom">Première journée de service (yyyy-MM-dd), au plus tôt le lendemain.</param>
 /// <param name="Sections">Liste complète des sections de la version, dans l'ordre de la ligne.</param>
 /// <param name="Reason">Motif obligatoire (1 à 256 caractères).</param>
-public sealed record LineVersionRequest(int? BaseVersion, string? Name, string? Status, DateOnly? EffectiveFrom, IReadOnlyList<SectionRequest>? Sections, string? Reason);
+/// <param name="Mode">Mode de transport : BUS, METRO ou TRAIN. Absent : celui de la version précédente.</param>
+/// <param name="Color">Couleur #RRGGBB. Absente : celle de la version précédente.</param>
+public sealed record LineVersionRequest(int? BaseVersion, string? Name, string? Status, DateOnly? EffectiveFrom, IReadOnlyList<SectionRequest>? Sections, string? Reason,
+    string? Mode = null, string? Color = null);
 
 /// <summary>Section d'une version de ligne.</summary>
 public sealed record SectionDto(int Position, string Code, string Name);
@@ -33,6 +39,8 @@ public sealed record LineVersionDto(
     DateOnly EffectiveFrom,
     string Status,
     string Name,
+    string Mode,
+    string Color,
     string? DefaultSectionCode,
     IReadOnlyList<SectionDto> Sections,
     string Reason,

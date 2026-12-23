@@ -42,12 +42,12 @@
             @for (h of data()!.holidays; track h.day) {
               <tr>
                 <td>{{ formatDay(h.day) }}</td>
-                <td>{{ h.name }}</td>
+                <td class="free">{{ h.name }}</td>
                 <td>
                   @if (canChange(h.day)) {
                     <div class="row-actions">
-                      <button type="button" class="btn btn-secondary btn-sm holiday-move" [disabled]="saving()" (click)="start('move', h)">Déplacer</button>
-                      <button type="button" class="btn btn-secondary btn-sm holiday-remove" [disabled]="saving()" (click)="start('remove', h)">Retirer</button>
+                      <button type="button" class="btn btn-sm holiday-move" [disabled]="saving()" (click)="start('move', h)">Déplacer</button>
+                      <button type="button" class="btn btn-sm holiday-remove" [disabled]="saving()" (click)="start('remove', h)">Retirer</button>
                     </div>
                   }
                 </td>
@@ -71,8 +71,8 @@
                 <td>{{ e.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
                 <td>{{ e.action === 'ADDED' ? 'Ajout' : 'Retrait' }}{{ e.movedFrom ? ' (déplacé du ' + formatDay(e.movedFrom) + ')' : '' }}</td>
                 <td>{{ formatDay(e.day) }}</td>
-                <td>{{ e.name }}</td>
-                <td>{{ e.reason }}</td>
+                <td class="free">{{ e.name }}</td>
+                <td class="free">{{ e.reason }}</td>
                 <td>{{ e.createdBy }}</td>
               </tr>
             }

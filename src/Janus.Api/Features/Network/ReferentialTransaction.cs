@@ -99,9 +99,12 @@ internal static class ReferentialTransaction
     public static IResult InvalidReason() =>
         Results.BadRequest(new { error = "invalid_reason", message = $"A reason (1 to {JanusSchemaLimits.AuditReasonMaxLength} characters) is required." });
 
-    /// <summary>Lit une journée de service yyyy-MM-dd (route ou chaîne de requête).</summary>
+    /// <summary>
+    /// Lit une journée yyyy-MM-dd (route ou chaîne de requête), de 1900 à 2199 : au-delà, un décalage d'un jour ou de fuseau sortirait
+    /// du calendrier.
+    /// </summary>
     public static bool TryParseDay(string? text, out DateOnly day) =>
-        DateOnly.TryParseExact(text?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
+        DateOnly.TryParseExact(text?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day) && day.Year is >= 1900 and < 2200;
 
     /// <summary>Réponse HTTP d'un refus du domaine : 409 pour un conflit d'état, 404 pour la ressource de la route absente, 400 sinon (y compris une référence inconnue dans le corps).</summary>
     public static IResult Refused(NetworkRefusal refusal, object? extra = null)

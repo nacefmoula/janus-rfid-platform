@@ -1,0 +1,80 @@
+.fill {
+  max-width: none;
+}
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: var(--gap);
+  align-items: start;
+}
+.stackable {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+.stackable h2 {
+  margin-bottom: 6px;
+}
+.toolbar h2 {
+  margin: 0;
+}
+.muted {
+  color: var(--ink-3);
+}
+.tall {
+  max-height: 60dvh;
+  overflow: auto;
+}
+.tall thead th {
+  position: sticky;
+  top: 0;
+  background: #fff;
+}
+.chosen td {
+  background: var(--fill);
+}
+tfoot :is(th, td) {
+  padding: 14px 16px 4px 0;
+  border-top: 2px solid var(--ink);
+  color: var(--ink);
+  font: 680 18px var(--display);
+  text-align: left;
+}
+tfoot .number {
+  padding-right: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+aside {
+  position: sticky;
+  top: 18px;
+}
+aside p {
+  margin: 6px 0 12px;
+  color: var(--ink-2);
+}
+aside dl {
+  margin: 0 0 16px;
+}
+aside dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+}
+aside dt {
+  color: var(--ink-2);
+}
+aside dd {
+  margin: 0;
+  font-weight: 650;
+}
+@media (max-width: 1240px) {
+  .two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  aside {
+    position: static;
+  }
+}

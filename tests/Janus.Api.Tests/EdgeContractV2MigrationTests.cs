@@ -69,7 +69,8 @@ public class EdgeContractV2MigrationTests : IAsyncLifetime
             ["EdgeAnomalies"] = await RowsAsync(connectionString, "SELECT to_jsonb(a)::text FROM \"EdgeAnomalies\" a ORDER BY \"Id\""),
             // Lot 7.2a : SaleId (règlement d'une vente au guichet) est postérieur et vide sur l'historique, vérifié à part.
             ["EdgeSettlements"] = await RowsAsync(connectionString, "SELECT (to_jsonb(s) - 'SaleId')::text FROM \"EdgeSettlements\" s ORDER BY \"Id\""),
-            ["EdgeBatches"] = await RowsAsync(connectionString, "SELECT to_jsonb(b)::text FROM \"EdgeBatches\" b ORDER BY \"Id\""),
+            // Version du logiciel : colonne postérieure, vide sur l'historique.
+            ["EdgeBatches"] = await RowsAsync(connectionString, "SELECT (to_jsonb(b) - 'SoftwareVersion')::text FROM \"EdgeBatches\" b ORDER BY \"Id\""),
             ["WalletLedgerEntries"] = await RowsAsync(connectionString, "SELECT to_jsonb(l)::text FROM \"WalletLedgerEntries\" l ORDER BY \"Id\""),
         };
     }

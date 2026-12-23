@@ -12,8 +12,8 @@ internal sealed class TerminalAuditLogConfiguration : IEntityTypeConfiguration<T
     {
         e.ToTable("TerminalAuditLogs", t =>
         {
-            t.HasCheckConstraint("CK_TerminalAuditLogs_Action", "\"Action\" IN ('TERMINAL_ENROLLED', 'TERMINAL_REVOKED')");
-            t.HasCheckConstraint("CK_TerminalAuditLogs_RevocationReason", "\"Action\" <> 'TERMINAL_REVOKED' OR \"Reason\" IS NOT NULL");
+            t.HasCheckConstraint("CK_TerminalAuditLogs_Action", "\"Action\" IN ('TERMINAL_ENROLLED', 'TERMINAL_REVOKED', 'TERMINAL_CREDENTIALS_RENEWED', 'TERMINAL_CREDENTIALS_RESET')");
+            t.HasCheckConstraint("CK_TerminalAuditLogs_RevocationReason", "\"Action\" NOT IN ('TERMINAL_REVOKED', 'TERMINAL_CREDENTIALS_RESET') OR \"Reason\" IS NOT NULL");
         });
         e.HasKey(x => x.Id);
         e.HasIndex(x => new { x.TerminalId, x.Id });

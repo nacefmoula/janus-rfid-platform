@@ -1,7 +1,8 @@
 import { CardState, ReplacementPlan } from '../../../core/models/counter.model';
 import { Sale } from '../../../core/models/sale.model';
 import { formatDay } from '../../../core/utils/service-day';
-import { cardNumber } from '../../counter/shared/counter-messages';
+import { cardNumber } from '../../../core/utils/card-number';
+import { saleTypeName } from '../../../core/utils/sale-names';
 import { lossWord } from '../../counter/shared/loss-texts';
 import { replacementStep } from './card-file.rules';
 
@@ -9,18 +10,15 @@ const STATE_LABELS: Readonly<Record<CardState, string>> = {
   USABLE: 'En service', BLOCKED: 'Bloquée', LOST: 'Perdue', STOLEN: 'Volée'
 };
 
-const SALE_LABELS: Readonly<Record<string, string>> = {
-  CARD_ISSUE: 'Nouvelle carte',
-  SUBSCRIPTION: 'Abonnement',
-  PROFILE_RENEWAL: 'Renouvellement de tarif',
-  RECONSTITUTION: 'Abonnement remis après perte',
-  NEW_CARD_FEE: 'Frais de nouvelle carte'
-};
-
 export const ALREADY_DECLARED = 'Cette carte était déjà déclarée. Voici son état.';
 
 export function stateLabel(state: CardState): string {
   return STATE_LABELS[state];
+}
+
+/** Couleur de l'état ; le mot, lui, est toujours écrit. */
+export function stateTone(state: CardState): 'ok' | 'bad' {
+  return state === 'USABLE' ? 'ok' : 'bad';
 }
 
 /** Ce que l'état veut dire pour le responsable. */
@@ -45,7 +43,7 @@ export function replacementText(plan: ReplacementPlan): string {
 }
 
 export function saleText(sale: Sale): string {
-  const label = Object.hasOwn(SALE_LABELS, sale.type) ? SALE_LABELS[sale.type] : sale.type;
+  const label = saleTypeName(sale.type);
   return sale.firstServiceDay && sale.lastServiceDay
     ? `${label}, du ${formatDay(sale.firstServiceDay)} au ${formatDay(sale.lastServiceDay)}` : label;
 }

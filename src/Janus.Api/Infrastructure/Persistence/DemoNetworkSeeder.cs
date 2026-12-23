@@ -6,28 +6,27 @@ using Microsoft.EntityFrameworkCore;
 namespace Janus.Api.Infrastructure.Persistence;
 
 /// <summary>
-/// Réseau de démonstration (Development uniquement, lot 7.1a), chargé depuis <c>docs/data/lignes-demo-soretrak.json</c>
+/// Réseau de démonstration (Development uniquement, lot 7.1a), chargé depuis <c>docs/data/lignes-demo-grand-tunis.json</c>
 /// (ressource embarquée). Ce qui est réel et ce qui ne l'est pas :
 /// <list type="bullet">
-/// <item>RÉELS : les 5 lignes du réseau de bus de Kairouan exploité par la SORETRAK (3, 264, 316, 320, 360), leur nom,
-/// leurs arrêts et l'ordre des arrêts, relevés sur les pages publiques Moovit des lignes (source citée dans le fichier).</item>
-/// <item>FICTIFS : le découpage en sections (une section par arrêt, hypothèse de démonstration) et les codes de section
-/// S01, S02… La grille officielle des sections de la SORETRAK reste à intégrer (GTFS officiel publié sur
-/// catalog.data.gov.tn).</item>
+/// <item>RÉELS : 12 lignes du Grand Tunis (métro léger 1 à 6, TGM, bus 20B, 33, 51A, 104 et 635), leurs terminus, leurs
+/// arrêts et l'ordre des arrêts, relevés dans OpenStreetMap (© les contributeurs d'OpenStreetMap, licence ODbL).</item>
+/// <item>FICTIFS : le découpage en sections (une section par arrêt, hypothèse de démonstration), les codes de section
+/// S01, S02… et les couleurs. La grille officielle des sections reste à intégrer avec l'exploitant.</item>
 /// </list>
 /// Les lignes sont rattachées à l'organisation de démonstration DEMO-TRANSIT : aucune organisation n'est présentée
-/// comme étant la SORETRAK. Rien n'est chargé hors Development.
+/// comme étant l'exploitant réel. Rien n'est chargé hors Development.
 /// </summary>
 public static class DemoNetworkSeeder
 {
     /// <summary>Nom logique de la ressource embarquée (voir Janus.Api.csproj).</summary>
-    public const string ResourceName = "Janus.Api.DemoData.lignes-demo-soretrak.json";
+    public const string ResourceName = "Janus.Api.DemoData.lignes-demo-grand-tunis.json";
 
     /// <summary>Motif inscrit sur chaque version chargée.</summary>
-    public const string SeedReason = "Démonstration : ligne et arrêts réels SORETRAK (source Moovit) ; sections fictives (une par arrêt)";
+    public const string SeedReason = "Démonstration : ligne et arrêts réels du Grand Tunis (source OpenStreetMap) ; sections fictives (une par arrêt)";
 
     /// <summary>Acteur inscrit sur chaque ligne chargée.</summary>
-    public const string SeedActor = "SEED";
+    public const string SeedActor = "démonstration";
 
     /// <summary>Charge le réseau de démonstration si l'organisation de démonstration n'a encore aucune ligne.</summary>
     /// <param name="db">Contexte (rôle de migration ou runtime).</param>
@@ -56,6 +55,8 @@ public static class DemoNetworkSeeder
                 EffectiveFrom = serviceDay,
                 Status = LineStatuses.Active,
                 Name = demo.Name,
+                Mode = demo.Mode,
+                Color = demo.Color,
                 Reason = SeedReason,
                 CreatedBy = SeedActor,
                 CreatedAt = now
@@ -137,14 +138,16 @@ public static class DemoNetworkSeeder
         {
             var code = NetworkCodes.Normalize(element.GetProperty("code").GetString());
             var name = NetworkCodes.NormalizeName(element.GetProperty("nom").GetString());
+            var mode = TransportModes.Normalize(element.GetProperty("mode").GetString());
+            var color = LineColors.Normalize(element.GetProperty("couleur").GetString());
             var stops = element.GetProperty("arrets").EnumerateArray().Select(s => NetworkCodes.NormalizeName(s.GetString())).ToList();
-            if (!NetworkCodes.IsValid(code) || name is null || stops.Count == 0 || stops.Count > LineVersionRules.MaxSectionsPerLine || stops.Any(s => s is null))
+            if (!NetworkCodes.IsValid(code) || name is null || mode is null || color is null || stops.Count == 0 || stops.Count > LineVersionRules.MaxSectionsPerLine || stops.Any(s => s is null))
                 throw new InvalidOperationException($"Demo line '{code}' in '{ResourceName}' is invalid.");
-            lines.Add(new DemoLine(code!, name, stops.Select(s => s!).ToList()));
+            lines.Add(new DemoLine(code!, name, mode, color, stops.Select(s => s!).ToList()));
         }
         return lines;
     }
 }
 
-/// <summary>Ligne de démonstration : code et nom réels, arrêts réels dans l'ordre (sections fictives : une par arrêt).</summary>
-public sealed record DemoLine(string Code, string Name, IReadOnlyList<string> Stops);
+/// <summary>Ligne de démonstration : code, terminus et mode réels, arrêts réels dans l'ordre (sections fictives : une par arrêt).</summary>
+public sealed record DemoLine(string Code, string Name, string Mode, string Color, IReadOnlyList<string> Stops);

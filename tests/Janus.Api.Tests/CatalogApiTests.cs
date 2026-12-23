@@ -494,7 +494,7 @@ public class CatalogApiTests : IAsyncLifetime
             Assert.Equal(DemoCatalogSeeder.DemoProducts.Count, list.Count);
             Assert.True(list["RESEAU-365"].GetProperty("wholeNetwork").GetBoolean());
             Assert.Equal("SUNDAYS_AND_HOLIDAYS", list["L3-DIM-30"].GetProperty("variant").GetString());
-            Assert.Equal("264", list["L264-30"].GetProperty("lines")[0].GetProperty("lineCode").GetString());
+            Assert.Equal("4", list["L4-30"].GetProperty("lines")[0].GetProperty("lineCode").GetString());
         }
         using (var grid = await AdminAsync(HttpMethod.Get, $"/api/organizations/{demo}/price-grids"))
         {

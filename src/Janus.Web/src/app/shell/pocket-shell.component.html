@@ -1,0 +1,18 @@
+<a class="skip" href="#content">Aller au contenu</a>
+@if (scene(); as view) {
+  <app-city-stage [scene]="view" [free]="wide()" description="Le Grand Tunis en 3D, avec la ligne et l'arrêt choisis" />
+} @else if (wide()) {
+  <div class="wall" aria-hidden="true"></div>
+}
+<div class="pocket">
+  <header>
+    <a class="brand" routerLink="."><app-mark [size]="24" /><b>{{ menu.name }}</b></a>
+    <app-account-menu />
+  </header>
+  <main id="content" tabindex="-1"><router-outlet /></main>
+  <nav aria-label="Menu principal">
+    @for (item of menu.items; track item.path) {
+      <a [routerLink]="item.path" routerLinkActive="current" ariaCurrentWhenActive="page"><app-icon [name]="item.icon" [size]="22" /><span>{{ item.label }}</span></a>
+    }
+  </nav>
+</div>

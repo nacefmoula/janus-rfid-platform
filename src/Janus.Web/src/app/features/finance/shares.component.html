@@ -1,0 +1,38 @@
+<div class="page fill">
+  <header class="page-head">
+    <h1>À chaque ligne sa part</h1>
+    <span class="spacer"></span>
+    <app-month-picker />
+  </header>
+  @if (reading.error()) {
+    <p class="notice bad" role="alert">{{ reading.error() }} <button type="button" class="btn-link" (click)="load()">Réessayer</button></p>
+  }
+  <div class="two">
+    <app-city-stage [scene]="scene()" free description="La part de recette de chaque ligne, dressée au-dessus de son tracé" (pick)="toggle($event.line!)" />
+    <section class="panel" [attr.aria-busy]="reading.busy()">
+      <p><b>{{ dinars(reading.value()?.earnedNetMillimes ?? 0) }}</b> gagnés en {{ monthName() }}, hors taxe, partagés d'après les cartes acceptées sur chaque ligne.</p>
+      <ul>
+        @for (line of lines(); track line.lineCode) {
+          <li>
+            <button type="button" [attr.aria-pressed]="focus() === line.lineCode" (click)="toggle(line.lineCode)">
+              <app-line-badge [code]="line.lineCode" [color]="network.color(line.lineCode)" small />
+              <span>{{ network.shortName(line.lineCode) }}<small>{{ plural(line.passages, 'passage') }}, {{ percent(line.passages / passages()) }}</small></span>
+              <b>{{ dinars(line.netMillimes) }}</b>
+              <i><u [style.width.%]="(line.netMillimes / highest()) * 100" [style.background]="network.color(line.lineCode)"></u></i>
+            </button>
+          </li>
+        } @empty {
+          <li class="empty">{{ reading.busy() ? 'Calcul des parts…' : 'Aucun passage ce mois.' }}</li>
+        }
+      </ul>
+      <dl>
+        @for (mode of modes(); track mode.name) {
+          <div><dt>{{ mode.name }}</dt><dd>{{ dinars(mode.amount) }}</dd></div>
+        }
+      </dl>
+      @if (reading.value()?.passagesWithoutLine; as lost) {
+        <p class="notice warn">{{ plural(lost, 'passage') }} sans ligne connue, hors du partage.</p>
+      }
+    </section>
+  </div>
+</div>

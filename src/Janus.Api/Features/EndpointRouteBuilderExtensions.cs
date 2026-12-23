@@ -1,15 +1,21 @@
+using Janus.Api.Features.Accounting;
 using Janus.Api.Features.Accounts;
 using Janus.Api.Features.Cards;
 using Janus.Api.Features.Catalog;
 using Janus.Api.Features.Dashboard;
 using Janus.Api.Features.EdgeSync;
+using Janus.Api.Features.Field;
 using Janus.Api.Features.Health;
 using Janus.Api.Features.Holders;
+using Janus.Api.Features.Journal;
 using Janus.Api.Features.Network;
 using Janus.Api.Features.Organizations;
+using Janus.Api.Features.Passages;
 using Janus.Api.Features.Sales;
 using Janus.Api.Features.Simulator;
 using Janus.Api.Features.Terminals;
+using Janus.Api.Features.Tills;
+using Janus.Api.Features.Travellers;
 using Janus.Api.Features.Wallet;
 
 namespace Janus.Api.Features;
@@ -33,8 +39,11 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapWalletEndpoints();
         endpoints.MapOrganizationEndpoints();
         endpoints.MapTerminalEndpoints();
+        endpoints.MapEquipmentCredentialEndpoints();
+        endpoints.MapEquipmentListsEndpoints();
         endpoints.MapEdgeBatchEndpoints();
         endpoints.MapEdgeAnomalyEndpoints();
+        endpoints.MapPassageEndpoints();
         endpoints.MapNetworkEndpoints();
         endpoints.MapHolidayEndpoints();
         endpoints.MapProfileEndpoints();
@@ -46,6 +55,18 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapCounterReplacementPlanEndpoints();
         endpoints.MapCounterCardCheckEndpoints();
         endpoints.MapSaleEndpoints();
+        endpoints.MapInspectionEndpoints();
+        endpoints.MapFieldEndpoints();
+        endpoints.MapPlatformEndpoints();
+        endpoints.MapTravellerEndpoints();
+        endpoints.MapTravellerAccessEndpoints();
+        endpoints.MapJournalEndpoints();
+        endpoints.MapTillEndpoints();
+        endpoints.MapAccountingMonthEndpoints();
+        endpoints.MapTillReviewEndpoints();
+        endpoints.MapBankEndpoints();
+        endpoints.MapAccountingSettingsEndpoints();
+        endpoints.MapJournalVerificationEndpoints();
         return endpoints;
     }
 }

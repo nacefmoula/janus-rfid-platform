@@ -1,74 +1,72 @@
-<div class="modal-backdrop" (click)="close()">
-  <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="cardFileTitle" (click)="$event.stopPropagation()">
-    <div class="modal-header">
-      <h3 id="cardFileTitle">Carte n° {{ cardNumber(uid()) }}</h3>
-      <button #closeButton type="button" class="close-btn" id="closeFile" (click)="close()" [disabled]="store.declaring()" aria-label="Fermer la fiche">✕</button>
-    </div>
+<section class="file" aria-labelledby="cardFileTitle">
+    <header class="toolbar">
+      <h2 id="cardFileTitle">Carte n° {{ cardNumber(uid()) }}</h2>
+      <button #closeButton type="button" class="btn btn-sm close" id="closeFile" (click)="close()" [disabled]="store.declaring()" aria-label="Fermer la fiche"><app-icon name="close" [size]="16" /></button>
+    </header>
 
-    <div class="modal-body">
       @if (store.file().error; as error) {
-        <div class="modal-error-box" id="fileError" role="alert">
+        <div class="notice bad" id="fileError" role="alert">
           <span>{{ error }}</span>
-          <button type="button" class="btn btn-secondary btn-sm" (click)="store.open(uid())">Réessayer</button>
+          <button type="button" class="btn btn-sm" (click)="store.open(uid())">Réessayer</button>
         </div>
       } @else if (store.card(); as card) {
-        @if (store.notice(); as notice) { <p class="admin-notice" id="notice" role="status">{{ notice }}</p> }
+        @if (store.notice(); as notice) { <p class="notice ok" id="notice" role="status">{{ notice }}</p> }
 
-        <section class="summary-box" id="cardState" aria-label="État">
-          <div><app-badge [value]="card.status" [label]="stateLabel(store.state()!)"></app-badge></div>
-          <p class="mt-1">{{ stateText(store.state()!, store.declaration()) }}</p>
+        <section class="block" id="cardState" aria-label="État">
+          <span class="status" [class]="stateTone(store.state()!)">{{ stateLabel(store.state()!) }}</span>
+          <p>{{ stateText(store.state()!, store.declaration()) }}</p>
           @if (store.declaration(); as declaration) {
-            <p class="mt-1" id="replacement">{{ replacementText(declaration) }}</p>
+            <p id="replacement">{{ replacementText(declaration) }}</p>
             @if (declaration.replacementCardUid; as newUid) {
-              <div class="mt-1"><button type="button" class="btn btn-secondary btn-sm" id="openNew" (click)="opened.emit(newUid)">Ouvrir la nouvelle carte</button></div>
+              <div><button type="button" class="btn btn-sm" id="openNew" (click)="opened.emit(newUid)">Ouvrir la nouvelle carte</button></div>
             }
           }
           @if (store.sales().value?.replacedUid; as oldUid) {
-            <p class="mt-1" id="replaces">Remplace la carte n° {{ cardNumber(oldUid) }}.</p>
-            <div class="mt-1"><button type="button" class="btn btn-secondary btn-sm" id="openOld" [disabled]="store.declaring()" (click)="opened.emit(oldUid)">Ouvrir l'ancienne carte</button></div>
+            <p id="replaces">Remplace la carte n° {{ cardNumber(oldUid) }}.</p>
+            <div><button type="button" class="btn btn-sm" id="openOld" [disabled]="store.declaring()" (click)="opened.emit(oldUid)">Ouvrir l'ancienne carte</button></div>
           }
         </section>
 
-        <section class="summary-box" id="cardHolder" aria-label="Client">
-          <span class="sum-label">Client</span>
+        <section class="block" id="cardHolder" aria-label="Client">
+          <h3>Client</h3>
           @if (store.holder().error; as error) {
-            <p class="text-danger" role="alert">{{ error }} <button type="button" class="btn btn-secondary btn-sm" (click)="store.readHolder()">Réessayer</button></p>
+            <p class="text-danger" role="alert">{{ error }} <button type="button" class="btn btn-sm" (click)="store.readHolder()">Réessayer</button></p>
           } @else if (store.holder().value; as holder) {
-            <strong class="sum-val">{{ fullName(holder) }}</strong>
-            @if (holder.birthDate) { <span class="mt-1">Date de naissance : {{ formatDay(holder.birthDate) }}</span> }
+            <strong>{{ fullName(holder) }}</strong>
+            @if (holder.birthDate) { <span>Date de naissance : {{ formatDay(holder.birthDate) }}</span> }
           } @else if (store.holder().value === null) {
-            <strong class="sum-val">Carte sans nom</strong>
+            <strong>Carte sans nom</strong>
           } @else {
             <span class="text-muted">Lecture…</span>
           }
-          <span class="mt-1">Libellé : {{ card.label }}</span>
+          <span>Libellé : {{ card.label }}</span>
         </section>
 
-        @if (store.declarable() && permissions.can('cards.declareLoss')) {
-          <section class="summary-box" id="loss" aria-label="Carte perdue ou volée">
+        @if (store.declarable() && session.can('cards:serve')) {
+          <section class="block" id="loss" aria-label="Carte perdue ou volée">
             @if (asking()) {
               <app-loss-declaration [uid]="card.uid" [busy]="store.declaring()" [error]="store.declareError()" (submitted)="store.declare($event)" (cancelled)="asking.set(false)"></app-loss-declaration>
             } @else {
               <p>Le client l'a perdue, ou on la lui a volée ? Déclarez-la ici. Le remplacement se fait ensuite au guichet.</p>
-              <div class="mt-1"><button type="button" class="btn btn-danger" id="askLoss" (click)="asking.set(true)">Déclarer perdue ou volée</button></div>
+              <div><button type="button" class="btn btn-danger" id="askLoss" (click)="asking.set(true)">Déclarer perdue ou volée</button></div>
             }
           </section>
         }
 
-        <section id="cardSales" class="transactions-section" aria-label="Ventes">
-          <h4>Ventes de cette carte</h4>
+        <section id="cardSales" class="block" aria-label="Ventes">
+          <h3>Ventes de cette carte</h3>
           @if (store.sales().value; as sales) {
             @if (sales.items.length > 0) {
               <div class="table-container">
                 <table class="data-table">
-                  <thead><tr><th scope="col">Date</th><th scope="col">Vente</th><th scope="col">Guichet</th><th scope="col">Montant</th></tr></thead>
+                  <thead><tr><th scope="col">Date</th><th scope="col">Vente</th><th scope="col">Guichet</th><th scope="col" class="number">Montant</th></tr></thead>
                   <tbody>
                     @for (sale of sales.items; track sale.id) {
                       <tr>
                         <td>{{ formatDay(sale.serviceDay) }}</td>
-                        <td>{{ saleText(sale) }} @if (sale.result === 'ANOMALY') { <app-badge value="WARNING" label="Avec anomalie"></app-badge> }</td>
+                        <td>{{ saleText(sale) }} @if (sale.result === 'ANOMALY') { <span class="status warn">Avec anomalie</span> }</td>
                         <td>{{ sale.counterCode }}</td>
-                        <td>{{ sale.amountMillimes | millimes }}</td>
+                        <td class="number">{{ sale.amountMillimes | millimes }}</td>
                       </tr>
                     }
                   </tbody>
@@ -78,36 +76,36 @@
               <p class="text-muted">Aucune vente reçue pour cette carte.</p>
             }
             @if (sales.nextAfterId) {
-              <button type="button" class="btn btn-secondary btn-sm" id="moreSales" [disabled]="store.loadingMore()" (click)="store.readMoreSales()">Voir plus de ventes</button>
+              <button type="button" class="btn btn-sm" id="moreSales" [disabled]="store.loadingMore()" (click)="store.readMoreSales()">Voir plus de ventes</button>
             }
             @if (store.sales().error; as error) { <p class="text-danger" role="alert">{{ error }}</p> }
           } @else if (store.sales().error; as error) {
-            <p class="text-danger" role="alert">{{ error }} <button type="button" class="btn btn-secondary btn-sm" (click)="store.readSales()">Réessayer</button></p>
+            <p class="text-danger" role="alert">{{ error }} <button type="button" class="btn btn-sm" (click)="store.readSales()">Réessayer</button></p>
           } @else {
             <p class="text-muted">Lecture…</p>
           }
         </section>
 
         <!-- Porte-monnaie retiré (lot 7.3b) : historique en lecture seule, au second plan. -->
-        <details id="wallet" class="transactions-section" #wallet (toggle)="wallet.open && store.readLedger()">
+        <details id="wallet" class="block" #wallet (toggle)="wallet.open && store.readLedger()">
           <summary>Ancien porte-monnaie (fermé)</summary>
           @if (store.ledger().error; as error) {
-            <p class="text-danger" role="alert">{{ error }} <button type="button" class="btn btn-secondary btn-sm" (click)="store.readLedger()">Réessayer</button></p>
+            <p class="text-danger" role="alert">{{ error }} <button type="button" class="btn btn-sm" (click)="store.readLedger()">Réessayer</button></p>
           } @else if (store.ledger().value; as ledger) {
             @if (hasWalletHistory(card, ledger)) {
-              <p class="mt-1">Solde figé : <strong id="frozenBalance">{{ card.balanceMillimes | millimes }}</strong>. Il ne change plus et ne donne aucun droit.</p>
-              <p class="mt-1" id="ledgerCheck">Journal comptable : {{ ledger.isBalanced ? 'équilibré' : 'écart détecté' }}, {{ ledger.totalCount }} écriture(s).</p>
+              <p>Solde figé : <strong id="frozenBalance">{{ card.balanceMillimes | millimes }}</strong>. Il ne change plus et ne donne aucun droit.</p>
+              <p id="ledgerCheck">Journal comptable : {{ ledger.isBalanced ? 'équilibré' : 'écart détecté' }}, {{ ledger.totalCount }} écriture(s).</p>
               @if (card.transactions.length > 0) {
-                <div class="table-container max-h-300">
+                <div class="table-container">
                   <table class="data-table" id="debits">
-                    <thead><tr><th scope="col">Date</th><th scope="col">Borne</th><th scope="col">Débit</th><th scope="col">Solde après</th><th scope="col">Événement</th></tr></thead>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Borne</th><th scope="col" class="number">Débit</th><th scope="col" class="number">Solde après</th><th scope="col">Événement</th></tr></thead>
                     <tbody>
                       @for (debit of card.transactions; track debit.id) {
                         <tr>
                           <td>{{ debit.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
                           <td>{{ debit.terminalId }}</td>
-                          <td>-{{ debit.amountMillimes | millimes }}</td>
-                          <td>{{ debit.balanceAfterMillimes | millimes }}</td>
+                          <td class="number">-{{ debit.amountMillimes | millimes }}</td>
+                          <td class="number">{{ debit.balanceAfterMillimes | millimes }}</td>
                           <td><code>{{ debit.eventId | slice:0:8 }}…</code></td>
                         </tr>
                       }
@@ -116,16 +114,16 @@
                 </div>
               }
               @if (ledger.items.length > 0) {
-                <div class="table-container max-h-300">
+                <div class="table-container">
                   <table class="data-table" id="ledger">
-                    <thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Montant</th><th scope="col">Solde après</th><th scope="col">Auteur</th></tr></thead>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col" class="number">Montant</th><th scope="col" class="number">Solde après</th><th scope="col">Auteur</th></tr></thead>
                     <tbody>
                       @for (entry of ledger.items; track entry.id) {
                         <tr>
                           <td>{{ entry.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
                           <td><code>{{ entry.entryType }}</code></td>
-                          <td>{{ entry.amountMillimes | millimes }}</td>
-                          <td>{{ entry.balanceAfterMillimes | millimes }}</td>
+                          <td class="number">{{ entry.amountMillimes | millimes }}</td>
+                          <td class="number">{{ entry.balanceAfterMillimes | millimes }}</td>
                           <td>{{ entry.actor }}</td>
                         </tr>
                       }
@@ -140,18 +138,14 @@
             <p class="text-muted">Lecture…</p>
           }
         </details>
+        @if (session.can('cards:manage')) {
+          <footer class="actions">
+            <button type="button" class="btn btn-primary" id="editCard" (click)="edit()" [disabled]="store.declaring()">
+              {{ store.declaration() ? 'Changer le libellé' : "Changer l'état ou le libellé" }}
+            </button>
+          </footer>
+        }
       } @else {
         <p class="text-muted" id="fileLoading">Lecture de la carte…</p>
       }
-    </div>
-
-    <div class="modal-footer">
-      <button type="button" class="btn btn-secondary" (click)="close()" [disabled]="store.declaring()">Fermer</button>
-      @if (store.card() && permissions.can('cards.edit')) {
-        <button type="button" class="btn btn-primary" id="editCard" (click)="edit()" [disabled]="store.declaring()">
-          {{ store.declaration() ? 'Changer le libellé' : 'Changer l\'état ou le libellé' }}
-        </button>
-      }
-    </div>
-  </div>
-</div>
+</section>

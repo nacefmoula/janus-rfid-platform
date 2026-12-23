@@ -44,6 +44,10 @@ public class JanusAuthorizationMiddlewareResultHandler : IAuthorizationMiddlewar
                 "revoked_token" => ("revoked_token", "This terminal has been revoked."),
                 "expired_token" => ("expired_token", "This terminal token has expired. Enroll the terminal again."),
                 "organization_suspended" => ("organization_suspended", "This organization is suspended."),
+                "superseded_token" => ("superseded_token", "Newer credentials have replaced this token."),
+                "client_certificate_missing" => ("client_certificate_missing", "This equipment must present its client certificate."),
+                "client_certificate_unknown" => ("client_certificate_unknown", "This client certificate does not belong to this token."),
+                "client_certificate_expired" => ("client_certificate_expired", "This client certificate has expired. Ask a manager for a new key."),
                 "session_ended" => ("session_ended", "This session has ended. Sign in again."),
                 _ => ("unauthorized", "Valid authentication credential required.")
             };

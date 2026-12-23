@@ -27,3 +27,17 @@ export function formatDay(day: string): string {
 export function isEndOfYear(text: string): boolean {
   return isServiceDay(`2001-${text}`);
 }
+
+const TUNIS = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' });
+
+/** Journée de service d'un instant : elle commence à 3 h du matin, à l'heure de Tunis. */
+export const serviceDayAt = (instant: Date): string => TUNIS.format(new Date(instant.getTime() - 3 * 3_600_000));
+
+/** Premier et dernier jour d'un mois `2026-12`. */
+export function daysOfMonth(month: string): { from: string; to: string } {
+  const [year, number] = month.split('-').map(Number);
+  return { from: `${month}-01`, to: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10) };
+}
+
+/** Nombre de jours de `from` à `to`. */
+export const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);

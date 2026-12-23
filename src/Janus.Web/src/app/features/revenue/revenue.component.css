@@ -1,0 +1,84 @@
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr);
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+.top > section {
+  display: flex;
+  flex-direction: column;
+}
+.top app-day-bars {
+  flex: 1;
+  min-height: 208px;
+}
+.top[aria-busy='true'] {
+  opacity: 0.6;
+}
+.huge {
+  margin: 0;
+  font: 700 clamp(46px, 6vw, 84px) / 0.95 var(--display);
+  letter-spacing: -0.05em;
+}
+.under {
+  max-width: none;
+  margin: 10px 0 26px;
+  color: var(--ink-2);
+  font-size: 17px;
+}
+.under span {
+  margin-left: 14px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.side {
+  display: grid;
+  gap: var(--gap);
+}
+.side li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 14px;
+  padding: 10px 0;
+  color: var(--ink-3);
+}
+.side li + li {
+  border-top: 1px solid var(--rule);
+}
+.side b {
+  margin-right: 6px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.side strong {
+  color: var(--ink);
+}
+.side i {
+  grid-column: 1 / -1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--fill);
+}
+.side u {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #2c56a8;
+}
+.list .form-select {
+  width: auto;
+}
+.list .status {
+  margin-left: 8px;
+}
+.list > .btn {
+  margin-top: 16px;
+}
+.toolbar .spacer {
+  flex: 1;
+}
+@media (max-width: 1000px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

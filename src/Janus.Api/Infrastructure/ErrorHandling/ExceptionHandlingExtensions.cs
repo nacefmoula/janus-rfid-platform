@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
+using Npgsql;
 
 namespace Janus.Api.Infrastructure.ErrorHandling;
 
@@ -28,6 +29,16 @@ public static class ExceptionHandlingExtensions
                     return;
                 }
 
+                // Base saturée, arrêtée ou qui redémarre : la même demande passera plus tard.
+                if (IsDatabaseUnavailable(exception))
+                {
+                    logger.LogWarning(exception, "The database could not answer. TraceId: {TraceId}", traceId);
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    context.Response.Headers.RetryAfter = "2";
+                    await context.Response.WriteAsJsonAsync(new { error = "database_busy", message = "The service is temporarily busy. Try again.", traceId });
+                    return;
+                }
+
                 logger.LogError(exception, "Unhandled exception occurred. TraceId: {TraceId}", traceId);
 
                 context.Response.StatusCode = StatusCodes.Status500InternalServerError;
@@ -42,5 +53,22 @@ public static class ExceptionHandlingExtensions
             });
         });
         return app;
+    }
+
+    /// <summary>
+    /// Panne passagère de la base : connexion perdue ou refusée, manque de ressources (classe 53), arrêt demandé par l'opérateur (57P),
+    /// verrou ou instruction expirés.
+    /// </summary>
+    public static bool IsDatabaseUnavailable(Exception? exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException refused)
+                return refused.IsTransient || refused.SqlState is PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.QueryCanceled
+                    || refused.SqlState.StartsWith("53", StringComparison.Ordinal) || refused.SqlState.StartsWith("57P", StringComparison.Ordinal);
+            if (current is NpgsqlException)
+                return true;
+        }
+        return false;
     }
 }

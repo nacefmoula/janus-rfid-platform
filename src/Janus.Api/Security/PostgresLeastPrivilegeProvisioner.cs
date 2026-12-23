@@ -80,6 +80,8 @@ public static class PostgresLeastPrivilegeProvisioner
                 "Production configuration error: 'ConnectionStrings:JanusDb' must use a non-default database password (minimum 12 characters) in non-development environments.");
         }
 
+        EnsureVerifiedTls(runtimeBuilder, "ConnectionStrings:JanusDb");
+
         if (!skipMigration && string.IsNullOrWhiteSpace(migrationConnectionString))
         {
             throw new InvalidOperationException(
@@ -114,6 +116,8 @@ public static class PostgresLeastPrivilegeProvisioner
                     "Production configuration error: 'ConnectionStrings:MigrationDb' must use a non-default database password (minimum 12 characters) in non-development environments.");
             }
 
+            EnsureVerifiedTls(migrationBuilder, "ConnectionStrings:MigrationDb");
+
             if (string.Equals(runtimeBuilder.Username.Trim(), migrationBuilder.Username.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException(
@@ -125,6 +129,22 @@ public static class PostgresLeastPrivilegeProvisioner
                 throw new InvalidOperationException(
                     "Production configuration error: 'ConnectionStrings:JanusDb' and 'ConnectionStrings:MigrationDb' must target the same database.");
             }
+        }
+    }
+
+    /// <summary>
+    /// ADR-012 : hors Development, une base jointe par le réseau l'est en TLS, avec un serveur dont le certificat et le nom sont vérifiés.
+    /// Une base sur la même machine (boucle locale ou socket) n'est pas concernée.
+    /// </summary>
+    private static void EnsureVerifiedTls(NpgsqlConnectionStringBuilder builder, string settingName)
+    {
+        var overNetwork = builder.Host!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Any(host => !host.StartsWith('/') && !(host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.StartsWith("localhost:", StringComparison.OrdinalIgnoreCase))
+                && !(System.Net.IPAddress.TryParse(host, out var address) && System.Net.IPAddress.IsLoopback(address)));
+        if (overNetwork && builder.SslMode != SslMode.VerifyFull)
+        {
+            throw new InvalidOperationException(
+                $"Production configuration error: '{settingName}' must use 'SSL Mode=VerifyFull' to reach a database over the network in non-development environments.");
         }
     }
 
@@ -234,20 +254,31 @@ DECLARE
     -- les colonnes d'identité (Uid, OrganizationId, TokenHash...) restent immuables pour le runtime.
     -- Aucun DELETE / TRUNCATE / DDL n'est jamais accordé. Toute modification : ici ET dans l'autre fichier, avec un test.
     v_column_updates text[] := ARRAY[
-        ['Cards', 'Status'], ['Cards', 'Label'],
+        ['Cards', 'Status'], ['Cards', 'Label'], ['Organizations', 'Status'],
         ['Terminals', 'Status'], ['Terminals', 'RevokedAt'], ['Terminals', 'RevokedBy'], ['Terminals', 'RevocationReason'],
         ['Holders', 'LastName'], ['Holders', 'FirstName'], ['Holders', 'BirthDate'], ['Holders', 'IdentityRevision'],
         ['Holders', 'ErasedAt'], ['Holders', 'ErasedBy'], ['HolderProofs', 'DocumentReference'], ['HolderProofs', 'Issuer'],
         ['Accounts', 'Status'], ['Accounts', 'CounterId'], ['Accounts', 'PasswordHash'], ['Accounts', 'PasswordChangedAt'],
         ['Accounts', 'MustChangePassword'], ['Accounts', 'SecondFactorSecret'], ['Accounts', 'SecondFactorEnabledAt'],
         ['Accounts', 'SecondFactorLastStep'], ['Accounts', 'FailedAttempts'], ['Accounts', 'LockedUntil'],
-        ['AccountSessions', 'LastSeenAt'], ['AccountSessions', 'RevokedAt'], ['AccountSessions', 'EndReason']
+        ['AccountSessions', 'LastSeenAt'], ['AccountSessions', 'RevokedAt'], ['AccountSessions', 'EndReason'],
+        ['BankMatches', 'CancelledAt'], ['BankMatches', 'CancelledBy'], ['BankMatches', 'CancelReason']
     ];
     -- Lot 7.3b (ADR-010, R4) : tables figées du porte-monnaie retiré, en lecture seule pour le runtime (SELECT seul,
     -- ni INSERT ni colonne modifiable). Exception unique à la règle append-only ci-dessus ; mêmes listes dans l'autre fichier.
     v_read_only_tables text[] := ARRAY['WalletLedgerEntries', 'FareTransactions'];
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_runtime_user) THEN
+    IF NOT (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN
+        -- ADR-012 : le rôle de migration n'administre pas les rôles ; celui de l'API est créé par init-postgres-least-privilege.sh.
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles
+            WHERE rolname = v_runtime_user AND rolcanlogin
+              AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls OR rolreplication)
+        ) THEN
+            RAISE EXCEPTION 'The runtime role % must first be created, without any administrative attribute, by scripts/init-postgres-least-privilege.sh.', v_runtime_user
+                USING ERRCODE = 'invalid_authorization_specification';
+        END IF;
+    ELSIF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_runtime_user) THEN
         EXECUTE format(
             'CREATE ROLE %I WITH LOGIN PASSWORD %L NOINHERIT NOCREATEDB NOCREATEROLE NOSUPERUSER NOBYPASSRLS NOREPLICATION',
             v_runtime_user,

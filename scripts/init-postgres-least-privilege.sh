@@ -6,6 +6,10 @@
 # 1. Le rôle de migration (propriétaire du schéma et des tables, droits DDL)
 # 2. Le rôle runtime de l'API (droits DML minimaux, pas de DDL, pas de DROP/DELETE)
 #
+# ADR-012 : POSTGRES_USER est le superutilisateur du serveur. Avec POSTGRES_MIGRATION_USER, le rôle de migration est un autre rôle,
+# créé ici sans aucun attribut d'administration (NOSUPERUSER, NOCREATEDB, NOCREATEROLE) et propriétaire de la base. Sans cette
+# variable, POSTGRES_USER garde les deux rôles (base créée avant ce changement, base jetable des tests).
+#
 # Compatible avec :
 # - Une base PostgreSQL vierge (avant exécution des migrations EF Core)
 # - Une base PostgreSQL déjà migrée (ré-exécution idempotente sans perte de données)
@@ -47,9 +51,22 @@ if [[ "${ENVIRONMENT_LOWER}" != "development" ]]; then
     fi
 fi
 
+if [[ -n "${POSTGRES_MIGRATION_USER:-}" ]] && [[ "${POSTGRES_MIGRATION_USER}" != "${POSTGRES_USER:-}" ]]; then
+    if [[ -z "${POSTGRES_MIGRATION_PASSWORD:-}" ]]; then
+        echo "ERROR: POSTGRES_MIGRATION_PASSWORD must be set with POSTGRES_MIGRATION_USER." >&2
+        exit 1
+    fi
+    if [[ "${ENVIRONMENT_LOWER}" != "development" ]] && { is_known_dev_password "${POSTGRES_MIGRATION_PASSWORD}" || [[ "${#POSTGRES_MIGRATION_PASSWORD}" -lt 12 ]]; }; then
+        echo "ERROR: In non-development environment ('${ENVIRONMENT_MODE}'), POSTGRES_MIGRATION_PASSWORD must be a strong non-default secret (minimum 12 characters)." >&2
+        exit 1
+    fi
+fi
+
 DB_NAME="${POSTGRES_DB:-janus_db}"
-ADMIN_USER="${POSTGRES_USER:-janus_app}"
-ADMIN_PASSWORD="${POSTGRES_PASSWORD:-local-dev-db-password-change-me}"
+CONNECT_USER="${POSTGRES_USER:-janus_app}"
+CONNECT_PASSWORD="${POSTGRES_PASSWORD:-local-dev-db-password-change-me}"
+ADMIN_USER="${POSTGRES_MIGRATION_USER:-${CONNECT_USER}}"
+ADMIN_PASSWORD="${POSTGRES_MIGRATION_PASSWORD:-${CONNECT_PASSWORD}}"
 RUNTIME_USER="${POSTGRES_RUNTIME_USER:-janus_runtime}"
 RUNTIME_PASSWORD="${POSTGRES_RUNTIME_PASSWORD:-local-dev-runtime-password-change-me}"
 
@@ -61,8 +78,9 @@ fi
 ADMIN_USER_LOWER="$(printf '%s' "${ADMIN_USER}" | tr '[:upper:]' '[:lower:]')"
 RUNTIME_USER_LOWER="$(printf '%s' "${RUNTIME_USER}" | tr '[:upper:]' '[:lower:]')"
 
-if [[ "${ADMIN_USER_LOWER}" == "${RUNTIME_USER_LOWER}" ]]; then
-    echo "ERROR: POSTGRES_RUNTIME_USER ('${RUNTIME_USER}') must be distinct from POSTGRES_USER ('${ADMIN_USER}')." >&2
+CONNECT_USER_LOWER="$(printf '%s' "${CONNECT_USER}" | tr '[:upper:]' '[:lower:]')"
+if [[ "${CONNECT_USER_LOWER}" == "${RUNTIME_USER_LOWER}" ]] || [[ "${ADMIN_USER_LOWER}" == "${RUNTIME_USER_LOWER}" ]]; then
+    echo "ERROR: POSTGRES_RUNTIME_USER ('${RUNTIME_USER}') must be distinct from the migration role ('${ADMIN_USER}')." >&2
     exit 1
 fi
 
@@ -77,6 +95,7 @@ run_psql() {
         "-v" "ON_ERROR_STOP=1"
         "-v" "db_name=${DB_NAME}"
         "-v" "admin_user=${ADMIN_USER}"
+        "-v" "admin_password=${ADMIN_PASSWORD}"
         "-v" "runtime_user=${RUNTIME_USER}"
         "-v" "runtime_password=${RUNTIME_PASSWORD}"
     )
@@ -86,21 +105,21 @@ run_psql() {
         if [[ -n "${PGPORT:-}" ]]; then
             host_args+=("-p" "${PGPORT}")
         fi
-        PGPASSWORD="${ADMIN_PASSWORD}" psql "${host_args[@]}" -U "${ADMIN_USER}" -d "${DB_NAME}" "${common_vars[@]}"
+        PGPASSWORD="${CONNECT_PASSWORD}" psql "${host_args[@]}" -U "${CONNECT_USER}" -d "${DB_NAME}" "${common_vars[@]}"
     elif [[ -f "/.dockerenv" ]] || [[ -f "/run/.containerenv" ]]; then
         # Exécution à l'intérieur d'un conteneur Docker/OCI : connexion via socket Unix local
-        PGPASSWORD="${ADMIN_PASSWORD}" psql -U "${ADMIN_USER}" -d "${DB_NAME}" "${common_vars[@]}"
+        PGPASSWORD="${CONNECT_PASSWORD}" psql -U "${CONNECT_USER}" -d "${DB_NAME}" "${common_vars[@]}"
     elif [[ -n "${POSTGRES_CONTAINER:-}" ]]; then
         # Exécution depuis l'hôte en ciblant explicitement un conteneur PostgreSQL nommé
-        docker exec -i -e PGPASSWORD="${ADMIN_PASSWORD}" "${POSTGRES_CONTAINER}" \
-            psql -U "${ADMIN_USER}" -d "${DB_NAME}" "${common_vars[@]}"
+        docker exec -i -e PGPASSWORD="${CONNECT_PASSWORD}" "${POSTGRES_CONTAINER}" \
+            psql -U "${CONNECT_USER}" -d "${DB_NAME}" "${common_vars[@]}"
     elif command -v psql >/dev/null 2>&1; then
         # Exécution depuis l'hôte avec client psql natif (port mappé 5433 par défaut)
-        PGPASSWORD="${ADMIN_PASSWORD}" psql -h "localhost" -p "${PGPORT:-5433}" -U "${ADMIN_USER}" -d "${DB_NAME}" "${common_vars[@]}"
+        PGPASSWORD="${CONNECT_PASSWORD}" psql -h "localhost" -p "${PGPORT:-5433}" -U "${CONNECT_USER}" -d "${DB_NAME}" "${common_vars[@]}"
     elif command -v docker >/dev/null 2>&1; then
         # Repli depuis l'hôte sans client psql local : exécution via le service db de Docker Compose
-        docker compose exec -T -e PGPASSWORD="${ADMIN_PASSWORD}" db \
-            psql -U "${ADMIN_USER}" -d "${DB_NAME}" "${common_vars[@]}"
+        docker compose exec -T -e PGPASSWORD="${CONNECT_PASSWORD}" db \
+            psql -U "${CONNECT_USER}" -d "${DB_NAME}" "${common_vars[@]}"
     else
         echo "ERROR: Neither 'psql' nor 'docker' is available to apply PostgreSQL privileges." >&2
         exit 1
@@ -128,6 +147,7 @@ run_psql <<-'EOSQL'
     FROM (
         SELECT set_config('janus.db_name', :'db_name', true),
                set_config('janus.admin_user', :'admin_user', true),
+               set_config('janus.admin_password', :'admin_password', true),
                set_config('janus.runtime_user', :'runtime_user', true),
                set_config('janus.runtime_password', :'runtime_password', true)
     ) AS _cfg;
@@ -146,20 +166,33 @@ run_psql <<-'EOSQL'
         -- les colonnes d'identité (Uid, OrganizationId, TokenHash...) restent immuables pour le runtime.
         -- Aucun DELETE / TRUNCATE / DDL n'est jamais accordé. Toute modification : ici ET dans l'autre fichier, avec un test.
         v_column_updates text[] := ARRAY[
-            ['Cards', 'Status'], ['Cards', 'Label'],
+            ['Cards', 'Status'], ['Cards', 'Label'], ['Organizations', 'Status'],
             ['Terminals', 'Status'], ['Terminals', 'RevokedAt'], ['Terminals', 'RevokedBy'], ['Terminals', 'RevocationReason'],
             ['Holders', 'LastName'], ['Holders', 'FirstName'], ['Holders', 'BirthDate'], ['Holders', 'IdentityRevision'],
             ['Holders', 'ErasedAt'], ['Holders', 'ErasedBy'], ['HolderProofs', 'DocumentReference'], ['HolderProofs', 'Issuer'],
             ['Accounts', 'Status'], ['Accounts', 'CounterId'], ['Accounts', 'PasswordHash'], ['Accounts', 'PasswordChangedAt'],
             ['Accounts', 'MustChangePassword'], ['Accounts', 'SecondFactorSecret'], ['Accounts', 'SecondFactorEnabledAt'],
             ['Accounts', 'SecondFactorLastStep'], ['Accounts', 'FailedAttempts'], ['Accounts', 'LockedUntil'],
-            ['AccountSessions', 'LastSeenAt'], ['AccountSessions', 'RevokedAt'], ['AccountSessions', 'EndReason']
+            ['AccountSessions', 'LastSeenAt'], ['AccountSessions', 'RevokedAt'], ['AccountSessions', 'EndReason'],
+            ['BankMatches', 'CancelledAt'], ['BankMatches', 'CancelledBy'], ['BankMatches', 'CancelReason']
         ];
         -- Lot 7.3b (ADR-010, R4) : tables figées du porte-monnaie retiré, en lecture seule pour le runtime (SELECT seul,
         -- ni INSERT ni colonne modifiable). Exception unique à la règle append-only ci-dessus ; mêmes listes dans l'autre fichier.
         v_read_only_tables text[] := ARRAY['WalletLedgerEntries', 'FareTransactions'];
     BEGIN
         PERFORM pg_advisory_xact_lock(20261019, 2);
+
+        -- 0. Rôle de migration séparé du superutilisateur : propriétaire de la base, sans aucun attribut d'administration.
+        IF v_admin_user <> session_user THEN
+            EXECUTE format(
+                '%s ROLE %I WITH LOGIN PASSWORD %L NOINHERIT NOCREATEDB NOCREATEROLE NOSUPERUSER NOBYPASSRLS NOREPLICATION',
+                CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_admin_user) THEN 'ALTER' ELSE 'CREATE' END,
+                v_admin_user,
+                current_setting('janus.admin_password')
+            );
+            EXECUTE format('ALTER DATABASE %I OWNER TO %I', v_db_name, v_admin_user);
+        END IF;
+        PERFORM set_config('janus.admin_password', '', true);
 
         -- 1. Création ou mise à jour idempotente du rôle runtime (strictement sans privilèges superuser ni DDL)
         IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_runtime_user) THEN

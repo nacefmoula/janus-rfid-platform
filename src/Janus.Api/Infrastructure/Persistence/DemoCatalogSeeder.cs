@@ -31,8 +31,8 @@ public static class DemoCatalogSeeder
     [
         ("RESEAU-30", "Réseau 30 jours", 30, ProductVariants.AllDays, null),
         ("RESEAU-365", "Réseau 365 jours", 365, ProductVariants.AllDays, null),
-        ("L264-7", "Ligne 264, 7 jours", 7, ProductVariants.AllDays, "264"),
-        ("L264-30", "Ligne 264, 30 jours", 30, ProductVariants.AllDays, "264"),
+        ("L4-7", "Ligne 4, 7 jours", 7, ProductVariants.AllDays, "4"),
+        ("L4-30", "Ligne 4, 30 jours", 30, ProductVariants.AllDays, "4"),
         ("L3-DIM-30", "Ligne 3, dimanches et fériés, 30 jours", 30, ProductVariants.SundaysAndHolidays, "3")
     ];
 
@@ -41,8 +41,8 @@ public static class DemoCatalogSeeder
     {
         ["RESEAU-30"] = (60_000, 20_000, 30_000),
         ["RESEAU-365"] = (600_000, 200_000, 300_000),
-        ["L264-7"] = (12_000, 4_000, 6_000),
-        ["L264-30"] = (40_000, 13_000, 20_000),
+        ["L4-7"] = (12_000, 4_000, 6_000),
+        ["L4-30"] = (40_000, 13_000, 20_000),
         ["L3-DIM-30"] = (10_000, 3_000, 5_000)
     };
 

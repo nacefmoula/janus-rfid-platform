@@ -4,8 +4,9 @@ import { MillimesPipe } from '../../../shared/pipes/millimes.pipe';
 import { CounterFlow } from '../shared/counter-flow';
 import { cardNumber } from '../shared/counter-messages';
 import { CounterStore } from '../shared/counter-store';
-import { IconComponent } from '../shared/icon.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 import { LossFlow } from '../shared/loss-flow';
+import { TillStore } from '../shared/till-store';
 import { StepComponent } from '../shared/step.component';
 import { CashComponent } from './cash.component';
 
@@ -65,12 +66,16 @@ export class ReplacementStepComponent {
   readonly flow = inject(CounterFlow);
   readonly loss = inject(LossFlow);
   readonly store = inject(CounterStore);
+  readonly till = inject(TillStore);
   readonly cash = viewChild(CashComponent);
   readonly formatDay = formatDay;
   readonly cardNumber = cardNumber;
 
   readonly primary = computed(() => {
-    if (this.loss.fee() && !this.loss.waitsForSales()) return `J'ai encaissé ${new MillimesPipe().transform(this.loss.fee())}`;
+    if (this.loss.fee() && !this.loss.waitsForSales()) {
+      const amount = new MillimesPipe().transform(this.loss.fee());
+      return this.till.method() === 'CARD' ? `Payé par carte, ${amount}` : `J'ai encaissé ${amount}`;
+    }
     return this.loss.issuedUid() ? 'Terminer le remplacement' : 'Faire le remplacement';
   });
   readonly blocked = computed(() => !this.loss.plan() || this.loss.finished() || this.loss.obstacle() !== null || this.loss.waitsForSales()

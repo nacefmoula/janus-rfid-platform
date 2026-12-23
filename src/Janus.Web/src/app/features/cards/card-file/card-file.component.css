@@ -1,0 +1,37 @@
+.toolbar h2 {
+  flex: 1;
+  font-size: 24px;
+}
+.close {
+  width: 40px;
+  padding: 0;
+}
+.block {
+  padding: 18px 0;
+  border-top: 1px solid var(--rule);
+}
+.block > * + * {
+  margin-top: 8px;
+}
+.block h3 {
+  color: var(--ink-3);
+  font-size: 15px;
+}
+.block > strong,
+.block > span {
+  display: block;
+}
+.block > .status {
+  display: inline-flex;
+}
+summary {
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.actions {
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+}
+.table-container {
+  max-height: 340px;
+}

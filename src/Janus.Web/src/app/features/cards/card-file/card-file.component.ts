@@ -2,15 +2,15 @@ import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, input, 
 import { DatePipe, SlicePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TransitCard } from '../../../core/models/card.model';
-import { PermissionService } from '../../../core/services/permission.service';
+import { SessionService } from '../../../core/services/session.service';
 import { formatDay } from '../../../core/utils/service-day';
-import { BadgeComponent } from '../../../shared/components/badge/badge.component';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 import { MillimesPipe } from '../../../shared/pipes/millimes.pipe';
 import { cardNumber } from '../../counter/shared/counter-messages';
 import { fullName } from '../../counter/shared/labels';
 import { hasWalletHistory } from './card-file.rules';
 import { CardFileStore } from './card-file.store';
-import { replacementText, saleText, stateLabel, stateText } from './card-file.texts';
+import { replacementText, saleText, stateLabel, stateText, stateTone } from './card-file.texts';
 import { LossDeclarationComponent } from './loss-declaration.component';
 
 /** Carte à modifier ; l'état d'une carte déclarée perdue ou volée ne change plus. */
@@ -22,12 +22,11 @@ export interface CardEdit {
 /** Fiche d'une carte. Affichage seulement : lectures dans `CardFileStore`, règles et textes dans leurs fichiers. */
 @Component({
   selector: 'app-card-file',
-  standalone: true,
-  imports: [BadgeComponent, DatePipe, LossDeclarationComponent, MillimesPipe, SlicePipe],
+  imports: [DatePipe, IconComponent, LossDeclarationComponent, MillimesPipe, SlicePipe],
   providers: [CardFileStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './card-file.component.html',
-  styleUrl: '../cards.component.css',
+  styleUrl: './card-file.component.css',
   host: { '(document:keydown.escape)': 'close($event)' }
 })
 export class CardFileComponent {
@@ -40,7 +39,7 @@ export class CardFileComponent {
   readonly changed = output<void>();
 
   readonly store = inject(CardFileStore);
-  readonly permissions = inject(PermissionService);
+  readonly session = inject(SessionService);
   readonly asking = signal(false);
   private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
 
@@ -52,6 +51,7 @@ export class CardFileComponent {
   readonly saleText = saleText;
   readonly stateLabel = stateLabel;
   readonly stateText = stateText;
+  readonly stateTone = stateTone;
 
   constructor() {
     effect(() => {
@@ -78,6 +78,11 @@ export class CardFileComponent {
     if (this.store.declaring()) return;
     event?.preventDefault();
     this.closed.emit();
+  }
+
+  /** Après une modification faite ailleurs que dans la fiche. */
+  reload(): void {
+    this.store.open(this.uid());
   }
 
   edit(): void {

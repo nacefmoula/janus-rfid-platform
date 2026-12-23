@@ -1,10 +1,14 @@
+using System.Security.Claims;
+using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
 using Janus.Domain.Accounts;
+using Janus.Domain.Cards;
 using Janus.Domain.EdgeSync;
 using Janus.Domain.Network;
 using Janus.Domain.Subscriptions;
 using Janus.Edge.Processing;
 using Janus.Edge.Upload;
+using Microsoft.EntityFrameworkCore;
 
 namespace Janus.Api.Features.Simulator;
 
@@ -62,6 +66,12 @@ public sealed record SimulatorPassageDto(
     SimulatorUploadDto? Upload,
     int Unsent);
 
+/// <summary>Carte de démonstration proposée au contrôleur.</summary>
+/// <param name="CardUid">Carte.</param>
+/// <param name="Situation"><c>RUNNING</c>, <c>ENDED</c> ou <c>BLOCKED</c>.</param>
+/// <param name="ProductName">Abonnement en cours, ou le dernier.</param>
+public sealed record InspectionDemoCard(string CardUid, string Situation, string? ProductName);
+
 /// <summary>
 /// Route de la borne de démonstration (lot 7.3a, décision R8) : administrateur seulement, montée dans les mêmes conditions que
 /// le guichet de démonstration (Development avec <c>CardSecurity:Mode=Simulation</c>, sinon 404). L'UID de la carte est dans
@@ -77,7 +87,30 @@ public static class TerminalSimulatorEndpoints
         endpoints.MapPost("/api/simulator/terminal/passages", PassageAsync)
             .RequireAuthorization(AccountPermissions.TerminalWorkshop)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
+        endpoints.MapGet("/api/simulator/inspection/cards", InspectionCardsAsync)
+            .RequireAuthorization(AccountPermissions.FieldOperate)
+            .RequireRateLimiting(JanusRateLimitPolicies.Admin);
         return endpoints;
+    }
+
+    /// <summary>Quelques cartes de démonstration à contrôler, une par situation : aucun lecteur n'est branché au téléphone du contrôleur.</summary>
+    private static async Task<IResult> InspectionCardsAsync(ClaimsPrincipal user, JanusDbContext db, ServiceDayClock clock, TimeProvider time, CancellationToken ct)
+    {
+        if (JanusClaims.GetOrganizationId(user) is not { } organizationId)
+            return Results.Ok(Array.Empty<InspectionDemoCard>());
+        var today = clock.ServiceDayOf(time.GetUtcNow());
+        var usable = db.Cards.AsNoTracking().Where(c => c.OrganizationId == organizationId && c.Status == CardStatus.Active);
+        var subscriptions = db.Sales.AsNoTracking().Where(s => s.OrganizationId == organizationId && s.ProductCode != null && s.LastServiceDay != null && usable.Any(c => c.Id == s.CardId));
+        var products = await db.Products.AsNoTracking().Where(p => p.OrganizationId == organizationId).ToDictionaryAsync(p => p.Code, p => p.Name, ct);
+        var running = await subscriptions.Where(s => s.FirstServiceDay <= today && s.LastServiceDay >= today)
+            .GroupBy(s => s.ProductCode!).Select(g => new { Code = g.Key, Uid = g.OrderByDescending(s => s.Id).First().CardUid }).ToListAsync(ct);
+        var ended = await subscriptions.Where(s => s.LastServiceDay < today && !subscriptions.Any(o => o.CardId == s.CardId && o.LastServiceDay >= today))
+            .OrderByDescending(s => s.Id).Take(1).Select(s => new { Code = s.ProductCode!, Uid = s.CardUid }).ToListAsync(ct);
+        var blocked = await db.Cards.AsNoTracking().Where(c => c.OrganizationId == organizationId && c.Status == CardStatus.Revoked)
+            .OrderByDescending(c => c.Id).Take(1).Select(c => c.Uid).ToListAsync(ct);
+        return Results.Ok(running.OrderBy(c => c.Code, StringComparer.Ordinal).Take(6).Select(c => new InspectionDemoCard(c.Uid, "RUNNING", products.GetValueOrDefault(c.Code)))
+            .Concat(ended.Select(c => new InspectionDemoCard(c.Uid, "ENDED", products.GetValueOrDefault(c.Code))))
+            .Concat(blocked.Select(uid => new InspectionDemoCard(uid, "BLOCKED", null))));
     }
 
     private static async Task<IResult> PassageAsync(SimulatorPassageRequest? request, DevelopmentTerminalSimulator terminal, CancellationToken ct)

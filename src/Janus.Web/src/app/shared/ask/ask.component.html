@@ -1,0 +1,64 @@
+<dialog #dialog aria-labelledby="askTitle" (cancel)="cancel($event)">
+  @if (question(); as q) {
+    <form [class.many]="(q.fields?.length ?? 0) > 5" (submit)="submit($event)">
+      <h2 id="askTitle">{{ q.title }}</h2>
+      @if (q.text) {
+        <p>{{ q.text }}</p>
+      }
+      @if (q.secret) {
+        <p class="secret"><code>{{ q.secret }}</code></p>
+        @if (canCopy) {
+          <button type="button" class="btn btn-sm" (click)="copy(q.secret)">{{ copied() ? 'Copié' : 'Copier' }}</button>
+        }
+      }
+      @for (field of q.fields ?? []; track field.id) {
+        @if (field.type === 'check') {
+          <label class="check"><input type="checkbox" [name]="field.id" required /> <span>{{ field.label }}</span></label>
+        } @else {
+          <label class="field" [class.long]="field.type === 'textarea'">
+            <span>{{ field.label }}</span>
+            @switch (field.type) {
+              @case ('select') {
+                <select [name]="field.id">
+                  @for (option of field.options ?? []; track option[0]) {
+                    <option [value]="option[0]" [selected]="option[0] === field.value">{{ option[1] }}</option>
+                  }
+                </select>
+              }
+              @case ('textarea') {
+                <textarea [name]="field.id" rows="3" [value]="field.value ?? ''" [required]="!field.optional" [maxLength]="field.maxLength ?? 1000"></textarea>
+              }
+              @default {
+                <input
+                  [type]="field.type ?? 'text'"
+                  [name]="field.id"
+                  [value]="field.value ?? ''"
+                  [required]="!field.optional"
+                  [attr.min]="field.min"
+                  [attr.max]="field.max"
+                  [attr.maxlength]="field.maxLength ?? 256"
+                  [attr.pattern]="field.pattern"
+                  autocomplete="off"
+                />
+              }
+            }
+            @if (field.hint) {
+              <small>{{ field.hint }}</small>
+            }
+          </label>
+        }
+      }
+      @if (error()) {
+        <p class="notice bad" role="alert">{{ error() }}</p>
+      }
+      <div class="actions">
+        @if (q.action) {
+          <button type="button" class="btn" [disabled]="busy()" (click)="cancel()">Annuler</button>
+          <button type="submit" class="btn" [class.btn-primary]="!q.danger" [class.btn-danger]="q.danger" [disabled]="busy()">{{ busy() ? 'Envoi…' : q.action }}</button>
+        } @else {
+          <button type="button" class="btn btn-primary" (click)="cancel()">Fermer</button>
+        }
+      </div>
+    </form>
+  }
+</dialog>

@@ -265,8 +265,8 @@ public static class CardsEndpoints
 
                 return FinancialStep.Commit(() =>
                 {
-                    // Journalisation sans secrets ni UID de carte (donnée pseudonyme depuis le lien carte-porteur, README §16,
-                    // risque 14) : la carte se retrouve par CardAuditLogs, écrit dans la même transaction.
+                    // Journalisation sans secrets ni UID de carte (donnée pseudonyme depuis le lien carte-porteur,
+                    // REGLES_METIER §8.9) : la carte se retrouve par CardAuditLogs, écrit dans la même transaction.
                     if (logger.IsEnabled(LogLevel.Information))
                     {
                         logger.LogInformation("Admin card update: status={OldStat}->{NewStat}, reason={Reason}, actor={Actor}",

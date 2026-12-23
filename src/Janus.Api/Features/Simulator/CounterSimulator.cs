@@ -244,7 +244,7 @@ public static class CounterSimulatorServiceCollectionExtensions
     public static IServiceCollection AddJanusCounterSimulator(this IServiceCollection services)
     {
         services.AddSingleton(sp => new CounterSimulatorPlatformFactory(token =>
-            new HttpCounterPlatform(new HttpClient { BaseAddress = LoopbackAddress(sp), Timeout = TimeSpan.FromSeconds(30) }, token)));
+            new HttpCounterPlatform(new HttpClient { BaseAddress = LoopbackAddress(sp), Timeout = TimeSpan.FromSeconds(30) }, token, DevelopmentTerminalSimulator.SoftwareVersion)));
         services.AddSingleton<DevelopmentCounterSimulator>();
         return services;
     }
