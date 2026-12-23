@@ -28,6 +28,8 @@ void main() {
     await tester.touch(find.text('Lignes'));
     await tester.touch(find.text('Rappels'));
 
+    // Rouverte comme après un arrêt : la session a été gardée par le coffre.
+    await tester.pumpWidget(const SizedBox());
     await app.main();
     await tester.waitFor(find.textContaining('Bonjour'));
     expect(find.byKey(const Key('login')), findsNothing);
