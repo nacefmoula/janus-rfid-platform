@@ -13,20 +13,20 @@
         @if (inactiveProfiles(d); as codes) {
           <p class="form-notice" id="inactiveProfiles">Profils non actifs à la journée d'effet, dont les prix ne seront pas repris : {{ codes }}.</p>
         }
-        @if (d.profiles) {
+        @if (d.profiles(); as profiles) {
           <div class="table-container">
             <table class="data-table prices" id="gridInputs">
               <thead>
                 <tr>
                   <th>Produit</th>
-                  @for (p of d.profiles; track p.profileCode) { <th>{{ p.name }}</th> }
+                  @for (p of profiles; track p.profileCode) { <th>{{ p.name }}</th> }
                 </tr>
               </thead>
               <tbody>
                 @for (product of data()?.products; track product.code) {
                   <tr>
                     <td>{{ product.name }} <small class="text-muted">{{ product.code }}</small></td>
-                    @for (p of d.profiles; track p.profileCode) {
+                    @for (p of profiles; track p.profileCode) {
                       @let key = cellKey(product.code, p.profileCode);
                       <td>
                         @if (p.nature === 'FREE') {

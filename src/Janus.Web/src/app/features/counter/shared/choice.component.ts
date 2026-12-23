@@ -32,5 +32,5 @@ export class ChoiceComponent {
   readonly price = input('');
   readonly selected = input(false);
   readonly disabled = input(false);
-  readonly chosen = output<void>();
+  readonly chosen = output();
 }

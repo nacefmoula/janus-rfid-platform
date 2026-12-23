@@ -14,5 +14,7 @@ export function apiErrorMessage(error: unknown): string {
 }
 
 /** Code stable d'un refus du serveur. */
-export const apiErrorCode = (error: unknown): string | null =>
-  error instanceof HttpErrorResponse && typeof error.error?.error === 'string' ? error.error.error : null;
+export function apiErrorCode(error: unknown): string | null {
+  const code: unknown = error instanceof HttpErrorResponse ? (error.error as { error?: unknown } | null)?.error : null;
+  return typeof code === 'string' ? code : null;
+}

@@ -9,6 +9,7 @@ import { counterErrorMessage, isOutcomeUnknown } from '../../counter/shared/coun
 import { LOSS_UNANSWERED } from '../../counter/shared/loss-texts';
 import { canDeclare, cardState } from './card-file.rules';
 import { ALREADY_DECLARED } from './card-file.texts';
+import { apiErrorCode } from '../../../core/utils/api-errors';
 
 /** Une partie de la fiche : lue, en cours de lecture (`value` indéfinie) ou illisible. */
 export interface Part<T> {
@@ -117,7 +118,7 @@ export class CardFileStore implements OnDestroy {
       next: () => this.showDeclared(card.uid, null),
       error: (error: HttpErrorResponse) => {
         // Déclarée entre-temps ailleurs : ce n'est pas une erreur, la fiche montre son état.
-        if (error.error?.error === 'card_already_declared') {
+        if (apiErrorCode(error) === 'card_already_declared') {
           this.showDeclared(card.uid, ALREADY_DECLARED);
           return;
         }

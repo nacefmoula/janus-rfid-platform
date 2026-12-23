@@ -11,6 +11,7 @@ import {
 } from '../../../core/models/counter.model';
 import { counterErrorMessage, isCounterMissing, isOutcomeUnknown, refusalMessage, replacementErrorMessage } from './counter-messages';
 import { LOSS_UNANSWERED } from './loss-texts';
+import { apiErrorCode } from '../../../core/utils/api-errors';
 
 /** Le guichet de démonstration est enrôlé dans cette organisation, et dans elle seule. */
 export const COUNTER_ORGANIZATION = 'DEMO-TRANSIT';
@@ -385,7 +386,7 @@ export class CounterStore implements OnDestroy {
         this.pending.delete(content);
         return { declared: true, plan: response.plan };
       }),
-      catchError((error: HttpErrorResponse) => of<DeclarationResult>(error.error?.error === 'card_already_declared'
+      catchError((error: HttpErrorResponse) => of<DeclarationResult>(apiErrorCode(error) === 'card_already_declared'
         ? { declared: true, plan: null }
         : {
           declared: false,

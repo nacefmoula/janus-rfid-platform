@@ -9,7 +9,7 @@ import { StatusBadgeComponent } from './status-badge.component';
   selector: 'app-version-history',
   standalone: true,
   imports: [DatePipe, StatusBadgeComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./referential.shared.css'],
   template: `
     @if (versions(); as list) {

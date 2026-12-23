@@ -41,7 +41,7 @@ describe('Cartes', () => {
     const s = await open();
     s.server.use({
       'GET /api/cards': request =>
-        request.params.get('page') === '2' ? { items: [], page: 2, pageSize: 25, totalCount: 2, totalPages: 1 } : (CARDS['GET /api/cards'] as object),
+        request.params.get('page') === '2' ? { items: [], page: 2, pageSize: 25, totalCount: 2, totalPages: 1 } : (CARDS['GET /api/cards']),
     });
     await s.press('#nextPage');
     await s.settle(PAUSE);
@@ -93,7 +93,7 @@ describe('Cartes', () => {
       await s.write('app-card-edit input', 'Autre libellé');
       await s.write('app-card-edit input', 'Correction', 1);
       await s.press('app-card-edit [type=submit]');
-      expect(s.one('app-card-edit [role=alert]').textContent!.trim().length).toBeGreaterThan(10);
+      expect(s.one('app-card-edit [role=alert]').textContent.trim().length).toBeGreaterThan(10);
       expect(s.one<HTMLInputElement>('app-card-edit input').value).toBe('Autre libellé');
       await s.pressText('Annuler', 'app-card-edit button');
       expect(s.has('app-card-edit')).toBeFalse();

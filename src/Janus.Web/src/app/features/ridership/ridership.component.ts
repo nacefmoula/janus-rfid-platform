@@ -140,7 +140,7 @@ export class RidershipComponent {
 
   readonly describe = computed(() => {
     const totals = new Map<string, number>(this.groups().map(([key, count]) => [String(key), count]));
-    return (key: string): CrowdCaption => ({ title: this.title(key), count: `${formatCount(totals.get(key) ?? 0)}` });
+    return (key: string): CrowdCaption => ({ title: this.title(key), count: formatCount(totals.get(key) ?? 0) });
   });
   /** Totaux de l'axe affiché, sous les autres filtres : ce sont les chiffres écrits et ceux du tableau. */
   readonly groups = computed<[string | number, number][]>(() => {

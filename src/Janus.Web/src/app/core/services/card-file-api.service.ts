@@ -7,6 +7,7 @@ import { Holder, LossReason, ReplacementPlan } from '../models/counter.model';
 import { SalePage } from '../models/sale.model';
 import { CardsApiService } from './cards-api.service';
 import { CounterApiService } from './counter-api.service';
+import { apiErrorCode } from '../utils/api-errors';
 
 /** Tout ce que la fiche d'une carte demande au serveur (administrateur). La fiche affiche elle-même les erreurs. */
 @Injectable({
@@ -63,5 +64,5 @@ export class CardFileApiService {
 /** Une réponse attendue du serveur, et pas une panne : il n'y a rien à lire. */
 function orNull<T>(code: string) {
   return catchError<T, Observable<T | null>>((error: HttpErrorResponse) =>
-    error.error?.error === code ? of(null) : throwError(() => error));
+    apiErrorCode(error) === code ? of(null) : throwError(() => error));
 }

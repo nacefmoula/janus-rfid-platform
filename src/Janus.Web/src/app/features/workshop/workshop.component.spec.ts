@@ -99,7 +99,7 @@ describe("Borne d'essai", () => {
       },
     ]);
     expect(s.all('#trialCards li').length).toBe(2);
-    expect(s.one('#trialCards [aria-current=true] b').textContent!.replace(/\s/g, '')).toBe(uid);
+    expect(s.one('#trialCards [aria-current=true] b').textContent.replace(/\s/g, '')).toBe(uid);
   });
 
   it("devrait dire pourquoi une carte d'essai n'est pas créée ou un passage non présenté", async () => {

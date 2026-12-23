@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal, WritableSignal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Observable, forkJoin, map } from 'rxjs';
 import { Price, PriceGrid, Product, ProfileVersion } from '../../../core/models/referential.model';
@@ -23,7 +23,7 @@ interface GridDraft {
   /** Montants saisis par couple ; une case vide veut dire « non vendu ». */
   cells: Record<string, string>;
   /** Profils actifs à la journée d'effet ; null pendant leur lecture. */
-  profiles: ProfileVersion[] | null;
+  readonly profiles: WritableSignal<ProfileVersion[] | null>;
   reason: string;
 }
 
@@ -31,7 +31,7 @@ interface GridDraft {
   selector: 'app-prices-tab',
   standalone: true,
   imports: [FormsModule, MillimesPipe, ChangeFieldsComponent, TabStateComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './prices-tab.component.html',
   styleUrls: ['../shared/referential.shared.css']
 })
@@ -70,7 +70,7 @@ export class PricesTabComponent extends ReferentialTab<PricesData> {
     this.closeForm();
     const grid = this.data()?.grid ?? null;
     const draft: GridDraft = {
-      baseVersion: grid?.version ?? 0, effectiveFrom: this.minDay(), fee: '', cells: {}, profiles: null, reason: ''
+      baseVersion: grid?.version ?? 0, effectiveFrom: this.minDay(), fee: '', cells: {}, profiles: signal(null), reason: ''
     };
     if (grid) this.fill(draft, grid);
     this.draft.set(draft);
@@ -80,14 +80,15 @@ export class PricesTabComponent extends ReferentialTab<PricesData> {
   /** Les profils vendables dépendent de la journée d'effet. */
   changeDay(draft: GridDraft, day: string): void {
     draft.effectiveFrom = day;
-    draft.profiles = null;
+    draft.profiles.set(null);
     if (checkOpenDay(day, this.serviceDay()) === null) this.readProfiles(draft);
   }
 
   /** Profils qui ont un prix saisi ou repris, mais pas de colonne : leurs prix ne seront pas publiés. */
   inactiveProfiles(draft: GridDraft): string {
-    if (!draft.profiles) return '';
-    const active = new Set(draft.profiles.map(profile => profile.profileCode));
+    const profiles = draft.profiles();
+    if (!profiles) return '';
+    const active = new Set(profiles.map(profile => profile.profileCode));
     const priced = Object.entries(draft.cells).filter(([, text]) => text.trim()).map(([key]) => key.split('|')[1]);
     return [...new Set(priced)].filter(code => !active.has(code)).join(', ');
   }
@@ -110,7 +111,7 @@ export class PricesTabComponent extends ReferentialTab<PricesData> {
     const prices = this.prices(draft);
     const error = firstError(
       checkOpenDay(draft.effectiveFrom, this.serviceDay()),
-      draft.profiles ? null : 'Les profils de la journée d\'effet ne sont pas encore chargés.',
+      draft.profiles() ? null : 'Les profils de la journée d\'effet ne sont pas encore chargés.',
       fee === null ? 'Frais de nouvelle carte : un montant de 0 à 1 000 DT, avec au plus 3 décimales.' : null,
       prices === null ? 'Un prix est invalide : de 0 à 1 000 DT, avec au plus 3 décimales (exemple : 3,500).' : null,
       prices?.length === 0 ? 'La grille doit contenir au moins un prix.' : null,
@@ -143,7 +144,7 @@ export class PricesTabComponent extends ReferentialTab<PricesData> {
 
   private readProfiles(draft: GridDraft): void {
     this.read(this.api.getProfiles(this.organization(), draft.effectiveFrom), result => {
-      draft.profiles = result.profiles.filter(profile => profile.status === 'ACTIVE');
+      draft.profiles.set(result.profiles.filter(profile => profile.status === 'ACTIVE'));
     });
   }
 
@@ -156,7 +157,7 @@ export class PricesTabComponent extends ReferentialTab<PricesData> {
   private prices(draft: GridDraft): Price[] | null {
     const prices: Price[] = [];
     for (const product of this.data()?.products ?? []) {
-      for (const profile of draft.profiles ?? []) {
+      for (const profile of draft.profiles() ?? []) {
         const text = draft.cells[this.cellKey(product.code, profile.profileCode)]?.trim();
         if (!text) continue;
         const priceMillimes = profile.nature === 'FREE' ? 0 : parseMillimes(text);

@@ -12,7 +12,7 @@ describe('AppComponent', () => {
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('router-outlet')).not.toBeNull();
     TestBed.inject(NotificationService).success('Ligne créée', 'Elle ouvre demain');
-    TestBed.inject(AskService).open({ title: 'Fermer la ligne ?', action: 'Fermer', run: () => Promise.resolve() } as never);
+    void TestBed.inject(AskService).open({ title: 'Fermer la ligne ?', action: 'Fermer', run: () => Promise.resolve() } as never);
     fixture.detectChanges();
     expect(root.textContent).toContain('Ligne créée');
     expect(root.textContent).toContain('Fermer la ligne ?');

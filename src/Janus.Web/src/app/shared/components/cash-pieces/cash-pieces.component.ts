@@ -18,7 +18,7 @@ export const totalOf = (pieces: Pieces): number => Object.entries(pieces).reduce
 /** Lit `50000x9,20000x1`. */
 export function readPieces(text: string): Pieces {
   return Object.fromEntries(
-    text.split(',').map(part => part.split('x').map(Number)).filter(([value, count]) => value > 0 && count > 0)
+    text.split(',').map(part => part.split('x').map(Number) as [number, number]).filter(([value, count]) => value > 0 && count > 0)
   );
 }
 

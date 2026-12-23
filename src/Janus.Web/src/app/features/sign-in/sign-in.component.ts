@@ -9,6 +9,7 @@ import { SessionService } from '../../core/services/session.service';
 import { LOAD_PAGE } from '../../core/utils/load-page';
 import { MarkComponent } from '../../shared/components/mark/mark.component';
 import { NetworkPlanComponent } from './network-plan.component';
+import { apiErrorCode } from '../../core/utils/api-errors';
 
 const MESSAGES: Readonly<Record<string, string>> = {
   invalid_credentials: 'Identifiant ou mot de passe incorrect. Après plusieurs essais, patientez quelques minutes.',
@@ -105,7 +106,7 @@ export class SignInComponent {
 
   private refuse(failure: HttpErrorResponse): void {
     this.busy.set(false);
-    const code = failure.error?.error as string | undefined;
+    const code = apiErrorCode(failure);
     if (code === 'second_factor_code_required') {
       this.codeAsked.set(true);
       this.focused.set(2);

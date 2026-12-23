@@ -18,7 +18,7 @@ type TabId = 'prices' | 'products' | 'profiles' | 'holidays';
 @Component({
   selector: 'app-referential',
   imports: [FormsModule, HolidaysTabComponent, PricesTabComponent, ProductsTabComponent, ProfilesTabComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './referential.component.html',
   styleUrls: ['./shared/referential.shared.css', './referential.component.css']
 })

@@ -20,6 +20,8 @@
         @if (field.type === 'check') {
           <label class="check"><input type="checkbox" [name]="field.id" required /> <span>{{ field.label }}</span></label>
         } @else {
+          <!-- Le champ est bien dans l'étiquette, mais la règle ne regarde pas sous « @switch ». -->
+          <!-- eslint-disable-next-line @angular-eslint/template/label-has-associated-control -->
           <label class="field" [class.long]="field.type === 'textarea'">
             <span>{{ field.label }}</span>
             @switch (field.type) {
