@@ -82,7 +82,7 @@
                 }
               </td>
               <td data-label="Arrêts">{{ version.status === 'ACTIVE' ? version.sections.length : 'Ligne arrêtée' }}</td>
-              <td data-label="Motif">{{ version.reason }}</td>
+              <td data-label="Motif" class="free">{{ version.reason }}</td>
               <td data-label="Publiée par">{{ version.createdBy }}</td>
             </tr>
           }

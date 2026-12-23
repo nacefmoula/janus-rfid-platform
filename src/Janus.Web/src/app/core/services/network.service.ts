@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import type { City } from '../../city/engine/city.js';
 import type { LineCaption } from '../../city/labels';
 import { LineVersion, TransportMode } from '../models/referential.model';
+import { CLOCK } from '../utils/clock';
 import { serviceDayAt } from '../utils/service-day';
 import { ReferentialApiService } from './referential-api.service';
 import { SessionService } from './session.service';
@@ -26,7 +27,7 @@ export class NetworkService {
 
   readonly lines = signal<readonly LineVersion[]>([]);
   /** Journée de service en cours : celle du serveur dès qu'elle est lue. */
-  readonly serviceDay = signal(serviceDayAt(new Date()));
+  readonly serviceDay = signal(serviceDayAt(inject(CLOCK)()));
   readonly failed = signal(false);
   private readonly byCode = computed(() => new Map(this.lines().map(line => [line.lineCode, line])));
 

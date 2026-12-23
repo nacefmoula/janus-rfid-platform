@@ -15,6 +15,9 @@ import { formatTime } from '../../../core/utils/format';
   template: `
     <div class="stack">
       <h1 #title tabindex="-1">Que veut le client&nbsp;?</h1>
+      @if (till.closed()) {
+        <p class="note warn" id="tillClosed"><app-icon name="till"></app-icon><span>La caisse est fermée : ouvrez-la avant la première vente. Une carte perdue peut être bloquée tout de suite.</span></p>
+      }
       <div class="tiles">
         <button type="button" id="newCard" (click)="flow.start('newCard')"><app-icon name="card" [size]="44" [weight]="1.6"></app-icon><span><strong>Une nouvelle carte</strong>Première carte du client</span></button>
         <button type="button" id="subscription" (click)="flow.showCard()"><app-icon name="calendar" [size]="44" [weight]="1.6"></app-icon><span><strong>Un abonnement</strong>Sur une carte qu'il a déjà</span></button>

@@ -20,6 +20,7 @@ builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 builder.Services
     // Même réponse JSON pour une requête illisible dans tous les environnements (voir UseJanusExceptionHandler).
     .Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true)
+    .AddJanusJson()
     .AddSingleton(TimeProvider.System)
     .AddJanusPersistence()
     .AddJanusSecurity()

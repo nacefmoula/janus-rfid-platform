@@ -103,7 +103,42 @@ describe('Caisse du guichet', () => {
     expect(s.has('#closeTill')).toBeTrue();
   });
 
+  it('devrait faire ouvrir la caisse avant de vendre, mais laisser bloquer une carte perdue', async () => {
+    const s = await open({ [`GET ${TILL}`]: CLOSED_TILL });
+    expect(s.has('#tillClosed')).toBeTrue();
+    await s.press('#newCard');
+    expect(s.one('h1').textContent).toBe('Ouvrir la caisse');
+    await s.press('#tillBack');
+    await s.press('#lostCard');
+    expect(s.has('#openTill')).toBeFalse();
+    expect(s.has('#primary')).toBeTrue();
+  });
+
+  it("devrait montrer l'état réel quand la caisse a été clôturée depuis un autre écran", async () => {
+    const s = await till();
+    s.server.refuse(`POST ${TILL}/closings`, 409, 'till_not_open');
+    s.server.use({ [`GET ${TILL}`]: CLOSED_TILL });
+    await s.press('#closeTill');
+    expect(s.has('#tillError')).toBeTrue();
+    expect(s.has('#openTill')).toBeTrue();
+  });
+
+  it("ne devrait pas répondre à l'étape suivante avec un second clic parti trop tôt", async () => {
+    const s = await open();
+    await s.press('#newCard');
+    await s.press('app-choice button');
+    const button = s.one<HTMLButtonElement>('#primary');
+    const heading = s.one('h1').textContent;
+    button.click();
+    button.click();
+    await s.settle();
+    expect(s.one('h1').textContent).not.toBe(heading);
+    expect(s.one('li[aria-current]').textContent).toContain('Client');
+  });
+
   describe('paiement par carte bancaire', () => {
+    afterEach(() => localStorage.clear());
+
     const sold = { ...ISSUE, saleNumber: 2, type: 'SUBSCRIPTION_SALE', amountMillimes: 60_000, lineHash: 'ligne-2' };
     const sell = async (s: Screen) => {
       await s.press('#subscription');
@@ -148,6 +183,32 @@ describe('Caisse du guichet', () => {
       s.server.use({ [`POST ${TILL}/payments`]: null });
       await s.press('#unrecorded button');
       expect(s.has('#unrecorded')).toBeFalse();
+    });
+
+    it('devrait envoyer après un rechargement de la page un paiement gardé avant', async () => {
+      localStorage.setItem('janus.card-payments.COUNTER-DEMO-01', '[7, "x", -1]');
+      const s = await open({ [`POST ${TILL}/payments`]: null });
+      expect(s.server.bodies(`POST ${TILL}/payments`)).toEqual([{ saleNumber: 7, method: 'CARD' }]);
+      expect(s.has('#unrecorded')).toBeFalse();
+      expect(localStorage.getItem('janus.card-payments.COUNTER-DEMO-01')).toBeNull();
+    });
+
+    it('devrait ignorer un reste illisible', async () => {
+      localStorage.setItem('janus.card-payments.COUNTER-DEMO-01', '{');
+      const s = await open();
+      expect(s.has('#unrecorded')).toBeFalse();
+    });
+
+    it('devrait refuser de valider une vente si la caisse vient de fermer', async () => {
+      const s = await open(answers);
+      await s.press('#subscription');
+      await s.write('#cardSelect', s.all<HTMLOptionElement>('#cardSelect option')[1].value);
+      s.server.use({ [`GET ${TILL}`]: CLOSED_TILL });
+      await s.press('#sell');
+      await s.pressText('Réseau 30 jours', 'app-choice button');
+      await s.press('#primary');
+      expect(s.one('#stepError').textContent).toContain('La caisse est fermée');
+      expect(s.one<HTMLButtonElement>('#primary').disabled).toBeTrue();
     });
 
     it('devrait abandonner un paiement que le serveur refuse pour de bon', async () => {

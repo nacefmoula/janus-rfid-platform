@@ -1,3 +1,5 @@
+using Janus.Api.Infrastructure.ErrorHandling;
+using Npgsql;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -279,5 +281,23 @@ public class InputAndConfigurationRobustnessTests : IAsyncLifetime
         using var db = _factory.CreateDbContext();
         var audit = await db.CardAuditLogs.AsNoTracking().SingleAsync(a => a.CardUid == uid);
         Assert.Equal(fixedInstant, audit.CreatedAt.ToUniversalTime());
+    }
+
+    [Theory]
+    [InlineData("53100", true)]  // plus de mémoire partagée ou de disque
+    [InlineData("53300", true)]  // trop de connexions
+    [InlineData("57P01", true)]  // arrêt demandé par l'opérateur
+    [InlineData("57P03", true)]  // démarrage en cours
+    [InlineData("55P03", true)]  // verrou
+    [InlineData("57014", true)]  // instruction trop longue
+    [InlineData("23505", false)] // doublon : une erreur de programme, à voir
+    [InlineData("42501", false)] // droit manquant : idem
+    public void OnlyAPassingOutageOfTheDatabase_IsToBeTriedAgain(string sqlState, bool passing)
+    {
+        var refused = new PostgresException("refused", "ERROR", "ERROR", sqlState);
+        Assert.Equal(passing, ExceptionHandlingExtensions.IsDatabaseUnavailable(refused));
+        Assert.Equal(passing, ExceptionHandlingExtensions.IsDatabaseUnavailable(new InvalidOperationException("wrapped", refused)));
+        Assert.True(ExceptionHandlingExtensions.IsDatabaseUnavailable(new NpgsqlException("connection refused")));
+        Assert.False(ExceptionHandlingExtensions.IsDatabaseUnavailable(new InvalidOperationException("other")));
     }
 }

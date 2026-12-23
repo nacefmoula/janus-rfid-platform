@@ -91,14 +91,14 @@
               @for (line of statement.value()?.items ?? []; track line.id) {
                 <tr>
                   <td data-label="Jour">{{ formatDay(line.day) }}</td>
-                  <td data-label="Libellé">{{ line.label }}</td>
-                  <td data-label="Référence">{{ line.reference }}</td>
+                  <td data-label="Libellé" class="free">{{ line.label }}</td>
+                  <td data-label="Référence" class="free">{{ line.reference }}</td>
                   <td data-label="Montant" class="number">{{ money(line.amountMillimes) }}</td>
                   <td data-label="Rapprochée avec">
                     @if (line.match; as match) {
                       {{ match.kind === 'DEPOSIT' ? 'Une remise en banque' : match.kind === 'CARDS' ? 'Les cartes du ' + formatDay(match.cardDay!) : 'Autre opération' }}
                       @if (match.expectedMillimes !== line.amountMillimes) { <span class="status warn">{{ gap(line.amountMillimes - match.expectedMillimes) }}</span> }
-                      @if (match.note) { <small>{{ match.note }}</small> }
+                      @if (match.note) { <small class="free">{{ match.note }}</small> }
                     } @else {
                       <span class="status warn">À rapprocher</span>
                     }

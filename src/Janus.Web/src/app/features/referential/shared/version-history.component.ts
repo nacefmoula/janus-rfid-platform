@@ -23,8 +23,8 @@ import { StatusBadgeComponent } from './status-badge.component';
               <td>{{ v.version }}</td>
               <td>{{ formatDay(v.effectiveFrom) }}</td>
               <td><app-status-badge [status]="v.status"></app-status-badge></td>
-              <td>{{ v.name }}</td>
-              <td>{{ v.reason }}</td>
+              <td class="free">{{ v.name }}</td>
+              <td class="free">{{ v.reason }}</td>
               <td>{{ v.createdBy }}, {{ v.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
             </tr>
           }

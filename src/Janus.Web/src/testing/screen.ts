@@ -9,7 +9,9 @@ import { errorInterceptor } from '../app/core/interceptors/error.interceptor';
 import { sessionInterceptor } from '../app/core/interceptors/session.interceptor';
 import { AccountRole, AccountSession } from '../app/core/models/session.model';
 import { NotificationService } from '../app/core/services/notification.service';
+import { CLOCK } from '../app/core/utils/clock';
 import { LOAD_PAGE } from '../app/core/utils/load-page';
+import { TODAY } from './answers/network';
 import { Dom, read } from './dom';
 import { FakeCity } from './fake-city';
 import { WITHOUT_3D } from './flat';
@@ -47,6 +49,7 @@ export class Screen extends Dom {
         WITHOUT_3D,
         provideRouter(routes, withComponentInputBinding()),
         provideHttpClient(withInterceptors([sessionInterceptor, errorInterceptor, fakeServer])),
+        { provide: CLOCK, useValue: () => new Date(`${TODAY}T18:30:00Z`) },
         { provide: LOAD_PAGE, useFactory: () => loadInPlace(inject(Router), loaded) },
         {
           provide: CityService,

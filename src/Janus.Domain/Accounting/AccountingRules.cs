@@ -35,9 +35,12 @@ public static partial class AccountingRules
     /// <summary>Indique qu'un numéro de compte est valable : 2 à 12 chiffres.</summary>
     public static bool IsAccount(string? account) => account is not null && AccountPattern().IsMatch(account);
 
-    /// <summary>Lit un mois <c>yyyy-MM</c> : son premier jour.</summary>
+    /// <summary>
+    /// Lit un mois <c>yyyy-MM</c>, de 2000 à 2199 : son premier jour. Au-delà, les calculs sur le mois d'avant ou d'après sortiraient
+    /// du calendrier.
+    /// </summary>
     public static bool TryParseMonth(string? text, out DateOnly month) =>
-        DateOnly.TryParseExact(text, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out month);
+        DateOnly.TryParseExact(text, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out month) && month.Year is >= 2000 and < 2200;
 
     /// <summary>Dernier jour d'un mois.</summary>
     public static DateOnly EndOf(DateOnly month) => month.AddMonths(1).AddDays(-1);

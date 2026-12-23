@@ -178,3 +178,13 @@
     padding: 18px 16px;
   }
 }
+/* Textes écrits par une personne ou reçus d'une banque : un mot sans fin ne pousse jamais une page ou un tableau hors de l'écran. */
+.free,
+.feed li,
+.panel :is(p, h2, h3, small, dd, li),
+.notice {
+  overflow-wrap: anywhere;
+}
+td.free {
+  min-width: 130px;
+}

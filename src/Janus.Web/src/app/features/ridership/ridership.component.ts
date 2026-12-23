@@ -12,6 +12,7 @@ import { MODE_NAMES, NetworkService } from '../../core/services/network.service'
 import { PassageApiService } from '../../core/services/passage-api.service';
 import { ReferentialApiService } from '../../core/services/referential-api.service';
 import { SessionService } from '../../core/services/session.service';
+import { CLOCK } from '../../core/utils/clock';
 import { DAY_START, hourRank } from '../../core/utils/day-hours';
 import { formatChange, formatCount, formatLongDay, formatShare, formatTime } from '../../core/utils/format';
 import { refusalName } from '../../core/utils/refusals';
@@ -52,6 +53,7 @@ const NOTHING: Reading = { current: null, reference: null, failed: false };
 })
 export class RidershipComponent {
   readonly network = inject(NetworkService);
+  private readonly now = inject(CLOCK);
   private readonly api = inject(PassageApiService);
   private readonly session = inject(SessionService);
   private readonly city = inject(CityService);
@@ -272,7 +274,7 @@ export class RidershipComponent {
   private comparableCells(): readonly PassageCell[] {
     const cells = this.shown().reference?.cells ?? [];
     if (!this.partial()) return cells;
-    const now = Number(formatTime(new Date().toISOString()).slice(0, 2));
+    const now = Number(formatTime(this.now().toISOString()).slice(0, 2));
     return cells.filter(cell => hourRank(cell.hour) <= hourRank(now));
   }
 

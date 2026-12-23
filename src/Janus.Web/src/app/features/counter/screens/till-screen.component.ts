@@ -1,4 +1,5 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Observable, firstValueFrom } from 'rxjs';
 import type { TillClosing } from '../../../core/models/accounting.model';
 import { apiErrorMessage } from '../../../core/utils/api-errors';
@@ -84,6 +85,8 @@ export class TillScreenComponent implements AfterViewInit {
       return answer;
     } catch (error) {
       this.error.set(apiErrorMessage(error));
+      // Ouverte ou clôturée depuis un autre écran : celui-ci montre aussitôt l'état réel.
+      if (error instanceof HttpErrorResponse && error.status === 409) this.till.load();
       return null;
     } finally {
       this.busy.set(false);

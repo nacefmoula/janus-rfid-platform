@@ -1,5 +1,6 @@
 :host {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
   padding: var(--gap) var(--gap) 40px;
 }
@@ -11,6 +12,7 @@
 .tabs {
   display: flex;
   flex: 1;
+  min-width: 0;
   gap: 4px;
   padding: 4px;
   overflow-x: auto;

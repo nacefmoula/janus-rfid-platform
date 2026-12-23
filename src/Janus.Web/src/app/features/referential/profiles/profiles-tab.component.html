@@ -65,7 +65,7 @@
             @for (p of data(); track p.profileCode) {
               <tr>
                 <td class="code-tag">{{ p.profileCode }}</td>
-                <td>{{ p.name }}</td>
+                <td class="free">{{ p.name }}</td>
                 <td>{{ natureLabels[p.nature] }}</td>
                 <td>{{ p.endOfYear ?? 'Aucune' }}</td>
                 <td><app-status-badge [status]="p.status"></app-status-badge></td>

@@ -215,7 +215,9 @@ class TransportSecurityTests(unittest.TestCase):
     def test_16_each_entrance_serves_its_own_routes(self):
         for target in ("/", "/api/session", "/health", "/api/organizations", "/api/terminals/me", "/api/terminals/X/revocation", "/certificate-refused"):
             self.assertEqual(404, call(EQUIPMENT_PORT, target, ADMIN_TOKEN).status, target)
-        for target in ("/api/terminals/me/lists", "/api/counters/me/catalog", "/api/equipment/me/credentials"):
+        # ASP.NET Core ne distingue pas les majuscules : nginx ne doit pas les distinguer non plus.
+        for target in ("/api/terminals/me/lists", "/api/counters/me/catalog", "/api/equipment/me/credentials", "/api/Terminals/me/lists",
+                       "/api/TERMINALS/ME/LISTS", "/api/counters/%6de/catalog", "/api/./terminals/me/lists", "//api//equipment//me//credentials"):
             self.assertEqual(404, call(HTTPS_PORT, target, self.terminal["token"]).status, target)
 
     def test_17_renewal_gives_a_new_pair_and_leaves_the_other_working(self):

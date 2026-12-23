@@ -53,7 +53,7 @@
                   <td data-label="Jour">{{ formatDay(entry.day) }}</td>
                   <td data-label="Journal">{{ journalName(entry.journal) }}</td>
                   <td data-label="Compte">{{ entry.account }}</td>
-                  <td data-label="Libellé">{{ entry.label }}</td>
+                  <td data-label="Libellé" class="free">{{ entry.label }}</td>
                   <td data-label="Débit" class="number">{{ entry.debitMillimes ? money(entry.debitMillimes) : '' }}</td>
                   <td data-label="Crédit" class="number">{{ entry.creditMillimes ? money(entry.creditMillimes) : '' }}</td>
                 </tr>

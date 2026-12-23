@@ -184,6 +184,9 @@
   text-align: right;
   white-space: nowrap;
 }
+.data-table :is(.number, .text-right) + :is(td, th) {
+  padding-left: 18px;
+}
 
 /* États et messages */
 .status {

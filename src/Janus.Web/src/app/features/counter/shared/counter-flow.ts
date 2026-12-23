@@ -155,6 +155,12 @@ export class CounterFlow implements OnDestroy {
 
   start(journey: Journey): void {
     if (this.store.locked()) return;
+    // L'argent d'une vente faite caisse fermée irait dans la caisse suivante. Bloquer une carte perdue, en revanche, n'attend pas.
+    if (journey !== 'loss' && this.till.closed()) {
+      this.showTill();
+      return;
+    }
+    this.till.load();
     this.reset();
     this.journey.set(journey);
     if (journey === 'newCard' || journey === 'loss') this.store.selectCard(null);

@@ -37,6 +37,9 @@ services:
       - ssl_min_protocol_version=TLSv1.3
       - -c
       - hba_file=/etc/janus/pg_hba.conf
+      # Un calcul par processus : quand plusieurs tableaux de bord sont ouverts, chacun attend deux fois moins.
+      - -c
+      - max_parallel_workers_per_gather=0
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       POSTGRES_DB: ${POSTGRES_DB:-janus_db}
@@ -67,11 +70,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    # Mémoire partagée des calculs répartis (index, maintenance) : les 64 Mio donnés par défaut ne suffisent pas.
+    shm_size: 256mb
     deploy:
       resources:
         limits:
           cpus: '1.5'
-          memory: 512M
+          memory: 1G
         reservations:
           cpus: '0.25'
           memory: 128M

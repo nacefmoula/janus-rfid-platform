@@ -15,6 +15,8 @@ body {
   font: 450 16px/1.5 var(--text);
   font-feature-settings: 'tnum';
   -webkit-font-smoothing: antialiased;
+  /* Un mot sans fin, une adresse web par exemple, passe à la ligne au lieu d'élargir la page. */
+  overflow-wrap: break-word;
 }
 /* La ville passe derrière la page : le fond sombre de la plateforme se pose donc ici, sous elle. */
 body:has(app-platform) {

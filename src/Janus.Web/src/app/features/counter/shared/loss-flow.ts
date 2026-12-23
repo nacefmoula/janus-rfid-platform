@@ -5,7 +5,7 @@ import { CounterApiService } from '../../../core/services/counter-api.service';
 import { KnownCard, LossReason, ReplacementPlan, ReplacementResult } from '../../../core/models/counter.model';
 import { CounterFlow } from './counter-flow';
 import { BLOCKED_NEXT, cardNumber, counterErrorMessage, newCardUid, refusalMessage } from './counter-messages';
-import { TillStore } from './till-store';
+import { TILL_CLOSED, TillStore } from './till-store';
 import { CounterStore, WriteResult } from './counter-store';
 
 /** Remplacement fait, ou arrêté en route, à annoncer au client. */
@@ -64,6 +64,7 @@ export class LossFlow implements OnDestroy {
     const plan = this.plan();
     if (!plan || this.finished()) return null;
     if (!plan.profile && !this.issuedUid()) return refusalMessage('NO_REPLACEMENT_PROFILE');
+    if (this.fee() && this.till.closed()) return TILL_CLOSED;
     return this.fee() === null ? refusalMessage('CATALOG_NOT_USABLE') : null;
   });
 

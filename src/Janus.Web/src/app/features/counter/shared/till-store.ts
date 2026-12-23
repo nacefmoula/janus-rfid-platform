@@ -8,6 +8,8 @@ import { apiErrorMessage } from '../../../core/utils/api-errors';
 import { Reading } from '../../../core/utils/reading';
 import { CounterStore } from './counter-store';
 
+export const TILL_CLOSED = "La caisse est fermée. Ouvrez-la depuis l'accueil, puis recommencez.";
+
 /** La caisse du guichet, et le moyen de paiement de chaque vente. Le serveur compte en espèces ce qui n'est pas dit payé par carte. */
 @Injectable()
 export class TillStore {
@@ -21,11 +23,18 @@ export class TillStore {
   /** Ventes payées par carte que le serveur ne sait pas encore. */
   readonly unrecorded = signal<readonly number[]>([]);
   readonly problem = signal('');
+  private sending = false;
+  /** Le serveur l'a dit : sans réseau, on ne sait pas, et le guichet continue de vendre. */
+  readonly closed = computed(() => this.state.value()?.open === false);
   /** Fermer avant l'envoi des ventes compterait un montant attendu trop petit. */
   readonly closable = computed(() => !!this.state.value()?.open && !this.store.waiting() && !this.unrecorded().length);
 
   load(): void {
-    if (this.counter()) void this.state.load(this.api.state(this.counter()));
+    if (!this.counter()) return;
+    void this.state.load(this.api.state(this.counter()));
+    // Un paiement par carte gardé avant un rechargement de la page part maintenant : sinon la caisse l'attendrait en espèces.
+    this.keep([...new Set([...readKept(this.counter()), ...this.unrecorded()])]);
+    if (this.unrecorded().length) void this.send();
   }
 
   open(floatMillimes: number, requestId: string): Observable<TillState> {
@@ -39,7 +48,7 @@ export class TillStore {
   /** Garde le moyen de paiement d'une vente qui vient d'être faite. */
   record(saleNumber: number | null | undefined): void {
     if (saleNumber && this.method() === 'CARD') {
-      this.unrecorded.update(sales => [...sales, saleNumber]);
+      this.keep([...this.unrecorded(), saleNumber]);
       void this.send();
     }
     this.method.set('CASH');
@@ -47,6 +56,16 @@ export class TillStore {
 
   /** Envoie les moyens de paiement gardés ici ; ce qui échoue reste à envoyer. */
   async send(): Promise<void> {
+    if (this.sending) return;
+    this.sending = true;
+    try {
+      await this.sendAll();
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  private async sendAll(): Promise<void> {
     this.problem.set('');
     for (const sale of this.unrecorded()) {
       try {
@@ -56,7 +75,29 @@ export class TillStore {
         // La caisse est fermée, ou un autre moyen est déjà enregistré : recommencer ne changerait rien.
         if (!(error instanceof HttpErrorResponse) || error.status !== 409) return;
       }
-      this.unrecorded.update(sales => sales.filter(number => number !== sale));
+      this.keep(this.unrecorded().filter(number => number !== sale));
     }
+  }
+
+  private keep(sales: readonly number[]): void {
+    this.unrecorded.set(sales);
+    try {
+      if (sales.length) localStorage.setItem(keptUnder(this.counter()), JSON.stringify(sales));
+      else localStorage.removeItem(keptUnder(this.counter()));
+    } catch {
+      // Stockage refusé par le navigateur : les paiements restent gardés tant que la page est ouverte.
+    }
+  }
+}
+
+/** Seulement des numéros de vente, par guichet : ni carte, ni client, ni montant. */
+const keptUnder = (counter: string): string => `janus.card-payments.${counter}`;
+
+function readKept(counter: string): number[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(keptUnder(counter)) ?? '[]');
+    return Array.isArray(kept) ? kept.filter(number => Number.isSafeInteger(number) && number > 0) : [];
+  } catch {
+    return [];
   }
 }

@@ -4,11 +4,12 @@ import { BankLine, BankMatchRequest, ExpectedSettlement, Reconciliation, Reconci
 import { AccountingApiService } from '../../core/services/accounting-api.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { apiErrorMessage } from '../../core/utils/api-errors';
+import { CLOCK } from '../../core/utils/clock';
 import { formatCount, formatGap, formatMoney, formatPlural } from '../../core/utils/format';
 import { Reading } from '../../core/utils/reading';
-import { daysOfMonth, formatDay } from '../../core/utils/service-day';
+import { daysOfMonth, formatDay, serviceDayAt } from '../../core/utils/service-day';
 import { AskService } from '../../shared/ask/ask.service';
-import { readStatement } from './bank-statement';
+import { decodeStatement, readStatement } from './bank-statement';
 import { FinanceMonth } from './finance-month';
 import { MonthPickerComponent } from './month-picker.component';
 
@@ -53,6 +54,7 @@ export class FinanceBankComponent {
   private readonly api = inject(AccountingApiService);
   private readonly notifications = inject(NotificationService);
   private readonly ask = inject(AskService);
+  private readonly now = inject(CLOCK);
 
   readonly money = formatMoney;
   readonly gap = formatGap;
@@ -168,10 +170,15 @@ export class FinanceBankComponent {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    const { lines, unreadable } = readStatement(await file.text());
+    const text = decodeStatement(await file.arrayBuffer());
+    const { lines, unreadable, future } = readStatement(text, serviceDayAt(this.now()));
+    if (future !== null) {
+      this.error.set(`Ligne ${future} : le jour est dans le futur. Un relevé ne contient que des opérations déjà passées.`);
+      return;
+    }
     if (unreadable !== null || !lines.length || lines.length > LARGEST_IMPORT) {
       this.error.set(
-        unreadable !== null ? `Ligne ${unreadable} illisible. Chaque ligne doit contenir : jour ; libellé ; référence ; montant.` : lines.length ? `Un relevé a au plus ${LARGEST_IMPORT} lignes.` : 'Ce fichier ne contient aucune ligne.'
+        unreadable !== null ? `Ligne ${unreadable} illisible. Chaque ligne doit contenir : jour ; libellé ; référence ; montant différent de zéro.` : lines.length ? `Un relevé a au plus ${LARGEST_IMPORT} lignes.` : 'Ce fichier ne contient aucune ligne.'
       );
       return;
     }

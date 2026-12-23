@@ -45,11 +45,16 @@ public class AccountRulesTests
     [InlineData("quatorze carac", "password_too_short")]
     [InlineData(null, "password_too_short")]
     [InlineData("Azertyuiopqsdfgh", "password_too_common")]
+    [InlineData("password12345678", "password_too_common")]
+    [InlineData("Administrateur-2026", "password_too_common")]
+    [InlineData("Bienvenue!Tunis!4321", "password_too_common")]
+    [InlineData("motdepasse abcdefgh", "password_too_common")]
     [InlineData("aaaaaaaaaaaaaaaaaaaa", "password_too_simple")]
     [InlineData("metrobus metrobus metrobus ", "password_too_simple")]
     [InlineData("leila.hamdileila.hamdi", "password_contains_login")]
     [InlineData("leila.hamdi2026", "password_contains_login")]
     [InlineData("le tramway vert part à midi", null)]
+    [InlineData("le secret du guichet de tunis", null)]
     [InlineData("قطار الضاحية الشمالية", null)]
     public void Password_IsJudgedOnLengthAndPredictabilityOnly(string? password, string? refusal) =>
         Assert.Equal(refusal, PasswordRules.Validate(password, "leila.hamdi"));

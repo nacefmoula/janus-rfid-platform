@@ -77,6 +77,8 @@ export class StepComponent implements AfterViewInit {
   readonly confirmed = output<void>();
 
   readonly names = STEP_NAMES;
+  /** L'étape de ce cadre : un second clic parti avant l'affichage de la suivante ne doit pas répondre à sa place. */
+  private readonly own = this.flow.step();
   readonly position = computed(() => this.flow.steps().indexOf(this.flow.step()));
   /** Une carte créée ne se défait pas : la seule autre issue est de s'arrêter là, avec le numéro de la carte. */
   readonly stopsAtCard = computed(() => this.flow.journey() === 'newCard' && this.flow.step() === 'subscription');
@@ -90,6 +92,6 @@ export class StepComponent implements AfterViewInit {
 
   submit(event: Event): void {
     event.preventDefault();
-    if (!this.disabled() && !this.store.locked()) this.confirmed.emit();
+    if (this.flow.step() === this.own && !this.disabled() && !this.store.locked()) this.confirmed.emit();
   }
 }

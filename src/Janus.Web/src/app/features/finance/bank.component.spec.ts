@@ -1,6 +1,8 @@
 import { FINANCE, RECONCILIATION } from '../../../testing/answers/finance';
 import { Screen } from '../../../testing/screen';
-import { readStatement } from './bank-statement';
+import { decodeStatement, readStatement } from './bank-statement';
+
+const TODAY = '2026-12-31';
 
 describe('Banque', () => {
   const open = (role: 'ACCOUNTANT' | 'MANAGER' = 'ACCOUNTANT') => Screen.open(role, '/finance/banque', FINANCE);
@@ -11,7 +13,8 @@ describe('Banque', () => {
     const input = s.one<HTMLInputElement>('#statementFile');
     input.files = files.files;
     input.dispatchEvent(new Event('change'));
-    await s.settle();
+    // La lecture d'un fichier ne passe pas par les réponses simulées : elle prend le temps du disque.
+    await s.settle(10);
   };
 
   it('devrait suivre chaque journée des ventes à la banque', async () => {
@@ -95,10 +98,26 @@ describe('Banque', () => {
   });
 
   it('devrait lire les tabulations et refuser un jour qui n\'existe pas ou un montant nul', () => {
-    expect(readStatement('2026-12-01\tA\tB\t5').lines.length).toBe(1);
-    expect(readStatement('31/02/2026;A;B;5').unreadable).toBe(1);
-    expect(readStatement('01/12/2026;A;B;5\n2026-02-31;A;B;5').unreadable).toBe(2);
-    expect(readStatement('01/12/2026;A;B;0').unreadable).toBe(1);
-    expect(readStatement('01/12/2026;A;B').unreadable).toBe(1);
+    expect(readStatement('2026-12-01\tA\tB\t5', TODAY).lines.length).toBe(1);
+    expect(readStatement('31/02/2026;A;B;5', TODAY).unreadable).toBe(1);
+    expect(readStatement('01/12/2026;A;B;5\n2026-02-31;A;B;5', TODAY).unreadable).toBe(2);
+    expect(readStatement('01/12/2026;A;B;0', TODAY).unreadable).toBe(1);
+    expect(readStatement('01/12/2026;A;B', TODAY).unreadable).toBe(1);
+  });
+
+  it("devrait dire quelle ligne est datée d'un jour à venir, sans rien envoyer", async () => {
+    const s = await open();
+    await give(s, '01/12/2026;VERSEMENT;R1;5\n31/12/2099;VERSEMENT;R2;5');
+    expect(s.one('.page > .notice').textContent).toContain('Ligne 2 : le jour est dans le futur');
+    expect(s.server.bodies('POST accounting/bank-lines')).toEqual([]);
+  });
+
+  it('devrait garder les accents, quel que soit le codage du fichier', () => {
+    const bytes = (...values: number[]) => new Uint8Array(values).buffer;
+    expect(decodeStatement(new TextEncoder().encode('RÉGIE').buffer as ArrayBuffer)).toBe('RÉGIE');
+    expect(decodeStatement(bytes(0x52, 0xc9, 0x47, 0x49, 0x45))).toBe('RÉGIE');
+    expect(decodeStatement(bytes(0xff, 0xfe, 0xc9, 0x00))).toBe('É');
+    expect(decodeStatement(bytes(0xfe, 0xff, 0x00, 0xc9))).toBe('É');
+    expect(decodeStatement(bytes())).toBe('');
   });
 });
