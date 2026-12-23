@@ -1,17 +1,17 @@
 # Contexte de build : racine du dépôt (le projet API référence src/Janus.Domain et Directory.Build.props).
 #   docker build -f src/Janus.Api/Dockerfile .
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS build
 WORKDIR /src
-# Laisse de côté les paquets qui ne servent qu'au développement (voir Janus.Api.csproj).
-ENV JANUS_IMAGE_BUILD=true
+# Restauration verrouillée : un paquet qui s'écarte des packages.lock.json arrête la construction.
+ENV CI=true DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
 # 1. Restauration en couche séparée : invalidée uniquement si un fichier projet change.
-COPY Directory.Build.props ./
-COPY src/Janus.Domain/Janus.Domain.csproj src/Janus.Domain/
-COPY src/Janus.CardSecurity/Janus.CardSecurity.csproj src/Janus.CardSecurity/
-COPY src/Janus.Edge.Core/Janus.Edge.Core.csproj src/Janus.Edge.Core/
-COPY src/Janus.Edge.Storage/Janus.Edge.Storage.csproj src/Janus.Edge.Storage/
-COPY src/Janus.Api/Janus.Api.csproj src/Janus.Api/
+COPY Directory.Build.props Directory.Packages.props global.json ./
+COPY src/Janus.Domain/Janus.Domain.csproj src/Janus.Domain/packages.lock.json src/Janus.Domain/
+COPY src/Janus.CardSecurity/Janus.CardSecurity.csproj src/Janus.CardSecurity/packages.lock.json src/Janus.CardSecurity/
+COPY src/Janus.Edge.Core/Janus.Edge.Core.csproj src/Janus.Edge.Core/packages.lock.json src/Janus.Edge.Core/
+COPY src/Janus.Edge.Storage/Janus.Edge.Storage.csproj src/Janus.Edge.Storage/packages.lock.json src/Janus.Edge.Storage/
+COPY src/Janus.Api/Janus.Api.csproj src/Janus.Api/packages.lock.json src/Janus.Api/
 # Une connexion instable ne fait pas tout recommencer : les paquets reçus restent dans le cache de construction, d'un essai à l'autre.
 RUN --mount=type=cache,target=/root/.local/share/NuGet/http-cache \
     n=0; until dotnet restore src/Janus.Api/Janus.Api.csproj; do \
@@ -30,7 +30,7 @@ RUN dotnet publish src/Janus.Api/Janus.Api.csproj -c Release -o /out --no-restor
     # SQLite (mémoire de la borne) est livré pour une vingtaine de systèmes : l'image garde les deux qui peuvent la faire tourner.
     && find /out/runtimes -mindepth 1 -maxdepth 1 ! -name linux-x64 ! -name linux-arm64 -exec rm -rf {} +
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4 AS runtime
 WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080

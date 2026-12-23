@@ -1,0 +1,227 @@
+# Publication d'une version : une étiquette « v1.4.0 » posée sur un commit de main dont la CI est verte.
+# Les images et les applications portent la preuve de leur origine, vérifiée à l'installation (scripts/deploy.sh). Guide : docs/CI_CD.md
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+# Une seule publication à la fois, jamais interrompue au milieu.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Verify the commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Read the version
+        id: version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          IFS=. read -r major minor patch <<< "$version"
+          # Android compare des nombres entiers : 1.4.2 devient 10402.
+          (( minor < 100 && patch < 100 )) || { echo "::error::The minor and patch numbers stop at 99."; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$(( major * 10000 + minor * 100 + patch ))" >> "$GITHUB_OUTPUT"
+      - name: Require a commit of main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::This commit is not on main."; exit 1; }
+      - name: Require a green CI on this very commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=CI%20passed" --jq '.check_runs | sort_by(.completed_at) | last | .conclusion')
+          [ "$result" = success ] || { echo "::error::CI passed = ${result:-never run} on $GITHUB_SHA"; exit 1; }
+
+  images:
+    name: Image ${{ matrix.name }}
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        include:
+          - { name: janus-api, context: ., file: src/Janus.Api/Dockerfile }
+          - { name: janus-web, context: src/Janus.Web, file: src/Janus.Web/Dockerfile }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Émulation ARM : seule la dernière étape des images en a besoin, la compilation reste native.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Sans cache : une version publiée ne dépend de rien qu'une autre exécution aurait laissé.
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}:${{ needs.verify.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.version }}
+      - name: List every component (SBOM)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}@${{ steps.push.outputs.digest }}
+          format: cyclonedx
+          output: ${{ matrix.name }}.cdx.json
+      - name: Prove where the image comes from
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Prove what it contains
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: ${{ matrix.name }}.cdx.json
+          push-to-registry: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.name }}
+          path: ${{ matrix.name }}.cdx.json
+          retention-days: 7
+
+  android:
+    name: Application ${{ matrix.app }}
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # La clé de publication n'est lisible que d'ici. Demandez votre accord dans les réglages de cet environnement.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        app: [controle, voyageur]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Require the publication settings
+        env:
+          SERVER: ${{ vars.JANUS_SERVER }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          [ -n "$SERVER" ] || { echo "::error::Set the variable JANUS_SERVER in the 'release' environment (https address of the server)."; exit 1; }
+          [ -n "$KEYSTORE" ] || { echo "::error::Set the secret ANDROID_KEYSTORE in the 'release' environment. See docs/CI_CD.md."; exit 1; }
+      - name: Write the settings and the key
+        working-directory: mobile/apps/${{ matrix.app }}
+        env:
+          SERVER: ${{ vars.JANUS_SERVER }}
+          AUTHORITY: ${{ vars.JANUS_AUTHORITY }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          base64 --decode <<< "$KEYSTORE" > "$RUNNER_TEMP/janus.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=janus\nkeyPassword=%s\n' "$RUNNER_TEMP/janus.jks" "$PASSWORD" "$PASSWORD" > android/key.properties
+          jq -n --arg server "$SERVER" --arg authority "$AUTHORITY" '{JANUS_SERVER: $server, JANUS_AUTHORITY: $authority}' > "$RUNNER_TEMP/production.json"
+      - name: Build the application
+        working-directory: mobile/apps/${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          CODE: ${{ needs.verify.outputs.code }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          options=(--release --build-name "$VERSION" --build-number "$CODE" --obfuscate
+                   --split-debug-info "$RUNNER_TEMP/symbols" --dart-define-from-file "$RUNNER_TEMP/production.json")
+          flutter build apk "${options[@]}" --target-platform android-arm,android-arm64
+          flutter build appbundle "${options[@]}"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/out/janus-$APP-$VERSION.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/out/janus-$APP-$VERSION.aab"
+          tar -C "$RUNNER_TEMP/symbols" -czf "$RUNNER_TEMP/out/janus-$APP-$VERSION-symbols.tar.gz" .
+      - name: Check the permissions and the signature
+        env:
+          APP: ${{ matrix.app }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          scripts/ci/check-permissions.sh "$APP" "$RUNNER_TEMP/out/janus-$APP-$VERSION.apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          certificate=$("$signer" verify --print-certs "$RUNNER_TEMP/out/janus-$APP-$VERSION.apk")
+          echo "$certificate"
+          ! grep -q "CN=Android Debug" <<< "$certificate" || { echo "::error::Signed with the trial key."; exit 1; }
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/janus.jks" mobile/apps/*/android/key.properties
+      - name: Prove where the application comes from
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.app }}
+          path: ${{ runner.temp }}/out/*
+          retention-days: 7
+
+  publish:
+    name: Prepare the release page
+    needs: [verify, images, android]
+    # Sans clé Android, une version du serveur se publie quand même.
+    if: ${{ !cancelled() && needs.images.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: files
+      # Un brouillon : une personne relit la page, puis publie.
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd files
+          sha256sum -- * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "JANUS ${GITHUB_REF_NAME#v}" -- *

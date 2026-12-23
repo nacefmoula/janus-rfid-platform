@@ -1,0 +1,16 @@
+# Recherche de secrets dans tout l'historique : les règles de gitleaks, moins ce qui est public par nature.
+title = "JANUS"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Exemple publié de la RFC 9449 : clé publique, jeton et signature de démonstration"
+paths = ['''tests/Janus\.Domain\.Tests/DeviceProofTests\.cs''']
+
+[[allowlists]]
+description = "Nom de type .NET pris pour une clé"
+regexTarget = "match"
+regexes = ['''X509Certificate2 certificate''', '''X509Certificate2''']
+paths = ['''src/Janus\.Edge\.Core/Identity/EquipmentIdentity\.cs''']
+condition = "AND"
