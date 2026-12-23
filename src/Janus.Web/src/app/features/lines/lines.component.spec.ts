@@ -1,5 +1,5 @@
 import { LINES, NETWORK, TODAY } from '../../../testing/answers/network';
-import { RIDERSHIP } from '../../../testing/answers/ridership';
+import { RIDERSHIP, statisticsOf } from '../../../testing/answers/ridership';
 import { Screen } from '../../../testing/screen';
 
 const PATH = '/exploitation/lignes';
@@ -19,6 +19,17 @@ describe('Lignes', () => {
     expect(s.url).toBe(`${PATH}?ligne=TGM`);
     await s.pressText('30 jours');
     expect(s.server.asked('GET passages/statistics').at(-1)).toBe(`GET passages/statistics?from=2026-11-23&to=${TODAY}&line=TGM`);
+  });
+
+  it('devrait écrire chaque nombre de passages sur une seule ligne, même au dernier arrêt', async () => {
+    const counts = [1250, 60, 90, 1790];
+    const s = await Screen.open('MANAGER', PATH, {
+      ...NETWORK, ...RIDERSHIP, 'GET lines/4/versions': [LINES[0]],
+      'GET passages/statistics': { ...statisticsOf(TODAY, TODAY), sections: counts.map((accepted, index) => ({ lineCode: '4', sectionCode: `S0${index + 1}`, accepted, refused: 0 })) }
+    });
+    const heights = s.all('.route em').map(number => number.offsetHeight);
+    expect(heights.length).toBe(counts.length);
+    expect(new Set(heights).size).withContext(`Hauteurs : ${heights}`).toBe(1);
   });
 
   it('devrait publier une nouvelle version, au plus tôt demain, et garder les arrêts dans l\'ordre choisi', async () => {

@@ -155,6 +155,7 @@ dd {
   color: var(--ink-3);
   font-size: 13px;
   font-style: normal;
+  white-space: nowrap;
 }
 .route em.peak {
   color: var(--ink);
