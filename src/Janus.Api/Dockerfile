@@ -2,6 +2,8 @@
 #   docker build -f src/Janus.Api/Dockerfile .
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
+# Laisse de côté les paquets qui ne servent qu'au développement (voir Janus.Api.csproj).
+ENV JANUS_IMAGE_BUILD=true
 
 # 1. Restauration en couche séparée : invalidée uniquement si un fichier projet change.
 COPY Directory.Build.props ./
@@ -9,7 +11,11 @@ COPY src/Janus.Domain/Janus.Domain.csproj src/Janus.Domain/
 COPY src/Janus.CardSecurity/Janus.CardSecurity.csproj src/Janus.CardSecurity/
 COPY src/Janus.Edge.Core/Janus.Edge.Core.csproj src/Janus.Edge.Core/
 COPY src/Janus.Api/Janus.Api.csproj src/Janus.Api/
-RUN dotnet restore src/Janus.Api/Janus.Api.csproj
+# Une connexion instable ne fait pas tout recommencer : les paquets reçus restent dans le cache de construction, d'un essai à l'autre.
+RUN --mount=type=cache,target=/root/.local/share/NuGet/http-cache \
+    n=0; until dotnet restore src/Janus.Api/Janus.Api.csproj; do \
+      n=$((n + 1)); [ "$n" -lt 10 ] || exit 1; echo "Téléchargement interrompu, nouvel essai ($n)."; sleep 5; \
+    done
 
 # 2. Sources et publication.
 COPY src/Janus.Domain/ src/Janus.Domain/

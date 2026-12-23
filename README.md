@@ -14,10 +14,11 @@ Il faut Docker avec Compose et 4 Go de mémoire libre.
 cp .env.example .env
 # Même valeur que METRICS_SCRAPE_TOKEN dans .env
 printf '%s' 'dev-metrics-scrape-token-change-me' > monitoring/prometheus/metrics_token
-docker compose up --build -d
-# Une année d'activité fictive, pour remplir les statistiques et la comptabilité (une seule fois)
-docker compose run --rm api --seed-demo-activity
+# Construit et démarre la pile puis, seulement si tout a réussi, ajoute une année d'activité fictive (une seule fois)
+docker compose up --build -d && docker compose run --rm api --seed-demo-activity
 ```
+
+La première construction télécharge environ 120 Mo de paquets, en plus des images de base. Si la connexion coupe, relancez la dernière commande : les paquets déjà reçus sont gardés. Pour mettre à jour une copie existante, faites `git pull` puis la même commande.
 
 Ouvrez **http://localhost:4280**. Les comptes de démonstration sont proposés sur la page de connexion ; leur mot de passe est `ACCOUNTS_DEMO_PASSWORD` dans `.env`.
 
