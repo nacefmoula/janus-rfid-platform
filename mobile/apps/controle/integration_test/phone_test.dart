@@ -68,6 +68,7 @@ void main() {
     await tester.waitFor(find.textContaining(RegExp(r'^(En règle|Pas en règle)$')));
 
     // L'application est rouverte comme après un arrêt : la session et le lieu ont été gardés par le coffre.
+    await tester.pumpWidget(const SizedBox());
     await app.main();
     await tester.waitFor(find.text('Approchez une carte'));
     expect(find.byKey(const Key('login')), findsNothing);
