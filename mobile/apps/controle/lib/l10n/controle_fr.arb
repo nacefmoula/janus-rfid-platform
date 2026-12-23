@@ -1,0 +1,268 @@
+{
+  "@@locale": "fr",
+  "appName": "Janus Contrôle",
+  "tabCheck": "Contrôler",
+  "tabDay": "Ma journée",
+  "tabReport": "Signaler",
+  "tabMessages": "Messages",
+  "account": "Mon compte",
+  "dutyTitle": "Commencer le service",
+  "dutyLine": "Votre ligne",
+  "dutyStop": "Où montez-vous ?",
+  "dutyStart": "Commencer",
+  "dutyChangeLine": "Changer de ligne",
+  "dutyEnd": "Finir le service",
+  "dutyNoLine": "Aucune ligne n’est en service aujourd’hui.",
+  "stopPrevious": "Arrêt précédent",
+  "stopNext": "Arrêt suivant",
+  "readerReady": "Approchez une carte",
+  "readerHint": "Posez-la au dos du téléphone et gardez-la une seconde.",
+  "readerOff": "Le lecteur sans contact est éteint.",
+  "readerOffAction": "L’allumer dans les réglages",
+  "readerMissing": "Ce téléphone n’a pas de lecteur sans contact. Saisissez le numéro écrit sur la carte.",
+  "readerForeign": "Ce n’est pas une carte Janus : c’est un téléphone, une carte bancaire ou un passeport.",
+  "readerChecking": "Contrôle en cours…",
+  "manualOpen": "Saisir le numéro",
+  "manualTitle": "Numéro de la carte",
+  "manualHint": "Le numéro écrit au dos : des chiffres et des lettres de A à F.",
+  "manualInvalid": "Un numéro compte de 8 à 20 caractères, chiffres et lettres de A à F.",
+  "manualCheck": "Contrôler",
+  "demoTitle": "Cartes de démonstration",
+  "demoRunning": "Abonnement en cours",
+  "demoEnded": "Abonnement fini",
+  "demoBlocked": "Carte bloquée",
+  "demoNone": "Aucune carte de démonstration sur ce serveur.",
+  "verdictValid": "En règle",
+  "verdictInvalid": "Pas en règle",
+  "verdictBlocked": "Carte bloquée",
+  "verdictUnverified": "À vérifier",
+  "verdictRefused": "Contrôle non enregistré",
+  "adviceValid": "La personne peut voyager.",
+  "adviceUnverified": "Pas de réseau : seul le serveur peut répondre. Le contrôle est gardé, sa réponse arrivera dans « Ma journée ».",
+  "adviceBlocked": "Cette carte a été déclarée perdue ou volée, ou arrêtée par le responsable.",
+  "adviceOutside": "L’abonnement ne comprend pas cette ligne.",
+  "advicePeriod": "L’abonnement est fini, ou il n’a pas encore commencé.",
+  "adviceProfile": "Le tarif réduit de cette carte est arrivé à sa fin.",
+  "adviceNone": "Il n’y a pas d’abonnement sur cette carte.",
+  "adviceDay": "L’abonnement ne sert que les dimanches et les jours fériés.",
+  "adviceExpired": "La carte a dépassé sa date de fin.",
+  "adviceUnknown": "Ce numéro n’est pas celui d’une carte de la société.",
+  "adviceOther": "Cette carte ne donne pas accès au réseau.",
+  "numberReadHint": "Numéro reconnu : … {end}. Le téléphone ne prouve pas que la carte est authentique.",
+  "detailTitle": "Abonnement",
+  "detailEnd": "Dernier jour",
+  "detailProfile": "Tarif",
+  "detailPassage": "Dernier passage",
+  "detailNoPassage": "Aucun passage reçu aujourd’hui",
+  "detailCard": "Carte",
+  "detailPlace": "Contrôlée à",
+  "profileCheck": "Tarif réduit : demandez le justificatif.",
+  "nextCard": "Carte suivante",
+  "makeReport": "Faire un constat",
+  "reportDone": "Constat fait",
+  "offenceTitle": "Constat",
+  "offenceNone": "Pas de titre valable",
+  "offenceLine": "Titre valable, mais pas sur cette ligne",
+  "offenceOther": "Carte d’une autre personne",
+  "offenceDocument": "Document absent pour un tarif réduit",
+  "noteLabel": "Note (facultative)",
+  "noteRequired": "Décrivez l’incident",
+  "noteHelp": "Ni nom, ni numéro de téléphone.",
+  "noteMissing": "Écrivez une note courte.",
+  "send": "Envoyer",
+  "sending": "Envoi…",
+  "reportSent": "Constat envoyé.",
+  "reportWaiting": "Constat gardé : il partira dès que le réseau revient.",
+  "incidentTitle": "Signaler un incident",
+  "incidentDown": "La borne ne répond pas",
+  "incidentDamaged": "La borne est abîmée",
+  "incidentScreen": "L’écran est illisible",
+  "incidentOther": "Autre incident",
+  "incidentWhere": "Lieu",
+  "incidentLineOnly": "Toute la ligne",
+  "incidentSent": "Signalement envoyé au responsable.",
+  "incidentWaiting": "Signalement gardé : il partira dès que le réseau revient.",
+  "incidentNeedsPlace": "Commencez votre service pour indiquer la ligne.",
+  "reportRefused": "Ce contrôle a déjà son constat, ou le serveur l’a refusé.",
+  "dayNone": "Aucun contrôle pour le moment.",
+  "dayChecks": "{count, plural, one{contrôle} other{contrôles}}",
+  "dayInvalid": "pas en règle",
+  "dayReports": "{count, plural, one{envoi} other{envois}}",
+  "dayWaiting": "Contrôles faits sans réseau",
+  "dayWaitingHint": "Ils partiront seuls dès que le réseau revient. Vous pouvez fermer l’application.",
+  "dayList": "Reçus par le serveur",
+  "dayReported": "constat fait",
+  "daySendNow": "Envoyer maintenant",
+  "dayStateWaiting": "En attente d’envoi",
+  "messagesNone": "Aucun message ces 30 derniers jours.",
+  "messagesNew": "Nouveau",
+  "offline": "Hors réseau",
+  "offlineListNever": "Hors réseau, et la liste des cartes bloquées n’est jamais arrivée : toute carte est à vérifier.",
+  "dataOld": "Hors réseau : données du téléphone.",
+  "signOutWaitingTitle": "Des contrôles ne sont pas partis",
+  "signOutStay": "Rester connecté",
+  "signOutLeave": "Se déconnecter quand même",
+  "tooOld": "Trop ancien : plus de 72 heures sans réseau.",
+  "today": "Aujourd’hui",
+  "waiting": "{count, plural, one{1 en attente} other{{count} en attente}}",
+  "@waiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "offlineList": "Hors réseau. Cartes bloquées connues le {date} à {time}.",
+  "@offlineList": {
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMd"
+      },
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      }
+    }
+  },
+  "dataAt": "Hors réseau : données du {date} à {time}.",
+  "@dataAt": {
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMd"
+      },
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      }
+    }
+  },
+  "checkTime": "{time}, {stop}",
+  "@checkTime": {
+    "placeholders": {
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      },
+      "stop": {
+        "type": "String"
+      }
+    }
+  },
+  "cardEnd": "Carte … {end}",
+  "@cardEnd": {
+    "placeholders": {
+      "end": {
+        "type": "String"
+      }
+    }
+  },
+  "passageAt": "{time}, ligne {line}, {stop}",
+  "@passageAt": {
+    "placeholders": {
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      },
+      "line": {
+        "type": "String"
+      },
+      "stop": {
+        "type": "String"
+      }
+    }
+  },
+  "signOutWaiting": "{count, plural, one{1 contrôle attend le réseau. Il reste dans ce téléphone et partira à votre prochaine connexion ici.} other{{count} contrôles attendent le réseau. Ils restent dans ce téléphone et partiront à votre prochaine connexion ici.}}",
+  "@signOutWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "waitingForOther": "{count, plural, one{1 envoi de {login} attend sa connexion sur ce téléphone.} other{{count} envois de {login} attendent sa connexion sur ce téléphone.}}",
+  "@waitingForOther": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "stopOf": "Arrêt {index} sur {count}",
+  "@stopOf": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "lineName": "Ligne {code}",
+  "@lineName": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "messageBy": "{date} à {time}, {author}",
+  "@messageBy": {
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMd"
+      },
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      },
+      "author": {
+        "type": "String"
+      }
+    }
+  },
+  "checkError": "Le serveur a refusé ce contrôle ({code}).",
+  "@checkError": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dayDate": "{date}",
+  "@dayDate": {
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMMMMEEEEd"
+      }
+    }
+  },
+  "@dayChecks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@dayReports": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@numberReadHint": {
+    "placeholders": {
+      "end": {
+        "type": "String"
+      }
+    }
+  }
+}

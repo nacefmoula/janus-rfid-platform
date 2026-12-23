@@ -15,8 +15,8 @@ Raisons et limites : [ADR-014](adr/ADR-014-applications-mobiles.md).
 | Lot | Contenu | Preuve attendue | État |
 |---|---|---|---|
 | **M0. Serveur** | Sessions liées au téléphone, appareils connectés, contrôles différés, liste des cartes bloquées | exemples de la RFC, jeton volé, preuve rejouée, droits de chaque rôle sur toutes les routes, heure réelle du contrôle | fait |
-| **M1. Socle** | Espace de travail Flutter, système visuel commun, client signé, coffre, file d'envoi | aucun envoi perdu ni doublé quand l'application est tuée | à faire |
-| **M2 et M3. Janus Contrôle** | Lecture sans contact ou simulée, réponse, constat, signalement, journée, messages, hors réseau | mêmes réponses que la borne ; parcours complet sans réseau | à faire |
+| **M1. Socle** | Espace de travail Flutter, système visuel commun, client signé, coffre, file d'envoi | aucun envoi perdu ni doublé quand l'application est tuée (`kill -9`, douze fois) | fait |
+| **M2 et M3. Janus Contrôle** | Lecture sans contact ou simulée, réponse, constat, signalement, journée, messages, hors réseau | mêmes réponses que la borne, contre la vraie API ; parcours complet sans réseau | fait |
 | **M4 et M5. Janus Voyageur** | Premier accès, carte, trajets, lignes, rappels, perte, appareils ; français et arabe | un voyageur ne lit que sa carte ; écran lisible de droite à gauche | à faire |
 | **Audits** | Sécurité (OWASP MASVS), interface et accessibilité, fonctions, par des relecteurs qui n'ont pas écrit le code | chaque défaut corrigé ou accepté par écrit | à faire |
 
@@ -25,8 +25,10 @@ Raisons et limites : [ADR-014](adr/ADR-014-applications-mobiles.md).
 ```
 mobile/
 ├── packages/
-│   ├── janus_core      Client de l'API, preuve signée, session, coffre, file d'envoi
-│   └── janus_design    Couleurs, polices, composants, repères de lisibilité
+│   ├── janus_core      Client de l'API, preuve signée, session, file d'envoi
+│   ├── janus_device    Coffre matériel, mémoire chiffrée, lecteur sans contact
+│   ├── janus_testing   Doublures des tests
+│   └── janus_ui        Couleurs, polices, composants, écrans du compte
 └── apps/
     ├── controle        Janus Contrôle
     └── voyageur        Janus Voyageur
