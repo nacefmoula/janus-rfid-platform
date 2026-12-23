@@ -17,7 +17,7 @@ version=${1:-}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || fail "donnez une version publiée, par exemple : scripts/deploy.sh 1.4.0"
 
 settings=${JANUS_ENV_FILE:-/etc/janus/production.env}
-[ -r "$settings" ] || fail "$settings est introuvable. Voir docs/DEPLOIEMENT.md, étape 1."
+[[ -r "$settings" ]] || fail "$settings est introuvable. Voir docs/DEPLOIEMENT.md, étape 1."
 command -v gh > /dev/null || fail "l'outil « gh » manque : il vérifie l'origine des images (https://cli.github.com)."
 
 cd "$(dirname "$0")/.."
@@ -35,7 +35,7 @@ done
 say "Téléchargement de la version $version"
 janus "$version" pull --quiet db-migrator api web
 
-if [ -n "$previous" ]; then
+if [[ -n "$previous" ]]; then
   say "Sauvegarde de la base, avant la version $version"
   janus "$previous" run --rm backup
 fi
@@ -50,7 +50,7 @@ if start "$version"; then
 fi
 
 janus "$version" logs --tail 60 db-migrator api web >&2 || true
-[ -n "$previous" ] || fail "la version $version ne démarre pas, et aucune version précédente n'est connue."
+[[ -n "$previous" ]] || fail "la version $version ne démarre pas, et aucune version précédente n'est connue."
 say "La version $version ne démarre pas : retour à la version $previous"
 start "$previous" || fail "la version $previous ne redémarre pas non plus. La sauvegarde vient d'être faite : voir docs/DEPLOIEMENT.md, étape 5."
 fail "la version $version a été refusée. Janus $previous est de nouveau en service."
