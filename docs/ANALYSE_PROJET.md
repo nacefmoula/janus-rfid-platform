@@ -47,10 +47,10 @@ Janus couvre toute la vie d'un abonnement de transport : vente signée au guiche
 
 | Suite | Nature | Tests |
 |---|---|---:|
-| `Janus.Domain.Tests` | Règles pures, sans base | 648 |
+| `Janus.Domain.Tests` | Règles pures, sans base | 659 |
 | `Janus.Edge.Tests` | Borne et guichet simulés, kit de conformité, identité, mémoire durable et coupures de courant | 216 |
-| `Janus.Api.Tests` | API sur PostgreSQL réel : concurrence, droits, attaques, requêtes mal formées | 471 |
-| `Janus.Web` | Écrans, services et moteur 3D dans un vrai navigateur | 428 |
+| `Janus.Api.Tests` | API sur PostgreSQL réel : concurrence, droits, attaques, requêtes mal formées | 493 |
+| `Janus.Web` | Écrans, services et moteur 3D dans un vrai navigateur | 430 |
 | `tests/test_api.py` | HTTP de bout en bout | 39 |
 | `tests/test_transport_security.py` | TLS, certificats, base, sauvegardes, vus de l'extérieur | 17 |
 

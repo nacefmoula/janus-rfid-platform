@@ -25,6 +25,8 @@ public sealed class InspectionCheck
     public bool Accepted { get; set; }
     /// <summary>Motif, le même que celui d'une borne.</summary>
     public required string Reason { get; set; }
+    /// <summary>Heure de réception d'un contrôle fait sans réseau ; null s'il a été reçu au moment même.</summary>
+    public DateTimeOffset? ReceivedAt { get; set; }
 }
 
 /// <summary>Nature d'un signalement du terrain.</summary>
@@ -101,6 +103,8 @@ public sealed class FieldReport
     public DateOnly ServiceDay { get; set; }
     /// <summary>Heure d'envoi.</summary>
     public DateTimeOffset ReportedAt { get; set; }
+    /// <summary>Heure de réception d'un signalement fait sans réseau ; null s'il a été reçu au moment même.</summary>
+    public DateTimeOffset? ReceivedAt { get; set; }
     /// <summary>Identifiant du contrôleur au moment de l'envoi.</summary>
     public required string CreatedBy { get; set; }
 }

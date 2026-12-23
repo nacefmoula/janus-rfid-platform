@@ -27,7 +27,8 @@ public static class SessionGuards
             await next(context);
             return;
         }
-        if (IsWrite(context.Request.Method) && !HasValidCsrfToken(context.Request))
+        // Une application mobile signe chaque demande : aucun navigateur ne l'envoie de lui-même.
+        if (JanusClaims.GetSessionClient(context.User) == SessionClients.Web && IsWrite(context.Request.Method) && !HasValidCsrfToken(context.Request))
         {
             JanusMetrics.SecurityAuthzDenialsTotal.Add(1,
                 new KeyValuePair<string, object?>("endpoint", SecurityPathHelper.NormalizeEndpoint(context.Request.Path)),

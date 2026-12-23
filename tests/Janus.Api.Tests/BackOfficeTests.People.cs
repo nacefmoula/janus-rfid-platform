@@ -38,6 +38,7 @@ public sealed partial class BackOfficeTests
         var again = await PostAsync("/api/inspection/checks", Check(uid, id), HttpStatusCode.OK, role: Inspector);
         Assert.Equal(first.GetProperty("id").GetInt64(), again.GetProperty("id").GetInt64());
         Assert.NotEqual(JsonValueKind.Null, first.GetProperty("productName").ValueKind);
+        Assert.Contains(first.GetProperty("profileNature").GetString(), new[] { "CIVIL", "SCHOOL", "UNIVERSITY", "FREE" });
         await PostAsync("/api/inspection/checks", Check(uid, id, section: "BARCELONE"), HttpStatusCode.Conflict, "request_id_conflict", Inspector);
 
         var ended = await PostAsync("/api/inspection/checks", Check(await DemoCardAsync("ENDED")), HttpStatusCode.OK, role: Inspector);

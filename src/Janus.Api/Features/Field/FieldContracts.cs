@@ -5,15 +5,21 @@ namespace Janus.Api.Features.Field;
 /// <param name="CardUid">Carte présentée : dans le corps, jamais dans l'adresse.</param>
 /// <param name="LineCode">Ligne du véhicule.</param>
 /// <param name="SectionCode">Section de montée.</param>
-public sealed record InspectionCheckRequest(Guid RequestId, string? CardUid, string? LineCode, string? SectionCode);
+/// <param name="OccurredAt">Heure du contrôle, s'il a été fait sans réseau et part maintenant ; sinon absent.</param>
+public sealed record InspectionCheckRequest(Guid RequestId, string? CardUid, string? LineCode, string? SectionCode, DateTimeOffset? OccurredAt = null);
+
+/// <summary>Cartes bloquées de la société.</summary>
+/// <param name="IssuedAt">Heure de la liste.</param>
+/// <param name="Cards">Numéros des cartes.</param>
+public sealed record BlockedCardsResponse(DateTimeOffset IssuedAt, IReadOnlyList<string> Cards);
 
 /// <summary>Dernier passage accepté de la carte dans la journée.</summary>
 public sealed record InspectionPassage(DateTimeOffset At, string LineCode, string SectionCode);
 
-/// <summary>Réponse d'un contrôle. Aucun nom, aucun prix.</summary>
+/// <summary>Réponse d'un contrôle. Aucun nom, aucun prix. La famille du tarif dit s'il faut demander un justificatif.</summary>
 public sealed record InspectionCheckResponse(
     long Id, DateTimeOffset CheckedAt, string CardUid, string LineCode, string SectionCode, bool Accepted, string Reason,
-    string? ProductName, DateOnly? LastServiceDay, string? ProfileName, InspectionPassage? LastPassage);
+    string? ProductName, DateOnly? LastServiceDay, string? ProfileName, string? ProfileNature, InspectionPassage? LastPassage);
 
 /// <summary>Contrôle dans la journée du contrôleur.</summary>
 public sealed record InspectionCheckView(long Id, DateTimeOffset CheckedAt, string CardEnd, string LineCode, string SectionCode, bool Accepted, string Reason, bool Reported);
@@ -28,7 +34,8 @@ public sealed record InspectionDayResponse(DateOnly ServiceDay, int Checked, int
 /// <param name="LineCode">Ligne.</param>
 /// <param name="SectionCode">Section, si elle est connue.</param>
 /// <param name="Note">Note courte, sans nom.</param>
-public sealed record FieldReportRequest(Guid RequestId, long? CheckId, string? Kind, string? LineCode, string? SectionCode, string? Note);
+/// <param name="OccurredAt">Heure du signalement, s'il a été fait sans réseau et part maintenant ; sinon absent.</param>
+public sealed record FieldReportRequest(Guid RequestId, long? CheckId, string? Kind, string? LineCode, string? SectionCode, string? Note, DateTimeOffset? OccurredAt = null);
 
 /// <summary>Signalement vu par le responsable.</summary>
 public sealed record FieldReportView(long Id, string Category, string Kind, string LineCode, string? SectionCode, string? Note, DateTimeOffset ReportedAt, string CreatedBy, string? CardEnd);

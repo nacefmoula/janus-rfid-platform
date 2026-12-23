@@ -18,6 +18,8 @@ public static class JanusClaims
     public const string SessionId = "janus:session_id";
     /// <summary>Étape que la personne doit terminer avant d'utiliser ses droits.</summary>
     public const string PendingStep = "janus:pending_step";
+    /// <summary>Application qui a ouvert la session (<see cref="Janus.Domain.Accounts.SessionClients"/>).</summary>
+    public const string SessionClient = "janus:session_client";
 
     /// <summary>Organisation de l'équipement ou du compte ; null pour une identité de plateforme (administrateur, collecteur).</summary>
     public static int? GetOrganizationId(ClaimsPrincipal user) => (int?)ReadLong(user, OrganizationId);
@@ -27,6 +29,13 @@ public static class JanusClaims
 
     /// <summary>Session du compte connecté.</summary>
     public static long? GetSessionId(ClaimsPrincipal user) => ReadLong(user, SessionId);
+
+    /// <summary>Application de la session ; null sans session de compte.</summary>
+    public static string? GetSessionClient(ClaimsPrincipal user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return user.FindFirstValue(SessionClient);
+    }
 
     /// <summary>Société imposée à une identité : la sienne, aucune (-1) si elle n'en a pas, ou null pour l'administrateur qui voit tout.</summary>
     public static int? OrganizationFilter(ClaimsPrincipal user)

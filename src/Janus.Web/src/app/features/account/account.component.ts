@@ -4,11 +4,12 @@ import { ROLE_NAMES } from '../../core/models/session.model';
 import { HOME_PATHS } from '../../core/navigation';
 import { SessionService } from '../../core/services/session.service';
 import { AccountFrameComponent } from './account-frame.component';
+import { DevicesComponent } from './devices.component';
 
 /** Mon compte : qui je suis pour Janus, et les deux réglages de sécurité. */
 @Component({
   selector: 'app-account',
-  imports: [RouterLink, AccountFrameComponent],
+  imports: [RouterLink, AccountFrameComponent, DevicesComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (session.account(); as account) {
@@ -37,6 +38,7 @@ import { AccountFrameComponent } from './account-frame.component';
             <a class="btn btn-primary" routerLink="/compte/double-verification">Activer la double vérification</a>
           }
         </div>
+        <app-devices />
       </app-account-frame>
     }
   `,

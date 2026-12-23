@@ -1,6 +1,6 @@
 import { FINANCE } from '../../../testing/answers/finance';
 import { Screen } from '../../../testing/screen';
-import { sessionOf } from '../../../testing/session';
+import { THIS_BROWSER, sessionOf } from '../../../testing/session';
 
 describe('Mon compte', () => {
   const PHRASE = 'quatre mots faciles à retenir';
@@ -79,5 +79,27 @@ describe('Mon compte', () => {
     await s.press('form button');
     expect(s.server.bodies('POST /api/session/second-factor/activation').at(-1)).toEqual({ code: '123456' });
     expect(s.text).toContain('Double vérification active');
+  });
+
+  it('devrait lister les appareils connectés et en déconnecter un', async () => {
+    const lost = { ...THIS_BROWSER, id: 7, client: 'VOYAGEUR' as const, deviceName: 'Galaxy de Nour', current: false };
+    const s = await Screen.open('ACCOUNTANT', '/compte', { ...FINANCE, 'GET /api/account/devices': [THIS_BROWSER, lost] });
+    expect(s.texts('app-devices li')).toEqual(['Navigateur webCet appareil', jasmine.stringMatching(/^Galaxy de NourApplication Janus Voyageur, vu le .*Déconnecter$/)] as unknown as string[]);
+    expect(s.one('app-devices button').getAttribute('aria-label')).toBe('Déconnecter Galaxy de Nour');
+    s.server.use({ 'POST /api/account/devices/7/end': null, 'GET /api/account/devices': [THIS_BROWSER] });
+    await s.press('app-devices button');
+    expect(s.server.asked('POST')).toEqual(['POST /api/account/devices/7/end']);
+    expect(s.texts('app-devices li').length).toBe(1);
+    expect(s.one('app-devices .said').textContent).toBe('Galaxy de Nour est déconnecté.');
+  });
+
+  it('devrait dire pourquoi un appareil ne se déconnecte pas, et relire la liste', async () => {
+    const s = await Screen.open('ACCOUNTANT', '/compte', { ...FINANCE, 'GET /api/account/devices': [THIS_BROWSER, { ...THIS_BROWSER, id: 7, current: false }] });
+    s.server.refuse('POST /api/account/devices/7/end', 404, 'device_not_found').refuse('GET /api/account/devices', 503, 'service_busy');
+    await s.press('app-devices button');
+    expect(s.one('app-devices .said').textContent).toContain('déjà plus connecté');
+    s.server.use({ 'GET /api/account/devices': [THIS_BROWSER] });
+    await s.press('app-devices [role=alert] button');
+    expect(s.texts('app-devices li').length).toBe(1);
   });
 });

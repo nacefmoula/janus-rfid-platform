@@ -60,12 +60,18 @@ internal sealed class AccountSessionConfiguration : IEntityTypeConfiguration<Acc
             t.HasCheckConstraint("CK_AccountSessions_End",
                 $"(\"RevokedAt\" IS NULL) = (\"EndReason\" IS NULL) AND (\"EndReason\" IS NULL OR \"EndReason\" IN ({AccountConfiguration.SqlList(SessionEndReasons.All)}))");
             t.HasCheckConstraint("CK_AccountSessions_ExpiresAfterCreation", "\"ExpiresAt\" > \"CreatedAt\"");
+            // ADR-014 : une session mobile a toujours sa clé et son nom d'appareil, une session du site jamais.
+            t.HasCheckConstraint("CK_AccountSessions_Client",
+                $"\"Client\" IN ({AccountConfiguration.SqlList(SessionClients.All)}) AND (\"Client\" = 'WEB') = (\"DeviceKeyThumbprint\" IS NULL) AND (\"Client\" = 'WEB') = (\"DeviceName\" IS NULL)");
         });
         e.HasKey(x => x.Id);
         e.HasIndex(x => x.TokenHash).IsUnique();
         e.HasIndex(x => x.AccountId).HasFilter("\"RevokedAt\" IS NULL");
         e.Property(x => x.TokenHash).HasMaxLength(JanusSchemaLimits.Sha256HexLength).IsRequired();
         e.Property(x => x.EndReason).HasMaxLength(JanusSchemaLimits.AuditActionMaxLength);
+        e.Property(x => x.Client).HasMaxLength(JanusSchemaLimits.AuditActionMaxLength).HasDefaultValue(SessionClients.Web).IsRequired();
+        e.Property(x => x.DeviceName).HasMaxLength(SessionClients.DeviceNameMaxLength);
+        e.Property(x => x.DeviceKeyThumbprint).HasMaxLength(DeviceProof.ThumbprintLength);
         e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -17,7 +17,11 @@ public sealed class AccountSessionAuthenticator(JanusDbContext db, AccountsSetti
     private static readonly TimeSpan ActivityPrecision = TimeSpan.FromMinutes(1);
 
     /// <summary>Principal de la session, ou la raison bornée du refus.</summary>
-    public async Task<(ClaimsPrincipal? Principal, string? Refusal)> AuthenticateAsync(string token, string scheme, CancellationToken cancellationToken)
+    /// <param name="token">Jeton présenté.</param>
+    /// <param name="keyThumbprint">Clé du téléphone qui l'a présenté (ADR-014) ; null pour le cookie du site.</param>
+    /// <param name="scheme">Schéma d'authentification.</param>
+    /// <param name="cancellationToken">Arrêt demandé.</param>
+    public async Task<(ClaimsPrincipal? Principal, string? Refusal)> AuthenticateAsync(string token, string? keyThumbprint, string scheme, CancellationToken cancellationToken)
     {
         var tokenHash = SessionToken.ComputeHash(token);
         var found = await (
@@ -27,7 +31,8 @@ public sealed class AccountSessionAuthenticator(JanusDbContext db, AccountsSetti
             from organization in organizations.DefaultIfEmpty()
             where session.TokenHash == tokenHash
             select new { session, account, Organization = organization }).SingleOrDefaultAsync(cancellationToken);
-        if (found is null)
+        // Le jeton d'un téléphone ne vaut qu'avec la clé de ce téléphone, et celui du site qu'en cookie.
+        if (found is null || found.session.DeviceKeyThumbprint != keyThumbprint)
             return (null, "invalid_token");
 
         var now = timeProvider.GetUtcNow();
@@ -40,10 +45,10 @@ public sealed class AccountSessionAuthenticator(JanusDbContext db, AccountsSetti
                 .Where(s => s.Id == found.session.Id && s.RevokedAt == null && s.LastSeenAt < now)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSeenAt, now), cancellationToken);
         }
-        return (CreatePrincipal(found.account, found.session.Id, found.Organization?.Code, scheme), null);
+        return (CreatePrincipal(found.account, found.session, found.Organization?.Code, scheme), null);
     }
 
-    private ClaimsPrincipal CreatePrincipal(Account account, long sessionId, string? organizationCode, string scheme)
+    private ClaimsPrincipal CreatePrincipal(Account account, AccountSession session, string? organizationCode, string scheme)
     {
         var claims = new List<Claim>
         {
@@ -51,7 +56,8 @@ public sealed class AccountSessionAuthenticator(JanusDbContext db, AccountsSetti
             new(ClaimTypes.Name, account.Login),
             new(ClaimTypes.Role, account.Role),
             new(JanusClaims.AccountId, account.Id.ToString(CultureInfo.InvariantCulture)),
-            new(JanusClaims.SessionId, sessionId.ToString(CultureInfo.InvariantCulture))
+            new(JanusClaims.SessionId, session.Id.ToString(CultureInfo.InvariantCulture)),
+            new(JanusClaims.SessionClient, session.Client)
         };
         if (account.OrganizationId is { } organizationId)
         {

@@ -305,7 +305,7 @@ public sealed partial class AccountManagementTests(AccountManagementTests.Factor
 
     /// <summary>Routes ouvertes sans identité : la liste est fermée, une route ajoutée sans droit fait échouer le test.</summary>
     private static readonly string[] AnonymousRoutes =
-        ["GET /health", "GET /health/live", "GET /health/ready", "GET /api/session", "POST /api/session", "GET /api/session/demo-accounts"];
+        ["GET /health", "GET /health/live", "GET /health/ready", "GET /api/session", "POST /api/session", "GET /api/session/demo-accounts", "POST /api/mobile/session"];
 
     private static readonly string[] EquipmentPolicies = [JanusPolicies.TerminalOnly, JanusPolicies.CounterOnly, JanusPolicies.CardsRead, JanusPolicies.ListsRead, JanusPolicies.EquipmentSelf, JanusPolicies.MetricsScrape];
 
@@ -342,16 +342,27 @@ public sealed partial class AccountManagementTests(AccountManagementTests.Factor
     [InlineData(AccountRoles.Accountant)]
     [InlineData(AccountRoles.Traveller)]
     [InlineData(AccountRoles.Platform)]
-    public async Task ADM15_EachRole_ReachesItsRoutesAndOnlyThem(string role)
+    public async Task ADM15_EachRole_ReachesItsRoutesAndOnlyThem(string role) => await CheckRightsAsync(await SignInAsAsync(role), role);
+
+    /// <summary>Un téléphone a exactement les droits du rôle, ni plus ni moins (ADR-014).</summary>
+    [Theory]
+    [InlineData(AccountRoles.Inspector)]
+    [InlineData(AccountRoles.Traveller)]
+    public async Task ADM15b_APhone_HasTheRightsOfItsRoleAndNoOthers(string role)
     {
-        var browser = await SignInAsAsync(role);
+        using var phone = await TestPhone.OfAsync(factory, role);
+        await CheckRightsAsync(phone.Http, role);
+    }
+
+    private async Task CheckRightsAsync(HttpClient browser, string role)
+    {
         var rights = AccountPermissions.Of(role);
         var checkedRoutes = 0;
         foreach (var (method, pattern, endpoint) in Routes().ToList())
         {
             var policies = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a => a.Policy).Where(p => p is not null).ToList();
             // La déconnexion fermerait la session du test ; elle a son propre test (ACC11).
-            if (policies.Count == 0 || pattern == "/api/session/end")
+            if (policies.Count == 0 || pattern is "/api/session/end" or "/api/mobile/session/end")
                 continue;
             var allowed = policies.All(p => rights.Contains(p!) || p == JanusPolicies.CardsRead && rights.Contains(AccountPermissions.TerminalWorkshop));
             var path = pattern.Replace("{organizationCode}", "DEMO-TRANSIT", StringComparison.Ordinal);

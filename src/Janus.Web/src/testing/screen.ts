@@ -16,7 +16,7 @@ import { Dom, read } from './dom';
 import { FakeCity } from './fake-city';
 import { WITHOUT_3D } from './flat';
 import { Answers, FakeServer, fakeServer } from './server';
-import { sessionOf } from './session';
+import { THIS_BROWSER, sessionOf } from './session';
 
 const TICKS = 5;
 
@@ -57,7 +57,7 @@ export class Screen extends Dom {
         }
       ]
     });
-    const server = TestBed.inject(FakeServer).use({ 'GET /api/session': role && sessionOf(role, change) }).use(answers);
+    const server = TestBed.inject(FakeServer).use({ 'GET /api/session': role && sessionOf(role, change), 'GET /api/account/devices': [THIS_BROWSER] }).use(answers);
     const screen = new Screen(TestBed.createComponent(AppComponent), server, city, loaded);
     await screen.go(path);
     return screen;

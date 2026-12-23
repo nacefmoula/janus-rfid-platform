@@ -1,11 +1,11 @@
 using System.Security.Claims;
 using Janus.Api.Features.Cards;
+using Janus.Api.Features.Network;
 using Janus.Api.Features.Passages;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
 using Janus.Domain.Accounts;
 using Janus.Domain.Cards;
-using Janus.Domain.Network;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 
@@ -81,19 +81,7 @@ public static class TravellerEndpoints
     {
         if (await FindHolderAsync(user, db, cancellationToken) is not { } holder)
             return NoHolder();
-        var today = clock.ServiceDayOf(timeProvider.GetUtcNow());
-        var versions = await db.NetworkLineVersions.AsNoTracking().Include(v => v.Sections)
-            .Where(v => v.OrganizationId == holder.OrganizationId && v.EffectiveFrom <= today)
-            .Join(db.NetworkLines, v => v.LineId, l => l.Id, (v, l) => new { l.Code, Version = v })
-            .ToListAsync(cancellationToken);
-        var lines = versions.GroupBy(v => v.Code, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
-            .Select(g => (g.Key, Version: VersionSchedule.InEffect(g.Select(x => x.Version), today)))
-            .Where(l => l.Version is { Status: LineStatuses.Active })
-            .Select(l => new TravellerLine(l.Key, l.Version!.Name, l.Version.Mode, l.Version.Color, [.. l.Version.Sections.OrderBy(s => s.Position).Select(s => new TravellerStop(s.Code, s.Name))]))
-            .ToList();
-        var holidays = HolidaySchedule.Current(await db.PublicHolidayEvents.AsNoTracking().Where(h => h.OrganizationId == holder.OrganizationId).OrderBy(h => h.Id).ToListAsync(cancellationToken));
-        var next = holidays.Where(h => h.Key >= today).OrderBy(h => h.Key).Select(h => new TravellerHoliday(h.Key, h.Value)).FirstOrDefault();
-        return Results.Ok(new TravellerNetworkResponse(today, lines, next));
+        return Results.Ok(await ServiceNetwork.ReadAsync(db, holder.OrganizationId, clock.ServiceDayOf(timeProvider.GetUtcNow()), cancellationToken));
     }
 
     private static async Task<IResult> DeclareLossAsync(

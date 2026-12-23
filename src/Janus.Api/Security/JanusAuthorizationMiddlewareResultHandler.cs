@@ -1,4 +1,5 @@
 using Janus.Api.Observability;
+using Janus.Domain.Accounts;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
@@ -49,6 +50,8 @@ public class JanusAuthorizationMiddlewareResultHandler : IAuthorizationMiddlewar
                 "client_certificate_unknown" => ("client_certificate_unknown", "This client certificate does not belong to this token."),
                 "client_certificate_expired" => ("client_certificate_expired", "This client certificate has expired. Ask a manager for a new key."),
                 "session_ended" => ("session_ended", "This session has ended. Sign in again."),
+                DeviceProof.WrongTime => (DeviceProof.WrongTime, "The clock of this device is wrong. Use the Date header of this response."),
+                DeviceProof.Invalid or DeviceProofGuard.Replayed => (failureReason, "The proof of this device is missing, wrong or already used."),
                 _ => ("unauthorized", "Valid authentication credential required.")
             };
 

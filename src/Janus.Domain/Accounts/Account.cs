@@ -70,8 +70,15 @@ public sealed class AccountSession
     /// <summary>Raison de la fermeture (<see cref="SessionEndReasons"/>).</summary>
     public string? EndReason { get; set; }
 
+    /// <summary>Application qui l'a ouverte (<see cref="SessionClients"/>).</summary>
+    public string Client { get; set; } = SessionClients.Web;
+    /// <summary>Nom du téléphone, donné par l'application ; null pour le site.</summary>
+    public string? DeviceName { get; set; }
+    /// <summary>Empreinte de la clé du téléphone (<see cref="DeviceProof"/>) ; null pour le site.</summary>
+    public string? DeviceKeyThumbprint { get; set; }
+
     /// <summary>Indique que la session est utilisable à l'instant <paramref name="now"/>.</summary>
-    public bool IsOpen(DateTimeOffset now) => RevokedAt is null && now < ExpiresAt && now < LastSeenAt + SessionToken.IdleTimeout;
+    public bool IsOpen(DateTimeOffset now) => RevokedAt is null && now < ExpiresAt && now < LastSeenAt + SessionClients.IdleTimeout(Client);
 }
 
 /// <summary>Raisons de fermeture d'une session (liste fermée, contrainte en base).</summary>
@@ -85,9 +92,11 @@ public static class SessionEndReasons
     public const string AccessReset = "ACCESS_RESET";
     /// <summary>Compte désactivé.</summary>
     public const string AccountDisabled = "ACCOUNT_DISABLED";
+    /// <summary>Appareil retiré par la personne, ou remplacé par un plus récent (ADR-014).</summary>
+    public const string DeviceRemoved = "DEVICE_REMOVED";
 
     /// <summary>Toutes les valeurs.</summary>
-    public static IReadOnlyList<string> All { get; } = [LoggedOut, PasswordChanged, AccessReset, AccountDisabled];
+    public static IReadOnlyList<string> All { get; } = [LoggedOut, PasswordChanged, AccessReset, AccountDisabled, DeviceRemoved];
 }
 
 /// <summary>Trace en ajout seul de la vie d'un compte. Jamais de mot de passe, de code ni de jeton.</summary>
