@@ -61,6 +61,11 @@ module.exports = async function (config) {
         ]
       }
     },
+    // Le processeur construit et dessine toute la ville dans quelques tests : sur une petite machine, le navigateur ne répond pas
+    // à Karma pendant ce temps. Il n'est pas perdu, il travaille.
+    pingTimeout: 120_000,
+    browserDisconnectTimeout: 30_000,
+    browserNoActivityTimeout: 180_000,
     restartOnFileChange: true,
     singleRun: true
   });
