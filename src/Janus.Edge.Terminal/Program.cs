@@ -54,25 +54,25 @@ internal static class TerminalProgram
                 case "tap" when args.Length > 1:
                     return await TapCommand.RunAsync(string.Concat(args[1..]));
                 default:
-                    Console.WriteLine(Help);
+                    await Console.Out.WriteLineAsync(Help);
                     return command is "help" or "--help" or "-h" ? 0 : 2;
             }
         }
         catch (OptionsValidationException ex)
         {
-            Console.Error.WriteLine("Réglages à corriger :");
+            await Console.Error.WriteLineAsync("Réglages à corriger :");
             foreach (var failure in ex.Failures)
-                Console.Error.WriteLine($"  - {failure}");
+                await Console.Error.WriteLineAsync($"  - {failure}");
             return BadSettings;
         }
         catch (SettingsException ex)
         {
-            Console.Error.WriteLine(ex.Message);
+            await Console.Error.WriteLineAsync(ex.Message);
             return BadSettings;
         }
         catch (Exception ex) when (ex is JournalUnavailableException or CardReaderUnavailableException or CryptographicException or IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"{(command == "run" ? "La borne ne peut pas démarrer" : "Commande impossible")} : {Problem.Of(ex)}");
+            await Console.Error.WriteLineAsync($"{(command == "run" ? "La borne ne peut pas démarrer" : "Commande impossible")} : {Problem.Of(ex)}");
             return 1;
         }
     }

@@ -39,7 +39,7 @@ public sealed class DurableConformanceKit : EdgeConformanceKit, IDisposable
     }
 
     // Même disque pour la même borne : la rouvrir, c'est la redémarrer.
-    private ICardCounterHistory Reopen(string equipmentId)
+    private SqliteCardCounterHistory Reopen(string equipmentId)
     {
         if (_bornes.TryGetValue(equipmentId, out var before))
             before.Store.Dispose();

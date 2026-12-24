@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { NotificationService } from '../../../core/services/notification.service';
 import { ArabicNamesTabComponent } from './arabic-names-tab.component';
-import { BASE, INPUTS, ReferentialHarness } from '../shared/referential-harness.spec';
+import { BASE, INPUTS, ReferentialHarness } from '../../../../testing/referential-harness';
 
 describe('ArabicNamesTabComponent', () => {
   let h: ReferentialHarness<ArabicNamesTabComponent>;

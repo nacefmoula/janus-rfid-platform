@@ -106,7 +106,7 @@ public sealed class NetworkLineVersion : IDatedVersion
     /// <summary>Horodatage serveur de publication.</summary>
     public DateTimeOffset CreatedAt { get; set; }
     /// <summary>Sections de la version, par position croissante.</summary>
-    public ICollection<NetworkSection> Sections { get; } = new List<NetworkSection>();
+    public ICollection<NetworkSection> Sections { get; } = [];
 }
 
 /// <summary>

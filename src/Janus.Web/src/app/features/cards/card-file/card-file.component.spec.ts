@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { NotificationService } from '../../../core/services/notification.service';
 import { signInAs } from '../../../../testing/session';
-import { BASE, ReferentialHarness } from '../../referential/shared/referential-harness.spec';
+import { BASE, ReferentialHarness } from '../../../../testing/referential-harness';
 import { CardEdit, CardFileComponent } from './card-file.component';
 
 const UID = '04AABBCCDDEEFF';

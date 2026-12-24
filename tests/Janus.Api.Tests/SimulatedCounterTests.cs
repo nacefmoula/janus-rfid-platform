@@ -469,7 +469,7 @@ public sealed class SimulatedCounterTests : IAsyncLifetime
 
         bench.Clock.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(30)); // borne sans la liste à jour
         var after = bench.Tap(lost);
-        Assert.True(after.Decision == Domain.Validations.ValidationDecision.Accepted);
+        Assert.Equal(Domain.Validations.ValidationDecision.Accepted, after.Decision);
         _factory.SimulatedTime.SetUtcNow(_factory.SimulatedTime.GetUtcNow().AddMinutes(40));
         await PostPassagesAsync(terminalToken, after);
         Assert.Single(await EdgeAnomaliesOfAsync(lost.Uid), t => t == EdgeAnomalyTypes.OpposedAtEventTime);

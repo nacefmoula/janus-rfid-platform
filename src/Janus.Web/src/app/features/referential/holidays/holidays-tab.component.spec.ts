@@ -1,5 +1,5 @@
 import { HolidaysTabComponent } from './holidays-tab.component';
-import { BASE, INPUTS, ReferentialHarness, TRACE } from '../shared/referential-harness.spec';
+import { BASE, INPUTS, ReferentialHarness, TRACE } from '../../../../testing/referential-harness';
 
 const event = (id: number, day: string, action = 'ADDED', movedFrom: string | null = null) => ({ ...TRACE, id, day, action, name: 'Aïd', movedFrom });
 

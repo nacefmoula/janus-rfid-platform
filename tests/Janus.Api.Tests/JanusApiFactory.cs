@@ -12,7 +12,7 @@ public class JanusApiFactory : WebApplicationFactory<Program>
     public SimulatedTimeProvider SimulatedTime { get; } = new(DateTimeOffset.UtcNow);
 
     /// <summary>Réglages propres à un test (écrasent les valeurs par défaut ci-dessous ; une valeur null retire le réglage).</summary>
-    public Dictionary<string, string?> ExtraSettings { get; } = new();
+    public Dictionary<string, string?> ExtraSettings { get; } = [];
 
     public static string TerminalToken => Environment.GetEnvironmentVariable("TERMINAL_DEMO_TOKEN") ?? "dev-terminal-token-change-me";
     public static string Terminal02Token => Environment.GetEnvironmentVariable("TERMINAL_02_TOKEN") ?? "dev-terminal-02-token-change-me";

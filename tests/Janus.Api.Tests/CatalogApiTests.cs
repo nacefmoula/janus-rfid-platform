@@ -25,6 +25,7 @@ public class CatalogApiTests : IAsyncLifetime
 {
     private static readonly ServiceDayClock Clock = ServiceDayClock.Default();
     private static readonly string[] CatalogTables = ["Profiles", "ProfileVersions", "Products", "ProductSections", "PriceGrids", "PriceGridEntries"];
+    private static readonly string[] TwoSections = ["s02", "S01"];
 
     private readonly JanusApiFactory _factory = new();
     private WebApplicationFactory<Program> _app = null!;
@@ -255,7 +256,7 @@ public class CatalogApiTests : IAsyncLifetime
         var org = await CreateOrganizationAsync();
         using (var line = await CreateLineAsync(org, "264", "S01", "S02", "S03")) Assert.Equal(HttpStatusCode.Created, line.StatusCode);
 
-        using (var partial = await CreateProductAsync(org, "L264-7", 7, false, [new { lineCode = "264", sectionCodes = new[] { "s02", "S01" } }], "sundays_and_holidays"))
+        using (var partial = await CreateProductAsync(org, "L264-7", 7, false, [new { lineCode = "264", sectionCodes = TwoSections }], "sundays_and_holidays"))
         {
             Assert.Equal(HttpStatusCode.Created, partial.StatusCode);
             var body = await JsonAsync(partial);

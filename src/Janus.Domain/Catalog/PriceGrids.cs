@@ -26,7 +26,7 @@ public sealed class PriceGrid : IDatedVersion
     /// <summary>Horodatage serveur.</summary>
     public DateTimeOffset CreatedAt { get; set; }
     /// <summary>Prix de la grille.</summary>
-    public ICollection<PriceGridEntry> Entries { get; } = new List<PriceGridEntry>();
+    public ICollection<PriceGridEntry> Entries { get; } = [];
 }
 
 /// <summary>Prix d'un produit pour un profil dans une grille.</summary>

@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { signInAs } from '../../../testing/session';
 import { NotificationService } from '../../core/services/notification.service';
 import { ReferentialComponent } from './referential.component';
-import { BASE, ReferentialHarness } from './shared/referential-harness.spec';
+import { BASE, ReferentialHarness } from '../../../testing/referential-harness';
 
 describe('ReferentialComponent', () => {
   let h: ReferentialHarness<ReferentialComponent>;

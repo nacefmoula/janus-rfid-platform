@@ -16,6 +16,7 @@ namespace Janus.Api.Tests;
 public sealed partial class BackOfficeTests
 {
     private const string Inspector = AccountRoles.Inspector;
+    private static readonly string[] ProfileNatureCodes = ["CIVIL", "SCHOOL", "UNIVERSITY", "FREE"];
 
     /// <summary>Carte de démonstration dans la situation demandée, telle que la route de simulation la propose au contrôleur.</summary>
     private async Task<string> DemoCardAsync(string situation)
@@ -45,7 +46,7 @@ public sealed partial class BackOfficeTests
         var again = await PostAsync("/api/inspection/checks", Check(uid, id), HttpStatusCode.OK, role: Inspector);
         Assert.Equal(first.GetProperty("id").GetInt64(), again.GetProperty("id").GetInt64());
         Assert.NotEqual(JsonValueKind.Null, first.GetProperty("productName").ValueKind);
-        Assert.Contains(first.GetProperty("profileNature").GetString(), new[] { "CIVIL", "SCHOOL", "UNIVERSITY", "FREE" });
+        Assert.Contains(first.GetProperty("profileNature").GetString(), ProfileNatureCodes);
         await PostAsync("/api/inspection/checks", Check(uid, id, section: "BARCELONE"), HttpStatusCode.Conflict, "request_id_conflict", Inspector);
 
         var ended = await PostAsync("/api/inspection/checks", Check(await DemoCardAsync("ENDED")), HttpStatusCode.OK, role: Inspector);

@@ -115,7 +115,7 @@ python3 tests/test_deploy.py
 |---|---:|
 | Règles métier | 670 |
 | Borne, guichet et lecteur | 332 |
-| API sur PostgreSQL | 510 |
+| API sur PostgreSQL | 514 |
 | Site | 443 |
 | Applications mobiles | 197 |
 | HTTP de bout en bout | 39 |
