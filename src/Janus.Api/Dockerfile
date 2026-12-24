@@ -30,7 +30,7 @@ RUN dotnet publish src/Janus.Api/Janus.Api.csproj -c Release -o /out --no-restor
     # SQLite (mémoire de la borne) est livré pour une vingtaine de systèmes : l'image garde les deux qui peuvent la faire tourner.
     && find /out/runtimes -mindepth 1 -maxdepth 1 ! -name linux-x64 ! -name linux-arm64 -exec rm -rf {} +
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:e83845da0084bbd5e7ec2caf16a003804bfe8758096e83bb6490e3b4081f432b AS runtime
 WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
