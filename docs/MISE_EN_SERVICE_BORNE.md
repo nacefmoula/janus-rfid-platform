@@ -44,7 +44,7 @@ Démarrez la pile locale ([README](../README.md)), puis, à la racine du dépôt
    dotnet run --project src/Janus.Edge.Terminal -- enroll     # collez la clé
    dotnet run --project src/Janus.Edge.Terminal               # laissez tourner
    ```
-5. Connecté en `leila.hamdi`, ouvrez la caisse, émettez une carte et vendez-lui un abonnement, puis notez son numéro.
+5. Connecté en `leila.hamdi`, ouvrez la caisse, émettez une carte, vendez-lui « Réseau 30 jours » (il vaut sur toutes les lignes, tous les jours), puis notez son numéro.
 6. Dans un autre terminal, avec les mêmes variables, posez cette carte :
    ```bash
    dotnet run --project src/Janus.Edge.Terminal -- tap <numéro de la carte>
@@ -95,7 +95,7 @@ sudo systemctl enable --now janus-terminal
 
 Une mise à jour se fait avec le même `install.sh` ; réglages, identité et journal sont gardés.
 
-**Position du véhicule.** Le logiciel de bord remplace, d'un seul coup (écrire à côté, puis renommer), `/run/janus-vehicle/boarding.json`. Son compte doit être dans le groupe `janus-vehicle`, qui n'ouvre rien d'autre.
+**Position du véhicule.** Le logiciel de bord remplace, d'un seul coup (écrire à côté, puis renommer), `/run/janus-vehicle/boarding.json`. Son compte doit être dans le groupe `janus-vehicle`, qui n'ouvre rien d'autre, et le fichier lisible par tous (`chmod 644`).
 
 ```json
 { "line": "4", "section": "S04", "source": "GPS", "at": "2026-12-24T08:00:00Z" }
@@ -118,11 +118,11 @@ Une mise à jour se fait avec le même `install.sh` ; réglages, identité et jo
 
 Codes de sortie : 0 réussi (`status` : en service, même `Degraded`), 1 échec, 2 commande mal écrite, 3 carte refusée (`tap`), 78 réglages à corriger. Avec 78, le service s'arrête au lieu de recommencer sans fin : corrigez, puis redémarrez-le.
 
-**Nouvelle clé** (réparation, clé vue par quelqu'un, `problem` qui annonce une identité refusée) : **Donner une nouvelle clé** dans « Équipements », puis `sudo janus-terminal enroll --replace`. La borne en marche prend sa nouvelle identité à l'échange suivant ; ses passages en attente sont gardés.
+**Nouvelle clé** (réparation, clé vue par quelqu'un, `problem` qui annonce une identité refusée) : **Donner une nouvelle clé** dans « Équipements », puis `sudo janus-terminal enroll --replace`. La borne en marche prend sa nouvelle identité à l'échange suivant, en cinq minutes au plus ; ses passages en attente sont gardés. La clé d'une autre borne est refusée, mais elle a alors servi : il en faut une nouvelle pour l'autre aussi.
 
 **Borne volée** : **Révoquer** dans « Équipements ». Elle ne reçoit plus rien, et ses listes cessent d'être fraîches après 24 h.
 
-**Disque remplacé** : demandez une nouvelle clé, puis `enroll`. La plateforme rend à la borne le dernier numéro de passage qu'elle connaît : la numérotation reprend après lui. Les passages pas encore envoyés de l'ancien disque sont dans `terminal.db` : gardez ce fichier.
+**Disque remplacé** : demandez une nouvelle clé, puis `enroll`. La plateforme rend à la borne le dernier numéro de passage qu'elle connaît : la numérotation reprend après lui, en sautant un numéro. Ce trou apparaît dans « Anomalies » : des passages ont pu être perdus. Les passages pas encore envoyés de l'ancien disque sont dans `terminal.db` : gardez ce fichier.
 
 ## 5. Passer aux vraies cartes
 

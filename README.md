@@ -91,11 +91,12 @@ dotnet test tests/Janus.Domain.Tests -c Release
 dotnet test tests/Janus.Edge.Tests -c Release
 
 # API : une base PostgreSQL jetable, jamais celle de la pile locale. Ventes et journaux sont en ajout seul : rien ne s'y efface.
-docker run -d --rm --name janus-tests -p 127.0.0.1:5434:5432 -e POSTGRES_DB=janus_ci_db -e POSTGRES_USER=janus_ci_user -e POSTGRES_PASSWORD=essai postgres:18
+# Les parenthèses comptent : ces variables, laissées dans le terminal, remplaceraient celles de .env pour Docker Compose.
+( docker run -d --rm --name janus-tests -p 127.0.0.1:5434:5432 -e POSTGRES_DB=janus_ci_db -e POSTGRES_USER=janus_ci_user -e POSTGRES_PASSWORD=essai postgres:18
 export POSTGRES_DB=janus_ci_db POSTGRES_USER=janus_ci_user POSTGRES_PASSWORD=essai POSTGRES_RUNTIME_USER=janus_runtime POSTGRES_RUNTIME_PASSWORD=essai-api
 export ConnectionStrings__JanusDb="Host=localhost;Port=5434;Database=janus_ci_db;Username=janus_runtime;Password=essai-api"
 export ConnectionStrings__MigrationDb="Host=localhost;Port=5434;Database=janus_ci_db;Username=janus_ci_user;Password=essai"
-dotnet test tests/Janus.Api.Tests -c Release
+dotnet test tests/Janus.Api.Tests -c Release; docker stop janus-tests )
 
 # Site
 (cd src/Janus.Web && npm ci && npm test -- --watch=false)
@@ -113,9 +114,9 @@ python3 tests/test_deploy.py
 | Suite | Tests |
 |---|---:|
 | Règles métier | 670 |
-| Borne, guichet et lecteur | 321 |
+| Borne, guichet et lecteur | 331 |
 | API sur PostgreSQL | 510 |
-| Site | 441 |
+| Site | 443 |
 | Applications mobiles | 197 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |

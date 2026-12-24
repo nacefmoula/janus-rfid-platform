@@ -29,12 +29,12 @@ Le cœur de la borne existait (`Janus.Edge.Core`, `Janus.Edge.Storage`), mais se
 | Plateforme injoignable | Les passages continuent ; nouvel essai de 5 s à 5 min, avec une part de hasard pour que la flotte ne revienne pas à la même seconde |
 | Programme tué net | Reprise de l'identité, des listes et du journal gardés sur le disque |
 | Disque plein ou en lecture seule | Borne en défaut : un passage qui ne peut pas être écrit n'est pas accepté. Elle reprend à la première écriture réussie |
-| Disque remplacé, même borne | L'enrôlement rend le dernier numéro de passage connu de la plateforme : la suite ne réutilise aucun numéro |
+| Disque remplacé, même borne | L'enrôlement rend le dernier numéro de passage connu de la plateforme : la suite saute un numéro, et le trou signale que des passages ont pu être perdus avec l'ancien disque |
 | Lecteur débranché | Borne en défaut, reprise seule dès qu'il répond |
 | Programme bloqué | Redémarré par systemd (chien de garde de 60 s) |
 | Carte qui fait échouer un traitement | Carte refusée, la suivante passe |
 | Passage que la plateforme ne sait pas lire | Isolé, et déclaré perdu seulement si d'autres passent dans le même envoi : une panne qui refuse tout ne vide jamais la file |
-| Envoi coupé en route | Le suivant est deux fois plus petit, jusqu'à un seul passage : une liaison lente finit toujours par vider la file |
+| Envoi coupé en route | Le suivant est deux fois plus petit, jusqu'à dix passages, et ne regrossit qu'après cinq succès : une liaison lente vide la file |
 | Renouvellement raté | Les identifiants en cours valent encore un tiers de leur vie ; nouvel essai de 1 min à 1 h |
 | Réglages faux | Message en français, code 78 : systemd ne relance pas en boucle |
 

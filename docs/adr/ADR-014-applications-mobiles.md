@@ -1,6 +1,6 @@
 # ADR-014 — Applications mobiles : session liée au téléphone et contrôle sans réseau
 
-- **Statut :** Accepté par le propriétaire le 23 décembre 2026 ([plan mobile](../PLAN_MOBILE.md)), implémenté. Précisé le 24 décembre après quatre relectures internes, par des relecteurs qui n'avaient pas écrit le code (§2.4, 2.5, 2.7 et 4).
+- **Statut :** Accepté par le propriétaire le 23 décembre 2026 ([plan mobile](../PLAN_MOBILE.md)), implémenté. Précisé le 24 décembre après quatre relectures internes et automatisées, séparées de l'écriture du code (§2.4, 2.5, 2.7 et 4).
 - **Complète :** l'[ADR-011](ADR-011-comptes-nominatifs-et-sessions.md) : comptes, rôles, mots de passe et attente après des échecs ne changent pas.
 
 ## 1. Contexte
