@@ -47,6 +47,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapPassageEndpoints();
         endpoints.MapNetworkEndpoints();
         endpoints.MapHolidayEndpoints();
+        endpoints.MapArabicNameEndpoints();
         endpoints.MapProfileEndpoints();
         endpoints.MapProductEndpoints();
         endpoints.MapPriceGridEndpoints();

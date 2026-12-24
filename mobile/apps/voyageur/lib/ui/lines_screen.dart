@@ -116,7 +116,7 @@ class _LineCard extends StatelessWidget {
     final color = lineColor(line.color);
     final mode = switch (line.mode) {
       'METRO' => texts.modeMetro,
-      'TGM' => texts.modeTgm,
+      'TRAIN' => texts.modeTgm,
       _ => texts.modeBus,
     };
     return Panel(

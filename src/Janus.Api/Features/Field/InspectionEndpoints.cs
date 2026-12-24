@@ -203,11 +203,9 @@ public static class InspectionEndpoints
         if (Identity(user) is not var (organizationId, _))
             return Forbidden();
         var since = timeProvider.GetUtcNow() - MessageAge;
-        return Results.Ok(await db.FieldMessages.AsNoTracking()
+        return Results.Ok(await FieldEndpoints.Views(db, db.FieldMessages.AsNoTracking()
             .Where(m => m.OrganizationId == organizationId && m.CreatedAt >= since)
-            .OrderByDescending(m => m.Id).Take(MaxItems)
-            .Select(m => new FieldMessageView(m.Id, m.Text, m.CreatedBy, m.CreatedAt))
-            .ToListAsync(cancellationToken));
+            .OrderByDescending(m => m.Id).Take(MaxItems)).ToListAsync(cancellationToken));
     }
 
     /// <summary>Ligne et section du réseau en vigueur ; section vide si elle est facultative et absente.</summary>

@@ -55,6 +55,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<NetworkSection> NetworkSections => Set<NetworkSection>();
     /// <summary>Journal des jours fériés (lot 7.1a, ajout seul).</summary>
     public DbSet<PublicHolidayEvent> PublicHolidayEvents => Set<PublicHolidayEvent>();
+    /// <summary>Noms arabes du référentiel, en ajout seul.</summary>
+    public DbSet<ArabicName> ArabicNames => Set<ArabicName>();
     /// <summary>Profils (lot 7.1b, ajout seul).</summary>
     public DbSet<Profile> Profiles => Set<Profile>();
     /// <summary>Versions datées des profils (lot 7.1b, ajout seul).</summary>

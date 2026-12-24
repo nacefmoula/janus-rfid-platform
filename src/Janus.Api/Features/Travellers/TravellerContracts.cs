@@ -1,5 +1,3 @@
-using Janus.Api.Features.Cards;
-
 namespace Janus.Api.Features.Travellers;
 
 /// <summary>Carte du voyageur connecté.</summary>
@@ -9,13 +7,19 @@ namespace Janus.Api.Features.Travellers;
 /// <param name="ReplacedBy">Nouvelle carte, si elle est déjà faite.</param>
 /// <param name="ProfileCode">Tarif de la carte.</param>
 /// <param name="ProfileName">Nom du tarif.</param>
+/// <param name="ProfileArabicName">Nom arabe du tarif ; null s'il manque.</param>
 /// <param name="ProfileNature">Famille du tarif : elle choisit le dessin de la carte.</param>
 /// <param name="ProfileLastServiceDay">Dernier jour du tarif réduit ; null s'il ne finit pas.</param>
 /// <param name="CardLastServiceDay">Dernier jour de la carte.</param>
 /// <param name="Contracts">Abonnements.</param>
 public sealed record TravellerCard(
-    string CardUid, string State, DateTimeOffset? DeclaredAt, string? ReplacedBy, string? ProfileCode, string? ProfileName, string? ProfileNature,
-    DateOnly? ProfileLastServiceDay, DateOnly? CardLastServiceDay, IReadOnlyList<CardContractView> Contracts);
+    string CardUid, string State, DateTimeOffset? DeclaredAt, string? ReplacedBy, string? ProfileCode, string? ProfileName, string? ProfileArabicName, string? ProfileNature,
+    DateOnly? ProfileLastServiceDay, DateOnly? CardLastServiceDay, IReadOnlyList<TravellerContract> Contracts);
+
+/// <summary>Abonnement d'une carte, avec son nom dans les deux langues.</summary>
+public sealed record TravellerContract(
+    int Slot, string ProductCode, string ProductName, string? ProductArabicName, string Variant, bool WholeNetwork, IReadOnlyList<string> Lines,
+    DateOnly FirstServiceDay, DateOnly LastServiceDay);
 
 /// <summary>Les cartes du voyageur, la plus récente d'abord.</summary>
 public sealed record TravellerCardsResponse(DateOnly ServiceDay, string? FirstName, IReadOnlyList<TravellerCard> Cards);

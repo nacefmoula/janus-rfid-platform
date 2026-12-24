@@ -1,0 +1,11 @@
+.search {
+  width: min(260px, 100%);
+}
+.arabic {
+  min-width: 220px;
+  font-size: 17px;
+}
+.absent {
+  color: var(--warn);
+  font-size: 15px;
+}

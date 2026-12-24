@@ -159,12 +159,11 @@ class _DayScreenState extends State<DayScreen> {
                   detail: [
                     texts.checkTime(tunisTime(inspection.at), duty.stopName(inspection.place)),
                     texts.cardEnd(inspection.cardEnd),
-                    switch (inspection.verdict) {
-                      Verdict.unverified || Verdict.blocked => texts.dayStateWaiting,
-                      Verdict.valid => null,
-                      _ => adviceOf(texts, inspection),
-                    },
-                  ].nonNulls.join('\n'),
+                    if (inspection.waiting)
+                      texts.dayStateWaiting
+                    else if (inspection.verdict != Verdict.valid)
+                      adviceOf(texts, inspection),
+                  ].join('\n'),
                 ),
             ],
           ),

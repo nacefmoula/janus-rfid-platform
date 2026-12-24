@@ -3,7 +3,7 @@ import { HttpClient, HttpContext, HttpErrorResponse, HttpParams } from '@angular
 import { Observable, catchError, of, throwError } from 'rxjs';
 import { SKIP_ERROR_TOAST_CONTEXT } from '../interceptors/error.interceptor';
 import {
-  HolidayCalendar, HolidayEvent, LineCreateRequest, LinesInEffect, LineVersion, LineVersionRequest, Organization, PriceGrid,
+  ArabicName, HolidayCalendar, HolidayEvent, LineCreateRequest, LinesInEffect, LineVersion, LineVersionRequest, Organization, PriceGrid,
   PriceGridRequest, Product, ProductCreateRequest, ProfileCreateRequest, ProfilesInEffect, ProfileVersion, ProfileVersionRequest
 } from '../models/referential.model';
 import { apiErrorCode } from '../utils/api-errors';
@@ -57,6 +57,15 @@ export class ReferentialApiService {
 
   removeHoliday(organization: string, day: string, reason: string): Observable<HolidayEvent> {
     return this.post<HolidayEvent>(this.path(organization, 'holidays', day, 'removal'), { reason });
+  }
+
+  getArabicNames(organization: string): Observable<ArabicName[]> {
+    return this.get<ArabicName[]>(this.path(organization, 'arabic-names'));
+  }
+
+  /** Un nom arabe vide retire la traduction : le nom français s'affiche de nouveau. */
+  saveArabicName(organization: string, name: string, arabicName: string): Observable<ArabicName> {
+    return this.http.put<ArabicName>(this.path(organization, 'arabic-names'), { name, arabicName }, { context: this.silent() });
   }
 
   getProfiles(organization: string, day: string): Observable<ProfilesInEffect> {

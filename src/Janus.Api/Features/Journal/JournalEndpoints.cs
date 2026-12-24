@@ -83,6 +83,8 @@ public static class JournalEndpoints
                 .Select(g => new { At = g.CreatedAt, Action = "PRICE_GRID_PUBLISHED", Subject = g.Version.ToString(), Actor = g.CreatedBy, g.Reason }))
             .Concat(db.PublicHolidayEvents.Where(h => h.OrganizationId == organizationId)
                 .Select(h => new { At = h.CreatedAt, Action = "HOLIDAY_" + h.Action, Subject = h.Name, Actor = h.CreatedBy, h.Reason }))
+            .Concat(db.ArabicNames.Where(n => n.OrganizationId == organizationId)
+                .Select(n => new { At = n.CreatedAt, Action = n.Arabic == null ? "ARABIC_NAME_REMOVED" : "ARABIC_NAME_SAVED", Subject = n.Name, Actor = n.CreatedBy, Reason = n.Arabic ?? "" }))
             .OrderByDescending(e => e.At).ThenBy(e => e.Subject)
             .Select(e => new JournalEntry(null, e.At, e.Action, e.Subject, e.Actor, e.Reason, null));
 }

@@ -1,0 +1,49 @@
+<div class="tab-stack">
+  <div class="card-panel">
+    <div class="card-panel-header">
+      <h3>Noms en arabe</h3>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" id="missingOnly" [ngModel]="missingOnly()" (ngModelChange)="missingOnly.set($event)" /> Manquants seulement ({{ missing() }})</label>
+      <input type="search" id="searchNames" class="form-input search" aria-label="Chercher un nom" placeholder="Chercher un nom" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+    </div>
+    <p class="form-hint">L'application du voyageur les montre à qui a choisi l'arabe. Un nom absent s'affiche en français.</p>
+    @if (formError()) { <p class="form-error" role="alert">{{ formError() }}</p> }
+    <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="data() !== null && shown().length === 0"
+      emptyText="Aucun nom ne correspond." (retry)="reload()"></app-tab-state>
+    @if (shown().length) {
+      <div class="table-container">
+        <table class="data-table" id="arabicNames">
+          <thead><tr><th>Où</th><th>En français</th><th>En arabe</th><th class="text-right">Actions</th></tr></thead>
+          <tbody>
+            @for (name of shown(); track name.name) {
+              <tr>
+                <td>{{ kindLabel(name.kind) }}</td>
+                <td class="free">{{ name.name }}</td>
+                <td class="free arabic">
+                  @if (editing() === name.name) {
+                    <input id="arabicInput" type="text" class="form-input" lang="ar" dir="rtl" maxlength="120" [attr.aria-label]="'Nom arabe de ' + name.name"
+                      [ngModel]="typed()" (ngModelChange)="typed.set($event)" (keydown.enter)="save(name)" (keydown.escape)="closeForm()" />
+                  } @else if (name.arabicName) {
+                    <bdi lang="ar">{{ name.arabicName }}</bdi>
+                  } @else {
+                    <span class="absent">Manque</span>
+                  }
+                </td>
+                <td>
+                  <div class="row-actions">
+                    @if (editing() === name.name) {
+                      <button type="button" class="btn btn-sm" [disabled]="saving()" (click)="closeForm()">Annuler</button>
+                      <button type="button" class="btn btn-primary btn-sm" id="saveArabic" [disabled]="saving()" (click)="save(name)">Enregistrer</button>
+                    } @else {
+                      <button type="button" class="btn btn-sm edit-arabic" [disabled]="saving()" [attr.aria-label]="'Modifier le nom arabe de ' + name.name" (click)="edit(name)">Modifier</button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+</div>

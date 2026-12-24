@@ -22,7 +22,7 @@ namespace Janus.Api.Tests;
 public class NetworkReferentialApiTests : IAsyncLifetime
 {
     private static readonly ServiceDayClock Clock = ServiceDayClock.Default();
-    private static readonly string[] ReferentialTables = ["NetworkLines", "NetworkLineVersions", "NetworkSections", "PublicHolidayEvents"];
+    private static readonly string[] ReferentialTables = ["NetworkLines", "NetworkLineVersions", "NetworkSections", "PublicHolidayEvents", "ArabicNames"];
 
     private readonly JanusApiFactory _factory = new();
     private WebApplicationFactory<Program> _app = null!;
@@ -456,12 +456,52 @@ public class NetworkReferentialApiTests : IAsyncLifetime
         var runtimeUser = new NpgsqlConnectionStringBuilder(_factory.RuntimeConnectionString).Username;
         var updatable = await ScalarAsync(_factory.MigrationConnectionString,
             "SELECT count(*) FROM information_schema.column_privileges WHERE privilege_type = 'UPDATE' AND grantee = '" + runtimeUser
-            + "' AND table_name IN ('NetworkLines', 'NetworkLineVersions', 'NetworkSections', 'PublicHolidayEvents')");
+            + "' AND table_name IN ('NetworkLines', 'NetworkLineVersions', 'NetworkSections', 'PublicHolidayEvents', 'ArabicNames')");
         Assert.Equal(0L, Convert.ToInt64(updatable, CultureInfo.InvariantCulture));
         var triggers = await ScalarAsync(_factory.MigrationConnectionString,
             "SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal AND t.tgenabled = 'O'"
-            + " AND c.relname IN ('NetworkLines', 'NetworkLineVersions', 'NetworkSections', 'PublicHolidayEvents')");
-        Assert.Equal(8L, Convert.ToInt64(triggers, CultureInfo.InvariantCulture));
+            + " AND c.relname IN ('NetworkLines', 'NetworkLineVersions', 'NetworkSections', 'PublicHolidayEvents', 'ArabicNames')");
+        Assert.Equal(10L, Convert.ToInt64(triggers, CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task ArabicNames_FollowTheFrenchName_AndTheLastOneWins()
+    {
+        var organization = await CreateOrganizationAsync();
+        using (var line = await CreateLineAsync(organization, "3", Today.AddDays(1), "S01", "S02"))
+            Assert.Equal(HttpStatusCode.Created, line.StatusCode);
+        var url = $"/api/organizations/{organization}/arabic-names";
+        async Task<JsonElement> ListAsync() => await JsonAsync(await AdminAsync(HttpMethod.Get, url));
+        var name = (await ListAsync())[0].GetProperty("name").GetString()!;
+        Assert.Equal("STOP", (await ListAsync())[0].GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, (await ListAsync())[0].GetProperty("arabicName").ValueKind);
+
+        foreach (var (arabic, error) in new[] { ("Bardo", "invalid_arabic_name"), ("باردو\u202E", "invalid_arabic_name"), (new string('ب', 121), "invalid_arabic_name") })
+        {
+            using var refused = await AdminAsync(HttpMethod.Put, url, new { name, arabicName = arabic });
+            Assert.Equal((HttpStatusCode.BadRequest, error), (refused.StatusCode, await ErrorAsync(refused)));
+        }
+        using (var unknown = await AdminAsync(HttpMethod.Put, url, new { name = "Un arrêt inconnu", arabicName = "باردو" }))
+            Assert.Equal((HttpStatusCode.NotFound, "name_not_found"), (unknown.StatusCode, await ErrorAsync(unknown)));
+
+        foreach (var arabic in new[] { "باردو", " باب سعدون ", "باب سعدون" })
+        {
+            using var saved = await AdminAsync(HttpMethod.Put, url, new { name, arabicName = arabic });
+            Assert.Equal((HttpStatusCode.OK, arabic.Trim()), (saved.StatusCode, (await JsonAsync(saved)).GetProperty("arabicName").GetString()));
+        }
+        Assert.Equal("باب سعدون", (await ListAsync())[0].GetProperty("arabicName").GetString());
+        await using (var db = _factory.CreateMigrationDbContext())
+            Assert.Equal(2, await db.ArabicNames.CountAsync(n => db.Organizations.Any(o => o.Id == n.OrganizationId && o.Code == organization)));
+
+        using (var removed = await AdminAsync(HttpMethod.Put, url, new { name, arabicName = " " }))
+            Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await ListAsync())[0].GetProperty("arabicName").ValueKind);
+
+        // Une autre organisation ne voit rien de tout cela, et personne ne lit sans compte.
+        var other = await CreateOrganizationAsync();
+        Assert.Equal(0, (await JsonAsync(await AdminAsync(HttpMethod.Get, $"/api/organizations/{other}/arabic-names"))).GetArrayLength());
+        using var anonymous = await _client.SendAsync(Authed(HttpMethod.Get, url, null));
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
     }
 
     [Fact]
@@ -484,6 +524,18 @@ public class NetworkReferentialApiTests : IAsyncLifetime
     }
 
     // ---------------------------------------------------------------- démonstration
+
+    [Fact]
+    public void DemoArabicNames_CoverTheRailStops_TheCatalogue_AndTheHolidays()
+    {
+        var arabic = DemoNetworkSeeder.ReadDemoArabicNames().ToDictionary(n => n.Name, n => n.Arabic, StringComparer.Ordinal);
+        var needed = DemoNetworkSeeder.ReadDemoLines().Where(l => l.Mode != TransportModes.Bus).SelectMany(l => l.Stops)
+            .Concat(DemoNetworkSeeder.FixedHolidays.Select(h => h.Name))
+            .Concat(["Réseau 30 jours", "Ligne 4, 7 jours", "Civil", "Scolaire", "Universitaire"]);
+        Assert.Equal([], needed.Distinct().Except(arabic.Keys));
+        // Un même nom arabe pour deux noms français est soit une même gare écrite de deux façons, soit une erreur.
+        Assert.Equal(["المركب الجامعي", "خير الدين"], arabic.Values.GroupBy(a => a).Where(g => g.Count() > 1).Select(g => g.Key).Order(StringComparer.Ordinal));
+    }
 
     [Fact]
     public async Task Ref13_InDevelopment_TheDemoOrganization_HasTheTwelveRealGreaterTunisLines_WithFictionalSections()

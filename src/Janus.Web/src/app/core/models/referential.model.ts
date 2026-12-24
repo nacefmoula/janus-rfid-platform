@@ -84,6 +84,16 @@ export interface HolidayCalendar {
   holidays: Holiday[];
 }
 
+/** Où un nom sert d'abord. */
+export type ArabicNameKind = 'STOP' | 'PRODUCT' | 'PROFILE' | 'HOLIDAY';
+
+/** Nom français du référentiel et son nom arabe, s'il existe. */
+export interface ArabicName {
+  kind: ArabicNameKind;
+  name: string;
+  arabicName: string | null;
+}
+
 export interface HolidayEvent extends ReferentialTrace {
   id: number;
   day: string;

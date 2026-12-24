@@ -70,7 +70,8 @@ public sealed record FieldReportView(
 public sealed record FieldMessageRequest(string? Text);
 
 /// <summary>Message du responsable.</summary>
-public sealed record FieldMessageView(long Id, string Text, string CreatedBy, DateTimeOffset CreatedAt);
+/// <param name="AuthorName">Nom de la personne, si son compte en a un.</param>
+public sealed record FieldMessageView(long Id, string Text, string CreatedBy, string? AuthorName, DateTimeOffset CreatedAt);
 
 /// <summary>Contrôles d'une journée, par contrôleur.</summary>
 public sealed record FieldActivityLine(string Login, string? DisplayName, int Checked, int Accepted, int Reports);

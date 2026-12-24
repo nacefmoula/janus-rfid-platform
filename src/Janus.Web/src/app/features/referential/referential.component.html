@@ -2,7 +2,7 @@
   <header class="page-head">
     <h1>Tarifs et calendrier</h1>
     <span class="spacer"></span>
-    @if (serviceDay() && activeTab() !== 'holidays') {
+    @if (serviceDay() && hasDay()) {
       <label class="day"><span>Voir au</span><input id="consultedDay" type="date" [ngModel]="day()" (ngModelChange)="selectDay($event)" /></label>
       <button type="button" class="btn btn-sm" id="dayToday" (click)="selectDay(serviceDay()!)">Aujourd'hui</button>
       <button type="button" class="btn btn-sm" id="dayTomorrow" (click)="selectDay(tomorrow())">Demain</button>
@@ -20,9 +20,10 @@
   </nav>
 
   @if (serviceDay(); as today) {
-    <p class="lead">Aujourd'hui, {{ formatDay(today) }}. Un changement prend effet au plus tôt le {{ formatDay(tomorrow()) }}.</p>
+    @if (activeTab() !== 'arabic') { <p class="lead">Aujourd'hui, {{ formatDay(today) }}. Un changement prend effet au plus tôt le {{ formatDay(tomorrow()) }}.</p> }
     @if (day()) {
       @switch (activeTab()) {
+        @case ('arabic') { <app-arabic-names-tab [organization]="organization()" [serviceDay]="today" [day]="day()!"></app-arabic-names-tab> }
         @case ('holidays') { <app-holidays-tab [organization]="organization()" [serviceDay]="today" [day]="day()!"></app-holidays-tab> }
         @case ('profiles') { <app-profiles-tab [organization]="organization()" [serviceDay]="today" [day]="day()!"></app-profiles-tab> }
         @case ('products') { <app-products-tab [organization]="organization()" [serviceDay]="today" [day]="day()!"></app-products-tab> }

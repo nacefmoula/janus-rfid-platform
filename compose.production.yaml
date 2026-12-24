@@ -7,7 +7,7 @@
 services:
   certificates:
     environment:
-      WEB_NAMES: ${WEB_NAMES:?nom public du site, par exemple janus.exemple.tn}
+      WEB_NAMES: ${WEB_NAMES:?nom public du site, par exemple janus.example}
 
   db:
     ports: !reset []

@@ -157,7 +157,7 @@ class ControleHarness {
   static Map<String, Object?> line(String code, String name, String color, List<String> stops) => {
     'code': code,
     'name': name,
-    'mode': code == 'TGM' ? 'TGM' : 'METRO',
+    'mode': code == 'TGM' ? 'TRAIN' : 'METRO',
     'color': color,
     'stops': [
       for (final stop in stops) {'code': stop.toUpperCase().replaceAll(' ', '-'), 'name': stop},

@@ -188,7 +188,23 @@ void main() {
     expect(app.server.asked(ControleHarness.checks), hasLength(1));
     await app.tapText('Ma journée');
     expect(find.text('Faits sans réseau'), findsOneWidget);
-    expect(find.text('En attente d’envoi'), findsNothing);
+    expect(find.textContaining('En attente d’envoi'), findsNothing);
+    await app.close();
+  });
+
+  testWidgets('une carte bloquée contrôlée sans réseau n’attend plus rien une fois reçue', (tester) async {
+    final app = await open(tester);
+    app.server.online = false;
+    await app.present(blocked);
+    await app.tapText('Carte suivante');
+    await app.tapText('Ma journée');
+    expect(find.textContaining('En attente d’envoi'), findsOneWidget);
+    app.server.online = true;
+    await app.networkBack();
+    await app.settle();
+    expect(find.text('Faits sans réseau'), findsOneWidget);
+    expect(find.textContaining('En attente d’envoi'), findsNothing);
+    expect(find.textContaining('perdue ou volée'), findsOneWidget);
     await app.close();
   });
 

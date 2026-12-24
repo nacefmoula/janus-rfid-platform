@@ -15,7 +15,7 @@ void main() {
       'JANUS1:\nx',
       'JANUS1:a\nb\nc',
       'JANUS2:a\nb',
-      'https://exemple.tn',
+      'https://example.com',
       'JANUS1:a\n${'b' * 400}',
     ]) {
       expect(AccessCode.parse(other), isNull, reason: other);

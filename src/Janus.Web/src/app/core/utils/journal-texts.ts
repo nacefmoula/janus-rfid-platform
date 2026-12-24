@@ -29,7 +29,9 @@ const ACTIONS: Readonly<Record<string, string>> = {
   PRODUCT_CREATED: 'Produit créé',
   PRICE_GRID_PUBLISHED: 'Grille de prix publiée',
   HOLIDAY_ADDED: 'Jour férié ajouté',
-  HOLIDAY_REMOVED: 'Jour férié retiré'
+  HOLIDAY_REMOVED: 'Jour férié retiré',
+  ARABIC_NAME_SAVED: 'Nom arabe enregistré',
+  ARABIC_NAME_REMOVED: 'Nom arabe retiré'
 };
 
 const REASONS: Readonly<Record<string, string>> = {

@@ -50,6 +50,8 @@ public static class TravellerEndpoints
             .ToListAsync(cancellationToken);
         var names = profiles.GroupBy(p => p.Code, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.MaxBy(p => p.Version)!, StringComparer.Ordinal);
 
+        var arabic = await ArabicNameEndpoints.ReadAsync(db, holder.OrganizationId, cancellationToken);
+
         var result = new List<TravellerCard>();
         foreach (var card in cards)
         {
@@ -58,8 +60,9 @@ public static class TravellerEndpoints
             var state = CardBlockRules.StateAt(DateTimeOffset.MaxValue, [new CardStatusChange(DateTimeOffset.MinValue, 0, card.Status == CardStatus.Revoked)], loss);
             var profile = contents.ProfileCode is { } code ? names.GetValueOrDefault(code) : null;
             result.Add(new TravellerCard(card.Uid, state, loss?.DeclaredAt, issued.GetValueOrDefault(card.Uid)?.CardUid, contents.ProfileCode,
-                profile?.Name, profile?.Nature, contents.ProfileLastServiceDay, contents.CardLastServiceDay,
-                [.. contents.Contracts.Where(c => c.LastServiceDay >= today.AddDays(-90))]));
+                profile?.Name, profile is null ? null : arabic.GetValueOrDefault(profile.Name), profile?.Nature, contents.ProfileLastServiceDay, contents.CardLastServiceDay,
+                [.. contents.Contracts.Where(c => c.LastServiceDay >= today.AddDays(-90))
+                    .Select(c => new TravellerContract(c.Slot, c.ProductCode, c.ProductName, arabic.GetValueOrDefault(c.ProductName), c.Variant, c.WholeNetwork, c.Lines, c.FirstServiceDay, c.LastServiceDay))]));
         }
         return Results.Ok(new TravellerCardsResponse(today, holder.FirstName, result));
     }

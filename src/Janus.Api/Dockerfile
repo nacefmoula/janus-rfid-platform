@@ -24,8 +24,8 @@ COPY src/Janus.CardSecurity/ src/Janus.CardSecurity/
 COPY src/Janus.Edge.Core/ src/Janus.Edge.Core/
 COPY src/Janus.Edge.Storage/ src/Janus.Edge.Storage/
 COPY src/Janus.Api/ src/Janus.Api/
-# Lot 7.1a : réseau de démonstration embarqué dans l'assemblage (chargé en Development uniquement).
-COPY docs/data/lignes-demo-grand-tunis.json docs/data/
+# Réseau de démonstration et ses noms en arabe, embarqués dans l'assemblage (chargés en Development uniquement).
+COPY docs/data/lignes-demo-grand-tunis.json docs/data/noms-arabes-demo.json docs/data/
 RUN dotnet publish src/Janus.Api/Janus.Api.csproj -c Release -o /out --no-restore \
     # SQLite (mémoire de la borne) est livré pour une vingtaine de systèmes : l'image garde les deux qui peuvent la faire tourner.
     && find /out/runtimes -mindepth 1 -maxdepth 1 ! -name linux-x64 ! -name linux-arm64 -exec rm -rf {} +

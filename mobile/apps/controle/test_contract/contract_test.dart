@@ -96,7 +96,7 @@ void main() {
       cards.firstWhere((card) => card.situation == 'BLOCKED').cardUid,
       place,
     );
-    expect((blocked.verdict, blocked.answer!.reason), (Verdict.invalid, 'CARD_OPPOSED'));
+    expect((blocked.verdict, blocked.answer!.reason), (Verdict.blocked, 'CARD_OPPOSED'));
     final unknown = await phone.inspections.check('04AAAAAAAAAAAA', place);
     expect((unknown.verdict, unknown.answer!.reason), (Verdict.invalid, 'CARD_NOT_AUTHENTICATED'));
 

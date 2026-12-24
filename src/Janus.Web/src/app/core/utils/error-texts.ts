@@ -40,6 +40,8 @@ export const ERROR_TEXTS: Readonly<Record<string, string>> = {
   holder_not_found: "Ce client n'existe pas.",
   holiday_change_too_late: "Un jour férié ne change que jusqu'à la veille.",
   holiday_exists: 'Cette journée est déjà fériée.',
+  invalid_arabic_name: 'Écrivez ce nom en arabe, en 120 caractères au plus.',
+  name_not_found: "Ce nom n'est plus utilisé. Relisez la liste.",
   holiday_not_found: "Cette journée n'est plus fériée. Relisez le calendrier.",
   idempotency_conflict: 'Cette demande a déjà été envoyée avec un autre contenu.',
   internal_error: 'Le serveur a rencontré un problème. Recommencez dans un instant.',

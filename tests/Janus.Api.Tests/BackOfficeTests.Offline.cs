@@ -193,7 +193,7 @@ public sealed partial class BackOfficeTests
         var at = passage.CorrectedOccurredAt ?? passage.OccurredAt;
         var uid = await db.Cards.Where(c => c.Id == passage.CardId).Select(c => c.Uid).SingleAsync();
 
-        var late = await PostAsync("/api/inspection/checks", Deferred(uid, at.AddMinutes(10) > Now ? Now : at.AddMinutes(10)) , HttpStatusCode.OK, role: Inspector);
+        var late = await PostAsync("/api/inspection/checks", Deferred(uid, at.AddMinutes(10) > Now ? Now : at.AddMinutes(10)), HttpStatusCode.OK, role: Inspector);
         if (at.AddMinutes(10) < Now)
             Assert.Equal(JsonValueKind.Null, late.GetProperty("lastPassage").ValueKind);
         var answers = new List<JsonElement>();

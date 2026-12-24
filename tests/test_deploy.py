@@ -32,7 +32,7 @@ class Deployment(unittest.TestCase):
     def deploy(self, *arguments, installed=None, breaks="rien"):
         """Lance l'installation ; `breaks` est le motif des commandes qui échouent."""
         self.calls.write_text("")
-        self.settings.write_text("WEB_NAMES=janus.example.tn\n" + (f"JANUS_VERSION={installed}\n" if installed else ""))
+        self.settings.write_text("WEB_NAMES=janus.example\n" + (f"JANUS_VERSION={installed}\n" if installed else ""))
         self.settings.chmod(0o600)
         environment = {**os.environ, "PATH": f"{self.folder}:{os.environ['PATH']}", "CALLS": str(self.calls),
                        "BREAKS": breaks, "JANUS_ENV_FILE": str(self.settings)}
@@ -51,7 +51,7 @@ class Deployment(unittest.TestCase):
         self.assertEqual([
             ("gh", "", "attestation"), ("gh", "", "attestation"),
             ("docker", "1.4.0", "pull"), ("docker", "1.3.2", "backup"), ("docker", "1.4.0", "up")], self.steps())
-        self.assertEqual("WEB_NAMES=janus.example.tn\nJANUS_VERSION=1.4.0\n", self.settings.read_text())
+        self.assertEqual("WEB_NAMES=janus.example\nJANUS_VERSION=1.4.0\n", self.settings.read_text())
         self.assertEqual(0o600, stat.S_IMODE(self.settings.stat().st_mode))
 
     def test_the_first_installation_has_nothing_to_save(self):

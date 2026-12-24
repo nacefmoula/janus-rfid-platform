@@ -33,7 +33,7 @@ describe('Connexion', () => {
   });
 
   it('ne devrait jamais suivre une adresse vers un autre site', async () => {
-    for (const retour of ['//exemple.tn/piege', '/\\exemple.tn', '/.//exemple.tn', 'https://exemple.tn', 'javascript:alert(1)']) {
+    for (const retour of ['//example.com/piege', '/\\example.com', '/.//example.com', 'https://example.com', 'javascript:alert(1)']) {
       const s = await open(`/connexion?retour=${encodeURIComponent(retour)}`);
       s.server.use({ 'POST /api/session': sessionOf('MANAGER') });
       await enter(s);

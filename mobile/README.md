@@ -7,7 +7,7 @@ Deux applications Android en Flutter, un seul espace de travail. Décisions : [A
 | `apps/controle` | **Janus Contrôle** : lire une carte, montrer la réponse, dresser un constat, signaler, avec ou sans réseau |
 | `apps/voyageur` | **Janus Voyageur** : sa carte, ses trajets, les lignes, les rappels, la perte. Français et arabe |
 | `packages/janus_core` | Client de l'API, preuve signée, session, dernières données, file d'envoi. Dart pur |
-| `packages/janus_device` | Coffre matériel, mémoire chiffrée, lecteur sans contact (Kotlin) |
+| `packages/janus_device` | Coffre matériel, mémoire chiffrée, lecteur sans contact, vibrations, réseau, verrou (Kotlin) |
 | `packages/janus_scanner` | Lecture du code QR remis au guichet pour le premier accès (Kotlin) |
 | `packages/janus_ui` | Couleurs, polices, composants, écrans du compte |
 | `packages/janus_testing` | Doublures des tests. Jamais dans une application |
@@ -26,6 +26,8 @@ flutter run --dart-define-from-file=../../env.essai.json
 
 La même commande vaut pour un émulateur et pour un vrai téléphone branché en USB ; `adb reverse` est à refaire quand l'appareil redémarre. Sans TLS, le site ne répond qu'à `127.0.0.1` : toute autre adresse est renvoyée vers HTTPS.
 
+Janus Contrôle ne s'ouvre pas sur un téléphone sans verrou. Sur un émulateur : `adb shell locksettings set-pin 1234`.
+
 **Sans carte ni lecteur :** `JANUS_SIMULATION` affiche les cartes de démonstration du serveur, à « approcher » d'un doigt, et le compte de démonstration à la connexion.
 
 **Premier accès d'un voyageur :** le guichet ouvre l'accès depuis le dossier du client. L'identifiant et le mot de passe provisoire s'affichent une fois, avec un code QR que l'application lit. Le code ne contient pas d'adresse.
@@ -42,6 +44,8 @@ Ils sont écrits dans l'application à sa construction. Rien ne se change sur le
 | `JANUS_AUTHORITY` | Certificat de votre autorité (PEM en base64). Seul un serveur signé par elle est alors accepté |
 | `JANUS_SIMULATION` | Cartes de démonstration au lieu du lecteur |
 | `JANUS_SCREENSHOTS` | Autorise les captures d'écran, pour préparer une présentation |
+| `JANUS_TRIAL` | Application d'essai : un bandeau « ESSAI » sur chaque écran. Sans lui, une application publiée refuse les deux réglages précédents |
+| `JANUS_PHONE` | Numéro proposé au voyageur quand sa carte n'a pas pu être bloquée ; vide pour ne rien proposer |
 
 ## Tester
 

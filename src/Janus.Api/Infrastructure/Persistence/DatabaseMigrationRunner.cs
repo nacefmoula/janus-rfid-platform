@@ -137,6 +137,7 @@ public static class DatabaseMigrationRunner
         await DemoNetworkSeeder.SeedDemoHolidaysIfEmptyAsync(db, serviceDay, now);
         // Lot 7.1b : catalogue fictif (profils, produits, grille), après le réseau dont il cite les lignes.
         await DemoCatalogSeeder.SeedDemoCatalogIfEmptyAsync(db, serviceDay, now);
+        await DemoNetworkSeeder.SeedDemoArabicNamesIfEmptyAsync(db, now);
         await transaction.CommitAsync();
     }
 

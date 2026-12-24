@@ -180,6 +180,25 @@ public class NetworkReferentialTests
 
     private static long _eventId;
 
+    [Theory]
+    [InlineData(" باردو ", "باردو")]
+    [InlineData("المروج 4", "المروج 4")]
+    [InlineData("Bardo", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    [InlineData("باردو\u202E", null)]
+    [InlineData("با\u200Fردو", null)]
+    public void AnArabicName_HasArabicLetters_AndNothingInvisible(string? typed, string? kept) =>
+        Assert.Equal(kept, ArabicNameRules.Normalize(typed));
+
+    [Fact]
+    public void ArabicNames_TheLastOneWins_AndAnEmptyOneRemoves()
+    {
+        ArabicName Named(long id, string name, string? arabic) => new() { Id = id, Name = name, Arabic = arabic, CreatedBy = "x" };
+        var names = ArabicNameRules.Current([Named(3, "Bardo", "باردو"), Named(1, "Bardo", "خطأ"), Named(2, "Le Bac", "الباك"), Named(4, "Le Bac", null)]);
+        Assert.Equal([KeyValuePair.Create("Bardo", "باردو")], names);
+    }
+
     private static PublicHolidayEvent Event(DateOnly day, string action, string name = "Fête") => new()
     {
         Id = ++_eventId,

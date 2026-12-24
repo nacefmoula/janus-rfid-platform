@@ -1,8 +1,8 @@
-using Janus.Api.Features.Travellers;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Janus.Api.Features.Travellers;
 using Janus.Domain.Accounts;
 using Janus.Domain.Field;
 using Janus.Domain.Sales;
@@ -133,7 +133,9 @@ public sealed partial class BackOfficeTests
         await PostAsync(demo.Base + "/field/messages", new { text = "faux\u202Etexte" }, HttpStatusCode.BadRequest, "invalid_text", AccountRoles.Manager);
         const string text = "<img src=x onerror=alert(1)> Contrôle renforcé à Bardo";
         await PostAsync(demo.Base + "/field/messages", new { text }, HttpStatusCode.Created, role: AccountRoles.Manager);
-        Assert.Equal(text, (await GetAsync("/api/inspection/messages", Inspector))[0].GetProperty("text").GetString());
+        var received = (await GetAsync("/api/inspection/messages", Inspector))[0];
+        Assert.Equal(text, received.GetProperty("text").GetString());
+        Assert.False(string.IsNullOrEmpty(received.GetProperty("authorName").GetString()));
         Assert.Equal(text, (await GetAsync(demo.Base + "/field/messages", AccountRoles.Manager))[0].GetProperty("text").GetString());
 
         using var elsewhere = await AccountSessionClient.SignInAsAsync(demo.Factory, Inspector);

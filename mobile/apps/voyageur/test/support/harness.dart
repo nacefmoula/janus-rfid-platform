@@ -165,7 +165,7 @@ class VoyageurHarness {
     'code': code,
     'name': 'Ligne $code',
     'mode': code == 'TGM'
-        ? 'TGM'
+        ? 'TRAIN'
         : code.length > 2
         ? 'BUS'
         : 'METRO',

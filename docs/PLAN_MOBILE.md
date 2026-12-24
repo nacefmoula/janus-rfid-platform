@@ -18,7 +18,7 @@ Raisons et limites : [ADR-014](adr/ADR-014-applications-mobiles.md).
 | **M1. Socle** | Espace de travail Flutter, système visuel commun, client signé, coffre, file d'envoi | aucun envoi perdu ni doublé quand l'application est tuée (`kill -9`, douze fois) | fait |
 | **M2 et M3. Janus Contrôle** | Lecture sans contact ou simulée, réponse, constat, signalement, journée, messages, hors réseau | mêmes réponses que la borne, contre la vraie API ; parcours complet sans réseau | fait |
 | **M4 et M5. Janus Voyageur** | Premier accès, carte, trajets, lignes, rappels, perte, appareils ; français et arabe | un voyageur ne lit que sa carte ; écran lisible de droite à gauche | fait, arabe à relire par une personne dont c'est la langue |
-| **Audits** | Sécurité (OWASP MASVS), interface et accessibilité, fonctions, par des relecteurs qui n'ont pas écrit le code | chaque défaut corrigé ou accepté par écrit | à faire |
+| **Audits** | Sécurité (OWASP MASVS), interface et accessibilité, fonctions et serveur, par quatre relecteurs qui n'ont pas écrit le code | chaque défaut a son test, ou sa limite écrite dans l'[ADR-014](adr/ADR-014-applications-mobiles.md) | fait |
 
 ## 3. Architecture
 

@@ -53,6 +53,12 @@ void main() {
     expect(card.best(cards.today), isNotNull);
     final network = (await traveller.network()).value;
     expect(network.lines.length, greaterThan(3));
+    expect({for (final line in network.lines) line.mode}, {'METRO', 'TRAIN', 'BUS'});
+    // L'arabe vient du serveur, pour les arrêts, l'abonnement, le tarif et le jour férié.
+    expect(network.lineOf('4')!.stops.first.nameIn('ar'), 'ساحة برشلونة');
+    expect(card.best(cards.today)!.nameIn('ar'), isNot(card.best(cards.today)!.productName));
+    expect(card.fareIn('ar'), 'جامعي');
+    expect(network.holiday!.nameIn('ar'), isNot(network.holiday!.name));
     for (final trip in (await traveller.trips()).value) {
       expect(network.lineOf(trip.line), isNotNull);
     }

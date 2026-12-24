@@ -74,11 +74,14 @@ public static class FieldEndpoints
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
         if (organization is null)
             return error!;
-        return Results.Ok(await db.FieldMessages.AsNoTracking().Where(m => m.OrganizationId == organization.Id)
-            .OrderByDescending(m => m.Id).Take(DefaultLimit)
-            .Select(m => new FieldMessageView(m.Id, m.Text, m.CreatedBy, m.CreatedAt))
-            .ToListAsync(cancellationToken));
+        return Results.Ok(await Views(db, db.FieldMessages.AsNoTracking().Where(m => m.OrganizationId == organization.Id)
+            .OrderByDescending(m => m.Id).Take(DefaultLimit)).ToListAsync(cancellationToken));
     }
+
+    /// <summary>Messages avec le nom de leur auteur : une personne, pas un identifiant.</summary>
+    internal static IQueryable<FieldMessageView> Views(JanusDbContext db, IQueryable<FieldMessage> messages) =>
+        messages.Select(m => new FieldMessageView(m.Id, m.Text, m.CreatedBy,
+            db.Accounts.Where(a => a.Login == m.CreatedBy).Select(a => a.DisplayName).FirstOrDefault(), m.CreatedAt));
 
     private static async Task<IResult> SendAsync(
         string organizationCode, FieldMessageRequest? request, ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken)
@@ -93,6 +96,6 @@ public static class FieldEndpoints
         var message = new FieldMessage { OrganizationId = organization.Id, Text = text, CreatedBy = ReferentialTransaction.ActorOf(user), CreatedAt = timeProvider.GetUtcNow() };
         db.FieldMessages.Add(message);
         await db.SaveChangesAsync(cancellationToken);
-        return Results.Json(new FieldMessageView(message.Id, message.Text, message.CreatedBy, message.CreatedAt), statusCode: StatusCodes.Status201Created);
+        return Results.Json(await Views(db, db.FieldMessages.AsNoTracking().Where(m => m.Id == message.Id)).SingleAsync(cancellationToken), statusCode: StatusCodes.Status201Created);
     }
 }

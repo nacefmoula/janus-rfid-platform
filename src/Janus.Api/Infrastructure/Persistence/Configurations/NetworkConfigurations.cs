@@ -95,3 +95,17 @@ internal sealed class PublicHolidayEventConfiguration : IEntityTypeConfiguration
         e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+internal sealed class ArabicNameConfiguration : IEntityTypeConfiguration<ArabicName>
+{
+    public void Configure(EntityTypeBuilder<ArabicName> e)
+    {
+        e.ToTable("ArabicNames");
+        e.HasKey(x => x.Id);
+        e.HasIndex(x => new { x.OrganizationId, x.Name, x.Id });
+        e.Property(x => x.Name).HasMaxLength(JanusSchemaLimits.NetworkNameMaxLength).IsRequired();
+        e.Property(x => x.Arabic).HasMaxLength(JanusSchemaLimits.NetworkNameMaxLength);
+        e.Property(x => x.CreatedBy).HasMaxLength(JanusSchemaLimits.LedgerActorMaxLength).IsRequired();
+        e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
