@@ -11,7 +11,10 @@ settings=/etc/janus-terminal
 [[ $EUID -eq 0 ]] || { echo "À lancer en root : sudo $0" >&2; exit 1; }
 [[ -x "$here/janus-terminal" ]] || { echo "Le programme n'est pas à côté de ce script : décompressez toute l'archive." >&2; exit 1; }
 
+[[ -e /usr/share/zoneinfo/Africa/Tunis ]] || { echo "Les fuseaux horaires manquent : apt install tzdata" >&2; exit 1; }
+
 id -u janus-terminal > /dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin janus-terminal
+getent group janus-vehicle > /dev/null || groupadd --system janus-vehicle
 install -d -m 0755 "$target" "$settings"
 install -d -m 0700 -o janus-terminal -g janus-terminal /var/lib/janus-terminal
 
@@ -35,6 +38,8 @@ WRAPPER
 chmod 0755 /usr/local/sbin/janus-terminal
 
 [[ -d /etc/polkit-1/rules.d ]] && install -m 0644 "$here/50-janus-terminal.rules" /etc/polkit-1/rules.d/50-janus-terminal.rules
+install -m 0644 "$here/janus-vehicle.conf" /etc/tmpfiles.d/janus-vehicle.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/janus-vehicle.conf
 install -m 0644 "$here/janus-terminal.service" /etc/systemd/system/janus-terminal.service
 systemctl daemon-reload
 if systemctl is-active --quiet janus-terminal; then
@@ -44,8 +49,11 @@ else
   cat << 'NEXT'
 Programme installé. Ensuite :
   1. Réglages     /etc/janus-terminal/appsettings.json (avec un lecteur : apt install pcscd)
-  2. Identité     sudo janus-terminal enroll
-  3. Contrôle     sudo janus-terminal check
-  4. Démarrage    sudo systemctl enable --now janus-terminal
+  2. Certificat   copiez celui du serveur : /etc/janus-terminal/server-ca.crt
+  3. Essai        echo DOTNET_ENVIRONMENT=Development | sudo tee /etc/janus-terminal/environment
+                  (obligatoire tant que le pilote des vraies cartes n'existe pas)
+  4. Identité     sudo janus-terminal enroll
+  5. Contrôle     sudo janus-terminal check
+  6. Démarrage    sudo systemctl enable --now janus-terminal
 NEXT
 fi

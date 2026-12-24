@@ -99,7 +99,7 @@ public class HttpEdgePlatformTests
     {
         var ex = await Assert.ThrowsAsync<EdgePlatformException>(() =>
             Platform(new StubHandler(_ => Json(HttpStatusCode.OK, "null"))).SendBatchAsync(Guid.NewGuid(), 0, [], CancellationToken.None));
-        Assert.Equal((200, "empty_body"), (ex.StatusCode, ex.Error));
+        Assert.Equal((200, "unreadable_answer"), (ex.StatusCode, ex.Error));
     }
 
     [Fact]

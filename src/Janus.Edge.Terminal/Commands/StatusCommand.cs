@@ -11,13 +11,13 @@ internal static class StatusCommand
         var status = TerminalSnapshot.Read(host.Services.GetRequiredService<TerminalFiles>().Status);
         if (status is null)
         {
-            Console.Error.WriteLine("La borne n'a jamais démarré, ou ce compte n'a pas le droit de lire son état.");
+            Console.Error.WriteLine("La borne est arrêtée, ou ce compte n'a pas le droit de lire son état.");
             return 1;
         }
         Console.WriteLine(status.Write());
-        if (host.Services.GetRequiredService<TimeProvider>().GetUtcNow() - status.UpdatedAt > TerminalSnapshot.MaxAge)
+        if (host.Services.GetRequiredService<TimeProvider>().GetUtcNow() - status.UpdatedAt > TerminalSnapshot.MaxAge && status.State != TerminalState.Stopped)
         {
-            Console.Error.WriteLine("La borne est arrêtée : cet état date.");
+            Console.Error.WriteLine("La borne ne répond plus : cet état date.");
             return 1;
         }
         return status.State is TerminalState.InService or TerminalState.Degraded ? 0 : 1;

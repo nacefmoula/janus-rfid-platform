@@ -32,14 +32,18 @@ internal sealed class VirtualContactlessCard : IDisposable
 
     public int Commands { get; private set; }
 
-    public static async Task<VirtualContactlessCard> PlaceAsync(string uid, string? version = null)
+    /// <summary>Premières commandes auxquelles la carte répond mal, comme une carte qui arrive de travers.</summary>
+    public int Stumbles { get; private init; }
+
+    public static async Task<VirtualContactlessCard> PlaceAsync(string uid, string? version = null, int stumbles = 0)
     {
         var card = new VirtualContactlessCard(command => Convert.ToHexString(command) switch
         {
             "FFCA000000" => [.. Convert.FromHexString(uid), 0x90, 0x00],
             "9060000000" when version is not null => [.. Convert.FromHexString(version), 0x91, 0xAF],
             _ => [0x6D, 0x00],
-        });
+        })
+        { Stumbles = stumbles };
         await card._reader.ConnectAsync(IPAddress.Loopback, VpcdPort);
         _ = card.ServeAsync();
         return card;
@@ -74,8 +78,7 @@ internal sealed class VirtualContactlessCard : IDisposable
 
     private byte[] Answer(byte[] command)
     {
-        Commands++;
-        return _answer(command);
+        return ++Commands <= Stumbles ? [0x63, 0x00] : _answer(command);
     }
 
     public void Dispose()
@@ -132,6 +135,20 @@ public sealed class PcScCardFieldTests
         Assert.Null(await EventuallyAsync(field.Identify, c => c is null));
         using (await VirtualContactlessCard.PlaceAsync("08112233"))
             Assert.Null((await EventuallyAsync(field.Identify, c => c is not null))!.Model);
+    }
+
+    [PcScFact]
+    public async Task ACardThatAnswersBadlyAtFirst_IsReadAnyway_AndAnUnreadableOneIsNotHammered()
+    {
+        using var field = new PcScCardField("Virtual PCD 00 00");
+        using (await VirtualContactlessCard.PlaceAsync("04A1B2C3D4E5F6", stumbles: 3))
+            Assert.Equal("04A1B2C3D4E5F6", await EventuallyAsync(field.ReadUid, uid => uid is not null));
+        Assert.Null(await EventuallyAsync(field.ReadUid, uid => uid is null));
+        using var mute = await VirtualContactlessCard.PlaceAsync("0411223344", stumbles: int.MaxValue);
+        await EventuallyAsync(() => { field.ReadUid(); return mute.Commands; }, commands => commands > 0);
+        for (var i = 0; i < 100; i++)
+            Assert.Null(field.ReadUid());
+        Assert.InRange(mute.Commands, 2, 10);
     }
 
     [PcScFact]

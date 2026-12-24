@@ -28,8 +28,9 @@ internal sealed class PassageBell
 }
 
 /// <summary>
-/// Boucle des passages. Elle ne touche jamais le réseau : la plateforme peut disparaître sans qu'un voyageur attende. Une carte est
-/// traitée une fois par présentation, et une panne sur une carte ne prive pas les suivantes.
+/// Boucle des passages. Elle n'attend jamais la plateforme : le réseau peut disparaître sans qu'un voyageur le voie. (Seule une carte
+/// simulée fait exception : son contenu vient de la plateforme, voir <see cref="PlatformCardSource"/>.) Une carte est traitée une fois
+/// par présentation, et une panne sur une carte ne prive pas les suivantes.
 /// </summary>
 internal sealed partial class PassageService(
     ITerminalHardware hardware, EdgeLists lists, IEventJournal journal, ICardCounterHistory counters, IVehicle vehicle, TerminalHealth health,
@@ -73,7 +74,7 @@ internal sealed partial class PassageService(
             if (!_readerDown)
                 ReaderDown(logger, ex.Message, ex is CardReaderUnavailableException ? null : ex);
             _readerDown = true;
-            health.PassageLoop(ex.Message);
+            health.PassageLoop(Problem.Of(ex));
             return false;
         }
         if (_readerDown)
@@ -97,9 +98,10 @@ internal sealed partial class PassageService(
 
     private void Handle(ICardSession session)
     {
-        if (lists.Current is not { } current)
+        if ((lists.Current ?? Restored()) is not { } current)
         {
             hardware.Signal.Show(new PassengerSignal(false, EdgeSignalReasons.TerminalNotReady));
+            health.Turned(session.Uid, EdgeSignalReasons.TerminalNotReady);
             return;
         }
         try
@@ -109,7 +111,7 @@ internal sealed partial class PassageService(
             _processor ??= new PassageProcessor(_presented, hardware.SecureModule, journal, counters, hardware.Signal, time, options.Value.Code);
             _presented.Session = session;
             if (_processor.Process(vehicle.Current(), _decision.Value.Data) is { } outcome)
-                health.Passage(session.Uid, outcome);
+                health.Passage(session.Uid, outcome.Signal, outcome.EquipmentFault);
             bell.Ring();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -117,11 +119,30 @@ internal sealed partial class PassageService(
             // Une carte qui fait échouer le programme est refusée ; la suivante est traitée normalement.
             CardFailed(logger, TerminalHealth.Mask(session.Uid), ex);
             hardware.Signal.Show(new PassengerSignal(false, EdgeSignalReasons.TerminalFault));
+            health.Turned(session.Uid, EdgeSignalReasons.TerminalFault);
         }
         finally
         {
             _presented.Session = null;
         }
+    }
+
+    // Rallumée sans réseau avec une horloge en retard, la borne a refusé ses propres listes : elle les relit dès qu'une carte arrive, au
+    // cas où l'heure est revenue.
+    private EquipmentLists? Restored()
+    {
+        try
+        {
+            if (lists.Restore())
+                health.Lists(DateTimeOffset.FromUnixTimeSeconds(lists.Current!.IssuedAt));
+            else if (lists.RestoreRefusal is { } refusal)
+                health.ListsRefused(Problem.Of(refusal));
+        }
+        catch (Exception ex) when (ex is JournalUnavailableException or InvalidOperationException)
+        {
+            // Disque en panne, ou borne sans identité : l'état le dit déjà.
+        }
+        return lists.Current;
     }
 
     /// <summary>Carte déjà détectée par la boucle : le traitement ne relit pas le champ.</summary>

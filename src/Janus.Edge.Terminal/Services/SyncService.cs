@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Janus.Domain.EdgeSync;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
+using Janus.Edge.Storage;
 using Janus.Edge.Upload;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -11,20 +12,25 @@ namespace Janus.Edge.Terminal.Services;
 
 /// <summary>
 /// Seul service qui parle à la plateforme : enrôlement, renouvellement des identifiants, listes signées et envoi des passages. Il part
-/// deux secondes après un passage, sinon chaque minute, et s'espace tout seul quand la plateforme ne répond pas.
+/// deux secondes après un passage, sinon chaque minute, et s'espace tout seul quand la plateforme ne répond pas. Ses étapes ne
+/// dépendent pas l'une de l'autre : des listes refusées ou un renouvellement raté ne retiennent aucun passage.
 /// </summary>
 internal sealed partial class SyncService(
-    PlatformConnection platform, EdgeLists lists, IEventJournal journal, TerminalHealth health, PassageBell bell,
+    PlatformConnection platform, EdgeLists lists, SqliteEdgeStore store, TerminalHealth health, PassageBell bell,
     IOptions<TerminalOptions> options, TimeProvider time, ILogger<SyncService> logger) : BackgroundService
 {
     // Regroupe les passages d'une même montée dans un seul envoi.
     private static readonly TimeSpan UploadDelay = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan PurgeInterval = TimeSpan.FromHours(1);
+    // Une clé de listes refusée juste après un renouvellement ne se règle pas par un autre.
+    private static readonly TimeSpan KeyChangeInterval = TimeSpan.FromHours(1);
 
-    private readonly EdgeUploader _uploader = new(journal, platform);
+    private readonly SqliteEventJournal _journal = store.Journal;
+    private readonly EdgeUploader _uploader = new(store.Journal, platform);
     private readonly Backoff _backoff = new(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(5));
     private readonly Backoff _renewalBackoff = new(TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
-    private DateTimeOffset _nextLists, _nextRenewal, _nextPurge;
+    private readonly Deadline _lists = new(time), _renewal = new(time), _purge = new(time);
+    private bool _keyChanged;
     private string? _reported;
 
     /// <inheritdoc />
@@ -46,24 +52,20 @@ internal sealed partial class SyncService(
         }
     }
 
-    /// <summary>Un échange complet. Faux s'il a échoué : le suivant attendra.</summary>
+    /// <summary>Un échange complet. Faux s'il a échoué, même en partie : le suivant attendra.</summary>
     internal async Task<bool> StepAsync(CancellationToken cancellationToken)
     {
         try
         {
-            if (platform.Identity is null && !await EnrollAsync(cancellationToken).ConfigureAwait(false))
-                return false;
+            if (platform.Identity is null && !Reload() && !await EnrollAsync(cancellationToken).ConfigureAwait(false))
+                return Failed(Problem.NotEnrolled, "This terminal has no identity.");
             await RenewIfDueAsync(cancellationToken).ConfigureAwait(false);
-            var answered = await RefreshListsIfDueAsync(cancellationToken).ConfigureAwait(false);
-            var run = await _uploader.RunAsync(lists.Current?.Version ?? 0, cancellationToken).ConfigureAwait(false);
-            if (run.Results.Count > 0)
-                Uploaded(logger, run.Results.Count, journal.UnsentCount);
-            foreach (var refused in run.Results.Where(r => r.Result is EdgeEventResults.Invalid or EdgeEventResults.Conflict))
-                PassageRefused(logger, refused.Sequence, refused.Result, refused.Reason);
-            PurgeIfDue();
-            health.Journal(fault: null);
+            var (answered, refusal) = await RefreshListsIfDueAsync(cancellationToken).ConfigureAwait(false);
+            var run = await UploadAsync(cancellationToken).ConfigureAwait(false);
             if (!run.Reached)
-                return Failed("The platform is unreachable.");
+                return Failed(new EdgePlatformUnavailableException());
+            if (refusal is not null)
+                return Failed(refusal);
             // Rien à demander ni à envoyer : ce tour ne dit rien du réseau.
             if (!answered && run.Results.Count == 0)
                 return true;
@@ -73,82 +75,130 @@ internal sealed partial class SyncService(
             health.Platform(problem: null);
             return true;
         }
-        catch (EdgePlatformUnavailableException ex)
+        catch (EdgePlatformException ex) when (ex.StatusCode is 401 or 403 && Reload())
         {
-            return Failed(ex.Message);
-        }
-        catch (EdgePlatformException ex)
-        {
-            return Failed(ex.Message);
-        }
-        catch (SignedListsException ex)
-        {
-            return Failed($"The lists received are refused: {ex.Message}");
+            // « enroll --replace » a posé une nouvelle identité pendant que la borne tournait.
+            return await StepAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (JournalUnavailableException ex)
         {
-            health.Journal(ex.Message);
-            return Failed(ex.Message);
+            health.Disk(Problem.Of(ex));
+            return Failed(ex);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+        {
+            // Rien de ce qui vient du réseau ou d'un fichier n'arrête la borne : les passages continuent, l'échange sera refait.
+            return Failed(ex);
+        }
+    }
+
+    // Vrai si une autre identité a été trouvée sur le disque.
+    private bool Reload()
+    {
+        try
+        {
+            if (!platform.Load())
+                return false;
         }
         catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
         {
-            return Failed($"The identity cannot be saved: {ex.Message}");
+            return false; // déjà dit au démarrage, ou écrite à moitié : au tour suivant
         }
+        Identified();
+        return true;
     }
 
     private async Task<bool> EnrollAsync(CancellationToken cancellationToken)
     {
         var path = options.Value.EnrollmentKeyFile;
         if (path.Length == 0 || !File.Exists(path))
-            return Failed("This terminal is not enrolled: run 'janus-terminal enroll'.");
-        await platform.EnrollAsync((await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false)).Trim(), cancellationToken).ConfigureAwait(false);
+            return false;
+        var key = (await File.ReadAllLinesAsync(path, cancellationToken).ConfigureAwait(false)).Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0);
+        if (key is null)
+            return false;
+        await platform.EnrollAsync(key, cancellationToken).ConfigureAwait(false);
+        Identified();
         Enrolled(logger, options.Value.Code);
         return true;
+    }
+
+    // Une nouvelle identité change la clé des listes, et dit où la suite de la borne doit reprendre.
+    private void Identified()
+    {
+        store.ResumeAfter(platform.Identity!.LastSequence);
+        _lists.Now();
+        _keyChanged = false;
     }
 
     // Un renouvellement raté ne coupe rien : les identifiants en cours valent encore un tiers de leur vie.
     private async Task RenewIfDueAsync(CancellationToken cancellationToken)
     {
-        var now = time.GetUtcNow();
-        if (platform.Identity is not { } identity || now < identity.RenewFrom || now < _nextRenewal)
-            return;
+        var identity = platform.Identity!;
         try
         {
+            platform.SaveIfNeeded();
+            if ((time.GetUtcNow() < identity.RenewFrom && !_keyChanged) || !_renewal.IsDue)
+                return;
+            _renewal.In(KeyChangeInterval);
             await platform.RenewAsync(cancellationToken).ConfigureAwait(false);
             _renewalBackoff.Reset();
-            Renewed(logger, platform.Identity.ExpiresAt);
+            Identified();
+            Renewed(logger, platform.Identity!.ExpiresAt);
         }
-        catch (Exception ex) when (ex is EdgePlatformException or EdgePlatformUnavailableException or CryptographicException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is EdgePlatformUnavailableException or IOException or UnauthorizedAccessException or CryptographicException
+            || (ex is EdgePlatformException refused && refused.StatusCode is not (401 or 403)))
         {
-            _nextRenewal = now + _renewalBackoff.Next();
+            _renewal.In(_renewalBackoff.Next());
             NotRenewed(logger, identity.ExpiresAt, ex.Message);
         }
     }
 
-    private async Task<bool> RefreshListsIfDueAsync(CancellationToken cancellationToken)
+    // Réponse reçue, et raison du refus s'il y en a une : l'envoi des passages se fait quand même.
+    private async Task<(bool Answered, Exception? Refusal)> RefreshListsIfDueAsync(CancellationToken cancellationToken)
     {
-        if (time.GetUtcNow() < _nextLists)
-            return false;
-        lists.Apply(await platform.GetListsAsync(cancellationToken).ConfigureAwait(false));
-        health.Lists(DateTimeOffset.FromUnixTimeSeconds(lists.Current!.IssuedAt));
-        _nextLists = time.GetUtcNow() + options.Value.SyncInterval * 0.8;
-        return true;
+        if (!_lists.IsDue)
+            return (false, null);
+        try
+        {
+            lists.Apply(await platform.GetListsAsync(cancellationToken).ConfigureAwait(false));
+            health.Lists(DateTimeOffset.FromUnixTimeSeconds(lists.Current!.IssuedAt));
+            _lists.In(options.Value.SyncInterval * 0.8);
+            return (true, null);
+        }
+        catch (SignedListsException ex)
+        {
+            _keyChanged |= ex.Refusal == SignedListsRefusal.Signature;
+            health.ListsRefused(Problem.Of(ex));
+            return (true, ex);
+        }
+        catch (EdgePlatformException ex) when (ex.StatusCode is not (401 or 403))
+        {
+            return (true, ex);
+        }
     }
 
-    private void PurgeIfDue()
+    private async Task<EdgeUploadRun> UploadAsync(CancellationToken cancellationToken)
     {
-        var now = time.GetUtcNow();
-        if (now < _nextPurge)
-            return;
-        journal.PurgeSent(now - options.Value.SentRetention);
-        _nextPurge = now + PurgeInterval;
+        var run = await _uploader.RunAsync(lists.Current?.Version ?? 0, cancellationToken).ConfigureAwait(false);
+        if (run.Results.Count > 0)
+            Uploaded(logger, run.Results.Count, _journal.UnsentCount);
+        foreach (var refused in run.Results.Where(r => r.Result is EdgeEventResults.Invalid or EdgeEventResults.Conflict))
+            PassageRefused(logger, refused.Sequence, refused.Result, refused.Reason);
+        if (_purge.IsDue)
+        {
+            _journal.PurgeSent(time.GetUtcNow() - options.Value.SentRetention);
+            _purge.In(PurgeInterval);
+        }
+        return run;
     }
+
+    private bool Failed(Exception exception) => Failed(Problem.Of(exception), exception.Message);
 
     // Une panne qui dure ne remplit pas le journal technique : elle est écrite une fois, puis quand elle change.
-    private bool Failed(string problem)
+    private bool Failed(string problem, string detail)
     {
         if (!string.Equals(problem, _reported, StringComparison.Ordinal))
-            Problem(logger, problem);
+            ExchangeFailed(logger, detail);
         _reported = problem;
         health.Platform(problem);
         return false;
@@ -169,8 +219,8 @@ internal sealed partial class SyncService(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The platform did not accept passage {Sequence}: {Result} {Reason}")]
     private static partial void PassageRefused(ILogger logger, long sequence, string result, string? reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Exchange with the platform failed: {Problem}")]
-    private static partial void Problem(ILogger logger, string problem);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Exchange with the platform failed: {Reason}")]
+    private static partial void ExchangeFailed(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Exchange with the platform works again.")]
     private static partial void Back(ILogger logger);

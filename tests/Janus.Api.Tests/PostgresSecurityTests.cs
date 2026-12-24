@@ -1011,7 +1011,7 @@ public class PostgresSecurityTests : IClassFixture<JanusApiFactory>, IAsyncLifet
     [InlineData("Host=db;SSL Mode=Require", false)]
     [InlineData("Host=db;SSL Mode=VerifyCA", false)]
     [InlineData("Host=localhost,db", false)]
-    [InlineData("Host=localhost.example.tn", false)]
+    [InlineData("Host=localhost.example.com", false)]
     [InlineData("Host=db;SSL Mode=VerifyFull", true)]
     [InlineData("Host=localhost:5433", true)]
     [InlineData("Host=127.0.0.1", true)]

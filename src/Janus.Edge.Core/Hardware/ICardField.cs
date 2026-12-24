@@ -20,4 +20,9 @@ public sealed class CardReaderUnavailableException : Exception
     public CardReaderUnavailableException(string message) : base(message) { }
     /// <summary>Crée l'exception avec un message et une cause.</summary>
     public CardReaderUnavailableException(string message, Exception innerException) : base(message, innerException) { }
+
+    /// <summary>Lecteurs branchés quand aucun ne convient ; null si le service lui-même ne répond pas.</summary>
+    public IReadOnlyList<string>? Connected { get; init; }
+    /// <summary>Nom demandé, qu'aucun lecteur branché ne porte.</summary>
+    public string? Wanted { get; init; }
 }

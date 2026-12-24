@@ -17,7 +17,8 @@ public sealed class EquipmentIdentity : IDisposable
     /// <param name="tokenExpiresAt">Fin de validité du jeton.</param>
     /// <param name="certificate">Certificat client, avec sa clé privée (possédé par l'identité).</param>
     /// <param name="listsPublicKey">Clé publique qui signe les listes.</param>
-    public EquipmentIdentity(string token, DateTimeOffset tokenExpiresAt, X509Certificate2 certificate, string listsPublicKey)
+    /// <param name="lastSequence">Dernier passage de cet équipement reçu par la plateforme.</param>
+    public EquipmentIdentity(string token, DateTimeOffset tokenExpiresAt, X509Certificate2 certificate, string listsPublicKey, long lastSequence = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
         ArgumentNullException.ThrowIfNull(certificate);
@@ -26,6 +27,7 @@ public sealed class EquipmentIdentity : IDisposable
         TokenExpiresAt = tokenExpiresAt;
         Certificate = certificate;
         ListsPublicKey = listsPublicKey;
+        LastSequence = Math.Max(0, lastSequence);
     }
 
     /// <summary>Jeton de l'équipement.</summary>
@@ -36,6 +38,11 @@ public sealed class EquipmentIdentity : IDisposable
     public X509Certificate2 Certificate { get; }
     /// <summary>Clé publique qui signe les listes.</summary>
     public string ListsPublicKey { get; }
+    /// <summary>
+    /// Dernier passage reçu par la plateforme au moment où ces identifiants ont été donnés : avec un disque neuf, la suite de la borne
+    /// reprend après lui, et un passage manquant se voit encore.
+    /// </summary>
+    public long LastSequence { get; }
 
     /// <summary>Fin de validité de l'identité : celle du jeton ou du certificat, la plus proche.</summary>
     public DateTimeOffset ExpiresAt
@@ -64,7 +71,7 @@ public sealed class EquipmentIdentity : IDisposable
     public string Export()
     {
         using var key = Certificate.GetECDsaPrivateKey() ?? throw new CryptographicException("The equipment certificate has no private key.");
-        return JsonSerializer.Serialize(new Document(Token, TokenExpiresAt, Certificate.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), ListsPublicKey), Json);
+        return JsonSerializer.Serialize(new Document(Token, TokenExpiresAt, Certificate.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), ListsPublicKey, LastSequence), Json);
     }
 
     /// <summary>Relit un document écrit par <see cref="Export"/>.</summary>
@@ -76,7 +83,7 @@ public sealed class EquipmentIdentity : IDisposable
         {
             var content = JsonSerializer.Deserialize<Document>(document, Json) ?? throw new CryptographicException("The equipment identity is empty.");
             using var pem = X509Certificate2.CreateFromPem(content.Certificate, content.PrivateKey);
-            return new EquipmentIdentity(content.Token, content.TokenExpiresAt, WithPersistedKey(pem), content.ListsPublicKey);
+            return new EquipmentIdentity(content.Token, content.TokenExpiresAt, WithPersistedKey(pem), content.ListsPublicKey, content.LastSequence);
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
@@ -130,5 +137,5 @@ public sealed class EquipmentIdentity : IDisposable
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true };
 
-    private sealed record Document(string Token, DateTimeOffset TokenExpiresAt, string Certificate, string PrivateKey, string ListsPublicKey);
+    private sealed record Document(string Token, DateTimeOffset TokenExpiresAt, string Certificate, string PrivateKey, string ListsPublicKey, long LastSequence = 0);
 }

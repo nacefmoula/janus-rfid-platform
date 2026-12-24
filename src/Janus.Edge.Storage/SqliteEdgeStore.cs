@@ -99,6 +99,24 @@ public sealed class SqliteEdgeStore : IDisposable
         }
     }
 
+    /// <summary>La suite du journal ne descendra pas en dessous de cette séquence, déjà reçue par la plateforme.</summary>
+    /// <exception cref="JournalUnavailableException">Disque indisponible.</exception>
+    public void ResumeAfter(long sequence)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sequence);
+        Run(connection =>
+        {
+            using var transaction = connection.BeginTransaction();
+            Resume(connection, sequence);
+            transaction.Commit();
+            return sequence;
+        });
+    }
+
+    /// <summary>Écrit pour de vrai, sans rien changer : un disque plein ou en lecture seule se découvre avant le voyageur suivant.</summary>
+    /// <exception cref="JournalUnavailableException">Le disque refuse d'écrire.</exception>
+    public void CheckWritable() => Run(connection => Execute(connection, "UPDATE Meta SET EquipmentId = EquipmentId"));
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -184,10 +202,14 @@ public sealed class SqliteEdgeStore : IDisposable
         if (Scalar(connection, "SELECT EquipmentId FROM Meta") is not string owner || !string.Equals(owner, equipmentId, StringComparison.Ordinal))
             throw new JournalUnavailableException($"The terminal memory '{path}' belongs to another terminal, not to {equipmentId}.");
 
-        // sqlite_sequence n'a pas de contrainte d'unicité : la ligne est modifiée si elle existe, ajoutée sinon.
-        if (resumeAfterSequence > 0
-            && Execute(connection, "UPDATE sqlite_sequence SET seq = max(seq, $sequence) WHERE name = 'Events'", ("$sequence", resumeAfterSequence)) == 0)
-            Execute(connection, "INSERT INTO sqlite_sequence (name, seq) VALUES ('Events', $sequence)", ("$sequence", resumeAfterSequence));
+        Resume(connection, resumeAfterSequence);
         transaction.Commit();
+    }
+
+    // sqlite_sequence n'a pas de contrainte d'unicité : la ligne est modifiée si elle existe, ajoutée sinon.
+    private static void Resume(SqliteConnection connection, long sequence)
+    {
+        if (sequence > 0 && Execute(connection, "UPDATE sqlite_sequence SET seq = max(seq, $sequence) WHERE name = 'Events'", ("$sequence", sequence)) == 0)
+            Execute(connection, "INSERT INTO sqlite_sequence (name, seq) VALUES ('Events', $sequence)", ("$sequence", sequence));
     }
 }

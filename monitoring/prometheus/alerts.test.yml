@@ -44,10 +44,11 @@ tests:
       - expr: count(ALERTS{alertname="BornesSansListes"})
         eval_time: 28m
         exp_samples: []
-  - name: la toute première carte falsifiée est signalée, même si sa série n'existait pas
+  - name: la toute première carte falsifiée est signalée ; une vieille anomalie ne revient pas après une mesure manquée
     interval: 1m
     input_series:
-      - { series: 'janus_edge_anomalies_total{type="CARD_COUNTER_REWIND"}', values: "_x10 1x30" }
+      - { series: 'janus_edge_anomalies_total{type="CARD_COUNTER_REWIND"}', values: "0x10 1x40 stale 1x40" }
+      - { series: 'janus_edge_anomalies_total{type="LISTS_STALE"}', values: "2x10 _x20 2x100" }
     promql_expr_test:
       - expr: count(ALERTS{alertname="CarteFalsifiee", alertstate="firing"})
         eval_time: 9m
@@ -55,8 +56,11 @@ tests:
       - expr: count(ALERTS{alertname="CarteFalsifiee", alertstate="firing"})
         eval_time: 12m
         exp_samples: [{ value: 1 }]
-      - expr: count(ALERTS{alertname="CarteFalsifiee", alertstate="firing"})
-        eval_time: 30m
+      - expr: count(ALERTS{alertname=~"CarteFalsifiee|BornesSansListes"})
+        eval_time: 67m
+        exp_samples: []
+      - expr: count(ALERTS{alertname=~"CarteFalsifiee|BornesSansListes"})
+        eval_time: 91m
         exp_samples: []
   - name: une réserve de connexions pleine n'est pas cachée par une autre vide
     interval: 1m
@@ -73,6 +77,7 @@ tests:
     interval: 5m
     input_series:
       - { series: 'up{job="janus-api"}', values: "1x300" }
+      - { series: 'janus_edge_batch_events_total{result="RECORDED"}', values: "0x300" }
     promql_expr_test:
       - expr: count(ALERTS{alertname="AucunPassage"})
         eval_time: 10h
@@ -80,7 +85,7 @@ tests:
   - name: le silence des bornes n'inquiète qu'en plein service
     interval: 5m
     input_series:
-      - { series: 'janus_edge_batch_events_total{result="RECORDED"}', values: "7x300" }
+      - { series: 'janus_edge_batch_events_total{result="RECORDED"}', values: "0 3 7x300" }
     promql_expr_test:
       - expr: count(ALERTS{alertname="AucunPassage", alertstate="firing"})
         eval_time: 3h

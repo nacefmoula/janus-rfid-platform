@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Janus.Api.Configuration;
+using Janus.Api.Features.Terminals;
 using Janus.Api.Security;
 using Janus.Domain.Accounts;
 using Janus.Domain.EdgeSync;
@@ -184,6 +185,22 @@ public sealed class EquipmentIdentityTests : IDisposable
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var stolen = await SendAsync(HttpMethod.Post, Credentials, first.Token, body: new { certificateRequest = RequestFor(key) });
         Assert.Equal(HttpStatusCode.Unauthorized, stolen.StatusCode);
+    }
+
+    [Fact]
+    public async Task EQT02b_AnEquipmentThatAsksForeverForCredentials_IsStopped_AndCostsNoMoreThanANewOne()
+    {
+        var identity = await RenewAsync((await EnrollAsync()).Token);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        for (var i = 1; i < EquipmentCredentialEndpoints.RenewalsPerHour; i++)
+            identity = await RenewAsync(identity.Token, identity.CertificatePem);
+        await AssertWorksAsync(identity.Token, identity.CertificatePem);
+
+        using var refused = await SendAsync(HttpMethod.Post, Credentials, identity.Token, identity.CertificatePem, new { certificateRequest = RequestFor(key) });
+
+        Assert.Equal((HttpStatusCode.TooManyRequests, "too_many_renewals"), (refused.StatusCode, (await JsonAsync(refused)).GetProperty("error").GetString()));
+        Assert.Equal(TimeSpan.FromHours(1), refused.Headers.RetryAfter!.Delta);
+        await AssertWorksAsync(identity.Token, identity.CertificatePem);
     }
 
     [Theory]
@@ -522,10 +539,10 @@ public sealed class EquipmentIdentityTests : IDisposable
             Assert.Equal(SaleJournalKeys.Normalize(SaleJournalKeys.Export(listKey)), signer.PublicKey);
             using (var loaded = new EquipmentCertificateAuthority(settings, TimeProvider.System))
             {
-                Assert.True(loaded.TryIssue(RequestFor(listKey), "BORNE-01", "TRANSTU", DateTimeOffset.UtcNow, out var issued));
+                Assert.True(loaded.TryIssue(RequestFor(listKey), "BORNE-01", "AUTRE-RESEAU", DateTimeOffset.UtcNow, out var issued));
                 // L'autorité de test finit dans 30 jours : son certificat ne lui survit pas.
                 Assert.True(issued.NotAfter <= new DateTimeOffset(authority.NotAfter));
-                Assert.Throws<InvalidOperationException>(() => loaded.TryIssue(RequestFor(listKey), "BORNE-01", "TRANSTU", DateTimeOffset.UtcNow.AddDays(40), out _));
+                Assert.Throws<InvalidOperationException>(() => loaded.TryIssue(RequestFor(listKey), "BORNE-01", "AUTRE-RESEAU", DateTimeOffset.UtcNow.AddDays(40), out _));
             }
 
             Assert.Throws<InvalidOperationException>(() => new EquipmentCertificateAuthority(settings with { AuthorityKeyPath = listPath }, TimeProvider.System));

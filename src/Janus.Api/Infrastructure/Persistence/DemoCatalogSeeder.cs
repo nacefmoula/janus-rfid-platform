@@ -8,7 +8,7 @@ namespace Janus.Api.Infrastructure.Persistence;
 /// <summary>
 /// Catalogue de démonstration (Development uniquement, lot 7.1b) pour l'organisation DEMO-TRANSIT : profils, produits et
 /// une grille de prix. <b>Toutes ces valeurs sont fictives</b> (noms de produits, fins d'année, prix, frais de carte) : elles
-/// servent à montrer le modèle et ne décrivent aucune offre réelle de la SORETRAK. Les produits par ligne s'appuient sur
+/// servent à montrer le modèle et ne décrivent aucune offre réelle d'un exploitant. Les produits par ligne s'appuient sur
 /// les lignes réelles chargées par <see cref="DemoNetworkSeeder"/> (sections fictives). Rien n'est chargé hors Development.
 /// </summary>
 public static class DemoCatalogSeeder

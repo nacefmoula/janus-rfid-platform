@@ -11,6 +11,9 @@ namespace Janus.Edge.Upload;
 /// </summary>
 internal static class PlatformHttp
 {
+    /// <summary>Code d'une réponse acceptée mais illisible, posé ici : la plateforme ne l'envoie jamais.</summary>
+    internal const string UnreadableAnswer = "unreadable_answer";
+
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Envoie la demande avec le jeton de l'équipement et lit la réponse.</summary>
@@ -39,7 +42,19 @@ internal static class PlatformHttp
                 throw new EdgePlatformUnavailableException($"The platform is unavailable ({status}).");
             if (!response.IsSuccessStatusCode)
                 throw new EdgePlatformException(status, await ReadErrorAsync(response.Content, cancellationToken).ConfigureAwait(false));
-            return await read(response.Content).ConfigureAwait(false) ?? throw new EdgePlatformException(status, "empty_body");
+            try
+            {
+                return await read(response.Content).ConfigureAwait(false) ?? throw new EdgePlatformException(status, UnreadableAnswer);
+            }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or FormatException)
+            {
+                // Page d'entretien servie avec un 200, intermédiaire, version différente : rien n'est acquis.
+                throw new EdgePlatformException(status, UnreadableAnswer);
+            }
+            catch (IOException ex)
+            {
+                throw new EdgePlatformUnavailableException("The answer of the platform was cut.", ex);
+            }
         }
     }
 

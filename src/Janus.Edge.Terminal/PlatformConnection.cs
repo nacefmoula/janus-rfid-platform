@@ -7,11 +7,13 @@ using Microsoft.Extensions.Options;
 namespace Janus.Edge.Terminal;
 
 /// <summary>
-/// Lien de la borne avec la plateforme : son identité, gardée d'un démarrage à l'autre, et la connexion qui la présente. Une nouvelle
-/// identité est d'abord écrite sur le disque, puis mise en service : une coupure entre les deux ne perd jamais les identifiants.
+/// Lien de la borne avec la plateforme : son identité, gardée d'un démarrage à l'autre, et la connexion qui la présente. Le disque est
+/// éprouvé avant toute demande d'identifiants ; s'il lâche quand même entre la demande et l'écriture, la borne travaille avec les nouveaux
+/// et réessaie de les écrire.
 /// </summary>
 internal sealed class PlatformConnection : IEdgePlatform, IDisposable
 {
+    private const long MaxAnswerBytes = 16 * 1024 * 1024;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     private readonly TerminalOptions _options;
@@ -20,6 +22,7 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
     private readonly Func<EquipmentIdentity?, HttpMessageHandler> _handler;
     private readonly X509Certificate2? _authority;
     private Link? _link, _retired;
+    private bool _unsaved;
 
     private sealed record Link(EquipmentIdentity Identity, HttpClient Http, HttpEdgePlatform Platform) : IDisposable
     {
@@ -50,7 +53,11 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
 
     private Link Current => _link ?? throw new InvalidOperationException("This terminal is not enrolled yet.");
 
-    /// <summary>Reprend l'identité gardée. Faux si la borne n'est pas encore enrôlée.</summary>
+    /// <summary>
+    /// Reprend l'identité gardée si elle est nouvelle : au démarrage, ou après la commande <c>enroll</c> lancée à côté de la borne en
+    /// marche.
+    /// </summary>
+    /// <returns>Vrai si une autre identité est maintenant en service.</returns>
     /// <exception cref="CryptographicException">Identité illisible, ou d'une autre borne.</exception>
     public bool Load()
     {
@@ -62,6 +69,11 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
             identity.Dispose();
             throw new CryptographicException($"The identity in '{_files.Identity}' belongs to another equipment, not to {_options.Code}.");
         }
+        if (string.Equals(identity.Token, Identity?.Token, StringComparison.Ordinal))
+        {
+            identity.Dispose();
+            return false;
+        }
         Use(identity);
         return true;
     }
@@ -69,8 +81,10 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
     /// <summary>Échange la clé d'enrôlement contre une identité.</summary>
     /// <exception cref="EdgePlatformUnavailableException">À recommencer.</exception>
     /// <exception cref="EdgePlatformException">Clé refusée.</exception>
+    /// <exception cref="IOException">Le disque refuse d'écrire.</exception>
     public async Task EnrollAsync(string enrollmentKey, CancellationToken cancellationToken)
     {
+        _files.CheckWritable();
         using var http = Client(null);
         Adopt(await new EquipmentCredentialClient(http).RequestAsync(_options.Code, enrollmentKey, cancellationToken).ConfigureAwait(false));
     }
@@ -78,8 +92,20 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
     /// <summary>Renouvelle l'identité avec celle en cours.</summary>
     /// <exception cref="EdgePlatformUnavailableException">À recommencer.</exception>
     /// <exception cref="EdgePlatformException">Demande refusée.</exception>
-    public async Task RenewAsync(CancellationToken cancellationToken) =>
+    /// <exception cref="IOException">Le disque refuse d'écrire : rien n'a été demandé, ou la nouvelle identité sert sans être encore gardée.</exception>
+    public async Task RenewAsync(CancellationToken cancellationToken)
+    {
+        _files.CheckWritable();
         Adopt(await new EquipmentCredentialClient(Http).RequestAsync(_options.Code, Current.Identity.Token, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Écrit l'identité en service si le disque l'avait refusée.</summary>
+    /// <exception cref="IOException">Le disque refuse toujours.</exception>
+    public void SaveIfNeeded()
+    {
+        if (_unsaved)
+            Save(Current.Identity);
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<EdgeUploadResult>> SendBatchAsync(Guid batchId, long listVersion, IReadOnlyList<EdgeBatchEventBody> events, CancellationToken cancellationToken) =>
@@ -98,33 +124,33 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
 
     private void Adopt(EquipmentIdentity identity)
     {
-        try
-        {
-            TerminalFiles.Replace(_files.Identity, identity.Export(), durable: true);
-        }
-        catch
-        {
-            identity.Dispose();
-            throw;
-        }
+        // Les précédents ne valent plus que 24 h : les nouveaux servent tout de suite, même si le disque les refuse.
         Use(identity);
+        _unsaved = true;
+        Save(identity);
+    }
+
+    private void Save(EquipmentIdentity identity)
+    {
+        TerminalFiles.Replace(_files.Identity, identity.Export(), durable: true);
+        _unsaved = false;
     }
 
     private void Use(EquipmentIdentity identity)
     {
         var http = Client(identity);
-        // L'ancienne connexion peut encore porter une demande : elle est fermée au renouvellement suivant.
+        // L'ancienne connexion peut encore porter une demande : elle est fermée au changement suivant.
         _retired?.Dispose();
         _retired = _link;
-        _link = new Link(identity, http, new HttpEdgePlatform(http, identity.Token, SoftwareInfo.Version));
+        _link = new Link(identity, http, new HttpEdgePlatform(http, identity.Token, $"{SoftwareInfo.Version}-{_options.Hardware}".ToLowerInvariant()));
         _health.Enrolled(identity.ExpiresAt);
     }
 
     private HttpClient Client(EquipmentIdentity? identity) =>
-        new(_handler(identity), disposeHandler: true) { BaseAddress = new Uri(_options.Platform), Timeout = Timeout };
+        new(_handler(identity), disposeHandler: true) { BaseAddress = new Uri(_options.Platform), Timeout = Timeout, MaxResponseContentBufferSize = MaxAnswerBytes };
 }
 
-/// <summary>Version du programme, envoyée à la plateforme avec chaque lot.</summary>
+/// <summary>Version du programme, envoyée à la plateforme avec chaque lot, suivie du matériel.</summary>
 internal static class SoftwareInfo
 {
     public static string Version { get; } = typeof(SoftwareInfo).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "0.0.0";

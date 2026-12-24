@@ -24,6 +24,7 @@ import unittest
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timezone
 
 API = os.environ.get("JANUS_BASE_URL", "http://localhost:5080")
 EQUIPMENT = f"https://localhost:{os.environ.get('EQUIPMENT_TLS_PORT', '4444')}"
@@ -61,7 +62,15 @@ class Installed:
     """La borne installée comme sur un bus : service systemd, compte à part, durcissement."""
 
     settings = "/etc/janus-terminal/appsettings.json"
-    data, runtime = "/var/lib/janus-terminal", "/run/janus-terminal"
+    data, runtime, boarding = "/var/lib/janus-terminal", "/run/janus-terminal", "/run/janus-vehicle/boarding.json"
+
+    def write_position(self, content):
+        """Le logiciel de bord : un autre compte, qui n'a que son groupe à lui."""
+        run("sudo", "useradd", "--system", "--groups", "janus-vehicle", "bord", check=False)
+        run("sudo", "-u", "bord", "tee", self.boarding, stdin=content)
+        for forbidden in (self.data, self.runtime):
+            if run("sudo", "-u", "bord", "touch", f"{forbidden}/intrus", check=False).returncode == 0:
+                raise AssertionError(f"le logiciel de bord écrit dans {forbidden}")
 
     def configure(self, content, authority):
         run("sudo", "tee", "/etc/janus-terminal/server-ca.crt", stdin=authority)
@@ -92,6 +101,11 @@ class ByHand:
     """Le programme lancé à la main, pour essayer sans rien installer."""
 
     data = runtime = os.path.join(FOLDER.name, "data")
+    boarding = os.path.join(FOLDER.name, "boarding.json")
+
+    def write_position(self, content):
+        with open(self.boarding, "w", encoding="utf-8") as file:
+            file.write(content)
     process = None
 
     def configure(self, content, authority):
@@ -187,10 +201,10 @@ class TerminalInService(unittest.TestCase):
         cls.choose("Simulated")
 
     @classmethod
-    def choose(cls, hardware):
+    def choose(cls, hardware, **others):
         cls.terminal.configure({
             "Code": CODE, "Organization": ORGANIZATION, "Platform": EQUIPMENT, "DataDirectory": cls.terminal.data, "RuntimeDirectory": cls.terminal.runtime,
-            "Hardware": hardware, "Line": "20", "Section": "S1", "SyncInterval": "00:00:05",
+            "BoardingFile": cls.terminal.boarding, "Hardware": hardware, "Line": "4", "Section": "S01", "SyncInterval": "00:00:05", **others
         }, cls.authority)
 
     @classmethod
@@ -239,6 +253,8 @@ class TerminalInService(unittest.TestCase):
         self.terminal.start()
         self.wait_for("mise en service", lambda s: s["state"] == "InService")
 
+        self.terminal.write_position(json.dumps({"line": "4", "section": "S04", "source": "GPS", "at": datetime.now(timezone.utc).isoformat()}))
+        time.sleep(1)
         first, second = self.sold_card(), self.sold_card()
         self.assertIn("VERT", self.tap(first))
         self.assertIn("ALREADY_VALIDATED", self.tap(first))
@@ -264,11 +280,18 @@ class TerminalInService(unittest.TestCase):
         live = api(f"/api/organizations/{ORGANIZATION}/passages/live")
         mine = [p for p in live["recent"] if p["terminalCode"] == CODE]
         self.assertEqual([True, False, False, True, False, False], [p["accepted"] for p in reversed(mine)], live["recent"])
+        self.assertEqual({("4", "S04")}, {(p["lineCode"], p["sectionCode"]) for p in mine}, "la position écrite par le véhicule")
 
     @unittest.skipUnless(os.environ.get("JANUS_PCSC") == "1", "pcscd et vsmartcard-vpcd absents (JANUS_PCSC=1)")
     def test_b_then_a_card_on_a_real_reader_service(self):
         uid = self.sold_card()
         self.terminal.stop()
+        self.choose("SimulatedCards")
+        with self.subTest("a reader that does not exist is named"):
+            self.choose("SimulatedCards", ReaderName="INTROUVABLE")
+            check = self.terminal.command("check", check=False)
+            self.assertEqual(1, check.returncode)
+            self.assertIn("Aucun lecteur ne s'appelle « INTROUVABLE »", check.stdout)
         self.choose("SimulatedCards")
         self.assertIn("Virtual PCD", self.terminal.command("check").stdout)
         before = self.status().get("startedAt")

@@ -36,7 +36,7 @@ public sealed class EquipmentCredentialClient(HttpClient http)
                 content => content.ReadFromJsonAsync<ResultBody>(PlatformHttp.Json, cancellationToken), cancellationToken).ConfigureAwait(false);
             if (body.Token is not { Length: > 0 } issued || body.Certificate is not { Length: > 0 } certificate || body.ListsPublicKey is not { Length: > 0 } listsKey)
                 throw new EdgePlatformException("The answer of the platform is incomplete.");
-            return new EquipmentIdentity(issued, body.TokenExpiresAt, Bind(certificate, key), listsKey);
+            return new EquipmentIdentity(issued, body.TokenExpiresAt, Bind(certificate, key), listsKey, body.LastSequence);
         }
     }
 
@@ -57,5 +57,5 @@ public sealed class EquipmentCredentialClient(HttpClient http)
 
     private sealed record RequestBody(string CertificateRequest);
 
-    private sealed record ResultBody(string? Token, DateTimeOffset TokenExpiresAt, string? Certificate, string? ListsPublicKey);
+    private sealed record ResultBody(string? Token, DateTimeOffset TokenExpiresAt, string? Certificate, string? ListsPublicKey, long LastSequence = 0);
 }

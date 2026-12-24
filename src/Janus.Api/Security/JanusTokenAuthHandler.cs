@@ -203,10 +203,10 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         }
 
         var now = _timeProvider.GetUtcNow();
-        var credentials = await db.EquipmentCredentials.AsNoTracking().Where(c => c.TerminalId == terminal.Id).ToListAsync(Context.RequestAborted);
         var access = TerminalAccessPolicy.Evaluate(terminal.Status, used?.ExpiresAt ?? terminal.ExpiresAt, terminal.OrganizationStatus, now);
         var certificateRequired = Context.RequestServices.GetRequiredService<EquipmentTlsSettings>().Required;
-        var decision = EquipmentCredentialPolicy.Evaluate(used, credentials, ClientCertificate.ThumbprintOf(Context), certificateRequired, now);
+        var later = access == TerminalAccessDecision.Allowed ? await LaterCredentialsAsync(db, terminal.Id, used?.Id ?? 0) : [];
+        var decision = EquipmentCredentialPolicy.Evaluate(used, later, ClientCertificate.ThumbprintOf(Context), certificateRequired, now);
         if ((TerminalAccessPolicy.ToFailureReason(access) ?? EquipmentCredentialPolicy.ToFailureReason(decision)) is { } reason)
         {
             // Raison bornée (liste fermée) ; le code de la borne n'apparaît que dans le journal, jamais dans les métriques.
@@ -224,6 +224,19 @@ public class JanusTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         identity.AddClaim(new Claim(JanusClaims.OrganizationId, terminal.OrganizationId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         identity.AddClaim(new Claim(JanusClaims.OrganizationCode, terminal.OrganizationCode));
         return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
+    }
+
+    /// <summary>
+    /// Ce qui a remplacé ces identifiants : le premier suivant, et une remise à zéro s'il y en a une. La règle n'a besoin de rien
+    /// d'autre : un équipement renouvelé mille fois ne coûte pas plus cher qu'un neuf.
+    /// </summary>
+    private async Task<IReadOnlyCollection<EquipmentCredential>> LaterCredentialsAsync(JanusDbContext db, int terminalId, long usedId)
+    {
+        var later = db.EquipmentCredentials.AsNoTracking().Where(c => c.TerminalId == terminalId && c.Id > usedId).OrderBy(c => c.Id);
+        if (await later.FirstOrDefaultAsync(Context.RequestAborted) is not { } first)
+            return [];
+        var reset = await later.FirstOrDefaultAsync(c => c.Kind == EquipmentCredentialKinds.Reset, Context.RequestAborted);
+        return reset is null || reset.Id == first.Id ? [first] : [first, reset];
     }
 
     private void RecordAuthFailure(string normalizedEndpoint, string reason, string logDetail)

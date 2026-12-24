@@ -28,40 +28,54 @@ public sealed class TerminalProgramTests : IDisposable
 
     // ------------------------------------------------------------------ réglages
 
+    private static string[] Mistakes(string folder, params string[] settings)
+    {
+        using var host = TerminalBench.Build(folder, null, settings);
+        return [.. Assert.Throws<OptionsValidationException>(() => host.Services.GetRequiredService<IOptions<TerminalOptions>>().Value).Failures];
+    }
+
     [Theory]
     [InlineData("--Terminal:Code=", "Terminal:Code")]
+    [InlineData("--Terminal:Code=bus-demo-01", "Terminal:Code")]
     [InlineData("--Terminal:Organization=", "Terminal:Organization")]
     [InlineData("--Terminal:Platform=http://janus.example", "Terminal:Platform")]
+    [InlineData("--Terminal:Platform=http://localhost:5080", "Terminal:Platform")]
     [InlineData("--Terminal:Platform=https://user:secret@janus.example", "Terminal:Platform")]
-    [InlineData("--Terminal:ServerAuthority=/nowhere/ca.crt", "Terminal:ServerAuthority")]
+    [InlineData("--Terminal:ServerAuthority=/nowhere/ca.crt", "Terminal:ServerAuthority : le fichier /nowhere/ca.crt n'existe pas")]
     [InlineData("--Terminal:DataDirectory=relative", "Terminal:DataDirectory")]
+    [InlineData("--Terminal:RuntimeDirectory=relative", "Terminal:RuntimeDirectory")]
+    [InlineData("--Terminal:BoardingFile=relative", "Terminal:BoardingFile")]
     [InlineData("--Terminal:Line=", "Terminal:Line")]
-    [InlineData("--Terminal:Hardware=None", "Terminal:Hardware")]
+    [InlineData("--Terminal:Hardware=", "Terminal:Hardware manque")]
+    [InlineData("--Terminal:Hardware=None", "Terminal:Hardware : « None » n'existe pas")]
+    [InlineData("--Terminal:Hardware=1", "Terminal:Hardware : « 1 » n'existe pas")]
+    [InlineData("--Terminal:Hardware=Vrai", "Terminal:Hardware : « Vrai » n'existe pas")]
+    [InlineData("--Terminal:SyncInterval=bientôt", "Terminal:SyncInterval : « bientôt » n'est pas une durée")]
     [InlineData("--Terminal:SyncInterval=00:00:01", "Terminal:SyncInterval")]
     [InlineData("--Terminal:SentRetention=00:00:00", "Terminal:SentRetention")]
+    [InlineData("--Terminal:Platfrom=https://elsewhere.example", "Terminal:Platfrom n'existe pas")]
     public void AWrongSetting_StopsTheTerminal_AndIsNamed(string setting, string named)
     {
-        using var host = TerminalBench.Build(_bench.Folder, null, setting);
-        var refused = Assert.Throws<OptionsValidationException>(() => host.Services.GetRequiredService<IOptions<TerminalOptions>>().Value);
-        Assert.StartsWith(named, Assert.Single(refused.Failures), StringComparison.Ordinal);
+        // Un réglage effacé garde sa valeur du banc ; vide, il est donné vide.
+        Assert.StartsWith(named, Assert.Single(Mistakes(_bench.Folder, setting)), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void AMisspelledSetting_IsNotIgnored()
+    public void EveryMistake_IsSaidAtOnce()
     {
-        using var host = TerminalBench.Build(_bench.Folder, null, "--Terminal:Platfrom=https://elsewhere.example");
-        Assert.Throws<InvalidOperationException>(() => host.Services.GetRequiredService<IOptions<TerminalOptions>>().Value);
+        var notACertificate = Path.Combine(_bench.Folder, "ca.crt");
+        File.WriteAllText(notACertificate, "hello");
+        var mistakes = Mistakes(_bench.Folder, "--Terminal:Code=", "--Terminal:Organisation=DEMO", "--Terminal:Hardware=Vrai", $"--Terminal:ServerAuthority={notACertificate}");
+        Assert.Equal(4, mistakes.Length);
+        Assert.Contains(mistakes, m => m.Contains("n'est pas un certificat", StringComparison.Ordinal));
     }
 
     [Theory]
-    [InlineData("Simulated")]
-    [InlineData("SimulatedCards")]
-    public void ASimulatedTerminal_NeverStartsInProduction(string hardware)
-    {
-        using var host = TerminalBench.Build(_bench.Folder, null, "--environment=Production", $"--Terminal:Hardware={hardware}");
-        var refused = Assert.Throws<OptionsValidationException>(() => host.Services.GetRequiredService<IOptions<TerminalOptions>>().Value);
-        Assert.Contains("production", Assert.Single(refused.Failures), StringComparison.Ordinal);
-    }
+    [InlineData("Production", "Simulated")]
+    [InlineData("Production", "SimulatedCards")]
+    [InlineData("Staging", "Simulated")]
+    public void ASimulatedTerminal_StartsOnlyInDevelopment(string environment, string hardware) =>
+        Assert.Contains("ne démarre pas en production", Assert.Single(Mistakes(_bench.Folder, $"--environment={environment}", $"--Terminal:Hardware={hardware}")), StringComparison.Ordinal);
 
     // ------------------------------------------------------------------ identité
 
@@ -97,7 +111,7 @@ public sealed class TerminalProgramTests : IDisposable
     public async Task ATerminalWithAKeyFile_EnrollsAlone_OnceThePlatformAnswers()
     {
         var key = Path.Combine(_bench.Folder, "enrollment");
-        await File.WriteAllTextAsync(key, StubPlatform.EnrollmentKey + "\n");
+        await File.WriteAllTextAsync(key, "\n  \n" + StubPlatform.EnrollmentKey + "\nune ligne de trop\n");
         _bench.Start($"--Terminal:EnrollmentKeyFile={key}");
         _bench.Platform.Offline = true;
         Assert.False(await _bench.Sync.StepAsync(None));
@@ -204,7 +218,7 @@ public sealed class TerminalProgramTests : IDisposable
         Assert.True(_bench.Tap(uids[1]).Accepted);
         Assert.False(await _bench.Sync.StepAsync(None));
         var status = _bench.Snapshot();
-        Assert.Equal((TerminalState.InService, 2, "The platform is unreachable."), (status.State, status.Unsent, status.Problem));
+        Assert.Equal((TerminalState.InService, 2, Problem.Unreachable), (status.State, status.Unsent, status.Problem));
 
         _bench.Platform.Offline = false;
         Assert.True(await _bench.Sync.StepAsync(None));
@@ -255,7 +269,7 @@ public sealed class TerminalProgramTests : IDisposable
             Assert.False(await _bench.Sync.StepAsync(None));
         }
         Assert.True(_bench.Tap(EdgeTestRig.Uid).Accepted);
-        Assert.Contains("lists received are refused", _bench.Snapshot().Problem, StringComparison.Ordinal);
+        Assert.Equal("Les listes reçues sont illisibles.", _bench.Snapshot().Problem);
     }
 
     [Fact]
@@ -276,7 +290,7 @@ public sealed class TerminalProgramTests : IDisposable
     public async Task ThePositionOfTheVehicle_IsUsedWhileFresh_AndNeverStopsAPassage()
     {
         await _bench.InServiceAsync();
-        var vehicle = _bench.Services.GetRequiredService<IVehicle>();
+        var vehicle = _bench.Vehicle;
         var expected = new BoardingRequest("L1", "S1", SectionSource.LineDefault);
         Assert.Equal(expected, vehicle.Current());
 
@@ -289,15 +303,44 @@ public sealed class TerminalProgramTests : IDisposable
         Assert.Equal(expected, vehicle.Current());
         Position(new { line = "20", section = "bad code", source = "GPS", at = _bench.Clock.GetUtcNow() }, 3);
         Assert.Equal(expected, vehicle.Current());
-        await File.WriteAllTextAsync(_bench.Files.Boarding, "{");
-        File.SetLastWriteTimeUtc(_bench.Files.Boarding, DateTime.UnixEpoch.AddDays(4));
+        await File.WriteAllTextAsync(Boarding, "{");
+        _bench.Vehicle.Refresh();
         Assert.Equal(expected, vehicle.Current());
     }
 
+    private string Boarding => Path.Combine(_bench.Folder, "vehicle.json");
+
     private void Position(object position, int version)
     {
-        File.WriteAllText(_bench.Files.Boarding, JsonSerializer.Serialize(position));
-        File.SetLastWriteTimeUtc(_bench.Files.Boarding, DateTime.UnixEpoch.AddDays(version));
+        File.WriteAllText(Boarding, JsonSerializer.Serialize(position));
+        File.SetLastWriteTimeUtc(Boarding, DateTime.UnixEpoch.AddDays(version));
+        _bench.Vehicle.Refresh();
+    }
+
+    [Fact]
+    public async Task WhateverTheVehiclePutsThere_IsNeverFollowed_AndNeverBlocks()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        await _bench.InServiceAsync();
+        var expected = new BoardingRequest("L1", "S1", SectionSource.LineDefault);
+        var genuine = Path.Combine(_bench.Folder, "genuine.json");
+        await File.WriteAllTextAsync(genuine, JsonSerializer.Serialize(new { line = "20", section = "S4", source = "GPS", at = _bench.Clock.GetUtcNow() }));
+
+        File.CreateSymbolicLink(Boarding, genuine);
+        _bench.Vehicle.Refresh();
+        Assert.Equal(expected, _bench.Vehicle.Current());
+        File.Delete(Boarding);
+
+        await File.WriteAllTextAsync(Boarding, (await File.ReadAllTextAsync(genuine)).PadRight(5000));
+        _bench.Vehicle.Refresh();
+        Assert.Equal(expected, _bench.Vehicle.Current());
+        File.Delete(Boarding);
+
+        using (var mkfifo = System.Diagnostics.Process.Start("mkfifo", Boarding))
+            await mkfifo.WaitForExitAsync();
+        await Task.Run(_bench.Vehicle.Refresh).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(expected, _bench.Vehicle.Current());
     }
 
     // ------------------------------------------------------------------ pannes
@@ -331,7 +374,7 @@ public sealed class TerminalProgramTests : IDisposable
         Assert.Equal(TerminalState.InService, bench.Snapshot().State);
         hardware().Unplugged = true;
         Assert.False(bench.Passages.Step());
-        Assert.Equal((TerminalState.Fault, "The card reader is unavailable."), (bench.Snapshot().State, bench.Snapshot().Problem));
+        Assert.Equal((TerminalState.Fault, "Lecteur injoignable : vérifiez qu'il est branché et que le service pcscd tourne."), (bench.Snapshot().State, bench.Snapshot().Problem));
         hardware().Unplugged = false;
         Assert.True(bench.Passages.Step());
         Assert.Equal(TerminalState.InService, bench.Snapshot().State);

@@ -25,19 +25,19 @@ public class JanusApiFactory : WebApplicationFactory<Program>
     public string RuntimeConnectionString { get; private set; } = "";
     public string MigrationConnectionString { get; private set; } = "";
 
+    /// <summary>
+    /// Base de ces essais, toujours dite, jamais devinée : ils écrivent des ventes et des journaux qui ne s'effacent pas.
+    /// </summary>
+    private static string Connection(string variable) => Environment.GetEnvironmentVariable(variable) is { Length: > 0 } connection
+        ? connection
+        : throw new InvalidOperationException($"Donnez {variable} : une base PostgreSQL jetable, jamais celle de la pile locale (README, « Tester »).");
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureAppConfiguration((context, config) =>
         {
-            var dbConn = Environment.GetEnvironmentVariable("ConnectionStrings__JanusDb")
-                ?? (Environment.GetEnvironmentVariable("POSTGRES_DB") != null
-                    ? $"Host=localhost;Port=5433;Database={Environment.GetEnvironmentVariable("POSTGRES_DB")};Username={Environment.GetEnvironmentVariable("POSTGRES_RUNTIME_USER") ?? "janus_runtime"};Password={Environment.GetEnvironmentVariable("POSTGRES_RUNTIME_PASSWORD") ?? "local-dev-runtime-password-change-me"}"
-                    : "Host=localhost;Port=5433;Database=janus_db;Username=janus_runtime;Password=local-dev-runtime-password-change-me");
-
-            var migrationConn = Environment.GetEnvironmentVariable("ConnectionStrings__MigrationDb")
-                ?? (Environment.GetEnvironmentVariable("POSTGRES_DB") != null
-                    ? $"Host=localhost;Port=5433;Database={Environment.GetEnvironmentVariable("POSTGRES_DB")};Username={Environment.GetEnvironmentVariable("POSTGRES_USER") ?? "janus_app"};Password={Environment.GetEnvironmentVariable("POSTGRES_PASSWORD") ?? "local-dev-db-password-change-me"}"
-                    : "Host=localhost;Port=5433;Database=janus_db;Username=janus_app;Password=local-dev-db-password-change-me");
+            var dbConn = Connection("ConnectionStrings__JanusDb");
+            var migrationConn = Connection("ConnectionStrings__MigrationDb");
 
             RuntimeConnectionString = dbConn;
             MigrationConnectionString = migrationConn;

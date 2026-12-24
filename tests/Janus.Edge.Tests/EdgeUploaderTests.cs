@@ -35,6 +35,8 @@ public sealed class EdgeUploaderTests : IDisposable
         public bool Refusing { get; set; }
         public bool LoseNextAnswer { get; set; }
         public HashSet<long> Unreadable { get; } = [];
+        public List<int> Weights { get; } = [];
+        public int TooSlowAbove { get; set; } = int.MaxValue;
         public string? UnreadableError { get; set; } = "invalid_json";
         public Func<EdgeBatchEventBody, bool> Answers { get; set; } = _ => true;
 
@@ -42,8 +44,10 @@ public sealed class EdgeUploaderTests : IDisposable
         {
             if (Offline) throw new EdgePlatformUnavailableException();
             if (Refusing) throw new EdgePlatformException(401, "revoked_token");
+            if (events.Count > TooSlowAbove) throw new EdgePlatformUnavailableException("The platform did not answer in time.");
             if (events.Any(e => Unreadable.Contains(e.Sequence))) throw new EdgePlatformException(400, UnreadableError);
             Batches.Add(events.Count);
+            Weights.Add(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(events, System.Text.Json.JsonSerializerOptions.Web).Length);
             var results = new List<EdgeUploadResult>();
             foreach (var item in events)
             {
@@ -113,6 +117,56 @@ public sealed class EdgeUploaderTests : IDisposable
         _platform.Refusing = true;
         await Assert.ThrowsAsync<EdgePlatformException>(() => new EdgeUploader(_journal, _platform).SyncAsync(1));
         Assert.Equal(1, _journal.UnsentCount);
+    }
+
+    [Fact]
+    public async Task AFullBatch_StaysUnderTheWeightThePlatformAccepts()
+    {
+        for (var i = 0; i < 1_200; i++)
+            _journal.Append(Entry());
+        await new EdgeUploader(_journal, _platform).SyncAsync(1);
+        Assert.Equal(1_200, _platform.Received.Count);
+        Assert.All(_platform.Weights, weight => Assert.InRange(weight, 1, 256 * 1024));
+        Assert.InRange(_platform.Batches.Count, 2, 6); // aucun envoi perdu à chercher la bonne taille
+    }
+
+    [Fact]
+    public async Task OnASlowLink_TheBatchesShrink_UntilTheyPass_ThenGrowAgain()
+    {
+        for (var i = 0; i < 900; i++)
+            _journal.Append(Entry());
+        _platform.TooSlowAbove = 100;
+        var uploader = new EdgeUploader(_journal, _platform);
+        var attempts = 0;
+        while (_journal.UnsentCount > 0 && attempts < 40)
+        {
+            await uploader.RunAsync(1);
+            attempts++;
+        }
+        Assert.Equal(0, _journal.UnsentCount);
+        Assert.Equal(900, _platform.Received.Count);
+
+        _platform.TooSlowAbove = int.MaxValue;
+        for (var i = 0; i < 900; i++)
+            _journal.Append(Entry());
+        _platform.Batches.Clear();
+        await uploader.RunAsync(1);
+        Assert.True(_platform.Batches.Max() > 200);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(21)]
+    [InlineData(150)]
+    public async Task ManyUnreadablePassages_AmongGoodOnes_NeverBlockTheQueue(int count)
+    {
+        for (var i = 0; i < 600; i++)
+            _journal.Append(Entry());
+        _platform.Unreadable.UnionWith(Enumerable.Range(0, count).Select(i => (long)(i * (600 / count) + 2)));
+        for (var i = 0; i < 3 && _journal.UnsentCount > 0; i++)
+            await new EdgeUploader(_journal, _platform).SyncAsync(1);
+        Assert.Equal(0, _journal.UnsentCount);
+        Assert.Equal(600 - count, _platform.Received.Count);
     }
 
     [Theory]

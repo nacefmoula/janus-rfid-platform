@@ -23,8 +23,11 @@ public sealed class EdgeLists(IEquipmentListStore store, Func<string> publicKey,
     /// <summary>Listes en service ; null tant que la borne n'en a jamais accepté.</summary>
     public EquipmentLists? Current => _current;
 
+    /// <summary>Raison du dernier refus des listes gardées ; null si elles sont en service ou s'il n'y en a pas.</summary>
+    public SignedListsRefusal? RestoreRefusal { get; private set; }
+
     /// <summary>
-    /// Reprend les listes gardées, au démarrage. Elles sont vérifiées comme si elles venaient d'arriver : un fichier modifié sur le
+    /// Reprend les listes gardées, au démarrage. À recommencer tant qu'aucune n'est en service : une horloge remise à l'heure suffit. Elles sont vérifiées comme si elles venaient d'arriver : un fichier modifié sur le
     /// disque de la borne n'est jamais appliqué. Leur âge compte toujours : au-delà de 24 h, la règle passe en mode dégradé.
     /// </summary>
     /// <returns>Vrai si des listes sont reprises.</returns>
@@ -36,10 +39,12 @@ public sealed class EdgeLists(IEquipmentListStore store, Func<string> publicKey,
         try
         {
             _current = Open(document);
+            RestoreRefusal = null;
             return true;
         }
-        catch (SignedListsException)
+        catch (SignedListsException ex)
         {
+            RestoreRefusal = ex.Refusal;
             return false;
         }
     }

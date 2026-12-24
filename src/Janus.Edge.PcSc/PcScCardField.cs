@@ -26,6 +26,10 @@ public sealed class PcScCardField(string? readerName = null) : ICardField, IDisp
     private ISCardContext? _context;
     private string? _reader;
     private (int Event, string? Uid)? _seen;
+    private (int Event, int Count) _failures;
+
+    // Lectures ratées d'une même carte avant d'y renoncer jusqu'à ce qu'elle soit retirée : une demi-seconde.
+    private const int MaxFailures = 10;
 
     /// <summary>Lecteur utilisé, une fois trouvé.</summary>
     public string? ReaderName => _reader;
@@ -44,7 +48,10 @@ public sealed class PcScCardField(string? readerName = null) : ICardField, IDisp
                     return seen.Uid;
                 using var card = context.ConnectReader(reader, SCardShareMode.Shared, SCardProtocol.Any);
                 var uid = Send(card, GetUid) is { Length: >= 4 and <= 10 } bytes ? Convert.ToHexString(bytes) : null;
-                _seen = (change, uid);
+                // Une mauvaise réponse n'est pas retenue tout de suite : la carte arrive souvent de travers.
+                _failures = uid is null ? (change, _failures.Event == change ? _failures.Count + 1 : 1) : default;
+                if (uid is not null || _failures.Count >= MaxFailures)
+                    _seen = (change, uid);
                 return uid;
             });
         }
@@ -131,7 +138,7 @@ public sealed class PcScCardField(string? readerName = null) : ICardField, IDisp
         if (_reader is null)
         {
             Close();
-            throw new CardReaderUnavailableException(names.Length == 0 ? "No card reader is connected." : $"No reader matches '{readerName}' among: {string.Join(", ", names)}.");
+            throw new CardReaderUnavailableException(names.Length == 0 ? "No card reader is connected." : $"No reader matches '{readerName}' among: {string.Join(", ", names)}.") { Connected = names, Wanted = readerName };
         }
         return (_context, _reader);
     }

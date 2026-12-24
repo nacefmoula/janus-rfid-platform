@@ -442,6 +442,18 @@ public static class EdgeSyncMetrics
     private static readonly System.Diagnostics.Metrics.Counter<long> AnomaliesTotal = JanusMetrics.Meter.CreateCounter<long>(
         "janus_edge_anomalies_total", unit: "{anomaly}", description: "Anomalies détectées sur les passages remontés, par type");
 
+    /// <summary>
+    /// Fait exister chaque série à zéro dès le démarrage : sans cela, la première carte falsifiée ferait apparaître une série déjà à 1,
+    /// et aucune alerte sur une augmentation ne la verrait.
+    /// </summary>
+    public static void Publish()
+    {
+        foreach (var type in EdgeAnomalyTypes.All)
+            AnomaliesTotal.Add(0, new KeyValuePair<string, object?>("type", type));
+        foreach (var result in new[] { EdgeEventResults.Recorded, EdgeEventResults.Duplicate, EdgeEventResults.Conflict, EdgeEventResults.Anomaly, EdgeEventResults.Invalid })
+            EventsTotal.Add(0, new KeyValuePair<string, object?>("result", result));
+    }
+
     /// <summary>Compte un résultat d'événement (label result : valeur de <see cref="EdgeEventResults"/>).</summary>
     public static void RecordEvent(string result) => EventsTotal.Add(1, new KeyValuePair<string, object?>("result", result));
 

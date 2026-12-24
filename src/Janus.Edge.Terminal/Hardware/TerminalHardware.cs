@@ -35,7 +35,7 @@ internal sealed class SimulatedHardware : ITerminalHardware
     public SimulatedHardware(IOptions<TerminalOptions> options, TerminalFiles files, PlatformConnection platform, TerminalHealth health, TimeProvider time, ILoggerFactory loggers)
     {
         var physical = options.Value.Hardware == HardwareKind.SimulatedCards;
-        _field = physical ? new PcScCardField(options.Value.ReaderName) : new FileCardField(files.Field, time);
+        _field = physical ? new PcScCardField(options.Value.ReaderName is { Length: > 0 } name ? name : null) : new FileCardField(files.Field, time);
         Description = physical ? "lecteur PC/SC, cartes simulées" : "tout est simulé";
         Reader = new TwinCardReader(_field, new TwinCards(files.Cards, new PlatformCardSource(platform, health), loggers.CreateLogger<TwinCards>()));
         Signal = new LoggedSignal(loggers.CreateLogger<LoggedSignal>());

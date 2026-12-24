@@ -20,38 +20,38 @@ internal static class CheckCommand
         var time = host.Services.GetRequiredService<TimeProvider>();
         var ok = Line(true, "Réglages", $"{options.Code}, société {options.Organization}, ligne {options.Line}, section {options.Section}");
         ok &= Reader(options);
-        ok &= DataDirectory(options);
+        ok &= DataDirectory(options, host.Services.GetRequiredService<TerminalFiles>());
         ok &= await PlatformAsync(host.Services.GetRequiredService<PlatformConnection>(), options, time);
         return ok ? 0 : 1;
     }
 
     private static bool Reader(TerminalOptions options)
     {
-        IReadOnlyList<string> readers;
+        if (options.Hardware == HardwareKind.Simulated)
+            return Line(true, "Lecteur", "simulé");
+        // Le même choix que la borne : un nom qui ne correspond à rien se voit ici, pas dans le bus.
+        using var field = new PcScCardField(options.ReaderName is { Length: > 0 } name ? name : null);
         try
         {
-            readers = PcScReaders.List();
+            field.ReadUid();
+            return Line(true, "Lecteur", field.ReaderName!);
         }
         catch (CardReaderUnavailableException ex)
         {
-            return options.Hardware == HardwareKind.Simulated ? Line(true, "Lecteur", "simulé") : Line(false, "Lecteur", ex.Message);
+            return Line(false, "Lecteur", Problem.Of(ex));
         }
-        var found = readers.Count > 0 ? string.Join(", ", readers) : "aucun lecteur branché";
-        return options.Hardware == HardwareKind.Simulated ? Line(true, "Lecteur", $"simulé (PC/SC : {found})") : Line(readers.Count > 0, "Lecteur", found);
     }
 
-    private static bool DataDirectory(TerminalOptions options)
+    private static bool DataDirectory(TerminalOptions options, TerminalFiles files)
     {
-        var probe = Path.Combine(options.DataDirectory, ".check");
         try
         {
-            TerminalFiles.Replace(probe, "", durable: true);
-            File.Delete(probe);
+            files.CheckWritable();
             return Line(true, "Dossier", options.DataDirectory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Line(false, "Dossier", ex.Message);
+            return Line(false, "Dossier", $"{options.DataDirectory} : {ex.Message}");
         }
     }
 
@@ -60,8 +60,8 @@ internal static class CheckCommand
         try
         {
             if (!platform.Load())
-                return Line(false, "Identité", "pas encore enrôlée : janus-terminal enroll");
-            Line(true, "Identité", $"valable jusqu'au {platform.Identity!.ExpiresAt:yyyy-MM-dd}");
+                return Line(false, "Identité", "pas encore enrôlée : lancez « janus-terminal enroll »");
+            Line(true, "Identité", $"valable jusqu'au {platform.Identity!.ExpiresAt.ToLocalTime():yyyy-MM-dd}");
             var document = await platform.GetListsAsync(CancellationToken.None);
             // Heure de la borne remplacée par une date lointaine : une horloge en retard est annoncée plus bas, pas cachée par un refus.
             var lists = SignedLists.Open(document, platform.ListsPublicKey, options.Organization, 0, DateTimeOffset.MaxValue - TimeSpan.FromDays(1));
@@ -71,7 +71,10 @@ internal static class CheckCommand
         }
         catch (Exception ex) when (ex is CryptographicException or EdgePlatformException or EdgePlatformUnavailableException or SignedListsException)
         {
-            return Line(false, "Plateforme", ex.InnerException?.Message ?? ex.Message);
+            var problem = Problem.Of(ex);
+            return Line(false, platform.Identity is null ? "Identité" : "Plateforme", problem == Problem.Unreachable
+                ? $"{options.Platform} ne répond pas : vérifiez l'adresse, le port (8444, ou 4444 en local) et le réseau"
+                : problem);
         }
     }
 

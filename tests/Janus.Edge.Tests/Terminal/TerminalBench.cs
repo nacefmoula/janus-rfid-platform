@@ -8,6 +8,7 @@ using Janus.Edge.Hardware;
 using Janus.Edge.Identity;
 using Janus.Edge.Processing;
 using Janus.Edge.Simulated;
+using Janus.Edge.Storage;
 using Janus.Edge.Terminal;
 using Janus.Edge.Terminal.Hardware;
 using Janus.Edge.Terminal.Services;
@@ -19,15 +20,19 @@ using static Janus.Edge.Tests.StubHandler;
 
 namespace Janus.Edge.Tests.Terminal;
 
-/// <summary>Horloge réglable, horodatages compris : l'heure et les durées avancent ensemble.</summary>
+/// <summary>Horloge réglable : le temps passe avec <see cref="Advance"/>, l'heure seule saute avec <see cref="Correct"/>.</summary>
 internal sealed class SteppedClock(DateTimeOffset now) : TimeProvider
 {
     private DateTimeOffset _now = now;
+    private TimeSpan _elapsed;
 
     public override DateTimeOffset GetUtcNow() => _now;
-    public override long GetTimestamp() => _now.UtcTicks;
+    public override long GetTimestamp() => _elapsed.Ticks;
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-    public void Advance(TimeSpan by) => _now += by;
+    public void Advance(TimeSpan by) => (_now, _elapsed) = (_now + by, _elapsed + by);
+
+    /// <summary>Corrige l'heure sans que le temps ait passé, comme le GPS ou un serveur de temps.</summary>
+    public void Correct(TimeSpan by) => _now += by;
 }
 
 /// <summary>Plateforme jouée en HTTP : identifiants, listes signées et réception des passages, avec ses pannes.</summary>
@@ -35,7 +40,7 @@ internal sealed class StubPlatform : IDisposable
 {
     public const string EnrollmentKey = "enrollment-key";
     private readonly ECDsa _authorityKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-    private readonly ECDsa _listsKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    private ECDsa _listsKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private readonly TimeProvider _time;
     private int _tokens;
 
@@ -49,6 +54,16 @@ internal sealed class StubPlatform : IDisposable
     public bool Offline { get; set; }
     public bool RefuseCredentials { get; set; }
     public string? ForgedLists { get; set; }
+    /// <summary>Corps renvoyé avec un 200 à la place de la réponse aux lots.</summary>
+    public string? OddBatchAnswer { get; set; }
+    /// <summary>Dernier passage que la plateforme dit avoir reçu de cette borne.</summary>
+    public long LastSequence { get; set; }
+
+    /// <summary>La plateforme signe désormais ses listes avec une autre clé.</summary>
+    public void ChangeListsKey() => _listsKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+    /// <summary>« Donner une nouvelle clé » : les identifiants d'avant ne valent plus rien.</summary>
+    public string GiveNewKey() => Token = $"new-key-{++_tokens}";
 
     public HttpMessageHandler Handler() => new StubHandler((request, body) =>
     {
@@ -57,11 +72,12 @@ internal sealed class StubPlatform : IDisposable
         if (Offline)
             throw new HttpRequestException("no network");
         if (request.Headers.Authorization?.Parameter != Token)
-            return Json(HttpStatusCode.Unauthorized, """{"error":"unauthorized"}""");
+            return Json(HttpStatusCode.Unauthorized, """{"error":"superseded_token"}""");
         return path switch
         {
             "/api/equipment/me/credentials" => RefuseCredentials ? Json(HttpStatusCode.Conflict, """{"error":"terminal_already_revoked"}""") : Credentials(body!),
             "/api/terminals/me/lists" => Text(HttpStatusCode.OK, ForgedLists ?? Lists()),
+            "/api/terminals/me/validation-batches" when OddBatchAnswer is { } odd => Text(HttpStatusCode.OK, odd),
             "/api/terminals/me/validation-batches" => Batch(body!),
             "/api/terminals/me/simulated-card" => Cards.TryGetValue(JsonDocument.Parse(body!).RootElement.GetProperty("cardUid").GetString()!, out var card)
                 ? Json(HttpStatusCode.OK, JsonSerializer.Serialize(card, JsonSerializerOptions.Web))
@@ -90,7 +106,7 @@ internal sealed class StubPlatform : IDisposable
         return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
         {
             token = Token, tokenExpiresAt = now.AddDays(90), certificate = certificate.ExportCertificatePem(),
-            listsPublicKey = Convert.ToBase64String(_listsKey.ExportSubjectPublicKeyInfo())
+            listsPublicKey = Convert.ToBase64String(_listsKey.ExportSubjectPublicKeyInfo()), lastSequence = LastSequence
         }));
     }
 
@@ -124,7 +140,10 @@ internal sealed class TerminalBench : IDisposable
     public string Folder => _root.FullName;
     public IServiceProvider Services => _host!.Services;
     public TerminalFiles Files => Services.GetRequiredService<TerminalFiles>();
-    public IEventJournal Journal => Services.GetRequiredService<IEventJournal>();
+    public PlatformConnection Connection => Services.GetRequiredService<PlatformConnection>();
+    public FileVehicle Vehicle => Services.GetRequiredService<FileVehicle>();
+    public SqliteEdgeStore Store => Services.GetRequiredService<SqliteEdgeStore>();
+    public IEventJournal Journal => Store.Journal;
     public PassageService Passages => Services.GetServices<IHostedService>().OfType<PassageService>().Single();
     public SyncService Sync => Services.GetServices<IHostedService>().OfType<SyncService>().Single();
     public StatusService Status => Services.GetServices<IHostedService>().OfType<StatusService>().Single();
@@ -150,7 +169,7 @@ internal sealed class TerminalBench : IDisposable
     public async Task<TerminalBench> InServiceAsync(params string[] settings)
     {
         Start(settings);
-        await Services.GetRequiredService<PlatformConnection>().EnrollAsync(StubPlatform.EnrollmentKey, CancellationToken.None);
+        await Connection.EnrollAsync(StubPlatform.EnrollmentKey, CancellationToken.None);
         Assert.True(await Sync.StepAsync(CancellationToken.None));
         return this;
     }
@@ -158,7 +177,8 @@ internal sealed class TerminalBench : IDisposable
     public static IHost Build(string folder, Action<HostApplicationBuilder>? configure = null, params string[] settings) => TerminalHost.Build(
         [
             "--environment=Development", $"--Terminal:Code={Code}", "--Terminal:Organization=DEMO", "--Terminal:Platform=https://janus.example:8444",
-            $"--Terminal:DataDirectory={folder}", "--Terminal:Hardware=Simulated", "--Terminal:Line=L1", "--Terminal:Section=S1", .. settings
+            $"--Terminal:DataDirectory={folder}", $"--Terminal:BoardingFile={Path.Combine(folder, "vehicle.json")}",
+            "--Terminal:Hardware=Simulated", "--Terminal:Line=L1", "--Terminal:Section=S1", .. settings
         ],
         builder =>
         {

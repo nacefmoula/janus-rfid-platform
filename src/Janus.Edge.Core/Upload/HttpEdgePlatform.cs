@@ -93,7 +93,9 @@ public sealed class HttpEdgePlatform : IEdgePlatform
             Content = JsonContent.Create(new BatchBody(batchId, _softwareVersion, listVersion, events), options: PlatformHttp.Json),
         };
         var body = await SendAsync(request, content => content.ReadFromJsonAsync<BatchResponseBody>(PlatformHttp.Json, cancellationToken), cancellationToken).ConfigureAwait(false);
-        return [.. body.Results.Select(r => new EdgeUploadResult(r.EventId, r.Sequence, r.Result, r.Anomalies ?? [], r.Reason))];
+        if (body.Results is null || body.Results.Any(r => r is null))
+            throw new EdgePlatformException(200, PlatformHttp.UnreadableAnswer);
+        return [.. body.Results.Select(r => new EdgeUploadResult(r!.EventId, r.Sequence, r.Result ?? "", r.Anomalies ?? [], r.Reason))];
     }
 
     /// <inheritdoc />
@@ -108,7 +110,7 @@ public sealed class HttpEdgePlatform : IEdgePlatform
 
     private sealed record BatchBody(Guid BatchId, string EdgeSoftwareVersion, long ListVersion, IReadOnlyList<EdgeBatchEventBody> Events);
 
-    private sealed record BatchResponseBody(IReadOnlyList<ResultBody> Results);
+    private sealed record BatchResponseBody(IReadOnlyList<ResultBody?>? Results);
 
-    private sealed record ResultBody(Guid EventId, long Sequence, string Result, IReadOnlyList<string>? Anomalies, string? Reason);
+    private sealed record ResultBody(Guid EventId, long Sequence, string? Result, IReadOnlyList<string>? Anomalies, string? Reason);
 }

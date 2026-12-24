@@ -12,13 +12,11 @@ User=janus-terminal
 Group=janus-terminal
 UMask=0027
 
-# Données gardées sans courant, puis fichiers de passage en mémoire. Le logiciel de bord, membre du groupe, y écrit la position.
+# Données gardées sans courant, puis état en mémoire. La borne est seule à y écrire : le logiciel de bord a son propre dossier.
 StateDirectory=janus-terminal
 StateDirectoryMode=0700
 RuntimeDirectory=janus-terminal
-RuntimeDirectoryMode=0770
-# La position du véhicule survit à un redémarrage du service.
-RuntimeDirectoryPreserve=restart
+RuntimeDirectoryMode=0750
 
 # Bloquée ou tombée, elle repart seule. 78 : réglages incomplets, recommencer ne changerait rien.
 WatchdogSec=60

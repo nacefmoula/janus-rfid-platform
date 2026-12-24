@@ -38,19 +38,14 @@ groups:
   - name: bornes
     rules:
       - alert: CarteFalsifiee
-        # Une série n'existe qu'à sa première anomalie, déjà à 1 : « increase » ne verrait pas celle-là.
-        expr: |
-          sum by (type) (increase(janus_edge_anomalies_total{type=~"CARD_MAC_INVALID|CARD_COUNTER_REWIND|CARD_DATA_INVALID"}[15m])) > 0
-          or sum by (type) (janus_edge_anomalies_total{type=~"CARD_MAC_INVALID|CARD_COUNTER_REWIND|CARD_DATA_INVALID"}
-               unless janus_edge_anomalies_total offset 15m) > 0
+        # L'API publie chaque type à zéro dès son démarrage (EdgeSyncMetrics.Publish) : la première carte falsifiée est une augmentation.
+        expr: sum by (type) (increase(janus_edge_anomalies_total{type=~"CARD_MAC_INVALID|CARD_COUNTER_REWIND|CARD_DATA_INVALID"}[15m])) > 0
         labels: { severity: critical }
         annotations:
           summary: "Une carte au sceau faux ou remise en arrière a été présentée ({{ $labels.type }})."
-          action: "Écran Bornes, onglet Anomalies : retrouver la carte et la bloquer."
+          action: "Écran Anomalies : retrouver la carte, puis la bloquer dans l'écran Cartes."
       - alert: BornesSansListes
-        expr: |
-          sum(increase(janus_edge_anomalies_total{type="LISTS_STALE"}[1h])) > 0
-          or sum(janus_edge_anomalies_total{type="LISTS_STALE"} unless janus_edge_anomalies_total offset 1h) > 0
+        expr: sum(increase(janus_edge_anomalies_total{type="LISTS_STALE"}[1h])) > 0
         labels: { severity: warning }
         annotations:
           summary: Des bornes valident avec des listes de plus de 24 h.
@@ -60,7 +55,7 @@ groups:
         expr: |
           (sum(increase(janus_edge_batch_events_total[1h])) or vector(0)) == 0
           and on () (hour() >= 5 and hour() < 20)
-          and on () count(count_over_time(janus_edge_batch_events_total[2d])) > 0
+          and on () sum(increase(janus_edge_batch_events_total[2d])) > 0
         for: 15m
         labels: { severity: warning }
         annotations:

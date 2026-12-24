@@ -24,18 +24,14 @@ internal static class TerminalHost
     private const string SettingsVariable = "JANUS_TERMINAL_SETTINGS";
 
     /// <summary>Construit le programme sans le démarrer.</summary>
+    /// <exception cref="SettingsException">Fichier de réglages absent ou illisible.</exception>
     public static IHost Build(string[] args, Action<HostApplicationBuilder>? configure = null)
     {
         // Les réglages se lisent une fois : pas de surveillance de fichiers sur une borne.
         var defaults = new ConfigurationManager();
         defaults.AddInMemoryCollection(new Dictionary<string, string?> { ["hostBuilder:reloadConfigOnChange"] = "false" });
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = args, Configuration = defaults, ContentRootPath = AppContext.BaseDirectory });
-        // Avant les variables d'environnement, qui gardent le dernier mot.
-        var chosen = Environment.GetEnvironmentVariable(SettingsVariable);
-        var machine = new JsonConfigurationSource { Path = Path.GetFullPath(chosen ?? MachineSettings), Optional = chosen is null, ReloadOnChange = false };
-        machine.ResolveFileProvider();
-        var variables = builder.Configuration.Sources.ToList().FindLastIndex(s => s is EnvironmentVariablesConfigurationSource);
-        builder.Configuration.Sources.Insert(Math.Max(variables, 0), machine);
+        AddMachineSettings(builder.Configuration);
 
         // La détection de la bibliothèque regarde le programme parent, que le service durci ne voit pas (ProtectProc) : le canal que
         // systemd ouvre pour ses services suffit à le reconnaître.
@@ -45,7 +41,8 @@ internal static class TerminalHost
             builder.Services.AddSingleton<ISystemdNotifier, Supervisor>();
             builder.Services.AddSingleton<IHostLifetime, SystemdLifetime>();
         }
-        builder.Services.AddOptions<TerminalOptions>().BindConfiguration(TerminalOptions.SectionName, binder => binder.ErrorOnUnknownConfiguration = true).ValidateOnStart();
+        builder.Services.AddOptions<TerminalOptions>().ValidateOnStart();
+        builder.Services.AddSingleton<IConfigureOptions<TerminalOptions>, TerminalOptionsReader>();
         builder.Services.AddSingleton<IValidateOptions<TerminalOptions>, TerminalOptionsValidator>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<TerminalFiles>();
@@ -53,7 +50,8 @@ internal static class TerminalHost
         builder.Services.AddSingleton<PlatformConnection>(sp => new PlatformConnection(
             sp.GetRequiredService<IOptions<TerminalOptions>>(), sp.GetRequiredService<TerminalFiles>(), sp.GetRequiredService<TerminalHealth>(), sp.GetService<Func<Identity.EquipmentIdentity?, HttpMessageHandler>>()));
         builder.Services.AddSingleton<ITerminalHardware, SimulatedHardware>();
-        builder.Services.AddSingleton<IVehicle, FileVehicle>();
+        builder.Services.AddSingleton<FileVehicle>();
+        builder.Services.AddSingleton<IVehicle>(sp => sp.GetRequiredService<FileVehicle>());
         builder.Services.AddSingleton<PassageBell>();
         builder.Services.AddSingleton(sp => SqliteEdgeStore.Open(sp.GetRequiredService<TerminalFiles>().Memory, sp.GetRequiredService<IOptions<TerminalOptions>>().Value.Code));
         builder.Services.AddSingleton<IEventJournal>(sp => sp.GetRequiredService<SqliteEdgeStore>().Journal);
@@ -61,6 +59,7 @@ internal static class TerminalHost
         builder.Services.AddSingleton(sp => new EdgeLists(
             sp.GetRequiredService<SqliteEdgeStore>().Lists, () => sp.GetRequiredService<PlatformConnection>().ListsPublicKey,
             sp.GetRequiredService<IOptions<TerminalOptions>>().Value.Organization, sp.GetRequiredService<TimeProvider>()));
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<FileVehicle>());
         builder.Services.AddHostedService<PassageService>();
         builder.Services.AddHostedService<SyncService>();
         builder.Services.AddHostedService<StatusService>();
@@ -74,9 +73,42 @@ internal static class TerminalHost
     /// </summary>
     public static void Resume(IServiceProvider services)
     {
-        var enrolled = services.GetRequiredService<PlatformConnection>().Load();
+        services.GetRequiredService<TerminalFiles>().CleanUp();
+        var platform = services.GetRequiredService<PlatformConnection>();
+        if (!platform.Load())
+            return;
+        services.GetRequiredService<SqliteEdgeStore>().ResumeAfter(platform.Identity!.LastSequence);
         var lists = services.GetRequiredService<EdgeLists>();
-        if (enrolled && lists.Restore())
-            services.GetRequiredService<TerminalHealth>().Lists(DateTimeOffset.FromUnixTimeSeconds(lists.Current!.IssuedAt));
+        var health = services.GetRequiredService<TerminalHealth>();
+        if (lists.Restore())
+            health.Lists(DateTimeOffset.FromUnixTimeSeconds(lists.Current!.IssuedAt));
+        else if (lists.RestoreRefusal is { } refusal)
+            health.ListsRefused(Problem.Of(refusal));
+    }
+
+    // Avant les variables d'environnement, qui gardent le dernier mot.
+    private static void AddMachineSettings(ConfigurationManager configuration)
+    {
+        var chosen = Environment.GetEnvironmentVariable(SettingsVariable);
+        var path = Path.GetFullPath(chosen ?? MachineSettings);
+        if (chosen is not null && !File.Exists(path))
+            throw new SettingsException($"Le fichier de réglages {path} n'existe pas (variable {SettingsVariable}).");
+        var machine = new JsonConfigurationSource { Path = path, Optional = true, ReloadOnChange = false };
+        machine.ResolveFileProvider();
+        IList<IConfigurationSource> sources = configuration.Sources;
+        var variables = sources.ToList().FindLastIndex(s => s is EnvironmentVariablesConfigurationSource);
+        try
+        {
+            sources.Insert(Math.Max(variables, 0), machine);
+        }
+        catch (InvalidDataException ex)
+        {
+            var line = (ex.InnerException?.InnerException as System.Text.Json.JsonException ?? ex.InnerException as System.Text.Json.JsonException)?.LineNumber;
+            throw new SettingsException($"Le fichier de réglages {path} n'est pas du JSON valable{(line is { } n ? $" (ligne {n + 1})" : "")}.", ex);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new SettingsException($"Le fichier de réglages {path} ne peut pas être lu : {ex.Message}", ex);
+        }
     }
 }

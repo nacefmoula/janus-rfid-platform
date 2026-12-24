@@ -1,10 +1,15 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 
 namespace Janus.Edge.Terminal;
 
-/// <summary>Fichiers de la borne. Le premier dossier garde ses données sans courant ; le second peut être en mémoire.</summary>
+/// <summary>
+/// Fichiers de la borne. Le premier dossier garde ses données sans courant ; le second peut être en mémoire. Elle est seule à y écrire :
+/// le logiciel de bord a son propre dossier (<see cref="TerminalOptions.BoardingFile"/>).
+/// </summary>
 internal sealed class TerminalFiles(IOptions<TerminalOptions> options)
 {
+    private const string Unfinished = ".new";
     private readonly string _data = options.Value.DataDirectory;
     private readonly string _runtime = options.Value.RuntimeDirectory.Length > 0 ? options.Value.RuntimeDirectory : options.Value.DataDirectory;
 
@@ -16,13 +21,12 @@ internal sealed class TerminalFiles(IOptions<TerminalOptions> options)
     public string Cards => Path.Combine(_data, "cards");
     /// <summary>État de la borne, relu par <c>janus-terminal status</c>.</summary>
     public string Status => Path.Combine(_runtime, "status.json");
-    /// <summary>Position écrite par le véhicule.</summary>
-    public string Boarding => Path.Combine(_runtime, "boarding.json");
     /// <summary>Carte posée par <c>janus-terminal tap</c> (simulation).</summary>
     public string Field => Path.Combine(_runtime, "field");
 
     /// <summary>
-    /// Remplace un fichier d'un seul coup : un lecteur voit l'ancien ou le nouveau, jamais un morceau. Seul le compte de la borne peut le lire.
+    /// Remplace un fichier d'un seul coup : un lecteur voit l'ancien ou le nouveau, jamais un morceau. Seul le compte de la borne peut le
+    /// lire. Le fichier provisoire a un nom imprévisible et doit être nouveau : un lien posé là par un autre programme n'est jamais suivi.
     /// </summary>
     /// <param name="path">Fichier.</param>
     /// <param name="content">Nouveau contenu.</param>
@@ -32,15 +36,42 @@ internal sealed class TerminalFiles(IOptions<TerminalOptions> options)
     {
         if (Path.GetDirectoryName(path) is { Length: > 0 } directory)
             Directory.CreateDirectory(directory);
-        var temporary = path + ".new";
-        var stream = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        var temporary = $"{path}.{RandomNumberGenerator.GetHexString(12, lowercase: true)}{Unfinished}";
+        var stream = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows())
             stream.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | (shared ? UnixFileMode.GroupRead : UnixFileMode.None);
-        using (var file = new FileStream(temporary, stream))
+        try
         {
-            file.Write(System.Text.Encoding.UTF8.GetBytes(content));
-            file.Flush(flushToDisk: durable);
+            using (var file = new FileStream(temporary, stream))
+            {
+                file.Write(System.Text.Encoding.UTF8.GetBytes(content));
+                file.Flush(flushToDisk: durable);
+            }
+            File.Move(temporary, path, overwrite: true);
         }
-        File.Move(temporary, path, overwrite: true);
+        catch
+        {
+            File.Delete(temporary);
+            throw;
+        }
+    }
+
+    /// <summary>Le dossier des données accepte-t-il une écriture ? À vérifier avant une demande qu'on ne pourra pas refaire.</summary>
+    /// <exception cref="IOException">Disque plein ou en lecture seule.</exception>
+    public void CheckWritable()
+    {
+        var probe = Path.Combine(_data, "check");
+        Replace(probe, "ok", durable: true);
+        File.Delete(probe);
+    }
+
+    /// <summary>Retire les fichiers provisoires laissés par une coupure.</summary>
+    public void CleanUp()
+    {
+        foreach (var directory in new[] { _data, _runtime, Cards }.Distinct().Where(Directory.Exists))
+        {
+            foreach (var left in Directory.EnumerateFiles(directory, "*" + Unfinished))
+                File.Delete(left);
+        }
     }
 }

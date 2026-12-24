@@ -173,6 +173,7 @@ public sealed class TerminalProgramTests : IAsyncDisposable
         var first = platform.Identity!.Certificate.Thumbprint;
         await platform.RenewAsync(CancellationToken.None);
         Assert.NotEqual(first, platform.Identity.Certificate.Thumbprint);
+        Assert.Equal(1, platform.Identity.LastSequence); // avec un disque neuf, la suite reprendrait après ce passage
         Start(code);
         await Task.Delay(1100); // la version des listes est l'heure de la plateforme, à la seconde
         Assert.True(await SyncAsync());

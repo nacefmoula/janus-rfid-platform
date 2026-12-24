@@ -98,7 +98,7 @@ public class EquipmentIdentityRulesTests
 
     // ------------------------------------------------------------------ listes signées
 
-    private static EquipmentLists Lists(string organization = "TRANSTU", DateTimeOffset? at = null) =>
+    private static EquipmentLists Lists(string organization = "AUTRE-RESEAU", DateTimeOffset? at = null) =>
         new(organization, (at ?? T0).ToUnixTimeSeconds(), (at ?? T0).ToUnixTimeSeconds(), ["04AABBCCDDEEFF"], ["BORNE-09"], ["2026-03-20"], "Africa/Tunis", 180);
 
     private static (ECDsa Key, string Public) NewKey()
@@ -113,7 +113,7 @@ public class EquipmentIdentityRulesTests
         var (key, publicKey) = NewKey();
         using (key)
         {
-            var opened = SignedLists.Open(SignedLists.Sign(Lists(), key), publicKey, "TRANSTU", T0.ToUnixTimeSeconds(), T0);
+            var opened = SignedLists.Open(SignedLists.Sign(Lists(), key), publicKey, "AUTRE-RESEAU", T0.ToUnixTimeSeconds(), T0);
             var applied = opened.ToSubscriptionLists();
             Assert.True(applied.IsCardOpposed("04AABBCCDDEEFF"));
             Assert.False(applied.IsCardOpposed("04AABBCCDDEE00"));
@@ -135,13 +135,13 @@ public class EquipmentIdentityRulesTests
             var good = SignedLists.Sign(Lists(), key);
             var parts = good.Split('.');
             var version = T0.ToUnixTimeSeconds();
-            string Refusal(string document, string organization = "TRANSTU", long last = 0, DateTimeOffset? now = null, string? key = null) =>
+            string Refusal(string document, string organization = "AUTRE-RESEAU", long last = 0, DateTimeOffset? now = null, string? key = null) =>
                 Assert.Throws<SignedListsException>(() => SignedLists.Open(document, key ?? publicKey, organization, last, now ?? T0)).Message;
 
             Assert.Contains("signature", Refusal(SignedLists.Sign(Lists(), otherKey)), StringComparison.Ordinal);
             var emptied = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(Base64Url.DecodeFromChars(parts[1])).Replace("04AABBCCDDEEFF", "", StringComparison.Ordinal)));
             Assert.Contains("signature", Refusal($"{parts[0]}.{emptied}.{parts[2]}"), StringComparison.Ordinal);
-            Assert.Contains("another organization", Refusal(good, organization: "SNCFT"), StringComparison.Ordinal);
+            Assert.Contains("another organization", Refusal(good, organization: "TRAIN-DEMO"), StringComparison.Ordinal);
             Assert.Contains("older", Refusal(good, last: version + 1), StringComparison.Ordinal);
             Assert.Contains("future", Refusal(good, now: T0 - SignedLists.ClockTolerance - TimeSpan.FromSeconds(1)), StringComparison.Ordinal);
             Assert.Contains("P-256", Refusal(good, key: "nope"), StringComparison.Ordinal);
@@ -166,8 +166,8 @@ public class EquipmentIdentityRulesTests
                 var signed = $"{header}.{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(content))}";
                 return $"{signed}.{Base64Url.EncodeToString(key.SignData(Encoding.ASCII.GetBytes(signed), HashAlgorithmName.SHA256))}";
             }
-            Assert.Contains("empty", Assert.Throws<SignedListsException>(() => SignedLists.Open(Forge("null"), publicKey, "TRANSTU", 0, T0)).Message, StringComparison.Ordinal);
-            Assert.Contains("cannot be read", Assert.Throws<SignedListsException>(() => SignedLists.Open(Forge("{"), publicKey, "TRANSTU", 0, T0)).Message, StringComparison.Ordinal);
+            Assert.Contains("empty", Assert.Throws<SignedListsException>(() => SignedLists.Open(Forge("null"), publicKey, "AUTRE-RESEAU", 0, T0)).Message, StringComparison.Ordinal);
+            Assert.Contains("cannot be read", Assert.Throws<SignedListsException>(() => SignedLists.Open(Forge("{"), publicKey, "AUTRE-RESEAU", 0, T0)).Message, StringComparison.Ordinal);
         }
         Assert.NotNull(new SignedListsException().Message);
         Assert.Null(new SignedListsException("x").InnerException);

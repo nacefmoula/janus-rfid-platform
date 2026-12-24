@@ -73,6 +73,9 @@ public static class EdgeEventResults
     public const string Anomaly = "ANOMALY";
     /// <summary>Événement mal formé ou pas encore terminé : rien n'est enregistré, la borne le garde.</summary>
     public const string Invalid = "INVALID";
+
+    /// <summary>Résultat prévu par le contrat ? Une borne n'efface jamais un passage sur la foi d'un autre.</summary>
+    public static bool IsKnown(string? result) => result is Recorded or Duplicate or Conflict or Anomaly or Invalid;
 }
 
 /// <summary>

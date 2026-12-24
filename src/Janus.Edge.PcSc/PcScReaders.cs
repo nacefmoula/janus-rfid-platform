@@ -25,6 +25,10 @@ public static class PcScReaders
         }
     }
 
+    /// <summary>Lecteur que la borne prendrait maintenant ; null s'il n'y en a pas.</summary>
+    /// <exception cref="Hardware.CardReaderUnavailableException">Service PC/SC arrêté ou absent.</exception>
+    public static string? Find(string? wanted) => Select(List(), wanted);
+
     /// <summary>
     /// Lecteur à utiliser : celui dont le nom contient <paramref name="wanted"/>, sinon le lecteur sans contact. Un même boîtier en
     /// annonce souvent deux ; celui du module de sécurité (« SAM ») ne voit jamais les cartes des voyageurs.

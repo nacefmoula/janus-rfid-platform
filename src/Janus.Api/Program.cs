@@ -72,6 +72,7 @@ if (await DemoActivitySeeder.RunAsync(app, args) is int demoExitCode)
 }
 
 app.MapJanusEndpoints(app.Environment, app.Configuration);
+app.Lifetime.ApplicationStarted.Register(Janus.Api.Features.EdgeSync.EdgeSyncMetrics.Publish);
 
 await app.RunAsync();
 return 0;
