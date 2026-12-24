@@ -69,8 +69,8 @@ public sealed class SqliteEdgeStore : IDisposable
     /// <param name="path">Fichier ; son dossier est créé s'il manque.</param>
     /// <param name="equipmentId">Code de la borne.</param>
     /// <param name="resumeAfterSequence">
-    /// Dernière séquence déjà reçue par la plateforme, si elle est connue : le journal ne donnera pas de séquence plus petite. Utile quand
-    /// une borne repart avec un disque neuf.
+    /// Dernière séquence déjà reçue par la plateforme, si elle est connue : le journal ne donnera pas de séquence plus petite. Un journal
+    /// neuf saute un numéro de plus : la plateforme voit un trou, et les passages perdus avec l'ancien disque ne passent pas inaperçus.
     /// </param>
     /// <exception cref="JournalUnavailableException">Fichier abîmé, déjà ouvert, d'une autre borne, ou disque inaccessible.</exception>
     public static SqliteEdgeStore Open(string path, string equipmentId, long resumeAfterSequence = 0)
@@ -113,9 +113,16 @@ public sealed class SqliteEdgeStore : IDisposable
         });
     }
 
-    /// <summary>Écrit pour de vrai, sans rien changer : un disque plein ou en lecture seule se découvre avant le voyageur suivant.</summary>
+    /// <summary>
+    /// Écrit pour de vrai, autant qu'un passage : un disque plein ou en lecture seule se découvre avant le voyageur suivant. Le contenu
+    /// est tiré au hasard, car SQLite n'écrit rien quand une ligne ne change pas.
+    /// </summary>
     /// <exception cref="JournalUnavailableException">Le disque refuse d'écrire.</exception>
-    public void CheckWritable() => Run(connection => Execute(connection, "UPDATE Meta SET EquipmentId = EquipmentId"));
+    public void CheckWritable() => Run(connection =>
+    {
+        Execute(connection, "CREATE TABLE IF NOT EXISTS Probe (Id INTEGER PRIMARY KEY, Data BLOB NOT NULL) STRICT");
+        return Execute(connection, "INSERT INTO Probe VALUES (1, randomblob(16384)) ON CONFLICT (Id) DO UPDATE SET Data = excluded.Data");
+    });
 
     /// <inheritdoc />
     public void Dispose()
@@ -206,10 +213,11 @@ public sealed class SqliteEdgeStore : IDisposable
         transaction.Commit();
     }
 
-    // sqlite_sequence n'a pas de contrainte d'unicité : la ligne est modifiée si elle existe, ajoutée sinon.
+    // sqlite_sequence n'a pas de contrainte d'unicité : la ligne est modifiée si elle existe, ajoutée sinon. Elle n'existe pas dans un
+    // journal qui n'a jamais rien numéroté : l'ancien disque a pu perdre des passages, le numéro sauté le dit.
     private static void Resume(SqliteConnection connection, long sequence)
     {
         if (sequence > 0 && Execute(connection, "UPDATE sqlite_sequence SET seq = max(seq, $sequence) WHERE name = 'Events'", ("$sequence", sequence)) == 0)
-            Execute(connection, "INSERT INTO sqlite_sequence (name, seq) VALUES ('Events', $sequence)", ("$sequence", sequence));
+            Execute(connection, "INSERT INTO sqlite_sequence (name, seq) VALUES ('Events', $sequence)", ("$sequence", sequence + 1));
     }
 }

@@ -77,9 +77,16 @@ internal static class TerminalHost
         var platform = services.GetRequiredService<PlatformConnection>();
         if (!platform.Load())
             return;
-        services.GetRequiredService<SqliteEdgeStore>().ResumeAfter(platform.Identity!.LastSequence);
         var lists = services.GetRequiredService<EdgeLists>();
         var health = services.GetRequiredService<TerminalHealth>();
+        try
+        {
+            services.GetRequiredService<SqliteEdgeStore>().ResumeAfter(platform.Identity!.LastSequence);
+        }
+        catch (JournalUnavailableException ex)
+        {
+            health.Disk(Problem.Of(ex)); // disque plein : la borne démarre et le dit ; les échanges recommenceront
+        }
         if (lists.Restore())
             health.Lists(DateTimeOffset.FromUnixTimeSeconds(lists.Current!.IssuedAt));
         else if (lists.RestoreRefusal is { } refusal)

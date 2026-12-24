@@ -8,7 +8,19 @@ public interface ICardField
 {
     /// <summary>UID de la carte posée (hexadécimal, majuscules), ou null si le champ est vide.</summary>
     /// <exception cref="CardReaderUnavailableException">Lecteur débranché ou muet.</exception>
+    /// <exception cref="CardUnreadableException">Une carte est posée mais ne donne pas son numéro ; dit une fois par présentation.</exception>
     string? ReadUid();
+}
+
+/// <summary>Carte posée, mais illisible malgré plusieurs essais : abîmée, d'un autre type, ou plusieurs cartes ensemble.</summary>
+public sealed class CardUnreadableException : CardOperationException
+{
+    /// <summary>Crée l'exception.</summary>
+    public CardUnreadableException() : base("The card on the reader does not give its number.") { }
+    /// <summary>Crée l'exception avec un message.</summary>
+    public CardUnreadableException(string message) : base(message) { }
+    /// <summary>Crée l'exception avec un message et une cause.</summary>
+    public CardUnreadableException(string message, Exception innerException) : base(message, innerException) { }
 }
 
 /// <summary>Le lecteur de cartes ne répond pas.</summary>

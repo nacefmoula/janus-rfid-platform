@@ -31,9 +31,9 @@ internal sealed partial class FileVehicle(IOptions<TerminalOptions> options, Tim
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly BoardingRequest _default = new(options.Value.Line, options.Value.Section, SectionSource.LineDefault);
-    private readonly CancellationTokenSource _stopping = new();
     private DateTime _read;
     private volatile Position? _position;
+    private volatile bool _stopped;
 
     private sealed record Position(string? Line, string? Section, string? Source, DateTimeOffset At);
 
@@ -47,7 +47,11 @@ internal sealed partial class FileVehicle(IOptions<TerminalOptions> options, Tim
     }
 
     /// <inheritdoc />
-    public Task StopAsync(CancellationToken cancellationToken) => _stopping.CancelAsync();
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        _stopped = true;
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc />
     public BoardingRequest Current()
@@ -90,10 +94,10 @@ internal sealed partial class FileVehicle(IOptions<TerminalOptions> options, Tim
 
     private void Follow()
     {
-        while (!_stopping.IsCancellationRequested)
+        while (!_stopped)
         {
             Refresh();
-            _stopping.Token.WaitHandle.WaitOne(Interval);
+            Thread.Sleep(Interval);
         }
     }
 

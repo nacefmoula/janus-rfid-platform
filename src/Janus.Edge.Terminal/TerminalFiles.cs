@@ -10,6 +10,8 @@ namespace Janus.Edge.Terminal;
 internal sealed class TerminalFiles(IOptions<TerminalOptions> options)
 {
     private const string Unfinished = ".new";
+    // Plus récent, un fichier provisoire est peut-être celui que « enroll » écrit en ce moment.
+    private static readonly TimeSpan Abandoned = TimeSpan.FromMinutes(1);
     private readonly string _data = options.Value.DataDirectory;
     private readonly string _runtime = options.Value.RuntimeDirectory.Length > 0 ? options.Value.RuntimeDirectory : options.Value.DataDirectory;
 
@@ -70,7 +72,7 @@ internal sealed class TerminalFiles(IOptions<TerminalOptions> options)
     {
         foreach (var directory in new[] { _data, _runtime, Cards }.Distinct().Where(Directory.Exists))
         {
-            foreach (var left in Directory.EnumerateFiles(directory, "*" + Unfinished))
+            foreach (var left in Directory.EnumerateFiles(directory, "*" + Unfinished).Where(f => DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > Abandoned))
                 File.Delete(left);
         }
     }

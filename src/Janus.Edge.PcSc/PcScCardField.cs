@@ -50,9 +50,10 @@ public sealed class PcScCardField(string? readerName = null) : ICardField, IDisp
                 var uid = Send(card, GetUid) is { Length: >= 4 and <= 10 } bytes ? Convert.ToHexString(bytes) : null;
                 // Une mauvaise réponse n'est pas retenue tout de suite : la carte arrive souvent de travers.
                 _failures = uid is null ? (change, _failures.Event == change ? _failures.Count + 1 : 1) : default;
-                if (uid is not null || _failures.Count >= MaxFailures)
-                    _seen = (change, uid);
-                return uid;
+                if (uid is null && _failures.Count < MaxFailures)
+                    return null;
+                _seen = (change, uid);
+                return uid ?? throw new CardUnreadableException();
             });
         }
     }

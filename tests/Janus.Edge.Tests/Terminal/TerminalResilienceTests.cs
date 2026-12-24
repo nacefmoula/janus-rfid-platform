@@ -1,5 +1,7 @@
+using System.Net;
 using System.Security.Cryptography;
 using Janus.Domain.Subscriptions;
+using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
 using Janus.Edge.Terminal;
 using Janus.Edge.Upload;
@@ -55,8 +57,8 @@ public sealed class TerminalResilienceTests : IDisposable
         _bench.Tap(_bench.Sold());
         var id = _bench.Journal.Unsent(1)[0].EventId;
         _bench.Platform.OddBatchAnswer = $$"""{"results":[{"eventId":"{{id}}","sequence":1,"result":{{result}}}]}""";
-        await Exchange().WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(1, _bench.Journal.UnsentCount);
+        Assert.False(await Exchange().WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal((1, Problem.IncompleteAnswer), (_bench.Journal.UnsentCount, _bench.Snapshot().Problem));
     }
 
     [Fact]
@@ -84,6 +86,30 @@ public sealed class TerminalResilienceTests : IDisposable
 
         Assert.Single(_bench.Platform.Received);
         Assert.Equal("L'horloge de la borne retarde : réglez l'heure.", _bench.Snapshot().Problem);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task ListsThatDoNotArrive_HoldNoPassageBack(HttpStatusCode status)
+    {
+        await _bench.InServiceAsync();
+        var uid = _bench.Sold();
+        _bench.Platform.ListsStatus = status;
+        for (var i = 1; i <= 3; i++)
+        {
+            _bench.Clock.Advance(TimeSpan.FromMinutes(5));
+            _bench.Tap(uid);
+            Assert.False(await Exchange());
+            Assert.Equal((i, 0), (_bench.Platform.Received.Count, _bench.Journal.UnsentCount));
+            Assert.NotEqual(Problem.Unreachable, _bench.Snapshot().Problem);
+        }
+        // Rien à envoyer : les listes ne sont pas redemandées à chaque tour, puis elles reviennent.
+        _bench.Platform.ListsStatus = null;
+        _bench.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(await Exchange());
+        Assert.Null(_bench.Snapshot().Problem);
     }
 
     [Fact]
@@ -235,9 +261,14 @@ public sealed class TerminalResilienceTests : IDisposable
         TerminalFiles.Replace(target, "status", durable: false);
         Assert.Equal(("precious", "status"), (File.ReadAllText(precious), File.ReadAllText(target)));
 
-        File.WriteAllText(Path.Combine(_bench.Folder, "identity.json.0123.new"), "half");
+        var left = Path.Combine(_bench.Folder, "identity.json.0123.new");
+        File.WriteAllText(left, "half");
+        var beingWritten = Path.Combine(_bench.Folder, "identity.json.4567.new");
+        File.WriteAllText(beingWritten, "« enroll » est en train de l'écrire");
+        File.SetLastWriteTimeUtc(left, DateTime.UtcNow.AddMinutes(-2));
+        File.Delete(target + ".new");
         _bench.Start();
-        Assert.Empty(Directory.GetFiles(_bench.Folder, "*.new"));
+        Assert.Equal([beingWritten], Directory.GetFiles(_bench.Folder, "*.new"));
         Assert.Equal("precious", File.ReadAllText(precious));
     }
 
@@ -281,6 +312,37 @@ public sealed class TerminalResilienceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheKeyOfAnotherTerminal_NeverReplacesAWorkingIdentity()
+    {
+        await _bench.InServiceAsync();
+        var mine = await File.ReadAllTextAsync(_bench.Files.Identity);
+        var key = _bench.Platform.GiveNewKey();
+        _bench.Platform.KeyOwner = "BUS-DEMO-02";
+
+        var refused = await Assert.ThrowsAsync<WrongKeyException>(() => EnrollBesideAsync(key));
+
+        Assert.Contains("BUS-DEMO-02", Problem.Of(refused), StringComparison.Ordinal);
+        Assert.Equal(mine, await File.ReadAllTextAsync(_bench.Files.Identity));
+    }
+
+    [Fact]
+    public async Task ASequenceThatCouldNotBeResumed_IsResumedLater()
+    {
+        _bench.Start();
+        _bench.Platform.LastSequence = 500;
+        await EnrollBesideAsync(StubPlatform.EnrollmentKey);
+        DiskRefuses(true);
+        Assert.False(await Exchange());
+        Assert.Equal(TerminalState.Fault, _bench.Snapshot().State);
+
+        DiskRefuses(false);
+        Assert.True(await Exchange());
+        _bench.Tap(_bench.Sold());
+        Assert.True(await Exchange());
+        Assert.Equal(502, Assert.Single(_bench.Platform.Received).GetProperty("sequence").GetInt64());
+    }
+
+    [Fact]
     public async Task WithANewDisk_TheSequenceResumes_AfterTheLastPassageReceived()
     {
         _bench.Platform.LastSequence = 40_005;
@@ -288,7 +350,20 @@ public sealed class TerminalResilienceTests : IDisposable
         _bench.Start(); // « enroll », puis « run »
         _bench.Tap(_bench.Sold());
         Assert.True(await Exchange());
-        Assert.Equal(40_006, Assert.Single(_bench.Platform.Received).GetProperty("sequence").GetInt64());
+        Assert.Equal(40_007, Assert.Single(_bench.Platform.Received).GetProperty("sequence").GetInt64());
+    }
+
+    // ------------------------------------------------------------------ carte illisible
+
+    [Fact]
+    public async Task ACardThatCannotBeRead_GetsARedLight_AndTheNextOneIsServed()
+    {
+        await _bench.InServiceAsync();
+        _bench.NextCardIsUnreadable = true;
+        Assert.True(_bench.Passages.Step());
+        Assert.Equal(new PassengerSignal(false, SubscriptionValidationReasons.CardDataInvalid), Assert.Single(_bench.Signal.Signals));
+        Assert.Equal((TerminalState.InService, 0), (_bench.Snapshot().State, _bench.Journal.UnsentCount));
+        Assert.True(_bench.Tap(_bench.Sold()).Accepted);
     }
 
     // ------------------------------------------------------------------ état

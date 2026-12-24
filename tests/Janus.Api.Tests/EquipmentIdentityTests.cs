@@ -190,7 +190,8 @@ public sealed class EquipmentIdentityTests : IDisposable
     [Fact]
     public async Task EQT02b_AnEquipmentThatAsksForeverForCredentials_IsStopped_AndCostsNoMoreThanANewOne()
     {
-        var identity = await RenewAsync((await EnrollAsync()).Token);
+        var terminal = await EnrollAsync();
+        var identity = await RenewAsync(terminal.Token);
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         for (var i = 1; i < EquipmentCredentialEndpoints.RenewalsPerHour; i++)
             identity = await RenewAsync(identity.Token, identity.CertificatePem);
@@ -201,6 +202,12 @@ public sealed class EquipmentIdentityTests : IDisposable
         Assert.Equal((HttpStatusCode.TooManyRequests, "too_many_renewals"), (refused.StatusCode, (await JsonAsync(refused)).GetProperty("error").GetString()));
         Assert.Equal(TimeSpan.FromHours(1), refused.Headers.RetryAfter!.Delta);
         await AssertWorksAsync(identity.Token, identity.CertificatePem);
+
+        // Une nouvelle clé sert tout de suite : ce qu'un voleur a demandé avant elle ne retient pas la vraie borne.
+        var manager = await AccountSessionClient.SignInAsAsync(_factory, AccountRoles.Manager);
+        using var reset = await manager.PostAsJsonAsync($"/api/terminals/{terminal.Code}/credentials", new { reason = "Clé vue par quelqu'un" });
+        var renewed = await RenewAsync((await JsonAsync(reset)).GetProperty("token").GetString()!);
+        await AssertWorksAsync(renewed.Token, renewed.CertificatePem);
     }
 
     [Theory]

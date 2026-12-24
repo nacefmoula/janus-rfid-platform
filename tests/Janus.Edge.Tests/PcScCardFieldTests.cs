@@ -145,10 +145,26 @@ public sealed class PcScCardFieldTests
             Assert.Equal("04A1B2C3D4E5F6", await EventuallyAsync(field.ReadUid, uid => uid is not null));
         Assert.Null(await EventuallyAsync(field.ReadUid, uid => uid is null));
         using var mute = await VirtualContactlessCard.PlaceAsync("0411223344", stumbles: int.MaxValue);
-        await EventuallyAsync(() => { field.ReadUid(); return mute.Commands; }, commands => commands > 0);
+        var said = 0;
+        async Task<int> LookAsync()
+        {
+            await Task.Yield();
+            try
+            {
+                Assert.Null(field.ReadUid());
+            }
+            catch (CardUnreadableException)
+            {
+                said++;
+            }
+            return mute.Commands;
+        }
+        for (var i = 0; i < 100 && await LookAsync() == 0; i++)
+            await Task.Delay(50);
         for (var i = 0; i < 100; i++)
-            Assert.Null(field.ReadUid());
+            await LookAsync();
         Assert.InRange(mute.Commands, 2, 10);
+        Assert.Equal(1, said); // une fois par présentation : le voyageur a son rouge, le lecteur n'est pas harcelé
     }
 
     [PcScFact]

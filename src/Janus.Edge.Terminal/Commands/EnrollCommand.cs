@@ -41,6 +41,11 @@ internal static class EnrollCommand
                 : problem);
             return 1;
         }
+        catch (WrongKeyException ex)
+        {
+            Console.Error.WriteLine(Problem.Of(ex));
+            return 1;
+        }
         catch (EdgePlatformException ex)
         {
             Console.Error.WriteLine(ex.StatusCode is 401 or 403

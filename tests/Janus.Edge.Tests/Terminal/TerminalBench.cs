@@ -54,6 +54,10 @@ internal sealed class StubPlatform : IDisposable
     public bool Offline { get; set; }
     public bool RefuseCredentials { get; set; }
     public string? ForgedLists { get; set; }
+    /// <summary>Statut renvoyé à la place des listes.</summary>
+    public HttpStatusCode? ListsStatus { get; set; }
+    /// <summary>Propriétaire de la clé d'enrôlement.</summary>
+    public string KeyOwner { get; set; } = TerminalBench.Code;
     /// <summary>Corps renvoyé avec un 200 à la place de la réponse aux lots.</summary>
     public string? OddBatchAnswer { get; set; }
     /// <summary>Dernier passage que la plateforme dit avoir reçu de cette borne.</summary>
@@ -76,6 +80,7 @@ internal sealed class StubPlatform : IDisposable
         return path switch
         {
             "/api/equipment/me/credentials" => RefuseCredentials ? Json(HttpStatusCode.Conflict, """{"error":"terminal_already_revoked"}""") : Credentials(body!),
+            "/api/terminals/me/lists" when ListsStatus is { } status => Json(status, "{}"),
             "/api/terminals/me/lists" => Text(HttpStatusCode.OK, ForgedLists ?? Lists()),
             "/api/terminals/me/validation-batches" when OddBatchAnswer is { } odd => Text(HttpStatusCode.OK, odd),
             "/api/terminals/me/validation-batches" => Batch(body!),
@@ -100,7 +105,7 @@ internal sealed class StubPlatform : IDisposable
         var pem = JsonDocument.Parse(body).RootElement.GetProperty("certificateRequest").GetString()!;
         var asked = CertificateRequest.LoadSigningRequestPem(pem, HashAlgorithmName.SHA256, signerSignaturePadding: null);
         var now = _time.GetUtcNow();
-        using var certificate = new CertificateRequest($"CN={TerminalBench.Code}, O=DEMO", ECDsaOf(asked), HashAlgorithmName.SHA256)
+        using var certificate = new CertificateRequest($"CN={KeyOwner}, O=DEMO", ECDsaOf(asked), HashAlgorithmName.SHA256)
             .Create(new X500DistinguishedName("CN=Test authority"), X509SignatureGenerator.CreateForECDsa(_authorityKey), now.AddMinutes(-5), now.AddDays(90), [1, 2, 3, 4]);
         Token = $"token-{++_tokens}";
         return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
@@ -148,6 +153,8 @@ internal sealed class TerminalBench : IDisposable
     public SyncService Sync => Services.GetServices<IHostedService>().OfType<SyncService>().Single();
     public StatusService Status => Services.GetServices<IHostedService>().OfType<StatusService>().Single();
     public RecordingPassengerSignal Signal { get; } = new();
+    /// <summary>La prochaine carte est posée, mais ne donne pas son numéro.</summary>
+    public bool NextCardIsUnreadable { get; set; }
 
     /// <summary>Allume la borne ; une borne déjà allumée est redémarrée sur le même disque.</summary>
     public TerminalBench Start(params string[] settings)
@@ -158,7 +165,7 @@ internal sealed class TerminalBench : IDisposable
             builder.Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
             builder.Services.AddSingleton<Func<EquipmentIdentity?, HttpMessageHandler>>(_ => Platform.Handler());
             builder.Services.Replace(ServiceDescriptor.Singleton<ITerminalHardware>(sp =>
-                new SignalSpy(ActivatorUtilities.CreateInstance<SimulatedHardware>(sp), Signal)));
+                new HardwareSpy(ActivatorUtilities.CreateInstance<SimulatedHardware>(sp), this)));
             _services?.Invoke(builder.Services);
         }, settings);
         TerminalHost.Resume(_host.Services);
@@ -231,12 +238,20 @@ internal sealed class TerminalBench : IDisposable
         _root.Delete(recursive: true);
     }
 
-    private sealed class SignalSpy(ITerminalHardware inner, IPassengerSignal signal) : ITerminalHardware
+    private sealed class HardwareSpy(ITerminalHardware inner, TerminalBench bench) : ITerminalHardware, ICardReader
     {
         public string Description => inner.Description;
-        public ICardReader Reader => inner.Reader;
+        public ICardReader Reader => this;
         public ISecureModule SecureModule => inner.SecureModule;
-        public IPassengerSignal Signal => signal;
+        public IPassengerSignal Signal => bench.Signal;
         public void Dispose() => inner.Dispose();
+
+        public ICardSession? DetectCard()
+        {
+            if (!bench.NextCardIsUnreadable)
+                return inner.Reader.DetectCard();
+            bench.NextCardIsUnreadable = false;
+            throw new CardUnreadableException();
+        }
     }
 }

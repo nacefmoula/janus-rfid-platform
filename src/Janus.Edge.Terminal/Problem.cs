@@ -13,6 +13,8 @@ internal static class Problem
     public const string NotEnrolled = "Borne sans identité : lancez « janus-terminal enroll ».";
     public const string Unreachable = "Plateforme injoignable : la borne continue et enverra ses passages plus tard.";
     public const string DiskRefuses = "Le disque de la borne refuse d'écrire : vérifiez la place libre et son état.";
+    public const string ListsLate = "Les listes n'arrivent pas : la borne garde les siennes et les redemande.";
+    public const string IncompleteAnswer = "La plateforme n'a pas répondu pour tous les passages : ils sont gardés et repartiront.";
     private const string LateClock = "L'horloge de la borne retarde : réglez l'heure.";
 
     /// <summary>Phrase pour une panne.</summary>
@@ -22,6 +24,7 @@ internal static class Problem
             "Le certificat du serveur n'est pas reconnu : vérifiez Terminal:ServerAuthority (fichier server-ca.crt) et le nom dans Terminal:Platform.",
         EdgePlatformUnavailableException => Unreachable,
         EdgePlatformException refused => Of(refused),
+        WrongKeyException wrong => $"Cette clé est celle de {wrong.Owner}, pas de {wrong.Expected}. Elle vient de servir : demandez-en une nouvelle pour chacune des deux dans « Équipements ».",
         SignedListsException refused => Of(refused.Refusal),
         JournalUnavailableException { InnerException.Message: { } cause } when cause.Contains("locked", StringComparison.Ordinal) => "La borne tourne déjà avec ce dossier de données.",
         JournalUnavailableException when exception.Message.Contains("belongs to another", StringComparison.Ordinal) => WrongFolder,
@@ -79,7 +82,7 @@ internal static class Problem
         "organization_suspended" => "La société de cette borne est suspendue sur la plateforme.",
         "client_certificate_missing" or "client_certificate_unknown" => "La plateforme n'a pas reçu le bon certificat de cette borne : vérifiez le port (8444, ou 4444 en local).",
         "unreadable_answer" => "La plateforme a répondu une page illisible : entretien en cours, ou mauvaise adresse.",
-        "too_many_renewals" => "Trop de demandes d'identifiants en une heure : la borne réessaiera.",
+        "too_many_renewals" => "Trop de demandes d'identifiants en une heure : recommencez dans une heure, ou tout de suite avec une nouvelle clé.",
         _ when refused.StatusCode == 404 => "Cette adresse n'est pas l'entrée des équipements : vérifiez le port (8444, ou 4444 en local).",
         var error => $"La plateforme refuse cette borne ({refused.StatusCode}, {error ?? "sans raison"}).",
     };

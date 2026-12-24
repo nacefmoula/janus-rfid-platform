@@ -1,4 +1,5 @@
 using Janus.Domain.EdgeSync;
+using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
 using Janus.Edge.Terminal.Hardware;
@@ -67,6 +68,14 @@ internal sealed partial class PassageService(
         try
         {
             session = hardware.Reader.DetectCard();
+        }
+        catch (CardUnreadableException)
+        {
+            // Le voyageur attend une réponse : rouge. Sans numéro, il n'y a rien à écrire au journal.
+            CardUnreadable(logger);
+            hardware.Signal.Show(new PassengerSignal(false, SubscriptionValidationReasons.CardDataInvalid));
+            health.Turned(string.Empty, SubscriptionValidationReasons.CardDataInvalid);
+            session = null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -157,6 +166,9 @@ internal sealed partial class PassageService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The card reader answers again.")]
     private static partial void ReaderBack(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A card on the reader cannot be read.")]
+    private static partial void CardUnreadable(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The card {Card} could not be processed.")]
     private static partial void CardFailed(ILogger logger, string card, Exception exception);

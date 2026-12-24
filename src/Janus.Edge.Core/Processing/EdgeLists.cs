@@ -13,7 +13,9 @@ namespace Janus.Edge.Processing;
 /// <param name="timeProvider">Horloge de la borne.</param>
 public sealed class EdgeLists(IEquipmentListStore store, Func<string> publicKey, string organization, TimeProvider timeProvider)
 {
-    // Écrites par l'envoi, lues par le traitement des passages : deux fils d'exécution.
+    // Écrites par l'envoi, lues et parfois reprises par le traitement des passages : deux fils d'exécution. Vérifier puis mettre en
+    // service se fait d'un bloc, sinon d'anciennes listes gardées pourraient remplacer celles qui arrivent.
+    private readonly Lock _gate = new();
     private volatile EquipmentLists? _current;
 
     /// <summary>Listes d'une borne dont la clé de plateforme ne change pas.</summary>
@@ -27,25 +29,29 @@ public sealed class EdgeLists(IEquipmentListStore store, Func<string> publicKey,
     public SignedListsRefusal? RestoreRefusal { get; private set; }
 
     /// <summary>
-    /// Reprend les listes gardées, au démarrage. À recommencer tant qu'aucune n'est en service : une horloge remise à l'heure suffit. Elles sont vérifiées comme si elles venaient d'arriver : un fichier modifié sur le
-    /// disque de la borne n'est jamais appliqué. Leur âge compte toujours : au-delà de 24 h, la règle passe en mode dégradé.
+    /// Reprend les listes gardées, au démarrage. À recommencer tant qu'aucune n'est en service : une horloge remise à l'heure suffit.
+    /// Elles sont vérifiées comme si elles venaient d'arriver : un fichier modifié sur le disque de la borne n'est jamais appliqué. Leur
+    /// âge compte toujours : au-delà de 24 h, la règle passe en mode dégradé.
     /// </summary>
     /// <returns>Vrai si des listes sont reprises.</returns>
     /// <exception cref="JournalUnavailableException">Mémoire indisponible.</exception>
     public bool Restore()
     {
-        if (store.Load() is not { } document)
-            return false;
-        try
+        lock (_gate)
         {
-            _current = Open(document);
-            RestoreRefusal = null;
-            return true;
-        }
-        catch (SignedListsException ex)
-        {
-            RestoreRefusal = ex.Refusal;
-            return false;
+            if (store.Load() is not { } document)
+                return false;
+            try
+            {
+                _current = Open(document);
+                RestoreRefusal = null;
+                return true;
+            }
+            catch (SignedListsException ex)
+            {
+                RestoreRefusal = ex.Refusal;
+                return false;
+            }
         }
     }
 
@@ -53,16 +59,19 @@ public sealed class EdgeLists(IEquipmentListStore store, Func<string> publicKey,
     /// <exception cref="SignedListsException">Listes refusées : celles d'avant restent en service.</exception>
     public void Apply(string document)
     {
-        var lists = Open(document);
-        try
+        lock (_gate)
         {
-            store.Save(document);
+            var lists = Open(document);
+            try
+            {
+                store.Save(document);
+            }
+            catch (JournalUnavailableException)
+            {
+                // Une carte perdue doit être refusée même si le disque est plein : les listes servent, le journal signalera la panne.
+            }
+            _current = lists;
         }
-        catch (JournalUnavailableException)
-        {
-            // Une carte perdue doit être refusée même si le disque est plein : les listes servent, le journal signalera la panne.
-        }
-        _current = lists;
     }
 
     private EquipmentLists Open(string document) =>

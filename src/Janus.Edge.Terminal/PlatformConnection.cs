@@ -64,7 +64,7 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
         if (!File.Exists(_files.Identity))
             return false;
         var identity = EquipmentIdentity.Import(File.ReadAllText(_files.Identity));
-        if (!string.Equals(identity.Certificate.GetNameInfo(X509NameType.SimpleName, forIssuer: false), _options.Code, StringComparison.Ordinal))
+        if (!string.Equals(OwnerOf(identity), _options.Code, StringComparison.Ordinal))
         {
             identity.Dispose();
             throw new CryptographicException($"The identity in '{_files.Identity}' belongs to another equipment, not to {_options.Code}.");
@@ -81,12 +81,21 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
     /// <summary>Échange la clé d'enrôlement contre une identité.</summary>
     /// <exception cref="EdgePlatformUnavailableException">À recommencer.</exception>
     /// <exception cref="EdgePlatformException">Clé refusée.</exception>
+    /// <exception cref="WrongKeyException">Clé d'un autre équipement : l'identité en place est gardée.</exception>
     /// <exception cref="IOException">Le disque refuse d'écrire.</exception>
     public async Task EnrollAsync(string enrollmentKey, CancellationToken cancellationToken)
     {
         _files.CheckWritable();
         using var http = Client(null);
-        Adopt(await new EquipmentCredentialClient(http).RequestAsync(_options.Code, enrollmentKey, cancellationToken).ConfigureAwait(false));
+        var identity = await new EquipmentCredentialClient(http).RequestAsync(_options.Code, enrollmentKey, cancellationToken).ConfigureAwait(false);
+        // La plateforme signe au nom du propriétaire de la clé : deux clés échangées au dépôt ne doivent pas se remplacer.
+        var owner = OwnerOf(identity);
+        if (!string.Equals(owner, _options.Code, StringComparison.Ordinal))
+        {
+            identity.Dispose();
+            throw new WrongKeyException(owner, _options.Code);
+        }
+        Adopt(identity);
     }
 
     /// <summary>Renouvelle l'identité avec celle en cours.</summary>
@@ -122,6 +131,8 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
         _authority?.Dispose();
     }
 
+    private static string OwnerOf(EquipmentIdentity identity) => identity.Certificate.GetNameInfo(X509NameType.SimpleName, forIssuer: false);
+
     private void Adopt(EquipmentIdentity identity)
     {
         // Les précédents ne valent plus que 24 h : les nouveaux servent tout de suite, même si le disque les refuse.
@@ -148,6 +159,13 @@ internal sealed class PlatformConnection : IEdgePlatform, IDisposable
 
     private HttpClient Client(EquipmentIdentity? identity) =>
         new(_handler(identity), disposeHandler: true) { BaseAddress = new Uri(_options.Platform), Timeout = Timeout, MaxResponseContentBufferSize = MaxAnswerBytes };
+}
+
+/// <summary>La clé d'enrôlement est celle d'un autre équipement.</summary>
+internal sealed class WrongKeyException(string owner, string expected) : Exception($"This key belongs to {owner}, not to {expected}.")
+{
+    public string Owner { get; } = owner;
+    public string Expected { get; } = expected;
 }
 
 /// <summary>Version du programme, envoyée à la plateforme avec chaque lot, suivie du matériel.</summary>

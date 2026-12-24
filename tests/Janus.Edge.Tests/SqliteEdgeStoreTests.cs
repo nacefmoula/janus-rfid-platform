@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
@@ -116,20 +117,39 @@ public sealed class SqliteEdgeStoreTests : IDisposable
     }
 
     [Fact]
-    public void ANewDisk_ContinuesAfterTheLastPassageThePlatformReceived_AndNeverGoesBack()
+    public void ANewDisk_ContinuesAfterTheLastPassageThePlatformReceived_LeavesAVisibleGap_AndNeverGoesBack()
     {
         using (var fresh = _disk.Open(resumeAfterSequence: 41))
         {
-            Assert.Equal(42, fresh.Journal.Append(Entry()));
+            Assert.Equal(43, fresh.Journal.Append(Entry())); // 42 manque : la plateforme voit que l'ancien disque a pu perdre des passages
             // Le passage est reçu puis effacé : seul le compteur de séquences sait encore qu'il a existé.
-            fresh.Journal.RecordUploads([new EdgeJournalUpload(42, "RECORDED")]);
+            fresh.Journal.RecordUploads([new EdgeJournalUpload(43, "RECORDED")]);
             Assert.Equal(1, fresh.Journal.PurgeSent(DateTimeOffset.MaxValue));
         }
         using (var behind = _disk.Open(resumeAfterSequence: 10))
-            Assert.Equal(43, behind.Journal.Append(Entry()));
+            Assert.Equal(44, behind.Journal.Append(Entry()));
         using var ahead = _disk.Open(resumeAfterSequence: 100);
         Assert.Equal(101, ahead.Journal.Append(Entry()));
         Assert.Throws<ArgumentOutOfRangeException>(() => _disk.Open(resumeAfterSequence: -1));
+    }
+
+    [Fact]
+    public void TheDiskCheck_ReallyWrites_EveryTime()
+    {
+        using var store = _disk.Open();
+        byte[] Written()
+        {
+            using var log = new FileStream(_disk.Path + "-wal", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return SHA256.HashData(log);
+        }
+        store.CheckWritable();
+        for (var i = 0; i < 3; i++)
+        {
+            var before = Written();
+            store.CheckWritable();
+            Assert.NotEqual(before, Written());
+        }
+        Assert.Equal(1, store.Journal.Append(Entry()));
     }
 
     [Fact]

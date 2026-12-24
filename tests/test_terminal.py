@@ -286,6 +286,7 @@ class TerminalInService(unittest.TestCase):
     def test_b_then_a_card_on_a_real_reader_service(self):
         uid = self.sold_card()
         self.terminal.stop()
+        self.assertEqual("Stopped", self.status()["state"])
         self.choose("SimulatedCards")
         with self.subTest("a reader that does not exist is named"):
             self.choose("SimulatedCards", ReaderName="INTROUVABLE")

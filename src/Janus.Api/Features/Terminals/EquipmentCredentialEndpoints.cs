@@ -66,7 +66,9 @@ public static class EquipmentCredentialEndpoints
             var terminal = await LockAsync(db, code, cancellationToken);
             if (terminal is not { Status: TerminalStatus.Active })
                 return Results.Conflict(new { error = "terminal_already_revoked", message = "This terminal is revoked." });
-            if (await db.EquipmentCredentials.CountAsync(c => c.TerminalId == terminal.Id && c.Kind == EquipmentCredentialKinds.Renewed && c.IssuedAt > now.AddHours(-1), cancellationToken) >= RenewalsPerHour)
+            // Une nouvelle clé remet le compte à zéro : ce qu'un voleur a demandé avant elle ne retient pas la vraie borne.
+            var lastKey = await db.EquipmentCredentials.Where(c => c.TerminalId == terminal.Id && c.Kind == EquipmentCredentialKinds.Reset).MaxAsync(c => (long?)c.Id, cancellationToken) ?? 0;
+            if (await db.EquipmentCredentials.CountAsync(c => c.TerminalId == terminal.Id && c.Kind == EquipmentCredentialKinds.Renewed && c.Id > lastKey && c.IssuedAt > now.AddHours(-1), cancellationToken) >= RenewalsPerHour)
             {
                 http.Response.Headers.RetryAfter = "3600";
                 return Results.Json(new { error = "too_many_renewals", message = "This equipment asked for too many credentials. Retry in an hour." }, statusCode: StatusCodes.Status429TooManyRequests);

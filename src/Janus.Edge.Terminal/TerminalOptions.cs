@@ -141,8 +141,12 @@ internal sealed class TerminalOptionsValidator(IHostEnvironment environment) : I
             return $"le fichier {path} n'existe pas.";
         try
         {
-            using var certificate = X509CertificateLoader.LoadCertificateFromFile(path);
+            using var certificate = X509CertificateLoader.LoadCertificate(File.ReadAllBytes(path));
             return null;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return $"ce compte ne peut pas lire {path} (sudo chmod 644).";
         }
         catch (CryptographicException)
         {

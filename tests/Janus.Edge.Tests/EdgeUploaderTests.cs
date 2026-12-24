@@ -147,7 +147,7 @@ public sealed class EdgeUploaderTests : IDisposable
         Assert.Equal(900, _platform.Received.Count);
 
         _platform.TooSlowAbove = int.MaxValue;
-        for (var i = 0; i < 900; i++)
+        for (var i = 0; i < 4_000; i++)
             _journal.Append(Entry());
         _platform.Batches.Clear();
         await uploader.RunAsync(1);
@@ -167,6 +167,36 @@ public sealed class EdgeUploaderTests : IDisposable
             await new EdgeUploader(_journal, _platform).SyncAsync(1);
         Assert.Equal(0, _journal.UnsentCount);
         Assert.Equal(600 - count, _platform.Received.Count);
+    }
+
+    [Theory]
+    [InlineData(21)]
+    [InlineData(300)]
+    public async Task WhenTheOldestPassagesAreAllUnreadable_TheOthersStillLeave(int count)
+    {
+        for (var i = 0; i < 600; i++)
+            _journal.Append(Entry());
+        _platform.Unreadable.UnionWith(Enumerable.Range(1, count).Select(i => (long)i));
+        for (var i = 0; i < 20 && _journal.UnsentCount > 0; i++)
+            await new EdgeUploader(_journal, _platform).SyncAsync(1);
+        Assert.Equal(0, _journal.UnsentCount);
+        Assert.Equal(600 - count, _platform.Received.Count);
+    }
+
+    [Fact]
+    public async Task OnASlowLink_MostSendsPass()
+    {
+        for (var i = 0; i < 3_000; i++)
+            _journal.Append(Entry());
+        _platform.TooSlowAbove = 100;
+        var uploader = new EdgeUploader(_journal, _platform);
+        var cuts = 0;
+        while (_journal.UnsentCount > 0)
+        {
+            if (!(await uploader.RunAsync(1)).Reached)
+                cuts++;
+        }
+        Assert.InRange(cuts, 1, _platform.Batches.Count / 3);
     }
 
     [Theory]
