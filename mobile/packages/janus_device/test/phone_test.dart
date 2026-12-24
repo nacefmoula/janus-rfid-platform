@@ -102,7 +102,7 @@ void main() {
 
   test('une application publiée refuse les réglages d’essai, sauf si elle s’annonce comme un essai', () {
     JanusEnvironment built({bool simulation = false, bool screenshots = false, bool trial = false}) => JanusEnvironment(
-      server: Uri.parse('https://janus.tn'),
+      server: Uri.parse('https://janus.example'),
       simulation: simulation,
       screenshots: screenshots,
       trial: trial,
@@ -117,16 +117,16 @@ void main() {
   test('une application publiée n’accepte qu’une adresse chiffrée', () {
     String? problem(String server, {bool release = true}) =>
         JanusEnvironment(server: Uri.parse(server), release: release).problem;
-    expect(problem('https://janus.tn'), isNull);
+    expect(problem('https://janus.example'), isNull);
     expect(problem('http://10.0.2.2:4280', release: false), isNull);
     for (final bad in [
       '',
-      'janus.tn',
-      'http://janus.tn',
-      'ftp://janus.tn',
+      'janus.example',
+      'http://janus.example',
+      'ftp://janus.example',
       'https://',
-      'https://moi@janus.tn',
-      'https://janus.tn/?a=1',
+      'https://moi@janus.example',
+      'https://janus.example/?a=1',
     ]) {
       expect(problem(bad), isNotNull, reason: bad);
     }

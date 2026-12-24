@@ -182,7 +182,7 @@ abstract class UiTexts {
   /// No description provided for @passwordAdvice.
   ///
   /// In fr, this message translates to:
-  /// **'Quatre ou cinq mots suffisent : une phrase est facile à retenir et difficile à deviner.'**
+  /// **'Quatre ou cinq mots suffisent : une phrase est facile à retenir et difficile à deviner.'**
   String get passwordAdvice;
 
   /// No description provided for @passwordCurrent.
@@ -296,7 +296,7 @@ abstract class UiTexts {
   /// No description provided for @failureUntrusted.
   ///
   /// In fr, this message translates to:
-  /// **'Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.'**
+  /// **'Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.'**
   String get failureUntrusted;
 
   /// No description provided for @failureVersion.
@@ -380,7 +380,7 @@ abstract class UiTexts {
   /// No description provided for @failurePasswordLong.
   ///
   /// In fr, this message translates to:
-  /// **'Ce mot de passe est trop long : 128 caractères au plus.'**
+  /// **'Ce mot de passe est trop long : 128 caractères au plus.'**
   String get failurePasswordLong;
 
   /// No description provided for @failureDevice.
@@ -434,7 +434,7 @@ abstract class UiTexts {
   /// No description provided for @signInForgotten.
   ///
   /// In fr, this message translates to:
-  /// **'Mot de passe oublié ?'**
+  /// **'Mot de passe oublié ?'**
   String get signInForgotten;
 
   /// No description provided for @accessGivenAgain.
@@ -476,13 +476,13 @@ abstract class UiTexts {
   /// No description provided for @lockAdvice.
   ///
   /// In fr, this message translates to:
-  /// **'Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.'**
+  /// **'Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.'**
   String get lockAdvice;
 
   /// No description provided for @signOutTitle.
   ///
   /// In fr, this message translates to:
-  /// **'Se déconnecter ?'**
+  /// **'Se déconnecter ?'**
   String get signOutTitle;
 
   /// No description provided for @signOutText.
@@ -500,7 +500,7 @@ abstract class UiTexts {
   /// No description provided for @failureExpired.
   ///
   /// In fr, this message translates to:
-  /// **'Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.'**
+  /// **'Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.'**
   String get failureExpired;
 
   /// No description provided for @failureTooMany.
@@ -518,7 +518,7 @@ abstract class UiTexts {
   /// No description provided for @passwordUnknown.
   ///
   /// In fr, this message translates to:
-  /// **'Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau.'**
+  /// **'Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau.'**
   String get passwordUnknown;
 }
 

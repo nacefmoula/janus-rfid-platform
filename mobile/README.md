@@ -69,6 +69,7 @@ Une image de référence qui change se vérifie à l'œil, puis se remplace avec
 
 1. Une clé de publication, gardée hors du dépôt : `keytool -genkeypair -v -keystore janus.jks -keyalg EC -groupname secp256r1 -validity 10000 -alias janus`.
 2. Un fichier `apps/<application>/android/key.properties` : `storeFile`, `storePassword`, `keyAlias`, `keyPassword`.
-3. `flutter build appbundle --release --obfuscate --split-debug-info=../../symbols/<version> --dart-define-from-file=../../env.production.json`
+3. L'adresse du serveur : copiez `env.exemple.json` en `env.production.json` et donnez-la ; ce fichier reste hors du dépôt.
+4. `flutter build appbundle --release --obfuscate --split-debug-info=../../symbols/<version> --dart-define-from-file=../../env.production.json`
 
 Sans `key.properties`, l'application se construit avec la clé d'essai et porte `-essai` dans sa version.

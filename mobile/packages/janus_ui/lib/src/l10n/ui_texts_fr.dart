@@ -56,7 +56,7 @@ class UiTextsFr extends UiTexts {
 
   @override
   String get passwordAdvice =>
-      'Quatre ou cinq mots suffisent : une phrase est facile à retenir et difficile à deviner.';
+      'Quatre ou cinq mots suffisent : une phrase est facile à retenir et difficile à deviner.';
 
   @override
   String get passwordCurrent => 'Mot de passe actuel';
@@ -113,7 +113,7 @@ class UiTextsFr extends UiTexts {
   String get failureNoConnection => 'Pas de connexion. Vérifiez votre réseau, puis réessayez.';
 
   @override
-  String get failureUntrusted => 'Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.';
+  String get failureUntrusted => 'Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.';
 
   @override
   String get failureVersion => 'Cette version de l’application n’est plus à jour. Installez la dernière.';
@@ -157,7 +157,7 @@ class UiTextsFr extends UiTexts {
   String get failurePasswordSame => 'Choisissez un mot de passe différent de l’actuel.';
 
   @override
-  String get failurePasswordLong => 'Ce mot de passe est trop long : 128 caractères au plus.';
+  String get failurePasswordLong => 'Ce mot de passe est trop long : 128 caractères au plus.';
 
   @override
   String get failureDevice => 'Cet appareil n’est déjà plus connecté.';
@@ -196,7 +196,7 @@ class UiTextsFr extends UiTexts {
   String get demoAccount => 'Compte de démonstration';
 
   @override
-  String get signInForgotten => 'Mot de passe oublié ?';
+  String get signInForgotten => 'Mot de passe oublié ?';
 
   @override
   String get accessGivenAgain => 'Votre accès a été refait. Connectez-vous avec le nouveau mot de passe.';
@@ -220,10 +220,10 @@ class UiTextsFr extends UiTexts {
 
   @override
   String get lockAdvice =>
-      'Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.';
+      'Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.';
 
   @override
-  String get signOutTitle => 'Se déconnecter ?';
+  String get signOutTitle => 'Se déconnecter ?';
 
   @override
   String get signOutText => 'Il faudra votre mot de passe pour revenir.';
@@ -233,7 +233,7 @@ class UiTextsFr extends UiTexts {
 
   @override
   String get failureExpired =>
-      'Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.';
+      'Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.';
 
   @override
   String get failureTooMany => 'Trop de demandes en peu de temps. Attendez une minute, puis réessayez.';
@@ -245,5 +245,5 @@ class UiTextsFr extends UiTexts {
 
   @override
   String get passwordUnknown =>
-      'Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau.';
+      'Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau.';
 }

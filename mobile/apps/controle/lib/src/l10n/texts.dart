@@ -139,7 +139,7 @@ abstract class Texts {
   /// No description provided for @dutyStop.
   ///
   /// In fr, this message translates to:
-  /// **'Où montez-vous ?'**
+  /// **'Où montez-vous ?'**
   String get dutyStop;
 
   /// No description provided for @dutyChangeLine.
@@ -223,7 +223,7 @@ abstract class Texts {
   /// No description provided for @manualHint.
   ///
   /// In fr, this message translates to:
-  /// **'Le numéro écrit au dos : des chiffres et des lettres de A à F.'**
+  /// **'Le numéro écrit au dos : des chiffres et des lettres de A à F.'**
   String get manualHint;
 
   /// No description provided for @manualInvalid.
@@ -307,13 +307,13 @@ abstract class Texts {
   /// No description provided for @adviceUnverified.
   ///
   /// In fr, this message translates to:
-  /// **'Pas de réseau. La personne continue son trajet. La réponse arrivera dans « Ma journée ».'**
+  /// **'Pas de réseau. La personne continue son trajet. La réponse arrivera dans « Ma journée ».'**
   String get adviceUnverified;
 
   /// No description provided for @adviceBlocked.
   ///
   /// In fr, this message translates to:
-  /// **'Cette carte a été déclarée perdue ou volée, ou arrêtée par le responsable.'**
+  /// **'Cette carte a été déclarée perdue ou volée, ou suspendue par le responsable.'**
   String get adviceBlocked;
 
   /// No description provided for @adviceOutside.
@@ -367,7 +367,7 @@ abstract class Texts {
   /// No description provided for @numberReadHint.
   ///
   /// In fr, this message translates to:
-  /// **'Numéro reconnu : … {end}. Seule la borne prouve que la carte est authentique.'**
+  /// **'Numéro reconnu : … {end}. Seule la borne prouve que la carte est authentique.'**
   String numberReadHint(String end);
 
   /// No description provided for @detailTitle.
@@ -427,13 +427,13 @@ abstract class Texts {
   /// No description provided for @offenceNone.
   ///
   /// In fr, this message translates to:
-  /// **'Pas de titre valable'**
+  /// **'Pas d’abonnement valable'**
   String get offenceNone;
 
   /// No description provided for @offenceLine.
   ///
   /// In fr, this message translates to:
-  /// **'Titre valable, mais pas sur cette ligne'**
+  /// **'Abonnement valable, mais pas sur cette ligne'**
   String get offenceLine;
 
   /// No description provided for @offenceOther.
@@ -643,13 +643,13 @@ abstract class Texts {
   /// No description provided for @offlineListNever.
   ///
   /// In fr, this message translates to:
-  /// **'Hors réseau, et sans liste des cartes bloquées : toute carte est à vérifier.'**
+  /// **'Hors réseau, et sans liste des cartes bloquées : toute carte est à vérifier.'**
   String get offlineListNever;
 
   /// No description provided for @tooOld.
   ///
   /// In fr, this message translates to:
-  /// **'Trop ancien : plus de 72 heures sans réseau.'**
+  /// **'Trop ancien : plus de 72 heures sans réseau.'**
   String get tooOld;
 
   /// No description provided for @waiting.
@@ -667,7 +667,7 @@ abstract class Texts {
   /// No description provided for @dataAt.
   ///
   /// In fr, this message translates to:
-  /// **'Hors réseau : données du {date} à {time}.'**
+  /// **'Hors réseau : données du {date} à {time}.'**
   String dataAt(DateTime date, DateTime time);
 
   /// No description provided for @checkTime.
@@ -733,7 +733,7 @@ abstract class Texts {
   /// No description provided for @placeTitle.
   ///
   /// In fr, this message translates to:
-  /// **'Où êtes-vous ?'**
+  /// **'Où êtes-vous ?'**
   String get placeTitle;
 
   /// No description provided for @readerOffHint.
@@ -763,7 +763,7 @@ abstract class Texts {
   /// No description provided for @adviceSlow.
   ///
   /// In fr, this message translates to:
-  /// **'Le réseau est lent. La réponse s’affichera ici, ou dans « Ma journée » si vous passez à la carte suivante.'**
+  /// **'Le réseau est lent. La réponse s’affichera ici, ou dans « Ma journée » si vous passez à la carte suivante.'**
   String get adviceSlow;
 
   /// No description provided for @adviceUnreadable.
@@ -787,13 +787,13 @@ abstract class Texts {
   /// No description provided for @adviceProof.
   ///
   /// In fr, this message translates to:
-  /// **'Demandez le justificatif : tarif {fare}.'**
+  /// **'Demandez le justificatif : tarif {fare}.'**
   String adviceProof(String fare);
 
   /// No description provided for @numberTypedHint.
   ///
   /// In fr, this message translates to:
-  /// **'Numéro saisi : … {end}. Vérifiez qu’il est bien celui de la carte.'**
+  /// **'Numéro saisi : … {end}. Vérifiez qu’il est bien celui de la carte.'**
   String numberTypedHint(String end);
 
   /// No description provided for @offenceChoose.
@@ -847,7 +847,7 @@ abstract class Texts {
   /// No description provided for @offlineListOld.
   ///
   /// In fr, this message translates to:
-  /// **'Hors réseau. La liste des cartes bloquées date de plus de 24 heures ({date} à {time}) : une carte bloquée depuis peut passer pour une carte à vérifier.'**
+  /// **'Hors réseau. La liste des cartes bloquées date de plus de 24 heures ({date} à {time}) : une carte bloquée depuis peut passer pour une carte à vérifier.'**
   String offlineListOld(DateTime date, DateTime time);
 
   /// No description provided for @messagesCount.

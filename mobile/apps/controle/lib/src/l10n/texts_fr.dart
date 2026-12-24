@@ -34,7 +34,7 @@ class TextsFr extends Texts {
   String get dutyLine => 'Votre ligne';
 
   @override
-  String get dutyStop => 'Où montez-vous ?';
+  String get dutyStop => 'Où montez-vous ?';
 
   @override
   String get dutyChangeLine => 'Changer de ligne';
@@ -76,7 +76,7 @@ class TextsFr extends Texts {
   String get manualTitle => 'Numéro de la carte';
 
   @override
-  String get manualHint => 'Le numéro écrit au dos : des chiffres et des lettres de A à F.';
+  String get manualHint => 'Le numéro écrit au dos : des chiffres et des lettres de A à F.';
 
   @override
   String get manualInvalid => 'Un numéro compte de 8 à 20 caractères, chiffres et lettres de A à F.';
@@ -119,10 +119,10 @@ class TextsFr extends Texts {
 
   @override
   String get adviceUnverified =>
-      'Pas de réseau. La personne continue son trajet. La réponse arrivera dans « Ma journée ».';
+      'Pas de réseau. La personne continue son trajet. La réponse arrivera dans « Ma journée ».';
 
   @override
-  String get adviceBlocked => 'Cette carte a été déclarée perdue ou volée, ou arrêtée par le responsable.';
+  String get adviceBlocked => 'Cette carte a été déclarée perdue ou volée, ou suspendue par le responsable.';
 
   @override
   String get adviceOutside => 'L’abonnement ne comprend pas cette ligne.';
@@ -150,7 +150,7 @@ class TextsFr extends Texts {
 
   @override
   String numberReadHint(String end) {
-    return 'Numéro reconnu : … $end. Seule la borne prouve que la carte est authentique.';
+    return 'Numéro reconnu : … $end. Seule la borne prouve que la carte est authentique.';
   }
 
   @override
@@ -181,10 +181,10 @@ class TextsFr extends Texts {
   String get reportDone => 'Constat fait';
 
   @override
-  String get offenceNone => 'Pas de titre valable';
+  String get offenceNone => 'Pas d’abonnement valable';
 
   @override
-  String get offenceLine => 'Titre valable, mais pas sur cette ligne';
+  String get offenceLine => 'Abonnement valable, mais pas sur cette ligne';
 
   @override
   String get offenceOther => 'Carte d’une autre personne';
@@ -296,10 +296,10 @@ class TextsFr extends Texts {
   String get offline => 'Hors réseau';
 
   @override
-  String get offlineListNever => 'Hors réseau, et sans liste des cartes bloquées : toute carte est à vérifier.';
+  String get offlineListNever => 'Hors réseau, et sans liste des cartes bloquées : toute carte est à vérifier.';
 
   @override
-  String get tooOld => 'Trop ancien : plus de 72 heures sans réseau.';
+  String get tooOld => 'Trop ancien : plus de 72 heures sans réseau.';
 
   @override
   String waiting(int count) {
@@ -324,7 +324,7 @@ class TextsFr extends Texts {
     final intl.DateFormat timeDateFormat = intl.DateFormat.Hm(localeName);
     final String timeString = timeDateFormat.format(time);
 
-    return 'Hors réseau : données du $dateString à $timeString.';
+    return 'Hors réseau : données du $dateString à $timeString.';
   }
 
   @override
@@ -400,7 +400,7 @@ class TextsFr extends Texts {
   String get stopChoose => 'Changer d’arrêt';
 
   @override
-  String get placeTitle => 'Où êtes-vous ?';
+  String get placeTitle => 'Où êtes-vous ?';
 
   @override
   String get readerOffHint => 'Le lecteur sans contact du téléphone est coupé. Allumez-le, ou saisissez le numéro.';
@@ -417,7 +417,7 @@ class TextsFr extends Texts {
 
   @override
   String get adviceSlow =>
-      'Le réseau est lent. La réponse s’affichera ici, ou dans « Ma journée » si vous passez à la carte suivante.';
+      'Le réseau est lent. La réponse s’affichera ici, ou dans « Ma journée » si vous passez à la carte suivante.';
 
   @override
   String get adviceUnreadable =>
@@ -433,12 +433,12 @@ class TextsFr extends Texts {
 
   @override
   String adviceProof(String fare) {
-    return 'Demandez le justificatif : tarif $fare.';
+    return 'Demandez le justificatif : tarif $fare.';
   }
 
   @override
   String numberTypedHint(String end) {
-    return 'Numéro saisi : … $end. Vérifiez qu’il est bien celui de la carte.';
+    return 'Numéro saisi : … $end. Vérifiez qu’il est bien celui de la carte.';
   }
 
   @override
@@ -481,7 +481,7 @@ class TextsFr extends Texts {
     final intl.DateFormat timeDateFormat = intl.DateFormat.Hm(localeName);
     final String timeString = timeDateFormat.format(time);
 
-    return 'Hors réseau. La liste des cartes bloquées date de plus de 24 heures ($dateString à $timeString) : une carte bloquée depuis peut passer pour une carte à vérifier.';
+    return 'Hors réseau. La liste des cartes bloquées date de plus de 24 heures ($dateString à $timeString) : une carte bloquée depuis peut passer pour une carte à vérifier.';
   }
 
   @override

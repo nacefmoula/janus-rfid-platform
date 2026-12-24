@@ -15,7 +15,7 @@
   "planLabel": "Plan des lignes de métro, de TGM et de bus du Grand Tunis",
   "passwordTitle": "Choisir un mot de passe",
   "passwordProvisional": "Votre mot de passe est provisoire. Remplacez-le pour continuer.",
-  "passwordAdvice": "Quatre ou cinq mots suffisent : une phrase est facile à retenir et difficile à deviner.",
+  "passwordAdvice": "Quatre ou cinq mots suffisent : une phrase est facile à retenir et difficile à deviner.",
   "passwordCurrent": "Mot de passe actuel",
   "passwordNew": "Nouveau mot de passe",
   "passwordRepeat": "Le même, une seconde fois",
@@ -34,7 +34,7 @@
   "loading": "Lecture en cours…",
   "retry": "Réessayer",
   "failureNoConnection": "Pas de connexion. Vérifiez votre réseau, puis réessayez.",
-  "failureUntrusted": "Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.",
+  "failureUntrusted": "Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.",
   "failureVersion": "Cette version de l’application n’est plus à jour. Installez la dernière.",
   "failurePhone": "Le téléphone n’a pas pu enregistrer. Libérez de la place, puis réessayez.",
   "failureBusy": "Le serveur est très demandé. Réessayez dans un instant.",
@@ -48,7 +48,7 @@
   "failurePasswordLogin": "Le mot de passe ne doit pas contenir votre identifiant.",
   "failurePasswordSimple": "Ce mot de passe répète les mêmes caractères. Prenez une phrase.",
   "failurePasswordSame": "Choisissez un mot de passe différent de l’actuel.",
-  "failurePasswordLong": "Ce mot de passe est trop long : 128 caractères au plus.",
+  "failurePasswordLong": "Ce mot de passe est trop long : 128 caractères au plus.",
   "failureDevice": "Cet appareil n’est déjà plus connecté.",
   "passwordTooShort": "Il faut au moins {count} caractères.",
   "@passwordTooShort": {
@@ -105,18 +105,18 @@
     }
   },
   "demoAccount": "Compte de démonstration",
-  "signInForgotten": "Mot de passe oublié ?",
+  "signInForgotten": "Mot de passe oublié ?",
   "accessGivenAgain": "Votre accès a été refait. Connectez-vous avec le nouveau mot de passe.",
   "eraseIncomplete": "Ce téléphone n’a pas pu tout effacer. Votre accès n’y marche plus. Pour finir, effacez les données de l’application dans les réglages d’Android.",
   "startProblem": "Le téléphone n’a pas pu ouvrir la mémoire protégée de l’application.",
   "lockTitle": "Verrouillez d’abord ce téléphone",
   "lockText": "Cette application montre des données de la société. Choisissez un code, un schéma ou une empreinte dans les réglages.",
   "lockOpen": "Ouvrir les réglages",
-  "lockAdvice": "Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.",
-  "signOutTitle": "Se déconnecter ?",
+  "lockAdvice": "Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.",
+  "signOutTitle": "Se déconnecter ?",
   "signOutText": "Il faudra votre mot de passe pour revenir.",
   "signOutStay": "Rester",
-  "failureExpired": "Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.",
+  "failureExpired": "Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.",
   "failureTooMany": "Trop de demandes en peu de temps. Attendez une minute, puis réessayez.",
   "lineSpoken": "Ligne {code}",
   "@lineSpoken": {
@@ -126,5 +126,5 @@
       }
     }
   },
-  "passwordUnknown": "Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau."
+  "passwordUnknown": "Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau."
 }

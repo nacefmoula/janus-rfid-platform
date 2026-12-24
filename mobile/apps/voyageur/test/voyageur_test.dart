@@ -62,7 +62,7 @@ void main() {
 
   testWidgets('un mot de passe oublié et un service arrêté ont leur réponse', (tester) async {
     final app = await open(tester, signedIn: false);
-    await app.tapText('Mot de passe oublié ?');
+    await app.tapText('Mot de passe oublié\u00a0?');
     expect(find.textContaining('valable 72 heures'), findsOneWidget);
     app.server.use({'POST /api/mobile/session': Reply.refusal(403, 'organization_suspended')});
     await tester.enterText(find.byKey(const Key('login')), 'voyageur-42');
@@ -213,7 +213,10 @@ void main() {
       ..now = app.server.now.add(const Duration(hours: 5));
     await app.start();
     expect(find.text('17'), findsOneWidget);
-    expect(find.textContaining('Hors réseau : données du \u206823/12/2026\u2069 à \u206810:12\u2069'), findsOneWidget);
+    expect(
+      find.textContaining('Hors réseau\u00a0: données du \u206823/12/2026\u2069 à \u206810:12\u2069'),
+      findsOneWidget,
+    );
     await app.tapText('Trajets');
     expect(find.text('Habib Thameur'), findsOneWidget);
   });

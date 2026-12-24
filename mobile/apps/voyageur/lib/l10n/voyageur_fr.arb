@@ -9,24 +9,24 @@
   "language": "Langue",
   "helloAnyone": "Bonjour",
   "cardNumber": "Numéro",
-  "cardPersonal": "Carte personnelle : elle ne se prête pas.",
+  "cardPersonal": "Carte personnelle : elle ne se prête pas.",
   "cardNone": "Aucune carte n’est à votre nom. Un guichet peut vous en faire une.",
   "cardLostTitle": "Carte bloquée définitivement",
-  "cardLostText": "Passez à un guichet avec une pièce d’identité : vos abonnements seront remis sur une nouvelle carte.",
+  "cardLostText": "Passez à un guichet avec une pièce d’identité : vos abonnements seront remis sur une nouvelle carte.",
   "cardReplaced": "Votre nouvelle carte est prête.",
-  "cardStoppedTitle": "Votre carte est arrêtée",
-  "cardStoppedText": "Demandez la raison à un guichet : elle peut être remise en service.",
+  "cardStoppedTitle": "Votre carte est suspendue",
+  "cardStoppedText": "Demandez la raison à un guichet : elle peut être remise en service.",
   "contractNoneTitle": "Aucun abonnement en cours",
   "contractNoneText": "Achetez-en un au guichet, avec votre carte.",
   "contracts": "Mes abonnements",
   "wholeNetwork": "Tout le réseau",
   "otherCards": "Mes autres cartes",
   "stateUsable": "En service",
-  "stateStopped": "Arrêtée",
+  "stateStopped": "Suspendue",
   "stateLost": "Bloquée définitivement",
   "lossOpen": "J’ai perdu ma carte",
-  "lossTitle": "Bloquer votre carte ?",
-  "lossText": "C’est définitif : même retrouvée, elle ne marchera plus. Vos abonnements seront remis sur une nouvelle carte, au guichet.",
+  "lossTitle": "Bloquer votre carte ?",
+  "lossText": "C’est définitif : même retrouvée, elle ne marchera plus. Vos abonnements seront remis sur une nouvelle carte, au guichet.",
   "lossWhy": "Votre carte est",
   "lossLost": "Perdue",
   "lossStolen": "Volée",
@@ -34,7 +34,7 @@
   "lossBusy": "Blocage en cours…",
   "cancel": "Annuler",
   "lossReason": "Confirmez que c’est bien vous avant de bloquer la carte.",
-  "lossRefused": "Vous n’avez pas été reconnu : la carte n’est pas bloquée.",
+  "lossRefused": "Vous n’avez pas été reconnu : la carte n’est pas bloquée.",
   "lossPassword": "Ce téléphone ne peut pas vérifier que c’est vous. Saisissez votre mot de passe Janus.",
   "lossDone": "Votre carte est bloquée. Plus personne ne peut s’en servir.",
   "tripsTitle": "Mes trajets",
@@ -54,7 +54,7 @@
   "accessHint": "Cadrez le code imprimé sur le papier du guichet.",
   "accessWrong": "Ce code n’est pas un accès Janus.",
   "accessNoCamera": "L’appareil photo n’est pas disponible. Recopiez l’identifiant et le mot de passe du papier.",
-  "accessHelp": "Pas encore de code ? Demandez-le au guichet, avec votre carte et une pièce d’identité.",
+  "accessHelp": "Pas encore de code ? Demandez-le au guichet, avec votre carte et une pièce d’identité.",
   "today": "Aujourd’hui",
   "hello": "Bonjour {name}",
   "@hello": {
@@ -144,7 +144,7 @@
       }
     }
   },
-  "nextHoliday": "Prochain jour férié : {name}, {day}.",
+  "nextHoliday": "Prochain jour férié : {name}, {day}.",
   "@nextHoliday": {
     "placeholders": {
       "name": {
@@ -155,7 +155,7 @@
       }
     }
   },
-  "dataAt": "Hors réseau : données du {day} à {time}.",
+  "dataAt": "Hors réseau : données du {day} à {time}.",
   "@dataAt": {
     "placeholders": {
       "day": {
@@ -272,7 +272,7 @@
   },
   "lossPasswordWrong": "Mot de passe incorrect. Réessayez.",
   "lossUsePassword": "Utiliser mon mot de passe",
-  "lossUnknown": "Nous ne savons pas encore si votre carte est bloquée : la réponse n’est pas arrivée. Réessayez dès que vous avez du réseau.",
+  "lossUnknown": "Nous ne savons pas encore si votre carte est bloquée : la réponse n’est pas arrivée. Réessayez dès que vous avez du réseau.",
   "call": "Appeler le {number}",
   "@call": {
     "placeholders": {

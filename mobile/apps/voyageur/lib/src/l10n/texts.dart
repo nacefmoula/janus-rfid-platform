@@ -146,7 +146,7 @@ abstract class Texts {
   /// No description provided for @cardPersonal.
   ///
   /// In fr, this message translates to:
-  /// **'Carte personnelle : elle ne se prête pas.'**
+  /// **'Carte personnelle : elle ne se prête pas.'**
   String get cardPersonal;
 
   /// No description provided for @cardNone.
@@ -164,7 +164,7 @@ abstract class Texts {
   /// No description provided for @cardLostText.
   ///
   /// In fr, this message translates to:
-  /// **'Passez à un guichet avec une pièce d’identité : vos abonnements seront remis sur une nouvelle carte.'**
+  /// **'Passez à un guichet avec une pièce d’identité : vos abonnements seront remis sur une nouvelle carte.'**
   String get cardLostText;
 
   /// No description provided for @cardReplaced.
@@ -176,13 +176,13 @@ abstract class Texts {
   /// No description provided for @cardStoppedTitle.
   ///
   /// In fr, this message translates to:
-  /// **'Votre carte est arrêtée'**
+  /// **'Votre carte est suspendue'**
   String get cardStoppedTitle;
 
   /// No description provided for @cardStoppedText.
   ///
   /// In fr, this message translates to:
-  /// **'Demandez la raison à un guichet : elle peut être remise en service.'**
+  /// **'Demandez la raison à un guichet : elle peut être remise en service.'**
   String get cardStoppedText;
 
   /// No description provided for @contractNoneTitle.
@@ -224,7 +224,7 @@ abstract class Texts {
   /// No description provided for @stateStopped.
   ///
   /// In fr, this message translates to:
-  /// **'Arrêtée'**
+  /// **'Suspendue'**
   String get stateStopped;
 
   /// No description provided for @stateLost.
@@ -242,13 +242,13 @@ abstract class Texts {
   /// No description provided for @lossTitle.
   ///
   /// In fr, this message translates to:
-  /// **'Bloquer votre carte ?'**
+  /// **'Bloquer votre carte ?'**
   String get lossTitle;
 
   /// No description provided for @lossText.
   ///
   /// In fr, this message translates to:
-  /// **'C’est définitif : même retrouvée, elle ne marchera plus. Vos abonnements seront remis sur une nouvelle carte, au guichet.'**
+  /// **'C’est définitif : même retrouvée, elle ne marchera plus. Vos abonnements seront remis sur une nouvelle carte, au guichet.'**
   String get lossText;
 
   /// No description provided for @lossWhy.
@@ -296,7 +296,7 @@ abstract class Texts {
   /// No description provided for @lossRefused.
   ///
   /// In fr, this message translates to:
-  /// **'Vous n’avez pas été reconnu : la carte n’est pas bloquée.'**
+  /// **'Vous n’avez pas été reconnu : la carte n’est pas bloquée.'**
   String get lossRefused;
 
   /// No description provided for @lossPassword.
@@ -416,7 +416,7 @@ abstract class Texts {
   /// No description provided for @accessHelp.
   ///
   /// In fr, this message translates to:
-  /// **'Pas encore de code ? Demandez-le au guichet, avec votre carte et une pièce d’identité.'**
+  /// **'Pas encore de code ? Demandez-le au guichet, avec votre carte et une pièce d’identité.'**
   String get accessHelp;
 
   /// No description provided for @today.
@@ -494,13 +494,13 @@ abstract class Texts {
   /// No description provided for @nextHoliday.
   ///
   /// In fr, this message translates to:
-  /// **'Prochain jour férié : {name}, {day}.'**
+  /// **'Prochain jour férié : {name}, {day}.'**
   String nextHoliday(String name, String day);
 
   /// No description provided for @dataAt.
   ///
   /// In fr, this message translates to:
-  /// **'Hors réseau : données du {day} à {time}.'**
+  /// **'Hors réseau : données du {day} à {time}.'**
   String dataAt(String day, String time);
 
   /// No description provided for @contractEndsTitle.
@@ -596,7 +596,7 @@ abstract class Texts {
   /// No description provided for @lossUnknown.
   ///
   /// In fr, this message translates to:
-  /// **'Nous ne savons pas encore si votre carte est bloquée : la réponse n’est pas arrivée. Réessayez dès que vous avez du réseau.'**
+  /// **'Nous ne savons pas encore si votre carte est bloquée : la réponse n’est pas arrivée. Réessayez dès que vous avez du réseau.'**
   String get lossUnknown;
 
   /// No description provided for @call.

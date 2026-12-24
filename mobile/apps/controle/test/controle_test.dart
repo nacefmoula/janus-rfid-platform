@@ -116,7 +116,7 @@ void main() {
     final app = await open(tester);
     await app.present(good);
     expect(find.text('En règle'), findsOneWidget);
-    expect(find.text('Demandez le justificatif : tarif Scolaire.'), findsOneWidget);
+    expect(find.text('Demandez le justificatif\u00a0: tarif Scolaire.'), findsOneWidget);
     expect(find.text('La personne peut voyager.'), findsNothing);
     final sent = app.server.asked(ControleHarness.checks).single.body!;
     expect(
@@ -475,7 +475,7 @@ void main() {
     expect(find.text('Bardo'), findsOneWidget);
     expect(find.textContaining('Liste des cartes bloquées reçue le 23/12/2026 à 10:10'), findsOneWidget);
     await app.tapText('Ma journée');
-    expect(find.textContaining('Hors réseau : données du'), findsOneWidget);
+    expect(find.textContaining('Hors réseau\u00a0: données du'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
     await app.close();
   });
@@ -498,7 +498,7 @@ void main() {
   testWidgets('toucher le lieu propose les arrêts, sans finir le service', (tester) async {
     final app = await open(tester);
     await app.tapText('Bardo');
-    expect(find.text('Où êtes-vous ?'), findsOneWidget);
+    expect(find.text('Où êtes-vous\u00a0?'), findsOneWidget);
     await app.tapText('Habib Thameur');
     expect(find.text('Arrêt 2 sur 5'), findsOneWidget);
     await app.tapText('Habib Thameur');

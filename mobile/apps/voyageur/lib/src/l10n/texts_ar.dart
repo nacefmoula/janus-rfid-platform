@@ -201,7 +201,7 @@ class TextsAr extends Texts {
 
   @override
   String until(String day) {
-    return 'إلى غاية $day';
+    return 'إلى نهاية يوم $day';
   }
 
   @override
@@ -276,7 +276,7 @@ class TextsAr extends Texts {
 
   @override
   String contractEndsText(String name, String day) {
-    return 'اشتراك $name صالح إلى غاية $day. جدّده في الشبّاك.';
+    return 'اشتراك $name صالح إلى نهاية يوم $day. جدّده في الشبّاك.';
   }
 
   @override

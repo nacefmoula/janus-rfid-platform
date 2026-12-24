@@ -8,7 +8,7 @@
   "account": "Mon compte",
   "dutyTitle": "Commencer le service",
   "dutyLine": "Votre ligne",
-  "dutyStop": "Où montez-vous ?",
+  "dutyStop": "Où montez-vous ?",
   "dutyChangeLine": "Changer de ligne",
   "dutyNoLine": "Aucune ligne n’est en service aujourd’hui.",
   "stopPrevious": "Arrêt précédent",
@@ -22,7 +22,7 @@
   "readerChecking": "Contrôle en cours…",
   "manualOpen": "Saisir le numéro",
   "manualTitle": "Numéro de la carte",
-  "manualHint": "Le numéro écrit au dos : des chiffres et des lettres de A à F.",
+  "manualHint": "Le numéro écrit au dos : des chiffres et des lettres de A à F.",
   "manualInvalid": "Un numéro compte de 8 à 20 caractères, chiffres et lettres de A à F.",
   "manualCheck": "Contrôler",
   "demoTitle": "Cartes de démonstration",
@@ -36,8 +36,8 @@
   "verdictUnverified": "À vérifier",
   "verdictRefused": "Contrôle non enregistré",
   "adviceValid": "La personne peut voyager.",
-  "adviceUnverified": "Pas de réseau. La personne continue son trajet. La réponse arrivera dans « Ma journée ».",
-  "adviceBlocked": "Cette carte a été déclarée perdue ou volée, ou arrêtée par le responsable.",
+  "adviceUnverified": "Pas de réseau. La personne continue son trajet. La réponse arrivera dans « Ma journée ».",
+  "adviceBlocked": "Cette carte a été déclarée perdue ou volée, ou suspendue par le responsable.",
   "adviceOutside": "L’abonnement ne comprend pas cette ligne.",
   "advicePeriod": "L’abonnement n’est pas valable aujourd’hui.",
   "adviceProfile": "Le tarif réduit de cette carte est arrivé à sa fin.",
@@ -46,7 +46,7 @@
   "adviceExpired": "La carte a dépassé sa date de fin.",
   "adviceUnknown": "Ce numéro n’est pas celui d’une carte de la société.",
   "adviceOther": "Cette carte ne donne pas accès au réseau.",
-  "numberReadHint": "Numéro reconnu : … {end}. Seule la borne prouve que la carte est authentique.",
+  "numberReadHint": "Numéro reconnu : … {end}. Seule la borne prouve que la carte est authentique.",
   "detailTitle": "Abonnement",
   "detailEnd": "Dernier jour",
   "detailProfile": "Tarif",
@@ -56,8 +56,8 @@
   "nextCard": "Carte suivante",
   "makeReport": "Faire un constat",
   "reportDone": "Constat fait",
-  "offenceNone": "Pas de titre valable",
-  "offenceLine": "Titre valable, mais pas sur cette ligne",
+  "offenceNone": "Pas d’abonnement valable",
+  "offenceLine": "Abonnement valable, mais pas sur cette ligne",
   "offenceOther": "Carte d’une autre personne",
   "offenceDocument": "Document absent pour un tarif réduit",
   "noteLabel": "Note (facultative)",
@@ -92,8 +92,8 @@
   "messagesNone": "Aucun message ces 30 derniers jours.",
   "messagesNew": "Nouveau",
   "offline": "Hors réseau",
-  "offlineListNever": "Hors réseau, et sans liste des cartes bloquées : toute carte est à vérifier.",
-  "tooOld": "Trop ancien : plus de 72 heures sans réseau.",
+  "offlineListNever": "Hors réseau, et sans liste des cartes bloquées : toute carte est à vérifier.",
+  "tooOld": "Trop ancien : plus de 72 heures sans réseau.",
   "waiting": "{count, plural, one{1 en attente} other{{count} en attente}}",
   "@waiting": {
     "placeholders": {
@@ -115,7 +115,7 @@
       }
     }
   },
-  "dataAt": "Hors réseau : données du {date} à {time}.",
+  "dataAt": "Hors réseau : données du {date} à {time}.",
   "@dataAt": {
     "placeholders": {
       "date": {
@@ -244,12 +244,12 @@
     }
   },
   "stopChoose": "Changer d’arrêt",
-  "placeTitle": "Où êtes-vous ?",
+  "placeTitle": "Où êtes-vous ?",
   "readerOffHint": "Le lecteur sans contact du téléphone est coupé. Allumez-le, ou saisissez le numéro.",
   "readerMissingHint": "Ce téléphone n’a pas de lecteur sans contact. Le numéro est écrit au dos de la carte.",
   "readerForeignHint": "C’est un téléphone, une carte bancaire ou un passeport.",
   "previousCheck": "Contrôle précédent",
-  "adviceSlow": "Le réseau est lent. La réponse s’affichera ici, ou dans « Ma journée » si vous passez à la carte suivante.",
+  "adviceSlow": "Le réseau est lent. La réponse s’affichera ici, ou dans « Ma journée » si vous passez à la carte suivante.",
   "adviceUnreadable": "Le contrôle est enregistré, mais cette version de l’application ne sait pas lire la réponse. Mettez-la à jour.",
   "adviceEnded": "Abonnement fini le {day}.",
   "@adviceEnded": {
@@ -260,7 +260,7 @@
     }
   },
   "adviceNotStarted": "L’abonnement n’a pas encore commencé.",
-  "adviceProof": "Demandez le justificatif : tarif {fare}.",
+  "adviceProof": "Demandez le justificatif : tarif {fare}.",
   "@adviceProof": {
     "placeholders": {
       "fare": {
@@ -268,7 +268,7 @@
       }
     }
   },
-  "numberTypedHint": "Numéro saisi : … {end}. Vérifiez qu’il est bien celui de la carte.",
+  "numberTypedHint": "Numéro saisi : … {end}. Vérifiez qu’il est bien celui de la carte.",
   "@numberTypedHint": {
     "placeholders": {
       "end": {
@@ -306,7 +306,7 @@
       }
     }
   },
-  "offlineListOld": "Hors réseau. La liste des cartes bloquées date de plus de 24 heures ({date} à {time}) : une carte bloquée depuis peut passer pour une carte à vérifier.",
+  "offlineListOld": "Hors réseau. La liste des cartes bloquées date de plus de 24 heures ({date} à {time}) : une carte bloquée depuis peut passer pour une carte à vérifier.",
   "@offlineListOld": {
     "placeholders": {
       "date": {

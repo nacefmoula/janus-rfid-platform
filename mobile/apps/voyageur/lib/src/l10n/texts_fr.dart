@@ -37,7 +37,7 @@ class TextsFr extends Texts {
   String get cardNumber => 'Numéro';
 
   @override
-  String get cardPersonal => 'Carte personnelle : elle ne se prête pas.';
+  String get cardPersonal => 'Carte personnelle : elle ne se prête pas.';
 
   @override
   String get cardNone => 'Aucune carte n’est à votre nom. Un guichet peut vous en faire une.';
@@ -47,16 +47,16 @@ class TextsFr extends Texts {
 
   @override
   String get cardLostText =>
-      'Passez à un guichet avec une pièce d’identité : vos abonnements seront remis sur une nouvelle carte.';
+      'Passez à un guichet avec une pièce d’identité : vos abonnements seront remis sur une nouvelle carte.';
 
   @override
   String get cardReplaced => 'Votre nouvelle carte est prête.';
 
   @override
-  String get cardStoppedTitle => 'Votre carte est arrêtée';
+  String get cardStoppedTitle => 'Votre carte est suspendue';
 
   @override
-  String get cardStoppedText => 'Demandez la raison à un guichet : elle peut être remise en service.';
+  String get cardStoppedText => 'Demandez la raison à un guichet : elle peut être remise en service.';
 
   @override
   String get contractNoneTitle => 'Aucun abonnement en cours';
@@ -77,7 +77,7 @@ class TextsFr extends Texts {
   String get stateUsable => 'En service';
 
   @override
-  String get stateStopped => 'Arrêtée';
+  String get stateStopped => 'Suspendue';
 
   @override
   String get stateLost => 'Bloquée définitivement';
@@ -86,11 +86,11 @@ class TextsFr extends Texts {
   String get lossOpen => 'J’ai perdu ma carte';
 
   @override
-  String get lossTitle => 'Bloquer votre carte ?';
+  String get lossTitle => 'Bloquer votre carte ?';
 
   @override
   String get lossText =>
-      'C’est définitif : même retrouvée, elle ne marchera plus. Vos abonnements seront remis sur une nouvelle carte, au guichet.';
+      'C’est définitif : même retrouvée, elle ne marchera plus. Vos abonnements seront remis sur une nouvelle carte, au guichet.';
 
   @override
   String get lossWhy => 'Votre carte est';
@@ -114,7 +114,7 @@ class TextsFr extends Texts {
   String get lossReason => 'Confirmez que c’est bien vous avant de bloquer la carte.';
 
   @override
-  String get lossRefused => 'Vous n’avez pas été reconnu : la carte n’est pas bloquée.';
+  String get lossRefused => 'Vous n’avez pas été reconnu : la carte n’est pas bloquée.';
 
   @override
   String get lossPassword => 'Ce téléphone ne peut pas vérifier que c’est vous. Saisissez votre mot de passe Janus.';
@@ -177,7 +177,7 @@ class TextsFr extends Texts {
       'L’appareil photo n’est pas disponible. Recopiez l’identifiant et le mot de passe du papier.';
 
   @override
-  String get accessHelp => 'Pas encore de code ? Demandez-le au guichet, avec votre carte et une pièce d’identité.';
+  String get accessHelp => 'Pas encore de code ? Demandez-le au guichet, avec votre carte et une pièce d’identité.';
 
   @override
   String get today => 'Aujourd’hui';
@@ -247,12 +247,12 @@ class TextsFr extends Texts {
 
   @override
   String nextHoliday(String name, String day) {
-    return 'Prochain jour férié : $name, $day.';
+    return 'Prochain jour férié : $name, $day.';
   }
 
   @override
   String dataAt(String day, String time) {
-    return 'Hors réseau : données du $day à $time.';
+    return 'Hors réseau : données du $day à $time.';
   }
 
   @override
@@ -343,7 +343,7 @@ class TextsFr extends Texts {
 
   @override
   String get lossUnknown =>
-      'Nous ne savons pas encore si votre carte est bloquée : la réponse n’est pas arrivée. Réessayez dès que vous avez du réseau.';
+      'Nous ne savons pas encore si votre carte est bloquée : la réponse n’est pas arrivée. Réessayez dès que vous avez du réseau.';
 
   @override
   String call(String number) {
