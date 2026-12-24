@@ -8,6 +8,8 @@ using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Systemd;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Janus.Edge.Terminal;
@@ -35,7 +37,14 @@ internal static class TerminalHost
         var variables = builder.Configuration.Sources.ToList().FindLastIndex(s => s is EnvironmentVariablesConfigurationSource);
         builder.Configuration.Sources.Insert(Math.Max(variables, 0), machine);
 
-        builder.Services.AddSystemd();
+        // La détection de la bibliothèque regarde le programme parent, que le service durci ne voit pas (ProtectProc) : le canal que
+        // systemd ouvre pour ses services suffit à le reconnaître.
+        if (Environment.GetEnvironmentVariable("NOTIFY_SOCKET") is { Length: > 0 })
+        {
+            builder.Logging.AddSystemdConsole();
+            builder.Services.AddSingleton<ISystemdNotifier, Supervisor>();
+            builder.Services.AddSingleton<IHostLifetime, SystemdLifetime>();
+        }
         builder.Services.AddOptions<TerminalOptions>().BindConfiguration(TerminalOptions.SectionName, binder => binder.ErrorOnUnknownConfiguration = true).ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<TerminalOptions>, TerminalOptionsValidator>();
         builder.Services.AddSingleton(TimeProvider.System);

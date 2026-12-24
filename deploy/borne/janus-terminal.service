@@ -17,6 +17,8 @@ StateDirectory=janus-terminal
 StateDirectoryMode=0700
 RuntimeDirectory=janus-terminal
 RuntimeDirectoryMode=0770
+# La position du véhicule survit à un redémarrage du service.
+RuntimeDirectoryPreserve=restart
 
 # Bloquée ou tombée, elle repart seule. 78 : réglages incomplets, recommencer ne changerait rien.
 WatchdogSec=60

@@ -108,8 +108,16 @@ class ByHand:
         return result
 
     def start(self):
-        with open(os.path.join(FOLDER.name, "log"), "a", encoding="utf-8") as log:
-            self.process = subprocess.Popen([TERMINAL], env=self.environment, stdout=log, stderr=log)
+        # Le canal que systemd ouvre à ses services : la borne doit dire qu'elle est prête, puis nourrir le chien de garde.
+        path = os.path.join(FOLDER.name, f"notify-{uuid.uuid4().hex[:8]}")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel, open(os.path.join(FOLDER.name, "log"), "a", encoding="utf-8") as log:
+            channel.bind(path)
+            channel.settimeout(30)
+            self.process = subprocess.Popen([TERMINAL], env={**self.environment, "NOTIFY_SOCKET": path}, stdout=log, stderr=log)
+            heard = b""
+            while not (b"READY=1" in heard and b"WATCHDOG=1" in heard):
+                heard += channel.recv(256)
+        # Le canal est fermé ici : la borne doit continuer sans lui.
 
     def kill(self):
         self.process.send_signal(signal.SIGKILL)
@@ -263,7 +271,7 @@ class TerminalInService(unittest.TestCase):
         self.terminal.stop()
         self.choose("SimulatedCards")
         self.assertIn("Virtual PCD", self.terminal.command("check").stdout)
-        before = self.status()["startedAt"]
+        before = self.status().get("startedAt")
         self.terminal.start()
         self.wait_for("remise en service", lambda s: s["state"] == "InService" and s["startedAt"] != before and "lastContactAt" in s)
         with CardOnReader(uid):
