@@ -97,7 +97,7 @@ export abstract class ReferentialTab<T> {
       error: (error: HttpErrorResponse) => {
         this.saving.set(false);
         this.formError.set(referentialErrorMessage(error));
-        if (stale && isStaleVersion(error)) stale(error.error?.currentVersion ?? null);
+        if (stale && isStaleVersion(error)) stale((error.error as { currentVersion?: number } | null)?.currentVersion ?? null);
       }
     });
   }

@@ -1,0 +1,42 @@
+name: Set up Flutter
+description: The official SDK at one exact commit, with the packages exactly as locked.
+
+runs:
+  using: composite
+  steps:
+    - name: Restore the SDK
+      id: sdk
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/flutter
+        key: flutter-${{ runner.os }}-fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+
+    # Le dépôt officiel, à une empreinte précise : ni action tierce, ni étiquette déplacée entre Flutter et nous.
+    - name: Install the SDK
+      if: steps.sdk.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: 3.50.4
+        COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+      run: |
+        git clone --quiet --depth 1 --branch "$VERSION" https://github.com/flutter/flutter.git ~/flutter
+        test "$(git -C ~/flutter rev-parse HEAD)" = "$COMMIT"
+
+    - name: Prepare the SDK
+      shell: bash
+      run: | # zizmor: ignore[github-env] chemin fixe, écrit ici
+        echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+        "$HOME/flutter/bin/flutter" config --no-analytics > /dev/null
+        "$HOME/flutter/bin/flutter" --version
+
+    - name: Restore the Dart packages
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.pub-cache
+        key: pub-${{ runner.os }}-${{ hashFiles('mobile/pubspec.lock') }}
+        restore-keys: pub-${{ runner.os }}-
+
+    - name: Resolve the packages exactly as locked
+      shell: bash
+      working-directory: mobile
+      run: flutter pub get --enforce-lockfile

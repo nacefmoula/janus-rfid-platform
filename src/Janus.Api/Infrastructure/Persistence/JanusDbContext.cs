@@ -1,9 +1,9 @@
 using Janus.Domain.Accounting;
 using Janus.Domain.Accounts;
-using Janus.Domain.Field;
 using Janus.Domain.Cards;
 using Janus.Domain.Catalog;
 using Janus.Domain.EdgeSync;
+using Janus.Domain.Field;
 using Janus.Domain.Holders;
 using Janus.Domain.Network;
 using Janus.Domain.Organizations;

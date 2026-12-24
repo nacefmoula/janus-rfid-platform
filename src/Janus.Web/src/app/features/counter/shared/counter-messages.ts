@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { apiErrorMessage } from '../../../core/utils/api-errors';
+import { apiErrorCode, apiErrorMessage } from '../../../core/utils/api-errors';
 import { textOf } from '../../../core/utils/text-of';
 
 export { cardNumber, parseCardNumber, shortCardNumber } from '../../../core/utils/card-number';
@@ -77,14 +77,9 @@ const WRITE_LABELS: Readonly<Record<string, string>> = {
 /** Codes renvoyés avant toute vente : l'issue est connue, même avec un statut 5xx. */
 const BEFORE_ANY_SALE: readonly string[] = ['counter_simulator_unavailable', 'platform_unreachable', 'platform_refused'];
 
-function codeOf(error: HttpErrorResponse): string {
-  const code: unknown = error.error?.error;
-  return typeof code === 'string' ? code : '';
-}
-
 /** Message d'une erreur du guichet, sans mot technique : l'agent le lit tel quel. */
 export function counterErrorMessage(error: HttpErrorResponse): string {
-  const code = codeOf(error);
+  const code = apiErrorCode(error) ?? '';
   if (Object.hasOwn(ERRORS, code)) return ERRORS[code];
   if (error.status === 0) return 'Serveur injoignable. Réessayez.';
   return apiErrorMessage(error);
@@ -92,7 +87,7 @@ export function counterErrorMessage(error: HttpErrorResponse): string {
 
 /** Erreur d'un remplacement : la nouvelle carte virtuelle a pu disparaître avec le redémarrage de l'API. */
 export function replacementErrorMessage(error: HttpErrorResponse): string {
-  return codeOf(error) === 'card_not_in_simulator'
+  return apiErrorCode(error) === 'card_not_in_simulator'
     ? 'La nouvelle carte n\'existe plus dans la démonstration (API redémarrée). Ce remplacement ne peut pas être terminé ici.'
     : counterErrorMessage(error);
 }
@@ -108,7 +103,7 @@ export function writeLabel(type: string): string {
 
 /** La réponse est perdue : la demande a pu être exécutée. */
 export function isOutcomeUnknown(error: HttpErrorResponse): boolean {
-  return (error.status === 0 || error.status >= 500) && !BEFORE_ANY_SALE.includes(codeOf(error));
+  return (error.status === 0 || error.status >= 500) && !BEFORE_ANY_SALE.includes(apiErrorCode(error) ?? '');
 }
 
 /** Le guichet de démonstration n'est pas monté (hors Development, ou clés réelles). */

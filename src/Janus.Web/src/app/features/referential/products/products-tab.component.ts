@@ -28,7 +28,7 @@ interface ProductDraft {
   selector: 'app-products-tab',
   standalone: true,
   imports: [FormsModule, ChangeFieldsComponent, TabStateComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './products-tab.component.html',
   styleUrls: ['../shared/referential.shared.css']
 })

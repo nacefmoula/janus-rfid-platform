@@ -31,12 +31,12 @@ export interface CardEdit {
 })
 export class CardFileComponent {
   readonly uid = input.required<string>();
-  readonly closed = output<void>();
+  readonly closed = output();
   /** Ouvrir une autre carte : l'ancienne ou celle qui la remplace. */
   readonly opened = output<string>();
   readonly edited = output<CardEdit>();
   /** L'état de la carte a changé : la liste est à relire. */
-  readonly changed = output<void>();
+  readonly changed = output();
 
   readonly store = inject(CardFileStore);
   readonly session = inject(SessionService);

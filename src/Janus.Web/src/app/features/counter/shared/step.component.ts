@@ -74,7 +74,7 @@ export class StepComponent implements AfterViewInit {
   readonly primary = input('Continuer');
   readonly disabled = input(false);
   readonly problem = input<string | null>(null);
-  readonly confirmed = output<void>();
+  readonly confirmed = output();
 
   readonly names = STEP_NAMES;
   /** L'étape de ce cadre : un second clic parti avant l'affichage de la suivante ne doit pas répondre à sa place. */

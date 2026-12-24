@@ -165,9 +165,9 @@ public static class PostgresLeastPrivilegeProvisioner
             // (évite l'erreur catalogue XX000 'tuple concurrently updated' lorsque plusieurs hôtes démarrent en parallèle)
             await migrationDb.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(20261019, 2);", cancellationToken);
 
-        // 1. Garantie idempotente des triggers d'immuabilité d'audit (UPDATE, DELETE et TRUNCATE)
-        // même sur une base où la migration initiale 20261019215017 avait déjà été appliquée avant le Lot 2B.1
-        const string ensureTriggersSql = @"
+            // 1. Garantie idempotente des triggers d'immuabilité d'audit (UPDATE, DELETE et TRUNCATE)
+            // même sur une base où la migration initiale 20261019215017 avait déjà été appliquée avant le Lot 2B.1
+            const string ensureTriggersSql = @"
 CREATE OR REPLACE FUNCTION prevent_card_audit_logs_tampering()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -188,37 +188,37 @@ BEFORE TRUNCATE ON ""CardAuditLogs""
 FOR EACH STATEMENT
 EXECUTE FUNCTION prevent_card_audit_logs_tampering();
 ";
-        await migrationDb.Database.ExecuteSqlRawAsync(ensureTriggersSql, cancellationToken);
+            await migrationDb.Database.ExecuteSqlRawAsync(ensureTriggersSql, cancellationToken);
 
-        if (string.IsNullOrWhiteSpace(runtimeConnectionString) || string.IsNullOrWhiteSpace(migrationConnectionString))
-        {
-            await tx.CommitAsync(cancellationToken);
-            return;
-        }
+            if (string.IsNullOrWhiteSpace(runtimeConnectionString) || string.IsNullOrWhiteSpace(migrationConnectionString))
+            {
+                await tx.CommitAsync(cancellationToken);
+                return;
+            }
 
-        var runtimeBuilder = new NpgsqlConnectionStringBuilder(runtimeConnectionString);
-        var migrationBuilder = new NpgsqlConnectionStringBuilder(migrationConnectionString);
+            var runtimeBuilder = new NpgsqlConnectionStringBuilder(runtimeConnectionString);
+            var migrationBuilder = new NpgsqlConnectionStringBuilder(migrationConnectionString);
 
-        var runtimeUser = runtimeBuilder.Username?.Trim();
-        var runtimePassword = runtimeBuilder.Password;
-        var migrationUser = migrationBuilder.Username?.Trim();
+            var runtimeUser = runtimeBuilder.Username?.Trim();
+            var runtimePassword = runtimeBuilder.Password;
+            var migrationUser = migrationBuilder.Username?.Trim();
 
-        if (string.IsNullOrWhiteSpace(runtimeUser) ||
-            string.IsNullOrWhiteSpace(runtimePassword) ||
-            string.IsNullOrWhiteSpace(migrationUser) ||
-            string.Equals(runtimeUser, migrationUser, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(runtimeUser, "postgres", StringComparison.OrdinalIgnoreCase))
-        {
-            await tx.CommitAsync(cancellationToken);
-            return;
-        }
+            if (string.IsNullOrWhiteSpace(runtimeUser) ||
+                string.IsNullOrWhiteSpace(runtimePassword) ||
+                string.IsNullOrWhiteSpace(migrationUser) ||
+                string.Equals(runtimeUser, migrationUser, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(runtimeUser, "postgres", StringComparison.OrdinalIgnoreCase))
+            {
+                await tx.CommitAsync(cancellationToken);
+                return;
+            }
 
-        // REV-2B1-02 / Lot 2C: Réduction de surface dans les journaux PostgreSQL pendant le provisionnement du rôle.
-        // Note de sécurité : log_statement et log_min_duration_statement sont des paramètres de contexte SUSET dans PostgreSQL.
-        // Cette instruction prend effet lorsque le rôle de migration dispose de l'attribut superuser (ex: conteneur postgres:18)
-        // et est ignorée sans erreur (insufficient_privilege) sous un rôle propriétaire non-superutilisateur.
-        // Elle constitue une défense en profondeur locale à la transaction et non une garantie universelle contre un audit externe.
-        const string suppressStatementLoggingSql = @"
+            // REV-2B1-02 / Lot 2C: Réduction de surface dans les journaux PostgreSQL pendant le provisionnement du rôle.
+            // Note de sécurité : log_statement et log_min_duration_statement sont des paramètres de contexte SUSET dans PostgreSQL.
+            // Cette instruction prend effet lorsque le rôle de migration dispose de l'attribut superuser (ex: conteneur postgres:18)
+            // et est ignorée sans erreur (insufficient_privilege) sous un rôle propriétaire non-superutilisateur.
+            // Elle constitue une défense en profondeur locale à la transaction et non une garantie universelle contre un audit externe.
+            const string suppressStatementLoggingSql = @"
 DO $$
 BEGIN
     EXECUTE 'SET LOCAL log_statement = ''none''';
@@ -227,20 +227,20 @@ EXCEPTION
     WHEN insufficient_privilege THEN
         NULL;
 END $$;";
-        await migrationDb.Database.ExecuteSqlRawAsync(suppressStatementLoggingSql, cancellationToken);
+            await migrationDb.Database.ExecuteSqlRawAsync(suppressStatementLoggingSql, cancellationToken);
 
-        // Injection paramétrée des identifiants en variables de transaction locales (is_local = true)
-        // sans aucune interpolation de chaîne SQL non fiable
-        var pRuntimeUser = new NpgsqlParameter("runtimeUser", runtimeUser);
-        var pRuntimePass = new NpgsqlParameter("runtimePass", runtimePassword);
-        var pMigrationUser = new NpgsqlParameter("migrationUser", migrationUser);
+            // Injection paramétrée des identifiants en variables de transaction locales (is_local = true)
+            // sans aucune interpolation de chaîne SQL non fiable
+            var pRuntimeUser = new NpgsqlParameter("runtimeUser", runtimeUser);
+            var pRuntimePass = new NpgsqlParameter("runtimePass", runtimePassword);
+            var pMigrationUser = new NpgsqlParameter("migrationUser", migrationUser);
 
-        await migrationDb.Database.ExecuteSqlRawAsync(
-            "SELECT set_config('janus.runtime_user', @runtimeUser, true), set_config('janus.runtime_password', @runtimePass, true), set_config('janus.admin_user', @migrationUser, true);",
-            [pRuntimeUser, pRuntimePass, pMigrationUser],
-            cancellationToken);
+            await migrationDb.Database.ExecuteSqlRawAsync(
+                "SELECT set_config('janus.runtime_user', @runtimeUser, true), set_config('janus.runtime_password', @runtimePass, true), set_config('janus.admin_user', @migrationUser, true);",
+                [pRuntimeUser, pRuntimePass, pMigrationUser],
+                cancellationToken);
 
-        const string provisionRoleAndGrantsSql = @"
+            const string provisionRoleAndGrantsSql = @"
 DO $$
 DECLARE
     v_runtime_user text := current_setting('janus.runtime_user', true);
@@ -352,8 +352,8 @@ BEGIN
     END LOOP;
 END $$;
 ";
-        await migrationDb.Database.ExecuteSqlRawAsync(provisionRoleAndGrantsSql, cancellationToken);
-        await tx.CommitAsync(cancellationToken);
+            await migrationDb.Database.ExecuteSqlRawAsync(provisionRoleAndGrantsSql, cancellationToken);
+            await tx.CommitAsync(cancellationToken);
         }
         finally
         {

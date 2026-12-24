@@ -17,7 +17,7 @@ export class FinanceMonth {
   readonly items = computed<readonly MonthItem[]>(() => this.reading.value()?.items ?? []);
   readonly item = computed(() => this.items().find(item => item.month === this.chosen()) ?? this.items()[0] ?? null);
   readonly month = computed(() => this.item()?.month ?? '');
-  readonly closed = computed(() => !!this.item()?.closed);
+  readonly closed = computed(() => this.item()?.closed ?? false);
   /** Fermer, valider, rapprocher : le comptable seul. Le responsable lit. */
   readonly manages = computed(() => this.session.can('accounting:manage'));
 

@@ -11,7 +11,7 @@ describe('Preuve des ventes', () => {
     await s.settle(10);
     return s;
   };
-  const verdict = (s: Screen) => s.one('.verdict').textContent!;
+  const verdict = (s: Screen) => s.one('.verdict').textContent;
   const press = async (s: Screen, selector: string) => {
     await s.press(selector);
     await s.settle(10);

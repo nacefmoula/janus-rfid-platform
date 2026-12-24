@@ -85,7 +85,8 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
             services.AddSingleton(sp => new CounterSimulatorPlatformFactory(token =>
                 new HttpCounterPlatform(((TestServer)sp.GetRequiredService<IServer>()).CreateClient(), token)));
             services.AddSingleton(sp => new TerminalSimulatorPlatformFactory(token => holder.Platform = new SwitchableEdgePlatform(
-                new HttpEdgePlatform(((TestServer)sp.GetRequiredService<IServer>()).CreateClient(), token, DevelopmentTerminalSimulator.SoftwareVersion)) { Offline = holder.StartOffline }));
+                new HttpEdgePlatform(((TestServer)sp.GetRequiredService<IServer>()).CreateClient(), token, DevelopmentTerminalSimulator.SoftwareVersion))
+            { Offline = holder.StartOffline }));
         }));
         _owned.Add(app);
         return (factory, app.CreateClient(), holder);

@@ -96,7 +96,7 @@ const keptUnder = (counter: string): string => `janus.card-payments.${counter}`;
 function readKept(counter: string): number[] {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(keptUnder(counter)) ?? '[]');
-    return Array.isArray(kept) ? kept.filter(number => Number.isSafeInteger(number) && number > 0) : [];
+    return Array.isArray(kept) ? kept.filter((number): number is number => Number.isSafeInteger(number) && number > 0) : [];
   } catch {
     return [];
   }

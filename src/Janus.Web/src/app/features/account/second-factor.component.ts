@@ -8,6 +8,7 @@ import { NotificationService } from '../../core/services/notification.service';
 import { SessionService } from '../../core/services/session.service';
 import { QrComponent } from '../../shared/components/qr/qr.component';
 import { AccountFrameComponent } from './account-frame.component';
+import { apiErrorCode } from '../../core/utils/api-errors';
 
 const MESSAGES: Readonly<Record<string, string>> = {
   invalid_current_password: 'Le mot de passe est incorrect. Après plusieurs essais, patientez quelques minutes.',
@@ -102,7 +103,7 @@ export class SecondFactorComponent {
           this.form.controls.password.reset('');
           this.enrollment.set(key);
         },
-        error: failure => this.refuse(failure)
+        error: (failure: HttpErrorResponse) => this.refuse(failure)
       });
       return;
     }
@@ -114,12 +115,12 @@ export class SecondFactorComponent {
         this.notification.success('Double vérification active', 'Un code vous sera demandé à chaque connexion.');
         void this.router.navigateByUrl(account.pendingStep ? landingPath(account) : '/compte');
       },
-      error: failure => this.refuse(failure)
+      error: (failure: HttpErrorResponse) => this.refuse(failure)
     });
   }
 
   private refuse(failure: HttpErrorResponse): void {
     this.busy.set(false);
-    this.error.set(MESSAGES[failure.error?.error as string] ?? 'Janus ne répond pas. Réessayez dans un instant.');
+    this.error.set(MESSAGES[apiErrorCode(failure) ?? ''] ?? 'Janus ne répond pas. Réessayez dans un instant.');
   }
 }

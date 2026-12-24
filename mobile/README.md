@@ -19,11 +19,12 @@ Il faut Flutter 3.50 et Android Studio (SDK 37). La pile locale de Janus doit to
 ```bash
 cd mobile
 flutter pub get
-cd apps/controle          # ou apps/voyageur
+adb reverse tcp:4280 tcp:4280   # le téléphone ou l'émulateur voit la pile de votre ordinateur
+cd apps/controle                # ou apps/voyageur
 flutter run --dart-define-from-file=../../env.essai.json
 ```
 
-`env.essai.json` vise l'émulateur : `10.0.2.2` y désigne votre ordinateur. Sur un vrai téléphone branché en USB, gardez le même fichier et lancez une fois `adb reverse tcp:4280 tcp:4280`, avec `"JANUS_SERVER": "http://127.0.0.1:4280"` dans votre copie (`env.moi.json`, ignorée par git).
+La même commande vaut pour un émulateur et pour un vrai téléphone branché en USB ; `adb reverse` est à refaire quand l'appareil redémarre. Sans TLS, le site ne répond qu'à `127.0.0.1` : toute autre adresse est renvoyée vers HTTPS.
 
 **Sans carte ni lecteur :** `JANUS_SIMULATION` affiche les cartes de démonstration du serveur, à « approcher » d'un doigt, et le compte de démonstration à la connexion.
 
@@ -54,6 +55,7 @@ flutter analyze
 (cd apps/voyageur && flutter test)           # de même, en français et en arabe
 (cd apps/controle && JANUS_CONTRACT_SERVER=http://127.0.0.1:5080 flutter test test_contract)  # contre la vraie API
 (cd apps/voyageur && JANUS_CONTRACT_SERVER=http://127.0.0.1:5080 flutter test test_contract)
+(cd apps/controle && flutter test integration_test --dart-define-from-file=../../env.essai.json)  # sur un téléphone ou un émulateur
 (cd apps/voyageur/android && ./gradlew :janus_device:testDebugUnitTest :janus_scanner:testDebugUnitTest)  # Kotlin
 ```
 

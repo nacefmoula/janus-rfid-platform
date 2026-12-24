@@ -26,7 +26,7 @@ interface HolidayDraft {
   selector: 'app-holidays-tab',
   standalone: true,
   imports: [DatePipe, FormsModule, ChangeFieldsComponent, TabStateComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './holidays-tab.component.html',
   styleUrls: ['../shared/referential.shared.css']
 })

@@ -21,7 +21,7 @@ describe('Connexion', () => {
     await s.write('[formControlName=password]', password);
     await s.press('form button[type=submit]');
   };
-  const alert = (s: Screen) => s.one('form [role=alert]').textContent!;
+  const alert = (s: Screen) => s.one('form [role=alert]').textContent;
 
   it('devrait demander la connexion, puis ouvrir la page voulue', async () => {
     const s = await open('/exploitation/frequentation?ligne=4');

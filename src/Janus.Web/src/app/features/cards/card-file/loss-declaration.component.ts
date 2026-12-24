@@ -39,7 +39,7 @@ export class LossDeclarationComponent {
   readonly busy = input(false);
   readonly error = input<string | null>(null);
   readonly submitted = output<LossReason>();
-  readonly cancelled = output<void>();
+  readonly cancelled = output();
 
   readonly reasons = LOSS_REASONS;
   readonly definitive = LOSS_DEFINITIVE;

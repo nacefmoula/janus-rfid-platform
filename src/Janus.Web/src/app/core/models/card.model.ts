@@ -3,7 +3,7 @@ export type CardStatus = 'Active' | 'Revoked';
 /** Carte de la société. Elle ne porte jamais d'argent. */
 export interface TransitCard {
   uid: string;
-  status: CardStatus | string;
+  status: CardStatus;
   label: string;
 }
 
@@ -21,7 +21,7 @@ export interface CardDetail {
   uid: string;
   /** Société de la carte : ses ventes et son client se lisent dans cette société. */
   organizationCode: string;
-  status: CardStatus | string;
+  status: CardStatus;
   label: string;
   /** Solde historique du porte-monnaie retiré : figé en base depuis le lot 7.3b, en lecture seule. */
   balanceMillimes: number;
@@ -36,7 +36,7 @@ export interface CardDetail {
  * (400 `wallet_removed`) et une carte inconnue répond 404 (une carte ne naît que d'une vente CARD_ISSUE au guichet).
  */
 export interface CardUpdateRequest {
-  status?: CardStatus | string;
+  status?: CardStatus;
   label?: string;
   reason?: string;
 }
@@ -44,7 +44,7 @@ export interface CardUpdateRequest {
 /** Réponse du PUT : jamais de solde. */
 export interface CardUpdateResult {
   uid: string;
-  status: CardStatus | string;
+  status: CardStatus;
   label: string;
 }
 

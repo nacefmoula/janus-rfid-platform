@@ -1,5 +1,5 @@
 import { LINES, NETWORK } from '../../../testing/answers/network';
-import { LIVE, RIDERSHIP } from '../../../testing/answers/ridership';
+import { RIDERSHIP } from '../../../testing/answers/ridership';
 import { Screen } from '../../../testing/screen';
 
 describe('En direct', () => {

@@ -24,9 +24,12 @@ umask 077
 ## 2. Premier démarrage
 
 ```bash
+scripts/deploy.sh 1.0.0      # une version publiée ; il faut « gh », connecté à GitHub
 alias janus='docker compose --env-file /etc/janus/production.env -f compose.yaml -f compose.production.yaml'
-ADMIN_TOKEN_ENABLED=true janus up --build -d
+ADMIN_TOKEN_ENABLED=true janus up -d
 ```
+
+Sans version publiée, construisez les images ici : `ADMIN_TOKEN_ENABLED=true janus up --build -d`.
 
 Au premier démarrage, le service `certificates` crée les autorités et les clés dans des volumes séparés, puis la base est initialisée : superutilisateur, rôle des migrations, rôle de l'API.
 
@@ -40,6 +43,10 @@ janus up -d        # ADMIN_TOKEN_ENABLED vaut false par défaut : le jeton n'est
 ```
 
 La réponse contient un mot de passe provisoire, montré une seule fois. À la première connexion, la personne choisit le sien et active la double vérification.
+
+### Installer une nouvelle version
+
+`scripts/deploy.sh 1.1.0` vérifie l'origine des images, sauvegarde la base, démarre la version et attend qu'elle réponde. Si elle ne répond pas, la précédente reprend sa place. La version en service est notée dans `/etc/janus/production.env` (`JANUS_VERSION`). Publier une version : [CI_CD.md](CI_CD.md).
 
 ## 3. Certificat du site
 

@@ -1,0 +1,6 @@
+# Parler au serveur, lire une carte, faire vibrer la réponse.
+android.permission.INTERNET
+android.permission.NFC
+android.permission.VIBRATE
+# Interne à l'application, ajoutée par AndroidX.
+tn.janus.controle.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

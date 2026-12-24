@@ -1,7 +1,7 @@
 # ==========================================
 # Étape 1 : Compilation du projet Angular
 # ==========================================
-FROM node:22-alpine AS build
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /app
 
 # Dépendances : toujours celles de package-lock.json. Le node_modules du poste n'entre pas dans l'image (.dockerignore) :
@@ -22,7 +22,7 @@ RUN npm run build -- --configuration production
 # ==========================================
 # Étape 2 : Image d'exécution Nginx allégée et durcie (non-root)
 # ==========================================
-FROM nginx:1.30-alpine AS runtime
+FROM nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS runtime
 
 # Préparation des répertoires d'exécution, mise à jour de sécurité des paquets OS Alpine et permissions non-root
 RUN n=0; until apk upgrade --no-cache; do n=$((n + 1)); [ "$n" -lt 10 ] || exit 1; sleep 5; done; \
