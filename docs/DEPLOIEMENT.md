@@ -11,7 +11,7 @@ Aucun secret n'a de valeur par défaut en production ; une variable absente arr�
 ```bash
 umask 077
 {
-  echo "WEB_NAMES=janus.exemple.tn"
+  echo "WEB_NAMES=janus.example"
   for name in POSTGRES_SUPERUSER_PASSWORD POSTGRES_PASSWORD POSTGRES_RUNTIME_PASSWORD METRICS_SCRAPE_TOKEN GRAFANA_ADMIN_PASSWORD ADMIN_DEMO_TOKEN; do
     echo "$name=$(openssl rand -hex 32)"
   done
@@ -36,7 +36,7 @@ Au premier démarrage, le service `certificates` crée les autorités et les cl�
 Créez ensuite le premier compte de la plateforme, puis coupez le jeton d'administration :
 
 ```bash
-curl --cacert server-ca.crt https://janus.exemple.tn/api/platform/accounts \
+curl --cacert server-ca.crt https://janus.example/api/platform/accounts \
   -H "Authorization: Bearer $ADMIN_DEMO_TOKEN" -H "Content-Type: application/json" \
   -d '{"login":"prenom.nom","displayName":"Prénom Nom"}'
 janus up -d        # ADMIN_TOKEN_ENABLED vaut false par défaut : le jeton n'est plus accepté
@@ -63,13 +63,13 @@ Le fichier `external` empêche la plateforme de le remplacer. Son renouvellement
 ## 4. Mettre une borne ou un guichet en service
 
 1. Dans **Équipements**, ajoutez-le : Janus montre une clé, une seule fois.
-2. Installez sur l'équipement cette clé, l'adresse `https://janus.exemple.tn:8444` et le certificat de l'autorité du serveur.
+2. Installez sur l'équipement cette clé, l'adresse `https://janus.example:8444` et le certificat de l'autorité du serveur.
 3. L'équipement tire sa clé privée, demande son certificat (`POST /api/equipment/me/credentials`) et reçoit un nouveau jeton. La clé de départ ne vaut plus rien dix minutes après.
 4. Il renouvelle seul ses identifiants aux deux tiers de leur vie.
 
 En cas de doute (réparation, clé vue par quelqu'un), **Donner une nouvelle clé** : l'ancienne et son certificat sont refusés aussitôt. En cas de vol, **Révoquer** : c'est définitif.
 
-`Janus.Edge.Core` contient ce protocole (`EquipmentCredentialClient`, `EquipmentIdentity`), et `Janus.Edge.Storage` la mémoire de la borne : un fichier à placer sur un disque qui garde ses données sans courant, jamais dans un dossier temporaire.
+Pour une borne, le programme `janus-terminal` fait tout cela : [MISE_EN_SERVICE_BORNE.md](MISE_EN_SERVICE_BORNE.md).
 
 ## 5. Sauvegardes
 
@@ -90,6 +90,8 @@ L'essai de restauration se fait alors là où se trouve la clé (`BACKUP_PRIVATE
 ## 6. Supervision
 
 Prometheus et Grafana n'écoutent que sur la machine (`127.0.0.1:9090` et `127.0.0.1:3000`) : passez par un tunnel SSH.
+
+Huit alertes sont prêtes ([`alerts.yml`](../monitoring/prometheus/alerts.yml)) : API arrêtée, erreurs, lenteur, base saturée, carte falsifiée, bornes sans listes, aucun passage en plein service, essais de connexion. Chacune dit quoi faire. Elles s'affichent dans Prometheus, onglet *Alerts* ; pour les recevoir, ajoutez un Alertmanager avec votre messagerie.
 
 ## 7. Vérifier un déploiement
 
