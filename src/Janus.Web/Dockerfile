@@ -22,7 +22,7 @@ RUN npm run build -- --configuration production
 # ==========================================
 # Étape 2 : Image d'exécution Nginx allégée et durcie (non-root)
 # ==========================================
-FROM nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS runtime
+FROM nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8 AS runtime
 
 # Préparation des répertoires d'exécution, mise à jour de sécurité des paquets OS Alpine et permissions non-root
 RUN n=0; until apk upgrade --no-cache; do n=$((n + 1)); [ "$n" -lt 10 ] || exit 1; sleep 5; done; \
