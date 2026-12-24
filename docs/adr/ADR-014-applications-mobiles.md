@@ -1,11 +1,11 @@
 # ADR-014 — Applications mobiles : session liée au téléphone et contrôle sans réseau
 
-- **Statut :** Accepté par le propriétaire le 23 décembre 2026 ([plan mobile](../PLAN_MOBILE.md)), implémenté. Précisé le 24 décembre après quatre audits indépendants (§2.4, 2.5, 2.7 et 4).
+- **Statut :** Accepté par le propriétaire le 23 décembre 2026 ([plan mobile](../PLAN_MOBILE.md)), implémenté. Précisé le 24 décembre après quatre relectures internes, par des relecteurs qui n'avaient pas écrit le code (§2.4, 2.5, 2.7 et 4).
 - **Complète :** l'[ADR-011](ADR-011-comptes-nominatifs-et-sessions.md) : comptes, rôles, mots de passe et attente après des échecs ne changent pas.
 
 ## 1. Contexte
 
-Le contrôleur travaille dans des rames sans réseau, et le voyageur consulte sa carte au téléphone. Le site couvre ces deux rôles dans un navigateur, qui ne lit pas une carte sans contact, ne garde rien hors ligne et ne protège pas une clé dans le matériel du téléphone. Deux applications Flutter les remplacent sur téléphone : **Janus Contrôle** et **Janus Voyageur**.
+Le contrôleur travaille dans des rames sans réseau, et le voyageur consulte sa carte au téléphone. Le site couvre ces deux rôles, mais il ne lit pas une carte sans contact, ne travaille pas hors ligne et n'a pas de clé propre au téléphone. Deux applications Flutter les remplacent sur téléphone : **Janus Contrôle** et **Janus Voyageur**.
 
 Un téléphone n'est pas un poste de travail : il se perd, il reste connecté longtemps, et ce qu'il envoie peut dater de plusieurs heures.
 
@@ -25,7 +25,7 @@ Le serveur garde l'empreinte de la clé avec la session, et la base refuse de la
 | Janus Contrôle (`CONTROLE`) | contrôleur | 10 heures | pas de limite propre |
 | Janus Voyageur (`VOYAGEUR`) | voyageur | 30 jours | pas de limite propre |
 
-La limite d'inactivité n'a pas de sens pour un téléphone hors réseau : il travaille sans que le serveur le voie. Le verrou de l'écran et la durée totale la remplacent ; trente jours est le maximum du niveau AAL1 du [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html). Un jeton du site commence par `js_` et un jeton mobile par `jm_` : l'un ne passe jamais pour l'autre. Un rôle qui n'est pas celui de l'application est refusé (`wrong_application`), mais seulement après le bon mot de passe : avant, la réponse est celle d'un compte inconnu.
+La limite d'inactivité n'a pas de sens pour un téléphone hors réseau : il travaille sans que le serveur le voie. Le verrou de l'écran et la durée totale la remplacent ; trente jours est la durée totale à ne pas dépasser, selon la recommandation du niveau AAL1 du [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html). Un jeton du site commence par `js_` et un jeton mobile par `jm_` : l'un ne passe jamais pour l'autre. Un rôle qui n'est pas celui de l'application est refusé (`wrong_application`), mais seulement après le bon mot de passe : avant, la réponse est celle d'un compte inconnu.
 
 ### 2.3 Cinq téléphones au plus, visibles et coupés à distance
 « Mon compte » montre les appareils connectés, sur le site comme dans les applications, et en déconnecte un immédiatement. Un sixième téléphone prend la place du plus ancien. Changer de mot de passe, désactiver le compte ou suspendre la société coupe aussi les téléphones.

@@ -11,7 +11,7 @@ Le référentiel est en ajout seul et en versions datées : lignes, profils et j
 
 ## 2. Décision
 
-Un **glossaire** par société : `ArabicNames` associe un nom français à un nom arabe. La table est en ajout seul, le dernier enregistrement l'emporte, un nom vide retire la traduction. L'écran « Tarifs et calendrier », onglet « Noms en arabe », montre les noms utilisés et ceux qui manquent.
+Un **glossaire** par société : `ArabicNames` associe un nom français à un nom arabe. La table est en ajout seul, le dernier enregistrement l'emporte, un nom vide retire la traduction. L'écran « Tarifs et calendrier », onglet « Noms en arabe », montre les noms utilisés et ceux qui restent à traduire.
 
 - La traduction est rattachée au **nom**, pas à l'objet : un arrêt cité par six lignes se traduit une fois, un jour férié sert chaque année.
 - Un objet renommé perd sa traduction plutôt que d'en montrer une fausse.
@@ -29,4 +29,4 @@ Un **glossaire** par société : `ArabicNames` associe un nom français à un no
 ## 4. Conséquences et limites
 
 - Les bornes et les tickets restent en français.
-- Les noms de démonstration ont été traduits pour l'essai et doivent être relus par une personne arabophone du réseau.
+- Dans la démonstration, les arrêts du métro et du TGM, les abonnements, les tarifs et les jours fériés ont un nom arabe ; 114 arrêts de bus sur 203 arrêts s'affichent encore en français. Ces noms, comme les textes arabes de l'application, doivent être relus par une personne arabophone du réseau.

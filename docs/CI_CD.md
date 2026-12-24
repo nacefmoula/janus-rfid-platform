@@ -44,11 +44,11 @@ CodeQL ne lit ni Dart ni Kotlin : ces deux langages sont couverts par leurs anal
 
 ## Essai sur Android
 
-Le travail « Phone » démarre la vraie pile, vérifie le contrat entre les applications et l'API, puis fait tourner les deux applications sur un émulateur Android 8 et Android 15 : coffre matériel, mémoire chiffrée, notifications, parcours complet. Un émulateur n'a pas de lecteur sans contact : la lecture d'une vraie carte reste à essayer sur un téléphone.
+Le travail « Phone » démarre la vraie pile, vérifie le contrat entre les applications et l'API, puis fait tourner les deux applications sur un émulateur Android 8 et Android 15 : coffre d'Android, mémoire chiffrée, notifications, parcours complet. Un émulateur n'a ni puce de sécurité ni lecteur sans contact : les deux restent à essayer sur un vrai téléphone.
 
 ## Essai de la borne
 
-Le travail « End to end » construit l'archive de la borne, l'installe comme sur un bus, puis déroule sa vie : clé refusée, mise en service par TLS mutuel, passages, réseau coupé, programme tué net, retour. Un service PC/SC réel, avec un lecteur virtuel, y éprouve la lecture d'une carte. Il manque une vraie carte et un vrai module de sécurité.
+Le travail « End to end » construit l'archive de la borne, l'installe comme sur un bus, puis déroule sa vie : clé refusée, mise en service par TLS mutuel, passages, réseau coupé, programme tué net, retour. Un service PC/SC réel, avec un lecteur virtuel, y éprouve la lecture d'une carte. Il manque une vraie carte, un vrai module de sécurité et un essai de l'archive `arm64`.
 
 ## Publier une version
 

@@ -2,13 +2,14 @@
 
 La pile locale (`docker compose up`) convient au développement et à la démonstration. Ce guide décrit la mise en production sur une machine avec Docker, avec [`compose.production.yaml`](../compose.production.yaml). Les raisons des choix sont dans l'[ADR-012](adr/ADR-012-transport-et-identite-des-equipements.md).
 
-> **Ce qui manque avant une exploitation réelle.** Le lecteur sans contact, la carte et le module de sécurité (SAM) sont simulés. Hors Development, aucune clé de sceau n'est chargée : les passages et les ventes signés avec les clés de démonstration sont refusés.
+> **Ce qui manque avant une exploitation réelle.** La carte et le module de sécurité (SAM) sont simulés, et le programme `janus-terminal` refuse donc la production. Le poste de guichet n'existe que dans la démonstration : son logiciel reste à écrire à partir de `Janus.Edge.Core`. Une installation de production ne peut aujourd'hui ni vendre ni valider. Hors Development, aucune clé de sceau n'est chargée : les passages et les ventes signés avec les clés de démonstration sont refusés.
 
 ## 1. Secrets
 
 Aucun secret n'a de valeur par défaut en production ; une variable absente arrête la commande. Écrivez-les dans un fichier hors du dépôt, lisible par vous seul :
 
 ```bash
+sudo install -d -m 0700 -o "$USER" /etc/janus
 umask 077
 {
   echo "WEB_NAMES=janus.example"
@@ -18,6 +19,8 @@ umask 077
   echo "ACCOUNTS_SECRET_KEY=$(openssl rand -base64 32)"
 } > /etc/janus/production.env
 ```
+
+Remplacez `janus.example` par le nom public de votre site, ici et dans la suite.
 
 `ACCOUNTS_SECRET_KEY` chiffre les secrets des doubles vérifications : la perdre oblige chaque personne à refaire la sienne.
 
@@ -36,6 +39,8 @@ Au premier démarrage, le service `certificates` crée les autorités et les cl�
 Créez ensuite le premier compte de la plateforme, puis coupez le jeton d'administration :
 
 ```bash
+janus exec -T api cat /etc/janus/tls/server-ca.crt > server-ca.crt
+ADMIN_DEMO_TOKEN=$(sed -n 's/^ADMIN_DEMO_TOKEN=//p' /etc/janus/production.env)
 curl --cacert server-ca.crt https://janus.example/api/platform/accounts \
   -H "Authorization: Bearer $ADMIN_DEMO_TOKEN" -H "Content-Type: application/json" \
   -d '{"login":"prenom.nom","displayName":"Prénom Nom"}'
@@ -65,11 +70,11 @@ Le fichier `external` empêche la plateforme de le remplacer. Son renouvellement
 1. Dans **Équipements**, ajoutez-le : Janus montre une clé, une seule fois.
 2. Installez sur l'équipement cette clé, l'adresse `https://janus.example:8444` et le certificat de l'autorité du serveur.
 3. L'équipement tire sa clé privée, demande son certificat (`POST /api/equipment/me/credentials`) et reçoit un nouveau jeton. La clé de départ ne vaut plus rien dix minutes après.
-4. Il renouvelle seul ses identifiants aux deux tiers de leur vie.
+4. Il renouvelle seul ses identifiants aux deux tiers de leur vie. Au-delà de 20 demandes en une heure, la plateforme répond `429` : un équipement qui boucle n'épuise pas l'autorité.
 
 En cas de doute (réparation, clé vue par quelqu'un), **Donner une nouvelle clé** : l'ancienne et son certificat sont refusés aussitôt. En cas de vol, **Révoquer** : c'est définitif.
 
-Pour une borne, le programme `janus-terminal` fait tout cela : [MISE_EN_SERVICE_BORNE.md](MISE_EN_SERVICE_BORNE.md).
+Pour une borne, le programme `janus-terminal` fait tout cela : [MISE_EN_SERVICE_BORNE.md](MISE_EN_SERVICE_BORNE.md). Pour un guichet, aucun programme n'est encore livré : ces étapes décrivent ce qu'il devra faire.
 
 ## 5. Sauvegardes
 
@@ -85,7 +90,7 @@ janus run --rm --entrypoint cat certificates /tls/authorities/backup.key > backu
 janus run --rm --entrypoint rm certificates /tls/authorities/backup.key
 ```
 
-L'essai de restauration se fait alors là où se trouve la clé (`BACKUP_PRIVATE_KEY`). Copiez aussi le volume `janus_backups` sur une autre machine : une sauvegarde qui brûle avec le serveur ne sert à rien. Les fichiers de plus de 35 jours sont effacés (`BACKUP_KEEP_DAYS`).
+L'essai de restauration demande alors la clé. Sur un support monté dans `/media/cle` : `janus run --rm -v /media/cle:/cle:ro -e BACKUP_PRIVATE_KEY=/cle/backup.key restore-check`. Copiez aussi le volume `janus_backups` sur une autre machine : une sauvegarde qui brûle avec le serveur ne sert à rien. Les fichiers de plus de 35 jours sont effacés (`BACKUP_KEEP_DAYS`).
 
 ## 6. Supervision
 
@@ -95,4 +100,4 @@ Huit alertes sont prêtes ([`alerts.yml`](../monitoring/prometheus/alerts.yml)) 
 
 ## 7. Vérifier un déploiement
 
-`tests/test_transport_security.py` attaque la pile de l'extérieur : TLS, renvoi vers HTTPS, politique de contenu, certificats absents, volés, expirés ou falsifiés, base en clair, sauvegarde altérée. La CI le lance sur la pile de production à chaque changement.
+`tests/test_transport_security.py` attaque la pile de l'extérieur : TLS, renvoi vers HTTPS, politique de contenu, certificats absents, volés, expirés ou falsifiés, base en clair, sauvegarde altérée. La CI le lance sur la pile de production dès qu'un changement touche le serveur, et toujours sur `main`.

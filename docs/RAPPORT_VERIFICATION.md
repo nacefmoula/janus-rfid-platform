@@ -63,6 +63,8 @@
 
 ## 4. Contrôles automatiques
 
+Chiffres du 23 décembre 2026, au moment de cette vérification. Les chiffres à jour sont dans le [README](../README.md#tester).
+
 | Suite | Résultat |
 |---|---|
 | Règles métier (`Janus.Domain.Tests`) | 648 tests réussis |
@@ -72,7 +74,7 @@
 | HTTP de bout en bout (`tests/test_api.py`), scénario de démonstration, métriques | 39 réussis, scénario et métriques conformes |
 | Transport (`tests/test_transport_security.py`) | 17 réussis, sur la pile locale et sur celle de production |
 
-Toutes sont dans la CI et bloquent une fusion.
+Toutes sont dans la CI. Elles bloquent une fusion si la règle décrite dans [CI_CD.md](CI_CD.md) est posée dans GitHub.
 
 ## 5. Ce qui n'est pas couvert
 

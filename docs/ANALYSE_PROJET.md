@@ -13,7 +13,7 @@ Janus couvre toute la vie d'un abonnement de transport : vente signée au guiche
 
 **Ce qui est solide.** Les ventes et les passages sont prouvés par des signatures et des sceaux, et la base refuse de les réécrire. Les identités sont nominatives. Les échanges sont chiffrés de bout en bout, avec un certificat par équipement. La règle de validation est un seul code, partagé entre la borne, le contrôleur et la plateforme.
 
-**Ce qui manque pour un vrai réseau.** Le matériel, d'abord : la carte et le module de sécurité sont simulés. Le programme de la borne est prêt et sait déjà se servir d'un vrai lecteur ; il reste à écrire le pilote des vraies cartes ([MISE_EN_SERVICE_BORNE.md](MISE_EN_SERVICE_BORNE.md) §5). Ensuite, l'environnement d'un exploitant : clés dans un module matériel, copie des journaux hors du serveur, test d'intrusion par un tiers et essai de charge à l'échelle.
+**Ce qui manque pour un vrai réseau.** Le matériel, d'abord : la carte et le module de sécurité sont simulés. Le programme de la borne est prêt et sait déjà se servir d'un lecteur PC/SC ; il reste à écrire le pilote des vraies cartes ([MISE_EN_SERVICE_BORNE.md](MISE_EN_SERVICE_BORNE.md) §5). Le poste de guichet n'a pas encore son programme : seul le serveur de démonstration le fait tourner. Ensuite, l'environnement d'un exploitant : clés dans un module matériel, copie des journaux hors du serveur, test d'intrusion par un tiers et essai de charge à l'échelle.
 
 ## 2. Ce que la refonte a changé
 
@@ -40,19 +40,23 @@ Janus couvre toute la vie d'un abonnement de transport : vente signée au guiche
 | 6 | 🟡 Moyen | **Charge non mesurée à l'échelle** d'un réseau | Essai avec des volumes réels ; agrégats préparés si les statistiques ralentissent |
 | 7 | 🟡 Moyen | **Données personnelles :** déclaration à l'INPDP et textes d'information à faire par la société | À lancer avant la première vraie vente |
 | 8 | 🟡 Moyen | **Numéro de carte unique sur toute la plateforme** : deux sociétés ne peuvent pas émettre le même | À trancher avant une deuxième société sur la même base |
-| 9 | 🟢 Faible | Journal du **guichet** simulé en mémoire : une vente hors réseau pas encore envoyée est perdue au redémarrage. Celui de la borne est sur disque (lot 6C) | Même stockage pour le guichet |
+| 9 | 🟠 Élevé | **Aucun programme de guichet.** Journal du guichet simulé en mémoire : une vente hors réseau pas encore envoyée est perdue au redémarrage. Celui de la borne est sur disque (lot 6C) | Un programme de guichet sur le modèle de celui de la borne, avec le même stockage |
 | 10 | 🟢 Faible | Les listes de colonnes modifiables existent en deux exemplaires (script et provisionneur) | Liées par un test ; à réunir si une troisième copie apparaît |
 
 ## 4. Tests
 
-| Suite | Nature | Tests |
-|---|---|---:|
-| `Janus.Domain.Tests` | Règles pures, sans base | 659 |
-| `Janus.Edge.Tests` | Borne et guichet simulés, kit de conformité, identité, mémoire durable et coupures de courant | 216 |
-| `Janus.Api.Tests` | API sur PostgreSQL réel : concurrence, droits, attaques, requêtes mal formées | 493 |
-| `Janus.Web` | Écrans, services et moteur 3D dans un vrai navigateur | 430 |
-| `tests/test_api.py` | HTTP de bout en bout | 39 |
-| `tests/test_transport_security.py` | TLS, certificats, base, sauvegardes, vus de l'extérieur | 17 |
+| Suite | Nature |
+|---|---|
+| `Janus.Domain.Tests` | Règles pures, sans base |
+| `Janus.Edge.Tests` | Borne et guichet simulés, kit de conformité, identité, mémoire durable, programme de la borne et lecteur PC/SC virtuel |
+| `Janus.Api.Tests` | API sur PostgreSQL réel : concurrence, droits, attaques, requêtes mal formées |
+| `Janus.Web` | Écrans, services et moteur 3D dans un vrai navigateur |
+| `mobile` | Cœur, écrans et images de référence des deux applications, puis essais sur Android 8 et 15 |
+| `tests/test_api.py` | HTTP de bout en bout |
+| `tests/test_terminal.py` | La borne livrée, installée, coupée du réseau et tuée |
+| `tests/test_transport_security.py` | TLS, certificats, base, sauvegardes, vus de l'extérieur |
+
+Le nombre de tests de chaque suite est tenu à jour dans le [README](../README.md#tester).
 
 La suite d'intégration demande une **base jetable**, jamais celle de la pile locale. Pas encore couvert : coupures réseau réelles entre l'API et la base, charge soutenue, matériel.
 
@@ -68,4 +72,4 @@ La suite d'intégration demande une **base jetable**, jamais celle de la pile lo
 - Les ADR 001 à 005 et 007 ont été écrits après coup.
 - Les tables de l'ancien porte-monnaie restent en lecture seule : preuve de ce qui a été payé, sans usage dans l'application.
 - La raison `ACTIVE_CARD` d'anciens passages est ambiguë, mais figée par contrat.
-- Le site n'est qu'en français. La police arabe est prête, la traduction ne l'est pas.
+- Le site n'est qu'en français ; seule l'application du voyageur existe aussi en arabe.

@@ -18,23 +18,27 @@ Le cœur de la borne existait (`Janus.Edge.Core`, `Janus.Edge.Storage`), mais se
 | `SimulatedCards` | **un vrai lecteur PC/SC** | simulés : toute carte sans contact joue la carte virtuelle du même numéro | montrer et essayer le matériel dès qu'il arrive |
 | *(à venir)* | lecteur et module réels | vraies cartes DESFire EV3 | exploitation |
 
-**2.2 Une borne simulée ne démarre pas en production.** Un numéro de carte se copie : il n'ouvre jamais un vrai bus. Aucun réglage ne lève ce refus.
+**2.2 Une borne simulée ne démarre pas en production.** Un numéro de carte se copie : il n'ouvre jamais un vrai bus. Pour un essai, il faut déclarer la borne en `Development` ; une plateforme de production ne lui donne alors aucune carte simulée.
 
-**2.3 Trois boucles qui ne s'attendent pas.** *Passages* : lit le champ toutes les 50 ms et ne touche jamais le réseau. *Échanges* : seule à parler à la plateforme ; chaque minute, ou deux secondes après un passage. *État* : écrit l'état et nourrit le chien de garde, seulement si la première tourne.
+**2.3 Trois boucles qui ne s'attendent pas.** *Passages* : lit le champ toutes les 50 ms. Avec de vraies cartes, elle ne touchera jamais le réseau ; en simulation seulement, elle demande à la plateforme la copie de la carte, 2 s au plus. *Échanges* : renouvellement, listes et envoi, chaque minute, ou deux secondes après un passage ; une étape ratée ne retient pas les autres. *État* : écrit l'état et nourrit le chien de garde, seulement si la première tourne.
 
 **2.4 Chaque panne a sa réponse.**
 
 | Panne | Réponse |
 |---|---|
 | Plateforme injoignable | Les passages continuent ; nouvel essai de 5 s à 5 min, avec une part de hasard pour que la flotte ne revienne pas à la même seconde |
-| Courant coupé, programme tué | Reprise de l'identité, des listes et du journal gardés sur le disque |
+| Programme tué net | Reprise de l'identité, des listes et du journal gardés sur le disque |
+| Disque plein ou en lecture seule | Borne en défaut : un passage qui ne peut pas être écrit n'est pas accepté. Elle reprend à la première écriture réussie |
+| Disque remplacé, même borne | L'enrôlement rend le dernier numéro de passage connu de la plateforme : la suite ne réutilise aucun numéro |
 | Lecteur débranché | Borne en défaut, reprise seule dès qu'il répond |
 | Programme bloqué | Redémarré par systemd (chien de garde de 60 s) |
 | Carte qui fait échouer un traitement | Carte refusée, la suivante passe |
 | Passage que la plateforme ne sait pas lire | Isolé, et déclaré perdu seulement si d'autres passent dans le même envoi : une panne qui refuse tout ne vide jamais la file |
+| Envoi coupé en route | Le suivant est deux fois plus petit, jusqu'à un seul passage : une liaison lente finit toujours par vider la file |
 | Renouvellement raté | Les identifiants en cours valent encore un tiers de leur vie ; nouvel essai de 1 min à 1 h |
+| Réglages faux | Message en français, code 78 : systemd ne relance pas en boucle |
 
-**2.5 Aucun port ouvert.** L'état est un fichier, lu par `janus-terminal status`. La position du véhicule est un fichier aussi, écrit par le logiciel de bord. Une borne ne se joint pas : elle appelle.
+**2.5 Aucun port ouvert.** L'état est un fichier, lu par `janus-terminal status`. La position du véhicule est un fichier aussi, écrit par le logiciel de bord dans son propre dossier et lu à part : ni un lien, ni un fichier démesuré, ni un canal bloqué ne ralentit un passage. Une borne ne se joint pas : elle appelle.
 
 **2.6 Un service, pas un conteneur.** L'archive contient le programme avec .NET, pour `x64` et `arm64`. systemd l'enferme : compte sans droits, système en lecture seule, aucun périphérique direct, appels système filtrés.
 
@@ -50,4 +54,4 @@ Le cœur de la borne existait (`Janus.Edge.Core`, `Janus.Edge.Storage`), mais se
 
 - La CI installe l'archive livrée sur une machine Linux et déroule la vie d'une borne : clé refusée, mise en service par TLS mutuel, passages, réseau coupé, programme tué, retour. Un service PC/SC réel avec un lecteur virtuel éprouve la lecture d'une carte.
 - `POST /api/terminals/me/simulated-card` donne à une borne simulée la copie d'une carte de démonstration. La route n'existe qu'en développement avec les clés de test.
-- **Limites.** Aucune vraie carte n'a été lue. Le signal est une ligne de journal : voyants et son dépendent du matériel choisi. La clé privée est un fichier lisible par le seul compte de la borne ; sur du matériel qui en a un, elle ira dans un module de sécurité (TPM ou SAM).
+- **Limites.** Aucune vraie carte n'a été lue. Le signal est une ligne de journal : voyants et son dépendent du matériel choisi. La coupure de courant est simulée (programme tué, fichier tronqué) ; elle reste à essayer sur l'ordinateur et le disque d'un bus. La CI n'exécute que l'archive `x64` ; l'archive `arm64` est construite mais pas encore essayée. La clé privée est un fichier lisible par le seul compte de la borne ; sur du matériel qui en a un, elle ira dans un module de sécurité (TPM ou SAM).

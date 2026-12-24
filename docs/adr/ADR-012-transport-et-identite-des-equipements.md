@@ -26,6 +26,8 @@ nginx termine TLS 1.2 et 1.3 (suites à confidentialité persistante seulement) 
 
 ### 2.3 Renouvellement et remise à zéro
 - L'équipement se renouvelle seul aux deux tiers de la vie de ses identifiants. Les précédents gardent 24 heures (10 minutes pour le jeton d'enrôlement) : une réponse perdue ne coupe pas une borne.
+- Vingt demandes par heure et par équipement au plus (`429 too_many_renewals`) : un équipement qui boucle n'occupe pas l'autorité.
+- La réponse donne le dernier numéro de passage reçu de l'équipement : une borne dont le disque a été remplacé reprend la numérotation après lui, et ne passe pas pour un double.
 - Un responsable peut « donner une nouvelle clé » : tout ce qui précède est refusé aussitôt, sans délai. La révocation, elle, reste définitive.
 - Les identifiants sont dans une table en ajout seul (`EquipmentCredentials`) : aucune ligne n'est modifiée, la suivante remplace. Chaque remise est au journal d'audit.
 
