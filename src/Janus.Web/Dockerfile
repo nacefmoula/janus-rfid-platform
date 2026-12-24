@@ -1,7 +1,7 @@
 # ==========================================
 # Étape 1 : Compilation du projet Angular
 # ==========================================
-FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM --platform=$BUILDPLATFORM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS build
 WORKDIR /app
 
 # Dépendances : toujours celles de package-lock.json. Le node_modules du poste n'entre pas dans l'image (.dockerignore) :
