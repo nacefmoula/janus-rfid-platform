@@ -1,3 +1,5 @@
+using System.Net;
+using System.Security.Authentication;
 using System.Text.Json;
 using Janus.Domain.Subscriptions;
 using Janus.Edge.Identity;
@@ -43,7 +45,7 @@ public sealed class TerminalCommandTests : IDisposable
         var file = Path.Combine(_bench.Folder, "borne.json");
         File.WriteAllText(file, JsonSerializer.Serialize(new
         {
-            Terminal = new { Code = TerminalBench.Code, Organization = "DEMO", Platform = "https://127.0.0.1:1", DataDirectory = _bench.Folder, Hardware = hardware, Line = line, Section = "S1" }
+            Terminal = new { TerminalBench.Code, Organization = "DEMO", Platform = "https://127.0.0.1:1", DataDirectory = _bench.Folder, Hardware = hardware, Line = line, Section = "S1" }
         }));
         Environment.SetEnvironmentVariable("JANUS_TERMINAL_SETTINGS", file);
     }
@@ -56,12 +58,12 @@ public sealed class TerminalCommandTests : IDisposable
     }
 
     // La plateforme jouée remplace le réseau ; tout le reste est la vraie commande.
-    private async Task EnrollsAsync(int exitCode, string said, string key, bool replace = false)
+    private async Task EnrollsAsync(int exitCode, string said, string key, bool replace = false, HttpMessageHandler? network = null)
     {
         _said.GetStringBuilder().Clear();
         Console.SetIn(new StringReader(key));
         Assert.Equal(exitCode, await EnrollCommand.RunAsync(replace, builder =>
-            builder.Services.AddSingleton<Func<EquipmentIdentity?, HttpMessageHandler>>(_ => _bench.Platform.Handler())));
+            builder.Services.AddSingleton<Func<EquipmentIdentity?, HttpMessageHandler>>(_ => network ?? _bench.Platform.Handler())));
         Assert.Contains(said, _said.ToString(), StringComparison.Ordinal);
     }
 
@@ -90,6 +92,11 @@ public sealed class TerminalCommandTests : IDisposable
         _bench.Platform.Offline = true;
         await EnrollsAsync(1, "ne répond pas", StubPlatform.EnrollmentKey);
         _bench.Platform.Offline = false;
+        await EnrollsAsync(1, "Terminal:ServerAuthority", StubPlatform.EnrollmentKey, network: new UntrustedServer());
+        await EnrollsAsync(1, "ne répond pas", StubPlatform.EnrollmentKey, network: new BusyServer());
+        _bench.Platform.RefuseCredentials = true;
+        await EnrollsAsync(1, "Borne révoquée", StubPlatform.EnrollmentKey);
+        _bench.Platform.RefuseCredentials = false;
         _bench.Platform.KeyOwner = "BUS-DEMO-02";
         await EnrollsAsync(1, "Cette clé est celle de BUS-DEMO-02", StubPlatform.EnrollmentKey);
 
@@ -99,6 +106,18 @@ public sealed class TerminalCommandTests : IDisposable
 
         await EnrollsAsync(1, "enroll --replace", _bench.Platform.GiveNewKey());
         await EnrollsAsync(0, "a son identité", _bench.Platform.Token, replace: true);
+    }
+
+    private sealed class UntrustedServer : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("The SSL connection could not be established.", new AuthenticationException("The remote certificate is invalid."));
+    }
+
+    private sealed class BusyServer : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
     }
 
     [Fact]
