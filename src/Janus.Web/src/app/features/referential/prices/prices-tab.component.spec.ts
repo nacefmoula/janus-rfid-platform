@@ -1,5 +1,5 @@
 import { PricesTabComponent } from './prices-tab.component';
-import { BASE, INPUTS, ReferentialHarness, TRACE } from '../shared/referential-harness.spec';
+import { BASE, INPUTS, ReferentialHarness, TRACE } from '../../../../testing/referential-harness';
 
 const profile = (profileCode: string, nature: string, status = 'ACTIVE') => ({ ...TRACE, profileCode, nature, status, name: profileCode, version: 1, effectiveFrom: '2026-12-01' });
 const PROFILES = [profile('CIVIL', 'CIVIL'), profile('ELEVE', 'SCHOOL'), profile('LIBRE', 'FREE'), profile('VIEUX', 'CIVIL', 'INACTIVE')];

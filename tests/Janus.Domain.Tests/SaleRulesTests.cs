@@ -223,7 +223,7 @@ public class SaleRulesTests
     };
 
     [Theory]
-    [MemberData(nameof(MalformedLines))]
+    [MemberData(nameof(MalformedLines), DisableDiscoveryEnumeration = true)]
     public void Ven07_AMalformedLine_NamesTheFaultyField(string field, SaleJournalLine line) =>
         Assert.Equal(field, SaleJournalFormat.Validate(line));
 

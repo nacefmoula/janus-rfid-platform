@@ -2,9 +2,9 @@ import { Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Dom } from '../../../../testing/dom';
-import { WITHOUT_3D } from '../../../../testing/flat';
-import { errorInterceptor } from '../../../core/interceptors/error.interceptor';
+import { Dom } from './dom';
+import { WITHOUT_3D } from './flat';
+import { errorInterceptor } from '../app/core/interceptors/error.interceptor';
 
 /** Outils des tests du référentiel : le vrai service HTTP, devant un serveur simulé. */
 export class ReferentialHarness<T> extends Dom {

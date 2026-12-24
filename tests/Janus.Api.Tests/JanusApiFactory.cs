@@ -9,10 +9,11 @@ namespace Janus.Api.Tests;
 
 public class JanusApiFactory : WebApplicationFactory<Program>
 {
-    public SimulatedTimeProvider SimulatedTime { get; } = new(DateTimeOffset.UtcNow);
+    /// <summary>Horloge figée, à la milliseconde juste : la précision des journaux. Deux faits au même instant sont ainsi toujours égaux, pas une fois sur mille.</summary>
+    public SimulatedTimeProvider SimulatedTime { get; } = new(DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
 
     /// <summary>Réglages propres à un test (écrasent les valeurs par défaut ci-dessous ; une valeur null retire le réglage).</summary>
-    public Dictionary<string, string?> ExtraSettings { get; } = new();
+    public Dictionary<string, string?> ExtraSettings { get; } = [];
 
     public static string TerminalToken => Environment.GetEnvironmentVariable("TERMINAL_DEMO_TOKEN") ?? "dev-terminal-token-change-me";
     public static string Terminal02Token => Environment.GetEnvironmentVariable("TERMINAL_02_TOKEN") ?? "dev-terminal-02-token-change-me";

@@ -129,6 +129,22 @@ public class PaginationTests : IAsyncLifetime
         Assert.Equal($"{prefix}0025", items3[4].GetProperty("uid").GetString());
     }
 
+    [Theory]
+    [InlineData("card for audit {0}", 1)] // sans tenir compte des majuscules
+    [InlineData("%{0}", 0)]
+    [InlineData("Card_for_Audit {0}", 0)]
+    [InlineData("Audit\\{0}", 0)]
+    public async Task PAG01b_ASearchedText_IsTakenAsWritten(string search, int expected)
+    {
+        var prefix = "04LIT" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        await PrepareCardWithAuditsAsync(prefix, 1);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/cards?q=" + Uri.EscapeDataString(string.Format(System.Globalization.CultureInfo.InvariantCulture, search, prefix)));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
+        using var response = await _client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expected, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("totalCount").GetInt32());
+    }
+
     [Fact]
     public async Task PAG02_Cards_Empty_Result_And_Out_Of_Range_Page()
     {

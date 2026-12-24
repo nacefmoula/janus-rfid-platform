@@ -565,7 +565,8 @@ jobs:
             /d:sonar.javascript.lcov.reportPaths="coverage/coverage-web/lcov.info" \
             /d:sonar.dart.lcov.reportPaths="coverage/coverage-mobile/lcov.info" \
             /d:sonar.scanner.scanAll=true \
-            /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/.angular/**,**/bin/**,**/obj/**,**/Migrations/**,coverage/**,mobile/**/l10n/*_texts*.dart,mobile/**/generated/**,mobile/**/build/**" \
+            /d:sonar.python.version="3.12" \
+            /d:sonar.exclusions="**/*.sql,**/node_modules/**,**/dist/**,**/.angular/**,**/bin/**,**/obj/**,**/Migrations/**,coverage/**,mobile/**/l10n/*_texts*.dart,mobile/**/generated/**,mobile/**/build/**" \
             /d:sonar.coverage.exclusions="tests/**,**/*.spec.ts,**/src/testing/**,**/Program.cs,**/Migrations/**,scripts/**,simulator/**,mobile/tool/**,mobile/packages/janus_testing/**,mobile/**/test/**,mobile/**/test_contract/**,mobile/**/integration_test/**,mobile/**/*.kt,mobile/**/*.kts" \
             /d:sonar.cpd.exclusions="**/Migrations/**,**/src/testing/**,mobile/**/test/**,mobile/**/integration_test/**" \
             /d:sonar.qualitygate.wait=true

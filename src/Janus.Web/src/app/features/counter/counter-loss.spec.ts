@@ -2,7 +2,7 @@ import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { CounterJournalEntry } from '../../core/models/counter.model';
 import { signInAs } from '../../../testing/session';
-import { BASE, ReferentialHarness } from '../referential/shared/referential-harness.spec';
+import { BASE, ReferentialHarness } from '../../../testing/referential-harness';
 import { CounterComponent } from './counter.component';
 import { forgetTill } from '../../../testing/till-requests';
 import { PAGE_RETRY_MS } from './shared/counter-store';

@@ -44,8 +44,9 @@ public static class CardsEndpoints
             {
                 if (!ShortText.TryRead(qStr.ToString(), JanusSchemaLimits.CardLabelMaxLength, out var text) || text is null)
                     return Results.BadRequest(new { error = "invalid_search", message = $"q must be 1 to {JanusSchemaLimits.CardLabelMaxLength} visible characters." });
-                var q = text.ToUpperInvariant();
-                query = query.Where(c => c.Uid.ToUpper().Contains(q) || c.Label.ToUpper().Contains(q));
+                // Le texte cherché est pris tel quel : « % » et « _ » n'y sont pas des jokers.
+                var pattern = $"%{text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal)}%";
+                query = query.Where(c => EF.Functions.ILike(c.Uid, pattern, "\\") || EF.Functions.ILike(c.Label, pattern, "\\"));
             }
 
             var totalCount = await query.CountAsync();

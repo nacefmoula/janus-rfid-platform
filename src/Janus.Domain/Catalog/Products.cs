@@ -55,7 +55,7 @@ public sealed class Product
     /// <summary>Horodatage serveur.</summary>
     public DateTimeOffset CreatedAt { get; set; }
     /// <summary>Sections couvertes (vide pour tout le réseau).</summary>
-    public ICollection<ProductSection> Sections { get; } = new List<ProductSection>();
+    public ICollection<ProductSection> Sections { get; } = [];
 
     /// <summary>Périmètre au sens du modèle d'abonnement.</summary>
     public SubscriptionPerimeter ToPerimeter() => WholeNetwork

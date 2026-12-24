@@ -1,5 +1,5 @@
 import { ProductsTabComponent } from './products-tab.component';
-import { BASE, INPUTS, ReferentialHarness, TRACE } from '../shared/referential-harness.spec';
+import { BASE, INPUTS, ReferentialHarness, TRACE } from '../../../../testing/referential-harness';
 
 const line = (lineCode: string, status = 'ACTIVE') => ({
   ...TRACE, lineCode, version: 1, effectiveFrom: '2026-12-01', status, name: `Ligne ${lineCode}`, defaultSectionCode: 'S1',

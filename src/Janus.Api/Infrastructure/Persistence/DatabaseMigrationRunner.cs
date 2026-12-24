@@ -11,7 +11,7 @@ namespace Janus.Api.Infrastructure.Persistence;
 /// séparation stricte entre rôle de migration (DDL) et rôle runtime (DML), démarrages concurrents sérialisés par
 /// verrou consultatif PostgreSQL, nouvelles tentatives bornées sur erreur transitoire uniquement.
 /// </summary>
-public static class DatabaseMigrationRunner
+public static partial class DatabaseMigrationRunner
 {
     // Clé de verrou consultatif (20261019, 1) : littéraux SQL constants, aucune construction dynamique (SonarCloud S2077).
     private const string AcquireMigrationLockSql = "SELECT pg_advisory_lock(20261019, 1);";
@@ -109,11 +109,8 @@ public static class DatabaseMigrationRunner
             catch (Exception ex)
             {
                 var sqlState = PostgresErrors.TryGetSqlState(ex) ?? "none";
-                app.Logger.LogCritical(
-                    "Database migration or least-privilege provisioning failed (sqlState={SqlState}, exceptionType={ExceptionType}, attempt={Attempt}).",
-                    sqlState,
-                    ex.GetType().Name,
-                    attempt + 1);
+                var exceptionType = ex.GetType().Name;
+                MigrationFailed(app.Logger, sqlState, exceptionType, attempt + 1);
                 if (mode.MigrateOnly)
                 {
                     return false;
@@ -166,11 +163,8 @@ public static class DatabaseMigrationRunner
             catch (Exception ex)
             {
                 var sqlState = PostgresErrors.TryGetSqlState(ex) ?? "none";
-                app.Logger.LogCritical(
-                    "Database startup migration failed (sqlState={SqlState}, exceptionType={ExceptionType}, attempt={Attempt}).",
-                    sqlState,
-                    ex.GetType().Name,
-                    attempt + 1);
+                var exceptionType = ex.GetType().Name;
+                StartupMigrationFailed(app.Logger, sqlState, exceptionType, attempt + 1);
                 if (mode.MigrateOnly)
                 {
                     return false;
@@ -195,4 +189,10 @@ public static class DatabaseMigrationRunner
                  sqlState.StartsWith("42", StringComparison.Ordinal) ||
                  string.Equals(sqlState, "3D000", StringComparison.Ordinal));
     }
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "Database migration or least-privilege provisioning failed (sqlState={SqlState}, exceptionType={ExceptionType}, attempt={Attempt}).")]
+    private static partial void MigrationFailed(ILogger logger, string sqlState, string exceptionType, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "Database startup migration failed (sqlState={SqlState}, exceptionType={ExceptionType}, attempt={Attempt}).")]
+    private static partial void StartupMigrationFailed(ILogger logger, string sqlState, string exceptionType, int attempt);
 }

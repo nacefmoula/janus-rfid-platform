@@ -11,21 +11,21 @@ internal static class CardCommand
     {
         using var field = new PcScCardField(readerName);
         field.ReadUid(); // un lecteur absent se dit tout de suite
-        Console.WriteLine($"Posez une carte sur {field.ReaderName}…");
+        await Console.Out.WriteLineAsync($"Posez une carte sur {field.ReaderName}…");
         for (var waited = TimeSpan.Zero; waited < Patience; waited += TimeSpan.FromMilliseconds(200))
         {
             if (field.Identify() is { } card)
             {
-                Console.WriteLine($"Numéro : {card.Uid}");
-                Console.WriteLine($"Modèle : {card.Model ?? "autre carte sans contact"}");
-                Console.WriteLine($"ATR    : {card.Atr}");
+                await Console.Out.WriteLineAsync($"Numéro : {card.Uid}");
+                await Console.Out.WriteLineAsync($"Modèle : {card.Model ?? "autre carte sans contact"}");
+                await Console.Out.WriteLineAsync($"ATR    : {card.Atr}");
                 if (card.Uid.Length == 8 && card.Uid.StartsWith("08", StringComparison.Ordinal))
-                    Console.WriteLine("Ce numéro change à chaque lecture (téléphone, ou carte réglée ainsi).");
+                    await Console.Out.WriteLineAsync("Ce numéro change à chaque lecture (téléphone, ou carte réglée ainsi).");
                 return 0;
             }
             await Task.Delay(200);
         }
-        Console.Error.WriteLine("Aucune carte lue.");
+        await Console.Error.WriteLineAsync("Aucune carte lue.");
         return 1;
     }
 }

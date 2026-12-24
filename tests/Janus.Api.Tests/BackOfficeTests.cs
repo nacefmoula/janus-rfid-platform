@@ -345,7 +345,7 @@ public sealed partial class BackOfficeTests(DemoOrganization demo) : IClassFixtu
 
         var closing = new { requestId = Guid.NewGuid(), pieces = new Dictionary<int, int> { [50_000] = 2, [5] = 1 }, cardMillimes = 0L, note = "Une pièce trouvée" };
         await PostAsync(till + "/closings", new { requestId = Guid.NewGuid(), pieces = new Dictionary<int, int> { [3] = 1 }, cardMillimes = 0 }, HttpStatusCode.BadRequest, "invalid_count", AccountRoles.Manager);
-        await PostAsync(till + "/closings", new { requestId = Guid.NewGuid(), pieces = closing.pieces, cardMillimes = -5 }, HttpStatusCode.BadRequest, "invalid_card_total", AccountRoles.Manager);
+        await PostAsync(till + "/closings", new { requestId = Guid.NewGuid(), closing.pieces, cardMillimes = -5 }, HttpStatusCode.BadRequest, "invalid_card_total", AccountRoles.Manager);
         var closed = await PostAsync(till + "/closings", closing, HttpStatusCode.Created, null, AccountRoles.Manager);
         Assert.Equal(100_005, closed.GetProperty("countedCashMillimes").GetInt64());
         Assert.Equal(100_005 - closed.GetProperty("expectedCashMillimes").GetInt64(), closed.GetProperty("cashDifferenceMillimes").GetInt64());

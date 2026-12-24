@@ -1,5 +1,5 @@
 import { ProfilesTabComponent } from './profiles-tab.component';
-import { BASE, INPUTS, ReferentialHarness, TRACE } from '../shared/referential-harness.spec';
+import { BASE, INPUTS, ReferentialHarness, TRACE } from '../../../../testing/referential-harness';
 
 const SCHOOL = {
   ...TRACE, profileCode: 'ELEVE', organizationCode: 'DEMO-TRANSIT', nature: 'SCHOOL', version: 1, effectiveFrom: '2026-12-01', status: 'ACTIVE',
