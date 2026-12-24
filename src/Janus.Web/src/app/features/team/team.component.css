@@ -72,6 +72,11 @@
   flex: 1;
   min-width: 0;
 }
+.reports .doubts {
+  margin-top: 4px;
+  color: var(--ink);
+  font-weight: 600;
+}
 .reports p {
   margin: 6px 0 0;
 }

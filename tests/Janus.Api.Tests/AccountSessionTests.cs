@@ -56,8 +56,10 @@ public sealed class AccountSessionTests(JanusApiFactory factory) : IClassFixture
         var account = await AccountSessionClient.CreateAccountAsync(factory, AccountRoles.Inspector);
         var response = await LoginAsync(factory.CreateClient(), account.Login, Password);
 
-        var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie"));
-        Assert.StartsWith("__Host-janus=js_", cookie, StringComparison.Ordinal);
+        var cookies = response.Headers.GetValues("Set-Cookie").ToArray();
+        Assert.Equal(["__Host-janus", "__Host-janus-device"], cookies.Select(c => c.Split('=')[0]).Order());
+        Assert.All(cookies, c => Assert.Contains("; secure; samesite=strict; httponly", c, StringComparison.OrdinalIgnoreCase));
+        var cookie = cookies.Single(c => c.StartsWith("__Host-janus=js_", StringComparison.Ordinal));
         var attributes = cookie.Split(';').Skip(1).Select(a => a.Trim().ToLowerInvariant()).ToArray();
         Assert.Contains("secure", attributes);
         Assert.Contains("httponly", attributes);
@@ -171,7 +173,96 @@ public sealed class AccountSessionTests(JanusApiFactory factory) : IClassFixture
         await using var db = factory.CreateDbContext();
         var stored = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == account.Id);
         Assert.Equal(LoginThrottle.FailuresBeforeWait, stored.FailedAttempts);
-        Assert.NotNull(stored.LockedUntil);
+        Assert.Equal(1, await db.AccountAuditLogs.CountAsync(a => a.AccountId == account.Id && a.Action == AccountAuditActions.Locked));
+    }
+
+    [Fact]
+    public async Task ACC30_AStranger_CannotLockAPersonOutOfTheirOwnDevice()
+    {
+        var account = await AccountSessionClient.CreateAccountAsync(factory, AccountRoles.CounterClerk);
+        // Le navigateur du guichet s'est déjà connecté ; le téléphone et le navigateur d'un inconnu, jamais.
+        using var counter = await AccountSessionClient.SignInAsync(factory, account.Login);
+        for (var i = 0; i < 12; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(NewBrowser(), account.Login, "mauvaise phrase numéro " + i)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(NewBrowser(), account.Login, Password)).StatusCode);
+        await AccountSessionClient.UseCsrfTokenAsync(counter, (await LoginAsync(counter, account.Login, Password)).EnsureSuccessStatusCode());
+
+        // Son propre compteur existe quand même : le vol du poste ne permet pas de chercher le mot de passe.
+        for (var i = 0; i < 5; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(counter, account.Login, "autre phrase numéro " + i)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(counter, account.Login, Password)).StatusCode);
+        factory.SimulatedTime.Advance(TimeSpan.FromSeconds(61));
+        await AccountSessionClient.UseCsrfTokenAsync(counter, (await LoginAsync(counter, account.Login, Password)).EnsureSuccessStatusCode());
+
+        // Le cookie de l'appareil ne vaut que pour les comptes qui s'y sont connectés.
+        var colleague = await AccountSessionClient.CreateAccountAsync(factory, AccountRoles.CounterClerk);
+        for (var i = 0; i < 5; i++)
+            await LoginAsync(counter, colleague.Login, "mauvaise phrase numéro " + i);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(counter, colleague.Login, Password)).StatusCode);
+        await AccountSessionClient.UseCsrfTokenAsync(counter, (await LoginAsync(counter, account.Login, Password)).EnsureSuccessStatusCode());
+    }
+
+    [Fact]
+    public async Task ACC31_AHundredFailuresFromStrangers_SlowEveryStranger_NotTheKnownDevice()
+    {
+        var account = await AccountSessionClient.CreateAccountAsync(factory, AccountRoles.CounterClerk);
+        using var known = await AccountSessionClient.SignInAsync(factory, account.Login);
+        await using (var db = factory.CreateDbContext())
+            await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.FailedAttempts, LoginThrottle.StrangerFailureLimit - 1));
+        await LoginAsync(NewBrowser(), account.Login, "la centième erreur de suite");
+        // Une seule erreur depuis ce réseau : c'est bien le total du compte qui ferme.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(NewBrowser(), account.Login, Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(known, account.Login, Password)).StatusCode);
+        await using (var db = factory.CreateDbContext())
+            Assert.Equal(0, await db.Accounts.Where(a => a.Id == account.Id).Select(a => a.FailedAttempts).SingleAsync());
+    }
+
+    [Fact]
+    public async Task ACC32_ATemporaryPassword_StopsWorkingAfterThreeDays()
+    {
+        var account = await AccountSessionClient.CreateAccountAsync(factory, AccountRoles.CounterClerk);
+        await using (var db = factory.CreateDbContext())
+            await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.MustChangePassword, true));
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(NewBrowser(), account.Login, Password)).StatusCode);
+        factory.SimulatedTime.Advance(PasswordRules.TemporaryLifetime + TimeSpan.FromMinutes(1));
+        Assert.Equal("temporary_password_expired", await ErrorAsync(await LoginAsync(NewBrowser(), account.Login, Password)));
+        // Un mot de passe faux ne l'apprend pas.
+        Assert.Equal("invalid_credentials", await ErrorAsync(await LoginAsync(NewBrowser(), account.Login, "une autre phrase de passe")));
+    }
+
+    [Fact]
+    public async Task ACC33_TheCurrentPassword_IsAskedAFewTimesAMinute_AndNeverComputedWhileWaiting()
+    {
+        using var strict = new JanusApiFactory();
+        strict.ExtraSettings["RateLimiting:PasswordPermitLimit"] = "7";
+        var account = await AccountSessionClient.CreateAccountAsync(strict, AccountRoles.CounterClerk);
+        using var browser = await AccountSessionClient.SignInAsync(strict, account.Login);
+        var statuses = new List<HttpStatusCode>();
+        HttpResponseMessage last = null!;
+        for (var i = 0; i < 9; i++)
+        {
+            last = await browser.PostAsJsonAsync("/api/session/password", new { currentPassword = "mauvaise phrase " + i, newPassword = "le dernier métro quitte la gare" });
+            statuses.Add(last.StatusCode);
+        }
+        Assert.Equal([.. Enumerable.Repeat(HttpStatusCode.Forbidden, 7), HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests], statuses);
+        Assert.InRange(last.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
+        await using var db = strict.CreateDbContext();
+        // Deux des sept demandes sont arrivées pendant l'attente : elles n'ont rien compté, ni rien calculé.
+        Assert.Equal(LoginThrottle.FailuresBeforeWait, (await db.AccountDevices.SingleAsync(d => d.AccountId == account.Id)).FailedAttempts);
+    }
+
+    [Fact]
+    public async Task ACC34_AnotherHostName_IsRefusedBeforeAnything()
+    {
+        using var strict = new JanusApiFactory();
+        strict.ExtraSettings["ReverseProxy:PublicHosts"] = "janus.example, localhost";
+        using var client = strict.CreateClient();
+        foreach (var (host, expected) in new[] { ("janus.example", HttpStatusCode.OK), ("localhost", HttpStatusCode.OK), ("ailleurs.example", HttpStatusCode.BadRequest) })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
+            request.Headers.Host = host;
+            Assert.Equal(expected, (await client.SendAsync(request)).StatusCode);
+        }
     }
 
     [Fact]
@@ -223,7 +314,7 @@ public sealed class AccountSessionTests(JanusApiFactory factory) : IClassFixture
         var account = await AccountSessionClient.CreateAccountAsync(factory, AccountRoles.Manager);
         var raw = factory.CreateClient();
         var login = await LoginAsync(raw, account.Login, Password);
-        var cookie = login.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        var cookie = AccountSessionClient.SessionCookieOf(login);
         var csrf = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("csrfToken").GetString();
 
         using var logout = new HttpRequestMessage(HttpMethod.Post, "/api/session/end");
@@ -246,7 +337,7 @@ public sealed class AccountSessionTests(JanusApiFactory factory) : IClassFixture
         request.Headers.Add("Cookie", $"__Host-janus={planted}");
         var response = await factory.CreateClient().SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.DoesNotContain(planted, response.Headers.GetValues("Set-Cookie").Single(), StringComparison.Ordinal);
+        Assert.DoesNotContain(planted, AccountSessionClient.SessionCookieOf(response), StringComparison.Ordinal);
 
         using var replay = new HttpRequestMessage(HttpMethod.Get, "/api/dashboard/summary");
         replay.Headers.Add("Cookie", $"__Host-janus={planted}");

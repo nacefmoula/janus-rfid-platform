@@ -2,6 +2,7 @@ import { CARD } from '../../../testing/answers/back-office';
 import { FIELD, REFUSED } from '../../../testing/answers/pocket';
 import { Screen } from '../../../testing/screen';
 import { adviceOf, likelyOffence } from './check-texts';
+import { offencesFor } from '../../core/models/field.model';
 
 describe('Contrôle', () => {
   const PLACE = 'janus.controle';
@@ -36,7 +37,7 @@ describe('Contrôle', () => {
   it('devrait dire en grand qu\'une carte est en règle, sans mettre son numéro dans une adresse', async () => {
     const s = await open();
     await check(s, '04aa bbcc-ddee ff');
-    expect(s.server.bodies('POST /api/inspection/checks')).toEqual([{ requestId: jasmine.any(String), cardUid: CARD, lineCode: '4', sectionCode: 'S02' }]);
+    expect(s.server.bodies('POST /api/inspection/checks')).toEqual([{ requestId: jasmine.any(String), cardUid: CARD, lineCode: '4', sectionCode: 'S02', source: 'TYPED' }]);
     expect(s.one('#verdict').textContent).toContain('En règle');
     expect(s.one('dl').textContent).toContain('ligne 4, Place de Barcelone');
     expect(s.server.sent.some(({ key }) => key.includes(CARD))).toBeFalse();
@@ -77,6 +78,11 @@ describe('Contrôle', () => {
     await s.answer({ note: 'Descendu au Bardo' });
     expect(s.server.bodies('POST /api/inspection/reports')).toEqual([{ requestId: jasmine.any(String), checkId: 32, kind: 'WRONG_LINE', lineCode: '4', sectionCode: 'S02', note: 'Descendu au Bardo' }]);
     expect(s.has('#reportOffence')).toBeFalse();
+  });
+
+  it('devrait ne reprocher que la personne ou son document quand la carte est en règle', () => {
+    expect(offencesFor(true).map(([kind]) => kind)).toEqual(['OTHER_PERSON', 'MISSING_DOCUMENT']);
+    expect(offencesFor(false).length).toBe(4);
   });
 
   it('devrait proposer un motif et un conseil pour chaque réponse', () => {

@@ -1,0 +1,98 @@
+# promtool test rules alerts.test.yml : chaque alerte se déclenche quand il faut, et se tait sinon.
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - name: une API qui tombe est signalée, une journée ordinaire ne l'est pas
+    interval: 1m
+    input_series:
+      - { series: 'up{job="janus-api"}', values: "1x10 0x5 1x5" }
+      - { series: 'http_server_request_duration_seconds_count{http_response_status_code="200"}', values: "0+600x20" }
+      - { series: 'http_server_request_duration_seconds_count{http_response_status_code="500"}', values: "0+1x20" }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: ApiArretee, exp_alerts: [] }
+      - eval_time: 13m
+        alertname: ApiArretee
+        exp_alerts:
+          - exp_labels: { severity: critical, job: janus-api }
+            exp_annotations:
+              summary: L'API ne répond plus depuis une minute.
+              action: "docker compose ps, puis docker compose logs api. Les bornes continuent sans elle ; le site et les guichets sont arrêtés."
+      - { eval_time: 18m, alertname: ApiArretee, exp_alerts: [] }
+      - { eval_time: 15m, alertname: ErreursServeur, exp_alerts: [] }
+  - name: une demande sur dix en erreur est signalée
+    interval: 1m
+    input_series:
+      - { series: 'http_server_request_duration_seconds_count{http_response_status_code="200"}', values: "0+90x20" }
+      - { series: 'http_server_request_duration_seconds_count{http_response_status_code="503"}', values: "0+10x20" }
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ErreursServeur", alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{ value: 1 }]
+  - name: un seul sceau faux suffit, un compteur qui saute ne suffit pas
+    interval: 1m
+    input_series:
+      - { series: 'janus_edge_anomalies_total{type="CARD_MAC_INVALID"}', values: "0x10 1x20" }
+      - { series: 'janus_edge_anomalies_total{type="CARD_COUNTER_GAP"}', values: "0+5x30" }
+      - { series: 'janus_edge_anomalies_total{type="LISTS_STALE"}', values: "0x30" }
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CarteFalsifiee", alertstate="firing"}) by (type)
+        eval_time: 15m
+        exp_samples: [{ labels: '{type="CARD_MAC_INVALID"}', value: 1 }]
+      - expr: count(ALERTS{alertname="CarteFalsifiee", alertstate="firing"})
+        eval_time: 28m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="BornesSansListes"})
+        eval_time: 28m
+        exp_samples: []
+  - name: la toute première carte falsifiée est signalée ; une vieille anomalie ne revient pas après une mesure manquée
+    interval: 1m
+    input_series:
+      - { series: 'janus_edge_anomalies_total{type="CARD_COUNTER_REWIND"}', values: "0x10 1x40 stale 1x40" }
+      - { series: 'janus_edge_anomalies_total{type="LISTS_STALE"}', values: "2x10 _x20 2x100" }
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CarteFalsifiee", alertstate="firing"})
+        eval_time: 9m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="CarteFalsifiee", alertstate="firing"})
+        eval_time: 12m
+        exp_samples: [{ value: 1 }]
+      - expr: count(ALERTS{alertname=~"CarteFalsifiee|BornesSansListes"})
+        eval_time: 67m
+        exp_samples: []
+      - expr: count(ALERTS{alertname=~"CarteFalsifiee|BornesSansListes"})
+        eval_time: 91m
+        exp_samples: []
+  - name: une réserve de connexions pleine n'est pas cachée par une autre vide
+    interval: 1m
+    input_series:
+      - { series: 'db_client_connection_count{db_client_connection_pool_name="a",db_client_connection_state="used"}', values: "95x20" }
+      - { series: 'db_client_connection_max{db_client_connection_pool_name="a"}', values: "100x20" }
+      - { series: 'db_client_connection_count{db_client_connection_pool_name="b",db_client_connection_state="used"}', values: "0x20" }
+      - { series: 'db_client_connection_max{db_client_connection_pool_name="b"}', values: "100x20" }
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="BasePresqueSaturee", alertstate="firing"})
+        eval_time: 10m
+        exp_samples: [{ value: 1 }]
+  - name: une pile neuve, sans aucun passage, ne s'inquiète pas
+    interval: 5m
+    input_series:
+      - { series: 'up{job="janus-api"}', values: "1x300" }
+      - { series: 'janus_edge_batch_events_total{result="RECORDED"}', values: "0x300" }
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AucunPassage"})
+        eval_time: 10h
+        exp_samples: []
+  - name: le silence des bornes n'inquiète qu'en plein service
+    interval: 5m
+    input_series:
+      - { series: 'janus_edge_batch_events_total{result="RECORDED"}', values: "0 3 7x300" }
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AucunPassage", alertstate="firing"})
+        eval_time: 3h
+        exp_samples: []
+      - expr: count(ALERTS{alertname="AucunPassage", alertstate="firing"})
+        eval_time: 10h
+        exp_samples: [{ value: 1 }]
+      - expr: count(ALERTS{alertname="AucunPassage", alertstate="firing"})
+        eval_time: 21h
+        exp_samples: []

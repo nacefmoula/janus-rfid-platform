@@ -45,6 +45,11 @@ describe('Voyageur', () => {
     }
   });
 
+  it('devrait dire pourquoi des trajets manquent après un accès refait', async () => {
+    const s = await Screen.open('TRAVELLER', '/voyageur/trajets', { ...TRAVELLER, 'GET /api/traveller/trips': { asOf: '2026-12-23T09:00:00Z', since: '2026-12-22T08:00:00Z', trips: [] } });
+    expect(s.text).toContain('a été refait le mardi 22 décembre');
+  });
+
   it('devrait ranger les trajets par jour et montrer l\'arrêt dans la ville', async () => {
     const s = await open('/voyageur/trajets');
     expect(s.texts('h2')).toEqual(['Aujourd\'hui', 'Lundi 21 décembre']);

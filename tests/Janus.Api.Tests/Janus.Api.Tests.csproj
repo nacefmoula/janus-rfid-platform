@@ -5,11 +5,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="coverlet.collector" Version="6.0.4" />
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.13" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-    <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,6 +29,8 @@
     <ProjectReference Include="..\..\src\Janus.Api\Janus.Api.csproj" />
     <!-- Lot 6A.1 : les tests de réception des lots produisent leurs passages avec le vrai code de la borne. -->
     <ProjectReference Include="..\..\src\Janus.Edge.Core\Janus.Edge.Core.csproj" />
+    <!-- ADR-016 : le vrai programme de la borne, face à la vraie API. -->
+    <ProjectReference Include="..\..\src\Janus.Edge.Terminal\Janus.Edge.Terminal.csproj" />
   </ItemGroup>
 
 </Project>

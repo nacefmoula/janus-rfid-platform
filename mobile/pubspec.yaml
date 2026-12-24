@@ -1,0 +1,20 @@
+name: janus_mobile
+description: Espace de travail des applications mobiles de Janus.
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+# Une seule résolution, un seul pubspec.lock pour toutes les applications : la même version partout, vérifiée une fois.
+workspace:
+  - packages/janus_core
+  - packages/janus_device
+  - packages/janus_scanner
+  - packages/janus_testing
+  - packages/janus_ui
+  - apps/controle
+  - apps/voyageur
+
+dev_dependencies:
+  flutter_lints: ^6.0.0

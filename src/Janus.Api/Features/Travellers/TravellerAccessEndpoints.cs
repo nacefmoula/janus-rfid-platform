@@ -13,6 +13,10 @@ namespace Janus.Api.Features.Travellers;
 /// <summary>
 /// Accès d'un voyageur à son espace, donné au guichet ou par le responsable après contrôle de l'identité. L'identifiant ne porte
 /// aucune donnée personnelle. Redemander l'accès d'un client qui en a déjà un remet un mot de passe provisoire et ferme ses sessions.
+/// <para>
+/// Un guichetier pourrait s'en servir pour entrer chez un client. Trois freins : le motif est demandé et journalisé, l'ancien appareil
+/// apprend que l'accès a été remis, et les trajets d'avant ne sont plus montrés. Retirer une double vérification revient au responsable.
+/// </para>
 /// </summary>
 public static class TravellerAccessEndpoints
 {
@@ -26,12 +30,14 @@ public static class TravellerAccessEndpoints
     }
 
     /// <summary>Identifiant d'un voyageur : le numéro de son dossier.</summary>
-    internal static string LoginOf(long holderId) => string.Create(CultureInfo.InvariantCulture, $"voyageur-{holderId}");
+    internal static string LoginOf(long holderId) => string.Create(CultureInfo.InvariantCulture, $"{AccountLogins.TravellerPrefix}{holderId}");
 
     private static async Task<IResult> GiveAccessAsync(
-        string organizationCode, long holderId, HttpContext http, ClaimsPrincipal user, JanusDbContext db, IConfiguration configuration,
-        PasswordVerifier passwords, TimeProvider timeProvider, CancellationToken cancellationToken)
+        string organizationCode, long holderId, TravellerAccessRequest? request, HttpContext http, ClaimsPrincipal user, [AsParameters] AccountServices services, CancellationToken cancellationToken)
     {
+        var (db, configuration, passwords, _, strangers, timeProvider) = services;
+        if (request?.Reason is not { } reason || !AccessReasons.All.Contains(reason))
+            return Results.BadRequest(new { error = "invalid_reason", message = $"reason must be one of: {string.Join(", ", AccessReasons.All)}." });
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
         if (organization is null)
             return error!;
@@ -60,22 +66,31 @@ public static class TravellerAccessEndpoints
                 account = new Account
                 {
                     OrganizationId = organization.Id, HolderId = holderId, Login = LoginOf(holderId), Role = AccountRoles.Traveller, Status = AccountStatus.Active,
-                    PasswordHash = hash, PasswordChangedAt = now, MustChangePassword = true, CreatedAt = now, CreatedBy = actor
+                    PasswordHash = hash, PasswordChangedAt = now, MustChangePassword = true, AccessGivenAt = now, CreatedAt = now, CreatedBy = actor
                 };
                 db.Accounts.Add(account);
                 await db.SaveChangesAsync(cancellationToken);
                 transaction.Audit(account, AccountAuditActions.Created, actor, now);
             }
+            else if (reason == AccessReasons.FirstAccess)
+                return (Results.Conflict(new { error = "access_already_given", message = "This holder already has an access. Give the reason for a new one." }), false);
+            else if (account.SecondFactorEnabledAt is not null && !user.HasClaim(JanusClaims.Permission, AccountPermissions.AccountsManage))
+                return (Results.Conflict(new { error = "manager_required", message = "This access has a second factor. Only a manager can remove it." }), false);
             else
             {
                 account.Status = AccountStatus.Active;
                 account.PasswordHash = hash;
                 account.PasswordChangedAt = now;
                 account.MustChangePassword = true;
+                account.SecondFactorSecret = null;
+                account.SecondFactorEnabledAt = null;
+                account.SecondFactorLastStep = null;
                 account.FailedAttempts = 0;
                 account.LockedUntil = null;
+                account.AccessGivenAt = now;
+                strangers.Forget(account.Id);
                 await transaction.CloseSessionsAsync(account.Id, SessionEndReasons.AccessReset, now, cancellationToken);
-                transaction.Audit(account, AccountAuditActions.AccessReset, actor, now, "Accès remis au guichet");
+                transaction.Audit(account, AccountAuditActions.AccessReset, actor, now, reason);
             }
             await db.SaveChangesAsync(cancellationToken);
             http.Response.Headers.CacheControl = "no-store";

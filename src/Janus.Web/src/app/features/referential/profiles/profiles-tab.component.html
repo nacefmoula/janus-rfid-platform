@@ -2,7 +2,7 @@
   @if (draft(); as d) {
     <div class="card-panel" id="profileForm">
       <div class="card-panel-header">
-        <h3>{{ d.baseVersion === 0 ? 'Nouveau profil' : 'Nouvelle version du profil ' + d.code }}</h3>
+        <h2 class="panel-title">{{ d.baseVersion === 0 ? 'Nouveau profil' : 'Nouvelle version du profil ' + d.code }}</h2>
       </div>
       <div class="card-panel-body">
         <div class="form-grid">
@@ -50,7 +50,7 @@
 
   <div class="card-panel">
     <div class="card-panel-header">
-      <h3>Profils en vigueur le {{ formatDay(day()) }}</h3>
+      <h2 class="panel-title">Profils en vigueur le {{ formatDay(day()) }}</h2>
       <button type="button" class="btn btn-primary btn-sm" id="newProfile" [disabled]="saving()" (click)="startCreate()">Nouveau profil</button>
     </div>
     <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="data()?.length === 0"

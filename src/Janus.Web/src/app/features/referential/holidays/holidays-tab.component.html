@@ -2,13 +2,13 @@
   @if (draft(); as d) {
     <div class="card-panel" id="holidayForm">
       <div class="card-panel-header">
-        <h3>
+        <h2 class="panel-title">
           @switch (d.mode) {
             @case ('add') { Nouveau jour férié }
             @case ('move') { Déplacer « {{ d.target?.name }} » du {{ formatDay(d.target!.day) }} }
             @case ('remove') { Retirer « {{ d.target?.name }} » du {{ formatDay(d.target!.day) }} }
           }
-        </h3>
+        </h2>
       </div>
       <div class="card-panel-body">
         @if (d.mode === 'add') {
@@ -29,7 +29,7 @@
 
   <div class="card-panel">
     <div class="card-panel-header">
-      <h3>Jours fériés de l'année en cours et de la suivante</h3>
+      <h2 class="panel-title">Jours fériés de l'année en cours et de la suivante</h2>
       <button type="button" class="btn btn-primary btn-sm" id="newHoliday" [disabled]="saving()" (click)="start('add')">Nouveau jour férié</button>
     </div>
     <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="data()?.holidays?.length === 0"
@@ -61,7 +61,7 @@
 
   @if (data()?.events?.length) {
     <div class="card-panel">
-      <div class="card-panel-header"><h3>Journal des modifications</h3></div>
+      <div class="card-panel-header"><h2 class="panel-title">Journal des modifications</h2></div>
       <div class="table-container">
         <table class="data-table" id="holidayEvents">
           <thead><tr><th>Date</th><th>Action</th><th>Journée</th><th>Nom</th><th>Motif</th><th>Auteur</th></tr></thead>

@@ -28,7 +28,14 @@ Le navigateur reçoit un jeton aléatoire de 256 bits dans un cookie `__Host-jan
 En plus de `SameSite=Strict`, toute écriture faite avec le cookie doit porter l'en-tête `X-Janus-Csrf`, dérivé du jeton de session, et `Sec-Fetch-Site: same-origin` quand le navigateur l'envoie. Les jetons d'équipement ne sont pas concernés : aucun navigateur ne les envoie de lui-même.
 
 ### 2.7 Essais répétés
-Cinq échecs imposent une minute d'attente, doublée ensuite jusqu'à quinze minutes, même avec le bon mot de passe. Il n'y a jamais de blocage définitif, qui permettrait à un inconnu de fermer le compte d'un agent. Un compte inconnu, désactivé, en attente ou un mauvais mot de passe donnent la même réponse dans le même temps. S'y ajoutent 30 essais par minute et par adresse d'origine.
+Cinq échecs imposent une minute d'attente, doublée ensuite jusqu'à quinze minutes, même avec le bon mot de passe. Il n'y a jamais de blocage définitif, qui permettrait à un inconnu de fermer le compte d'un agent. Un compte inconnu, désactivé, en attente ou un mauvais mot de passe donnent la même réponse dans le même temps.
+
+**Précision du 24 décembre 2026 (audit indépendant).** Une attente posée sur le compte entier laissait quand même un inconnu tenir un agent dehors, en se trompant exprès toutes les quinze minutes. L'attente dépend maintenant de **l'origine** de l'essai :
+
+- un appareil qui a déjà ouvert ce compte (cookie `__Host-janus-device` sur le site, clé matérielle sur téléphone) a son propre compteur : les erreurs des autres ne le ralentissent jamais ;
+- les appareils inconnus se comptent par réseau (adresse IPv4 ou réseau /64 en IPv6), et cent échecs d'inconnus, tous réseaux réunis, imposent quinze minutes à tous les inconnus.
+
+S'y ajoutent, par adresse d'origine et par minute, 60 essais sur le site, 120 depuis les applications (un opérateur mobile partage une adresse entre beaucoup de clients) et 10 changements de mot de passe. Un mot de passe provisoire ne sert que 72 heures.
 
 ### 2.8 Frontière entre sociétés
 Une adresse qui nomme une autre société répond `404 organization_not_found`, comme une société inexistante. Une route sans société dans l'adresse (cartes, anomalies, bornes) filtre par la société de la session. Un compte sans société ne voit rien par défaut.

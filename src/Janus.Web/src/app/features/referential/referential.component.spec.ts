@@ -51,6 +51,8 @@ describe('ReferentialComponent', () => {
     expect(h.all('#consultedDay').length).toBe(0);
     open('profiles', 'profiles?day=2026-12-15');
     open('products', 'products', 'lines?day=2026-12-15');
+    open('arabic', 'arabic-names');
+    expect(h.all('#consultedDay').length).toBe(0);
   });
 
   it('devrait afficher une erreur dans l\'écran, sans notification, et permettre de réessayer', () => {

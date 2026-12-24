@@ -1,7 +1,7 @@
 # ADR-008 — Un seul contrat par liste : suppression des endpoints hérités (lot qualité)
 
 - **Statut :** Proposé (lot qualité), à valider par le propriétaire avant fusion.
-- **Voir aussi :** [ANALYSE_PROJET.md §10](../ANALYSE_PROJET.md#10-dette-technique-et-documentaire).
+- **Voir aussi :** [ANALYSE_PROJET.md §6](../ANALYSE_PROJET.md#6-dette-connue).
 - **Code :** `Common/Pagination.cs`, `Features/Cards/CardsEndpoints.cs`, `Features/Wallet/WalletEndpoints.cs`, `Features/Simulator/SimulatorEndpoints.cs`, `Janus.Web/src/app/features/audit/*`.
 
 ## 1. Contexte

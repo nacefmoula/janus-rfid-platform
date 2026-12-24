@@ -11,6 +11,12 @@ namespace Janus.Edge.Upload;
 /// </summary>
 internal static class PlatformHttp
 {
+    /// <summary>Code d'une réponse acceptée mais illisible, posé ici : la plateforme ne l'envoie jamais.</summary>
+    internal const string UnreadableAnswer = "unreadable_answer";
+
+    /// <summary>Limite propre à cet équipement : recommencer aussitôt ne servirait à rien, et ce n'est pas une panne.</summary>
+    private const string TooManyRenewals = "too_many_renewals";
+
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Envoie la demande avec le jeton de l'équipement et lit la réponse.</summary>
@@ -35,11 +41,27 @@ internal static class PlatformHttp
         using (response)
         {
             var status = (int)response.StatusCode;
-            if (status >= 500 || response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout)
-                throw new EdgePlatformUnavailableException($"The platform is unavailable ({status}).");
+            var unavailable = status >= 500 || response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout;
             if (!response.IsSuccessStatusCode)
-                throw new EdgePlatformException(status, await ReadErrorAsync(response.Content, cancellationToken).ConfigureAwait(false));
-            return await read(response.Content).ConfigureAwait(false) ?? throw new EdgePlatformException(status, "empty_body");
+            {
+                var error = await ReadErrorAsync(response.Content, cancellationToken).ConfigureAwait(false);
+                if (unavailable && error != TooManyRenewals)
+                    throw new EdgePlatformUnavailableException($"The platform is unavailable ({status}).");
+                throw new EdgePlatformException(status, error);
+            }
+            try
+            {
+                return await read(response.Content).ConfigureAwait(false) ?? throw new EdgePlatformException(status, UnreadableAnswer);
+            }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or FormatException)
+            {
+                // Page d'entretien servie avec un 200, intermédiaire, version différente : rien n'est acquis.
+                throw new EdgePlatformException(status, UnreadableAnswer);
+            }
+            catch (IOException ex)
+            {
+                throw new EdgePlatformUnavailableException("The answer of the platform was cut.", ex);
+            }
         }
     }
 
@@ -50,7 +72,7 @@ internal static class PlatformHttp
         {
             return (await content.ReadFromJsonAsync<ErrorBody>(Json, cancellationToken).ConfigureAwait(false))?.Error;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
             return null;
         }

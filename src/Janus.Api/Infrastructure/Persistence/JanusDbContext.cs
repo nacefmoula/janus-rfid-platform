@@ -1,9 +1,9 @@
 using Janus.Domain.Accounting;
 using Janus.Domain.Accounts;
-using Janus.Domain.Field;
 using Janus.Domain.Cards;
 using Janus.Domain.Catalog;
 using Janus.Domain.EdgeSync;
+using Janus.Domain.Field;
 using Janus.Domain.Holders;
 using Janus.Domain.Network;
 using Janus.Domain.Organizations;
@@ -55,6 +55,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<NetworkSection> NetworkSections => Set<NetworkSection>();
     /// <summary>Journal des jours fériés (lot 7.1a, ajout seul).</summary>
     public DbSet<PublicHolidayEvent> PublicHolidayEvents => Set<PublicHolidayEvent>();
+    /// <summary>Noms arabes du référentiel, en ajout seul.</summary>
+    public DbSet<ArabicName> ArabicNames => Set<ArabicName>();
     /// <summary>Profils (lot 7.1b, ajout seul).</summary>
     public DbSet<Profile> Profiles => Set<Profile>();
     /// <summary>Versions datées des profils (lot 7.1b, ajout seul).</summary>
@@ -89,6 +91,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<Account> Accounts => Set<Account>();
     /// <summary>Sessions des comptes (ADR-011) : empreinte du jeton uniquement.</summary>
     public DbSet<AccountSession> AccountSessions => Set<AccountSession>();
+    /// <summary>Appareils qui se sont déjà connectés, avec leur propre compteur d'échecs (ADR-011).</summary>
+    public DbSet<AccountDevice> AccountDevices => Set<AccountDevice>();
     /// <summary>Journal des comptes (ADR-011, ajout seul).</summary>
     public DbSet<AccountAuditLog> AccountAuditLogs => Set<AccountAuditLog>();
     /// <summary>Contrôles à bord, en ajout seul.</summary>

@@ -21,7 +21,7 @@ describe('Connexion', () => {
     await s.write('[formControlName=password]', password);
     await s.press('form button[type=submit]');
   };
-  const alert = (s: Screen) => s.one('form [role=alert]').textContent!;
+  const alert = (s: Screen) => s.one('form [role=alert]').textContent;
 
   it('devrait demander la connexion, puis ouvrir la page voulue', async () => {
     const s = await open('/exploitation/frequentation?ligne=4');
@@ -33,7 +33,7 @@ describe('Connexion', () => {
   });
 
   it('ne devrait jamais suivre une adresse vers un autre site', async () => {
-    for (const retour of ['//exemple.tn/piege', '/\\exemple.tn', '/.//exemple.tn', 'https://exemple.tn', 'javascript:alert(1)']) {
+    for (const retour of ['//example.com/piege', '/\\example.com', '/.//example.com', 'https://example.com', 'javascript:alert(1)']) {
       const s = await open(`/connexion?retour=${encodeURIComponent(retour)}`);
       s.server.use({ 'POST /api/session': sessionOf('MANAGER') });
       await enter(s);
@@ -130,6 +130,14 @@ describe('Connexion', () => {
     await enter(s);
     expect(s.url).toBe('/exploitation/frequentation');
     expect(s.loaded).withContext('la page repart de zéro : rien de la session d\'avant ne reste en mémoire').toEqual([`${location.origin}/exploitation/frequentation`]);
+  });
+
+  it('devrait prévenir la personne dont l\'accès vient d\'être refait', async () => {
+    const s = await Screen.open('MANAGER', '/exploitation/direct', ANSWERS);
+    await s.go('/exploitation/frequentation');
+    s.server.refuse('GET passages/statistics', 401, 'access_reset');
+    await s.write('select[aria-label="Période"]', 'month');
+    expect(s.one('form [role=status]').textContent).toContain('Vous n\'avez rien demandé ?');
   });
 
   it('devrait entrer d\'un geste avec un compte de démonstration', async () => {

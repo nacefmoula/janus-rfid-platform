@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Programme de la borne (ADR-016) : un service sans interface ni port ouvert. Le matériel se choisit dans les réglages ; le reste
+    (décision, journal, envoi, identifiants) est le même pour une borne simulée et pour une vraie.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>janus-terminal</AssemblyName>
+    <RootNamespace>Janus.Edge.Terminal</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- L'installation tient en trois fichiers : le programme (avec .NET), SQLite et les réglages. Rien ne se déballe au démarrage. -->
+    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <PublishSingleFile>true</PublishSingleFile>
+    <!-- Il amènerait un paquet dont l'empreinte change selon l'origine du SDK (Microsoft ou Ubuntu) : la restauration verrouillée échouerait. -->
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
+    <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
+    <DebugType>embedded</DebugType>
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <Version Condition="'$(Version)' == ''">1.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Janus.Edge.Core\Janus.Edge.Core.csproj" />
+    <ProjectReference Include="..\Janus.Edge.PcSc\Janus.Edge.PcSc.csproj" />
+    <ProjectReference Include="..\Janus.Edge.Storage\Janus.Edge.Storage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Janus.Edge.Tests" />
+    <InternalsVisibleTo Include="Janus.Api.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+</Project>

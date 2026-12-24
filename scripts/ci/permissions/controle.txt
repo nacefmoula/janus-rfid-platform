@@ -1,0 +1,10 @@
+# Parler au serveur, et savoir quand le réseau revient.
+android.permission.ACCESS_NETWORK_STATE
+android.permission.INTERNET
+# Lire une carte, faire vibrer la réponse.
+android.permission.NFC
+android.permission.VIBRATE
+# Empêcher une autre application de recouvrir les boutons.
+android.permission.HIDE_OVERLAY_WINDOWS
+# Interne à l'application, ajoutée par AndroidX.
+tn.janus.controle.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

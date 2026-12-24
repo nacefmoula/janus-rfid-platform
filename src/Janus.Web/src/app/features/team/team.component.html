@@ -34,7 +34,7 @@
               } @else if (account.mustChangePassword) {
                 <span class="status warn">Mot de passe à choisir</span>
               } @else if (account.lockedUntil) {
-                <span class="status warn">Bloqué quelques minutes</span>
+                <span class="status warn">Trop d'essais depuis un appareil inconnu</span>
               } @else {
                 <span class="status ok">Actif</span>
               }
@@ -84,7 +84,10 @@
                 <app-line-badge [code]="report.lineCode" [color]="network.color(report.lineCode)" />
                 <div>
                   <b>{{ reportName(report.kind) }}</b>
-                  <span>{{ report.sectionCode ? network.stopName(report.lineCode, report.sectionCode) + ', ' : '' }}{{ report.cardEnd ? 'carte … ' + report.cardEnd + ', ' : '' }}{{ report.createdBy }}</span>
+                  <span>{{ report.sectionCode ? network.stopName(report.lineCode, report.sectionCode) + ', ' : '' }}{{ report.check ? 'carte … ' + report.check.cardEnd + ', ' : '' }}{{ report.createdBy }}</span>
+                  @if (doubts(report); as remarks) {
+                    <span class="doubts">{{ remarks }}</span>
+                  }
                   @if (report.note) {
                     <p>{{ report.note }}</p>
                   }

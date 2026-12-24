@@ -271,45 +271,45 @@ public static class EdgeBatchEndpoints
 
     private static EdgePassage ToPassage(
         EdgePassageReport report, EventContext context, long validationId, int? cardId, string decisionHash, EdgeMacStatus macStatus, EdgeInspection inspection) => new()
-    {
-        FormatVersion = EdgePassageFormats.V2,
-        OrganizationId = context.OrganizationId,
-        ValidationId = validationId,
-        TerminalId = context.TerminalId,
-        EventId = report.EventId,
-        BatchId = context.BatchId,
-        Sequence = report.Sequence,
-        Kind = EdgeContractCodes.Format(report.Kind),
-        Status = EdgeContractCodes.Format(report.Status),
-        CardId = cardId,
-        CardUid = report.CardUid,
-        DecisionHash = decisionHash,
-        EdgeDecision = EdgeContractCodes.Format(report.Decision),
-        EdgeReason = report.Reason,
-        Usage = EdgeContractCodes.Format(report.Usage),
-        ContractIndex = report.ContractIndex,
-        ContractSaleEquipmentId = report.ContractSaleEquipmentId,
-        ContractSaleNumber = report.ContractSaleNumber,
-        CardCounterRead = report.CardCounterRead,
-        LastKnownCardCounter = report.LastKnownCardCounter,
-        CardTransactionCounter = report.Proof?.TransactionCounter,
-        TransactionMac = report.Proof?.TransactionMac,
-        KeyVersion = report.Proof?.KeyVersion,
-        Markers = (int)report.Markers,
-        ListVersion = report.ListVersion,
-        LineId = report.LineId,
-        SectionId = report.SectionId,
-        SectionSource = EdgeContractCodes.Format(report.SectionSource),
-        ServiceDay = inspection.ServiceDay,
-        ReportedServiceDay = report.ServiceDay,
-        AbortReason = report.AbortReason,
-        MacStatus = EdgeMacStatusCodes.Format(macStatus),
-        OccurredAt = report.OccurredAt.ToUniversalTime(),
-        CorrectedOccurredAt = inspection.CorrectedOccurredAt?.ToUniversalTime(),
-        ClockOffsetMs = context.ClockOffsetMs,
-        ReceivedAt = context.ReceivedAt,
-        Result = inspection.Anomalies.Count == 0 ? EdgeEventResults.Recorded : EdgeEventResults.Anomaly,
-    };
+        {
+            FormatVersion = EdgePassageFormats.V2,
+            OrganizationId = context.OrganizationId,
+            ValidationId = validationId,
+            TerminalId = context.TerminalId,
+            EventId = report.EventId,
+            BatchId = context.BatchId,
+            Sequence = report.Sequence,
+            Kind = EdgeContractCodes.Format(report.Kind),
+            Status = EdgeContractCodes.Format(report.Status),
+            CardId = cardId,
+            CardUid = report.CardUid,
+            DecisionHash = decisionHash,
+            EdgeDecision = EdgeContractCodes.Format(report.Decision),
+            EdgeReason = report.Reason,
+            Usage = EdgeContractCodes.Format(report.Usage),
+            ContractIndex = report.ContractIndex,
+            ContractSaleEquipmentId = report.ContractSaleEquipmentId,
+            ContractSaleNumber = report.ContractSaleNumber,
+            CardCounterRead = report.CardCounterRead,
+            LastKnownCardCounter = report.LastKnownCardCounter,
+            CardTransactionCounter = report.Proof?.TransactionCounter,
+            TransactionMac = report.Proof?.TransactionMac,
+            KeyVersion = report.Proof?.KeyVersion,
+            Markers = (int)report.Markers,
+            ListVersion = report.ListVersion,
+            LineId = report.LineId,
+            SectionId = report.SectionId,
+            SectionSource = EdgeContractCodes.Format(report.SectionSource),
+            ServiceDay = inspection.ServiceDay,
+            ReportedServiceDay = report.ServiceDay,
+            AbortReason = report.AbortReason,
+            MacStatus = EdgeMacStatusCodes.Format(macStatus),
+            OccurredAt = report.OccurredAt.ToUniversalTime(),
+            CorrectedOccurredAt = inspection.CorrectedOccurredAt?.ToUniversalTime(),
+            ClockOffsetMs = context.ClockOffsetMs,
+            ReceivedAt = context.ReceivedAt,
+            Result = inspection.Anomalies.Count == 0 ? EdgeEventResults.Recorded : EdgeEventResults.Anomaly,
+        };
 
     private static string? Detail(string type, EdgePassageReport report, EventContext context, EdgeInspection inspection) => type switch
     {
@@ -441,6 +441,18 @@ public static class EdgeSyncMetrics
 
     private static readonly System.Diagnostics.Metrics.Counter<long> AnomaliesTotal = JanusMetrics.Meter.CreateCounter<long>(
         "janus_edge_anomalies_total", unit: "{anomaly}", description: "Anomalies détectées sur les passages remontés, par type");
+
+    /// <summary>
+    /// Fait exister chaque série à zéro dès le démarrage : sans cela, la première carte falsifiée ferait apparaître une série déjà à 1,
+    /// et aucune alerte sur une augmentation ne la verrait.
+    /// </summary>
+    public static void Publish()
+    {
+        foreach (var type in EdgeAnomalyTypes.All)
+            AnomaliesTotal.Add(0, new KeyValuePair<string, object?>("type", type));
+        foreach (var result in new[] { EdgeEventResults.Recorded, EdgeEventResults.Duplicate, EdgeEventResults.Conflict, EdgeEventResults.Anomaly, EdgeEventResults.Invalid })
+            EventsTotal.Add(0, new KeyValuePair<string, object?>("result", result));
+    }
 
     /// <summary>Compte un résultat d'événement (label result : valeur de <see cref="EdgeEventResults"/>).</summary>
     public static void RecordEvent(string result) => EventsTotal.Add(1, new KeyValuePair<string, object?>("result", result));

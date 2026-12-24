@@ -1,0 +1,298 @@
+{
+  "@@locale": "fr",
+  "appName": "Janus Voyageur",
+  "tabCard": "Ma carte",
+  "tabTrips": "Trajets",
+  "tabLines": "Lignes",
+  "tabReminders": "Rappels",
+  "account": "Mon compte",
+  "language": "Langue",
+  "helloAnyone": "Bonjour",
+  "cardNumber": "Numéro",
+  "cardPersonal": "Carte personnelle : elle ne se prête pas.",
+  "cardNone": "Aucune carte n’est à votre nom. Un guichet peut vous en faire une.",
+  "cardLostTitle": "Carte bloquée définitivement",
+  "cardLostText": "Passez à un guichet avec une pièce d’identité : vos abonnements seront remis sur une nouvelle carte.",
+  "cardReplaced": "Votre nouvelle carte est prête.",
+  "cardStoppedTitle": "Votre carte est suspendue",
+  "cardStoppedText": "Demandez la raison à un guichet : elle peut être remise en service.",
+  "contractNoneTitle": "Aucun abonnement en cours",
+  "contractNoneText": "Achetez-en un au guichet, avec votre carte.",
+  "contracts": "Mes abonnements",
+  "wholeNetwork": "Tout le réseau",
+  "otherCards": "Mes autres cartes",
+  "stateUsable": "En service",
+  "stateStopped": "Suspendue",
+  "stateLost": "Bloquée définitivement",
+  "lossOpen": "J’ai perdu ma carte",
+  "lossTitle": "Bloquer votre carte ?",
+  "lossText": "C’est définitif : même retrouvée, elle ne marchera plus. Vos abonnements seront remis sur une nouvelle carte, au guichet.",
+  "lossWhy": "Votre carte est",
+  "lossLost": "Perdue",
+  "lossStolen": "Volée",
+  "lossConfirm": "Bloquer ma carte",
+  "lossBusy": "Blocage en cours…",
+  "cancel": "Annuler",
+  "lossReason": "Confirmez que c’est bien vous avant de bloquer la carte.",
+  "lossRefused": "Vous n’avez pas été reconnu : la carte n’est pas bloquée.",
+  "lossPassword": "Ce téléphone ne peut pas vérifier que c’est vous. Saisissez votre mot de passe Janus.",
+  "lossDone": "Votre carte est bloquée. Plus personne ne peut s’en servir.",
+  "tripsTitle": "Mes trajets",
+  "tripsNone": "Aucun trajet reçu pour vos cartes.",
+  "linesTitle": "Les lignes",
+  "modeMetro": "Métro",
+  "modeTgm": "TGM",
+  "modeBus": "Bus",
+  "linesAll": "Voir tout le réseau",
+  "remindersTitle": "Rappels",
+  "remindersNone": "Rien à faire pour le moment.",
+  "notifyTitle": "Me prévenir sur ce téléphone",
+  "notifyText": "Trois jours avant la fin de votre abonnement, puis le dernier jour. Trente jours avant la fin d’un tarif réduit. Le rappel reste sur votre téléphone.",
+  "notifyRefused": "Android bloque les notifications de Janus. Autorisez-les dans les réglages du téléphone.",
+  "cardEndsTitle": "Votre carte arrive à sa date de fin",
+  "accessScan": "Scanner le code reçu au guichet",
+  "accessHint": "Cadrez le code imprimé sur le papier du guichet.",
+  "accessWrong": "Ce code n’est pas un accès Janus.",
+  "accessNoCamera": "L’appareil photo n’est pas disponible. Recopiez l’identifiant et le mot de passe du papier.",
+  "accessHelp": "Pas encore de code ? Demandez-le au guichet, avec votre carte et une pièce d’identité.",
+  "today": "Aujourd’hui",
+  "hello": "Bonjour {name}",
+  "@hello": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cardEnd": "Carte … {end}",
+  "@cardEnd": {
+    "placeholders": {
+      "end": {
+        "type": "String"
+      }
+    }
+  },
+  "cardUntil": "Valable jusqu’au {day}",
+  "@cardUntil": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "daysLeft": "{count, plural, one{dernier jour} other{jours restants}}",
+  "@daysLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "until": "Jusqu’au {day} compris",
+  "@until": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "untilShort": "Jusqu’au {day}",
+  "@untilShort": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "from": "Commence le {day}",
+  "@from": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "ended": "Fini le {day}",
+  "@ended": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "remindersWaiting": "{count, plural, one{Un rappel vous attend} other{{count} rappels vous attendent}}",
+  "@remindersWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tripsAsOf": "À jour à {time}. Vos derniers trajets peuvent apparaître plus tard.",
+  "@tripsAsOf": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "stops": "{count, plural, one{1 arrêt} other{{count} arrêts}}",
+  "@stops": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "nextHoliday": "Prochain jour férié : {name}, {day}.",
+  "@nextHoliday": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "dataAt": "Hors réseau : données du {day} à {time}.",
+  "@dataAt": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "contractEndsTitle": "{left, plural, =0{Votre abonnement finit aujourd’hui} =1{Votre abonnement finit demain} other{Votre abonnement finit {day}}}",
+  "@contractEndsTitle": {
+    "placeholders": {
+      "left": {
+        "type": "int"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "contractEndsText": "{name}, jusqu’au {day} compris. Renouvelez-le au guichet.",
+  "@contractEndsText": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "fareEndsTitle": "{left, plural, =0{Votre tarif réduit finit aujourd’hui} =1{Votre tarif réduit finit demain} other{Votre tarif réduit finit {day}}}",
+  "@fareEndsTitle": {
+    "placeholders": {
+      "left": {
+        "type": "int"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "fareEndedTitle": "Votre tarif réduit est fini",
+  "fareEndsText": "Tarif {name}, jusqu’au {day}. Apportez un nouveau document au guichet.",
+  "@fareEndsText": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "cardEndsText": "Elle marche jusqu’au {day}. Le guichet la remplacera.",
+  "@cardEndsText": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "holidayTitle": "{left, plural, =0{Jour férié aujourd’hui} =1{Jour férié demain} other{Jour férié {day}}}",
+  "@holidayTitle": {
+    "placeholders": {
+      "left": {
+        "type": "int"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "holidayText": "{name}. Les abonnements du dimanche servent aussi ce jour-là.",
+  "@holidayText": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lostOn": "Déclarée le {day} à {time}.",
+  "@lostOn": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "modeAndStops": "{mode}, {stops}",
+  "@modeAndStops": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "stops": {
+        "type": "String"
+      }
+    }
+  },
+  "cardShowNumber": "Voir le numéro",
+  "cardShowFront": "Voir la carte",
+  "contractLater": "Votre abonnement commence le {day}.",
+  "@contractLater": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "lossPasswordWrong": "Mot de passe incorrect. Réessayez.",
+  "lossUsePassword": "Utiliser mon mot de passe",
+  "lossUnknown": "Nous ne savons pas encore si votre carte est bloquée : la réponse n’est pas arrivée. Réessayez dès que vous avez du réseau.",
+  "call": "Appeler le {number}",
+  "@call": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "accessRefused": "Android ne laisse pas Janus utiliser l’appareil photo. Autorisez-le, ou recopiez l’identifiant et le mot de passe du papier.",
+  "openSettings": "Ouvrir les réglages",
+  "forgotten": "Un guichet vous remet un nouveau code, valable 72 heures.",
+  "suspended": "Le service est arrêté pour le moment. Adressez-vous à un guichet.",
+  "contractRenew": "Renouvelez-le au guichet.",
+  "fareRenew": "Apportez un nouveau document au guichet.",
+  "remindersCount": "{count, plural, one{1 rappel} other{{count} rappels}}",
+  "@remindersCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

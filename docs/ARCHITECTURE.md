@@ -9,7 +9,7 @@
 
 ## 1. Vue d'ensemble
 
-Janus est une plateforme de billettique de transport. Les abonnements sont vendus au guichet et écrits sur la carte ; la borne décide seule, sans réseau, puis envoie ses passages ; la plateforme vérifie, règle, montre et comptabilise. Les cartes, les lecteurs et les modules de sécurité sont **simulés** (`Janus.Edge.Core`).
+Janus est une plateforme de billettique de transport. Les abonnements sont vendus au guichet et écrits sur la carte ; la borne décide seule, sans réseau, puis envoie ses passages ; la plateforme vérifie, règle, montre et comptabilise. Les cartes et les modules de sécurité sont **simulés** (`Janus.Edge.Core`) ; le programme de la borne et la lecture par un vrai lecteur existent ([ADR-016](adr/ADR-016-programme-de-la-borne.md)).
 
 ```mermaid
 flowchart LR
@@ -51,7 +51,7 @@ flowchart LR
 | 3D | three.js, chargé après la première page | La page de connexion s'affiche sans moteur 3D ; sans WebGL, une image et le plan la remplacent |
 | Entrée | nginx 1.30 sans privilège | Termine TLS, sépare le site et les équipements, vérifie les certificats clients |
 | Supervision | OpenTelemetry, Prometheus 2.54, Grafana 11.2 | Standard ouvert ; étiquettes à cardinalité bornée |
-| CI | GitHub Actions, Trivy, SonarCloud | Voir §10 |
+| CI | GitHub Actions, CodeQL, Trivy, SonarQube Cloud | [CI_CD.md](CI_CD.md) |
 
 ## 3. Organisation du code
 
@@ -71,13 +71,15 @@ src/
 ├── Janus.CardSecurity/      AES-CMAC, clés diversifiées (AN10922), sceaux de la carte
 ├── Janus.Edge.Core/         Borne et guichet : ports matériels, passage, vente, journal, identité, envoi, matériel simulé
 ├── Janus.Edge.Storage/      Mémoire durable de la borne : un fichier SQLite
+├── Janus.Edge.PcSc/         Lecteur sans contact PC/SC : numéro et modèle de la carte posée
+├── Janus.Edge.Terminal/     Programme de la borne : matériel choisi, passages, échanges, état, commandes
 ├── Janus.Api/
 │   ├── Program.cs           Racine de composition
 │   ├── Features/<Nom>/      Routes et contrats d'une fonctionnalité
 │   ├── Infrastructure/      Base, transactions, migrations, erreurs
 │   ├── Security/            Identités, droits, débit, certificats, signature des listes, provisionnement PostgreSQL
 │   ├── Configuration/       Lecture bornée, refus de démarrer sur une configuration dangereuse
-│   └── Migrations/          23 migrations
+│   └── Migrations/          26 migrations
 └── Janus.Web/
     ├── nginx/               Trois entrées, en-têtes de sécurité, relais vers l'API
     └── src/app/
@@ -86,11 +88,12 @@ src/
         ├── features/        Un dossier par écran
         ├── city/, objects/  Ville et objets en 3D (carte, lecteur, borne)
         └── shared/          Boîtes de dialogue, graphiques, composants communs
+deploy/borne/                Installation de la borne : service systemd durci, réglages, droit d'accès au lecteur
 tests/                       Domaine, borne (avec kit de conformité), API sur vraie base, HTTP, transport, métriques
 scripts/                     Rôles de la base, certificats, sauvegarde, essai de restauration
 ```
 
-**Règle de dépendance :** `Janus.Domain` et `Janus.CardSecurity` ne référencent rien ; `Janus.Edge.Core` les référence, `Janus.Edge.Storage` référence `Janus.Edge.Core`, et `Janus.Api` ne se sert de ces deux-là que pour héberger la borne et le guichet de démonstration ; `Janus.Web` ne parle à l'API que par HTTP. Raison : la règle de validation et le sceau de la carte sont le même code sur la borne, dans l'outil du contrôleur et sur la plateforme ([ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md)).
+**Règle de dépendance :** `Janus.Domain` et `Janus.CardSecurity` ne référencent rien ; `Janus.Edge.Core` les référence, `Janus.Edge.Storage` et `Janus.Edge.PcSc` référencent `Janus.Edge.Core`, `Janus.Edge.Terminal` les assemble, et `Janus.Api` ne se sert des deux premiers que pour héberger la borne et le guichet de démonstration ; `Janus.Web` ne parle à l'API que par HTTP. Raison : la règle de validation et le sceau de la carte sont le même code sur la borne, dans l'outil du contrôleur et sur la plateforme ([ADR-001](adr/ADR-001-monolithe-modulaire-et-domaine-pur.md)).
 
 ## 4. Pipeline HTTP
 
@@ -143,6 +146,7 @@ erDiagram
     NetworkLines ||--o{ NetworkLineVersions : "(LineId, OrganizationId) FK composite"
     NetworkLineVersions ||--o{ NetworkSections : "(LineVersionId, OrganizationId) FK composite"
     Organizations ||--o{ PublicHolidayEvents : "OrganizationId"
+    Organizations ||--o{ ArabicNames : "OrganizationId"
     Organizations ||--o{ Profiles : "OrganizationId"
     Profiles ||--o{ ProfileVersions : "(ProfileId, OrganizationId) FK composite"
     Organizations ||--o{ Products : "OrganizationId"
@@ -199,6 +203,7 @@ erDiagram
 | `NetworkLineVersions` | Version datée d'une ligne : nom, statut, journée d'effet | Append-only (triggers), unique `(LineId, Version)`, statut fermé, FK composite vers la ligne |
 | `NetworkSections` | Sections ordonnées d'une version (la première est la section par défaut) | Append-only (triggers), position et code uniques dans la version, FK composite vers la version |
 | `PublicHolidayEvents` | Journal des jours fériés (ajout, retrait, déplacement) | Append-only (triggers), action fermée, `MovedFrom` seulement sur un ajout |
+| `ArabicNames` | Nom arabe d'un nom français du référentiel ([ADR-015](adr/ADR-015-noms-en-arabe.md)) | Append-only (triggers), le dernier l'emporte |
 | `Profiles` | Identité d'un profil (lot 7.1b) : code et nature immuables | Append-only (triggers), code unique par organisation, nature fermée |
 | `ProfileVersions` | Version datée d'un profil : nom, statut, fin d'année | Append-only (triggers), unique `(ProfileId, Version)`, fin d'année complète et valide chaque année, FK composite |
 | `Products` | Produit vendu : durée, variante, tout le réseau ou non | Append-only (triggers), code unique par organisation, durée et variante fermées |
@@ -246,7 +251,7 @@ erDiagram
 
 Détails et raisons : [ADR-004](adr/ADR-004-moindre-privilege-postgresql-et-migrateur-isole.md).
 
-**Les 23 migrations** sont dans `src/Janus.Api/Migrations`. Une migration est additive ou refuse de s'appliquer si elle perdrait une donnée ; la dernière étape de chaque exécution ré-applique droits et déclencheurs. Le détail des dix-sept premières est dans l'[historique technique](HISTORIQUE_TECHNIQUE.md) §7.3 ; la refonte ajoute les comptes, les statistiques de passages, le terrain, les caisses et la comptabilité, la plateforme et les identifiants d'équipement.
+**Les 26 migrations** sont dans `src/Janus.Api/Migrations`. Une migration est additive ou refuse de s'appliquer si elle perdrait une donnée ; la dernière étape de chaque exécution ré-applique droits et déclencheurs. Le détail des dix-sept premières est dans l'[historique technique](HISTORIQUE_TECHNIQUE.md) §7.3 ; la refonte ajoute les comptes, les statistiques de passages, le terrain, les caisses et la comptabilité, la plateforme et les identifiants d'équipement.
 
 ## 8. Flux principaux
 
@@ -306,7 +311,7 @@ Les index uniques de `EdgeSettlements` (passage, compteur, trou) servent de seco
 
 ### 8.4 Publication du réseau et des tarifs
 
-`POST /api/organizations/{code}/lines` (puis `…/lines/{lineCode}/versions`), `POST /api/organizations/{code}/holidays` (puis `…/{day}/move` et `…/{day}/removal`), `…/profiles`, `…/products` et `…/price-grids`, droit `referential:manage` : validation par `LineVersionRules`, `HolidaySchedule`, `ProfileRules`, `ProductRules` ou `PriceGridRules` dans `Janus.Domain` (journée en cours donnée par `ServiceDayClock`), puis transaction courte (`ReferentialTransaction`) qui prend le verrou consultatif de l'organisation, relit l'état (dernière version, calendrier courant), refuse ou insère, et valide. La borne reçoit les jours fériés et la fin de la journée de service dans ses listes signées (§8.8).
+`POST /api/organizations/{code}/lines` (puis `…/lines/{lineCode}/versions`), `POST /api/organizations/{code}/holidays` (puis `…/{day}/move` et `…/{day}/removal`), `…/profiles`, `…/products` et `…/price-grids`, `PUT …/arabic-names`, droit `referential:manage` : validation par `LineVersionRules`, `HolidaySchedule`, `ProfileRules`, `ProductRules` ou `PriceGridRules` dans `Janus.Domain` (journée en cours donnée par `ServiceDayClock`), puis transaction courte (`ReferentialTransaction`) qui prend le verrou consultatif de l'organisation, relit l'état (dernière version, calendrier courant), refuse ou insère, et valide. La borne reçoit les jours fériés et la fin de la journée de service dans ses listes signées (§8.8).
 
 ### 8.5 Clients et justificatifs
 
@@ -364,9 +369,9 @@ Sondes : `/health` (sans dépendance), `/health/live`, `/health/ready` (base joi
 
 ## 10. Déploiement et CI
 
-**Compose.** `certificates` (une fois), `db`, `db-migrator` (une fois), `api`, `web`, `prometheus`, `grafana`, et à la demande `backup` et `restore-check`. Deux réseaux : la base n'est pas joignable depuis celui du site. Tous les ports locaux sont sur `127.0.0.1`. En production, `compose.production.yaml` retire ceux de la base et de l'API et n'a aucun secret par défaut ([DEPLOIEMENT](DEPLOIEMENT.md)).
+**Compose.** `certificates` (une fois), `db`, `db-migrator` (une fois), `api`, `web`, `prometheus`, `grafana`, et à la demande `backup` et `restore-check`. Trois réseaux : le site n'atteint pas la base, et la supervision ne voit que l'API. Tous les ports locaux sont sur `127.0.0.1`. En production, `compose.production.yaml` retire ceux de la base et de l'API et n'a aucun secret par défaut ([DEPLOIEMENT](DEPLOIEMENT.md)).
 
-**CI (`.github/workflows/ci.yml`).** 1. construction .NET, domaine et borne ; 2. tests et construction du site ; 3. pile locale, tests d'API, HTTP, scénario, métriques ; 3b. pile de production avec des secrets tirés au hasard, attaquée de l'extérieur, sauvegarde et restauration ; 4. analyse des images (Trivy) ; 5. SonarCloud. Les actions sont épinglées par empreinte.
+**CI et publication.** Contrôles, sécurité, publication et installation d'une version : [CI_CD.md](CI_CD.md).
 
 ## 11. Limites techniques actuelles
 

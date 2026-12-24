@@ -50,6 +50,8 @@ public static class TravellerEndpoints
             .ToListAsync(cancellationToken);
         var names = profiles.GroupBy(p => p.Code, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.MaxBy(p => p.Version)!, StringComparer.Ordinal);
 
+        var arabic = await ArabicNameEndpoints.ReadAsync(db, holder.OrganizationId, cancellationToken);
+
         var result = new List<TravellerCard>();
         foreach (var card in cards)
         {
@@ -58,8 +60,9 @@ public static class TravellerEndpoints
             var state = CardBlockRules.StateAt(DateTimeOffset.MaxValue, [new CardStatusChange(DateTimeOffset.MinValue, 0, card.Status == CardStatus.Revoked)], loss);
             var profile = contents.ProfileCode is { } code ? names.GetValueOrDefault(code) : null;
             result.Add(new TravellerCard(card.Uid, state, loss?.DeclaredAt, issued.GetValueOrDefault(card.Uid)?.CardUid, contents.ProfileCode,
-                profile?.Name, profile?.Nature, contents.ProfileLastServiceDay, contents.CardLastServiceDay,
-                [.. contents.Contracts.Where(c => c.LastServiceDay >= today.AddDays(-90))]));
+                profile?.Name, profile is null ? null : arabic.GetValueOrDefault(profile.Name), profile?.Nature, contents.ProfileLastServiceDay, contents.CardLastServiceDay,
+                [.. contents.Contracts.Where(c => c.LastServiceDay >= today.AddDays(-90))
+                    .Select(c => new TravellerContract(c.Slot, c.ProductCode, c.ProductName, arabic.GetValueOrDefault(c.ProductName), c.Variant, c.WholeNetwork, c.Lines, c.FirstServiceDay, c.LastServiceDay))]));
         }
         return Results.Ok(new TravellerCardsResponse(today, holder.FirstName, result));
     }
@@ -68,13 +71,15 @@ public static class TravellerEndpoints
     {
         if (await FindHolderAsync(user, db, cancellationToken) is not { } holder)
             return NoHolder();
+        var since = holder.AccessGivenAt;
         var trips = await db.EdgePassages.AsNoTracking().Accepted()
             .Where(p => p.OrganizationId == holder.OrganizationId && p.ServiceDay != null && p.SectionId != null
+                        && (since == null || (p.CorrectedOccurredAt ?? p.OccurredAt) >= since)
                         && db.CardHolders.Any(l => l.HolderId == holder.HolderId && l.CardId == p.CardId))
             .OrderByDescending(p => p.CorrectedOccurredAt ?? p.OccurredAt).ThenByDescending(p => p.Id).Take(MaxTrips)
             .Select(p => new TravellerTrip(p.CorrectedOccurredAt ?? p.OccurredAt, p.ServiceDay!.Value, p.LineId, p.SectionId!, p.CardUid.Substring(p.CardUid.Length > 4 ? p.CardUid.Length - 4 : 0)))
             .ToListAsync(cancellationToken);
-        return Results.Ok(new TravellerTripsResponse(timeProvider.GetUtcNow(), trips));
+        return Results.Ok(new TravellerTripsResponse(timeProvider.GetUtcNow(), since, trips));
     }
 
     private static async Task<IResult> NetworkAsync(ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
@@ -92,17 +97,20 @@ public static class TravellerEndpoints
             return NoHolder();
         var normalized = CardLossEndpoints.NormalizeUid(request?.CardUid);
         var owned = await db.CardHolders.AsNoTracking().AnyAsync(l => l.HolderId == holder.HolderId && db.Cards.Any(c => c.Id == l.CardId && c.Uid == normalized), cancellationToken);
-        return owned
-            ? await CardLossEndpoints.DeclareAsync(normalized!, new CardLossDeclarationRequest(request!.Reason, request.RequestId), user, runner, clock, timeProvider, loggerFactory)
-            : Results.NotFound(new { error = "card_not_found", message = "You have no card with this UID." });
+        if (!owned)
+            return Results.NotFound(new { error = "card_not_found", message = "You have no card with this UID." });
+        var declared = await CardLossEndpoints.DeclareAsync(normalized!, new CardLossDeclarationRequest(request!.Reason, request.RequestId), user, runner, clock, timeProvider, loggerFactory);
+        return declared is IValueHttpResult { Value: CardLossDeclarationResponse loss }
+            ? Results.Json(new TravellerLossResult(loss.Reason, loss.DeclaredAt, loss.ServiceDay), statusCode: (declared as IStatusCodeHttpResult)?.StatusCode)
+            : declared;
     }
 
-    private sealed record OwnHolder(int OrganizationId, long HolderId, string? FirstName);
+    private sealed record OwnHolder(int OrganizationId, long HolderId, string? FirstName, DateTimeOffset? AccessGivenAt);
 
     private static async Task<OwnHolder?> FindHolderAsync(ClaimsPrincipal user, JanusDbContext db, CancellationToken cancellationToken) =>
         JanusClaims.GetAccountId(user) is { } accountId
             ? await db.Accounts.AsNoTracking().Where(a => a.Id == accountId && a.HolderId != null)
-                .Join(db.Holders, a => a.HolderId, h => (long?)h.Id, (a, h) => new OwnHolder(h.OrganizationId, h.Id, h.FirstName))
+                .Join(db.Holders, a => a.HolderId, h => (long?)h.Id, (a, h) => new OwnHolder(h.OrganizationId, h.Id, h.FirstName, a.AccessGivenAt))
                 .SingleOrDefaultAsync(cancellationToken)
             : null;
 

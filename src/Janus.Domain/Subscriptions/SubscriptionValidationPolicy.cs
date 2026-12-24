@@ -102,8 +102,9 @@ public sealed record SubscriptionRuleSettings
     }
 
     /// <summary>Valeurs par défaut : anti-retour de 60 s, listes de 24 h, <c>Africa/Tunis</c>, fin de journée à 3 h.</summary>
-    public static SubscriptionRuleSettings Default() =>
-        new(TimeSpan.FromSeconds(60), TimeSpan.FromHours(24), ServiceDayClock.Default());
+    /// <param name="serviceDay">Journée de service d'une société, si elle est différente.</param>
+    public static SubscriptionRuleSettings Default(ServiceDayClock? serviceDay = null) =>
+        new(TimeSpan.FromSeconds(60), TimeSpan.FromHours(24), serviceDay ?? ServiceDayClock.Default());
 
     /// <summary>Fenêtre anti-retour.</summary>
     public TimeSpan AntiPassbackWindow { get; }

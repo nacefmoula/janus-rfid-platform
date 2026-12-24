@@ -6,19 +6,20 @@ import { EMPTY, catchError, switchMap } from 'rxjs';
 import { ReferentialApiService } from '../../core/services/referential-api.service';
 import { SessionService } from '../../core/services/session.service';
 import { addDays, formatDay, isServiceDay } from '../../core/utils/service-day';
+import { ArabicNamesTabComponent } from './arabic-names/arabic-names-tab.component';
 import { HolidaysTabComponent } from './holidays/holidays-tab.component';
 import { PricesTabComponent } from './prices/prices-tab.component';
 import { ProductsTabComponent } from './products/products-tab.component';
 import { ProfilesTabComponent } from './profiles/profiles-tab.component';
 import { referentialErrorMessage } from './shared/referential-errors';
 
-type TabId = 'prices' | 'products' | 'profiles' | 'holidays';
+type TabId = 'prices' | 'products' | 'profiles' | 'holidays' | 'arabic';
 
 /** Tarifs et calendrier de la société : prix, produits, profils et jours fériés. Les lignes ont leur propre écran. */
 @Component({
   selector: 'app-referential',
-  imports: [FormsModule, HolidaysTabComponent, PricesTabComponent, ProductsTabComponent, ProfilesTabComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  imports: [FormsModule, ArabicNamesTabComponent, HolidaysTabComponent, PricesTabComponent, ProductsTabComponent, ProfilesTabComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './referential.component.html',
   styleUrls: ['./shared/referential.shared.css', './referential.component.css']
 })
@@ -30,7 +31,8 @@ export class ReferentialComponent {
     { id: 'prices', label: 'Grille de prix' },
     { id: 'products', label: 'Produits' },
     { id: 'profiles', label: 'Profils' },
-    { id: 'holidays', label: 'Jours fériés' }
+    { id: 'holidays', label: 'Jours fériés' },
+    { id: 'arabic', label: 'Noms en arabe' }
   ];
 
   readonly organization = this.session.organization;
@@ -38,6 +40,8 @@ export class ReferentialComponent {
   readonly day = signal<string | null>(null);
   readonly activeTab = signal<TabId>('prices');
   readonly error = signal<string | null>(null);
+  /** Ces deux parties ne dépendent pas d'une journée consultée. */
+  readonly hasDay = computed(() => this.activeTab() !== 'holidays' && this.activeTab() !== 'arabic');
   readonly tomorrow = computed(() => addDays(this.serviceDay()!, 1));
   readonly formatDay = formatDay;
 

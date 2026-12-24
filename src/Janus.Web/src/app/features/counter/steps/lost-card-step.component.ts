@@ -171,7 +171,7 @@ export class LostCardStepComponent {
     const found = this.api.getCardStatus(uid).pipe(
       switchMap(({ status }) => status === 'Active' ? of<KnownCard>({ cardUid: uid, state: 'USABLE', replacementCardUid: null }) : this.stopped(uid)),
       switchMap(card => this.api.getCardHolder(uid).pipe(
-        map(link => ({ card, holderId: link.holderId as number | null })),
+        map(link => ({ card, holderId: link.holderId })),
         catchError((error: HttpErrorResponse) => error.status === 404 ? of({ card, holderId: null }) : throwError(() => error))
       ))
     );

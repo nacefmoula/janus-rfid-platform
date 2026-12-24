@@ -1,12 +1,13 @@
-# Production (ADR-012), par-dessus la pile locale :
-#   docker compose -f compose.yaml -f compose.production.yaml up -d
+# Production (ADR-012), par-dessus la pile locale. Une version publiée s'installe avec scripts/deploy.sh ; à la main :
+#   JANUS_VERSION=1.0.0 docker compose -f compose.yaml -f compose.production.yaml up -d --no-build
+# Sans JANUS_VERSION, les images se construisent ici à partir des sources.
 #
 # Rien n'a de valeur par défaut parmi les secrets : une variable absente arrête la commande et la nomme. Seul le site est joignable de
 # l'extérieur ; la base et l'API n'ont pas de port, et la supervision reste sur la machine. Guide : docs/DEPLOIEMENT.md.
 services:
   certificates:
     environment:
-      WEB_NAMES: ${WEB_NAMES:?nom public du site, par exemple janus.exemple.tn}
+      WEB_NAMES: ${WEB_NAMES:?nom public du site, par exemple janus.example}
 
   db:
     ports: !reset []
@@ -17,10 +18,12 @@ services:
       POSTGRES_RUNTIME_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:?}
 
   db-migrator:
+    image: ghcr.io/nacefmoula/janus-api:${JANUS_VERSION:-local}
     environment:
       ASPNETCORE_ENVIRONMENT: Production
 
   api:
+    image: ghcr.io/nacefmoula/janus-api:${JANUS_VERSION:-local}
     ports: !reset []
     environment:
       ASPNETCORE_ENVIRONMENT: Production
@@ -31,6 +34,8 @@ services:
       AdminAuth__Enabled: ${ADMIN_TOKEN_ENABLED:-false}
       AdminAuth__DemoToken: ${ADMIN_DEMO_TOKEN:-}
       EquipmentTls__Required: "true"
+      # Les noms du site, et ceux que la supervision et la sonde du conteneur utilisent.
+      ReverseProxy__PublicHosts: ${WEB_NAMES:?},api,localhost,127.0.0.1
       # Rien de la démonstration.
       Accounts__DemoPassword: ""
       CardSecurity__Mode: ""
@@ -45,6 +50,7 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "false"
 
   web:
+    image: ghcr.io/nacefmoula/janus-web:${JANUS_VERSION:-local}
     ports: !override
       - "${HTTP_PORT:-80}:8080"
       - "${HTTPS_PORT:-443}:8443"

@@ -34,13 +34,20 @@ public sealed class EdgeUploaderTests : IDisposable
         public bool Offline { get; set; }
         public bool Refusing { get; set; }
         public bool LoseNextAnswer { get; set; }
+        public HashSet<long> Unreadable { get; } = [];
+        public List<int> Weights { get; } = [];
+        public int TooSlowAbove { get; set; } = int.MaxValue;
+        public string? UnreadableError { get; set; } = "invalid_json";
         public Func<EdgeBatchEventBody, bool> Answers { get; set; } = _ => true;
 
         public Task<IReadOnlyList<EdgeUploadResult>> SendBatchAsync(Guid batchId, long listVersion, IReadOnlyList<EdgeBatchEventBody> events, CancellationToken cancellationToken)
         {
             if (Offline) throw new EdgePlatformUnavailableException();
             if (Refusing) throw new EdgePlatformException(401, "revoked_token");
+            if (events.Count > TooSlowAbove) throw new EdgePlatformUnavailableException("The platform did not answer in time.");
+            if (events.Any(e => Unreadable.Contains(e.Sequence))) throw new EdgePlatformException(400, UnreadableError);
             Batches.Add(events.Count);
+            Weights.Add(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(events, System.Text.Json.JsonSerializerOptions.Web).Length);
             var results = new List<EdgeUploadResult>();
             foreach (var item in events)
             {
@@ -110,6 +117,133 @@ public sealed class EdgeUploaderTests : IDisposable
         _platform.Refusing = true;
         await Assert.ThrowsAsync<EdgePlatformException>(() => new EdgeUploader(_journal, _platform).SyncAsync(1));
         Assert.Equal(1, _journal.UnsentCount);
+    }
+
+    [Fact]
+    public async Task AFullBatch_StaysUnderTheWeightThePlatformAccepts()
+    {
+        for (var i = 0; i < 1_200; i++)
+            _journal.Append(Entry());
+        await new EdgeUploader(_journal, _platform).SyncAsync(1);
+        Assert.Equal(1_200, _platform.Received.Count);
+        Assert.All(_platform.Weights, weight => Assert.InRange(weight, 1, 256 * 1024));
+        Assert.InRange(_platform.Batches.Count, 2, 6); // aucun envoi perdu à chercher la bonne taille
+    }
+
+    [Fact]
+    public async Task OnASlowLink_TheBatchesShrink_UntilTheyPass_ThenGrowAgain()
+    {
+        for (var i = 0; i < 900; i++)
+            _journal.Append(Entry());
+        _platform.TooSlowAbove = 100;
+        var uploader = new EdgeUploader(_journal, _platform);
+        var attempts = 0;
+        while (_journal.UnsentCount > 0 && attempts < 40)
+        {
+            await uploader.RunAsync(1);
+            attempts++;
+        }
+        Assert.Equal(0, _journal.UnsentCount);
+        Assert.Equal(900, _platform.Received.Count);
+
+        _platform.TooSlowAbove = int.MaxValue;
+        for (var i = 0; i < 4_000; i++)
+            _journal.Append(Entry());
+        _platform.Batches.Clear();
+        await uploader.RunAsync(1);
+        Assert.True(_platform.Batches.Max() > 200);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(21)]
+    [InlineData(150)]
+    public async Task ManyUnreadablePassages_AmongGoodOnes_NeverBlockTheQueue(int count)
+    {
+        for (var i = 0; i < 600; i++)
+            _journal.Append(Entry());
+        _platform.Unreadable.UnionWith(Enumerable.Range(0, count).Select(i => (long)(i * (600 / count) + 2)));
+        for (var i = 0; i < 3 && _journal.UnsentCount > 0; i++)
+            await new EdgeUploader(_journal, _platform).SyncAsync(1);
+        Assert.Equal(0, _journal.UnsentCount);
+        Assert.Equal(600 - count, _platform.Received.Count);
+    }
+
+    [Theory]
+    [InlineData(21)]
+    [InlineData(300)]
+    public async Task WhenTheOldestPassagesAreAllUnreadable_TheOthersStillLeave(int count)
+    {
+        for (var i = 0; i < 600; i++)
+            _journal.Append(Entry());
+        _platform.Unreadable.UnionWith(Enumerable.Range(1, count).Select(i => (long)i));
+        for (var i = 0; i < 20 && _journal.UnsentCount > 0; i++)
+            await new EdgeUploader(_journal, _platform).SyncAsync(1);
+        Assert.Equal(0, _journal.UnsentCount);
+        Assert.Equal(600 - count, _platform.Received.Count);
+    }
+
+    [Fact]
+    public async Task OnASlowLink_MostSendsPass()
+    {
+        for (var i = 0; i < 3_000; i++)
+            _journal.Append(Entry());
+        _platform.TooSlowAbove = 100;
+        var uploader = new EdgeUploader(_journal, _platform);
+        var cuts = 0;
+        while (_journal.UnsentCount > 0)
+        {
+            if (!(await uploader.RunAsync(1)).Reached)
+                cuts++;
+        }
+        Assert.InRange(cuts, 1, _platform.Batches.Count / 3);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(4, 5, 9)]
+    [InlineData(1, 2, 3)]
+    [InlineData(10)]
+    public async Task APassageThePlatformCannotRead_NeverHoldsBackTheOthers(params int[] unreadable)
+    {
+        for (var i = 0; i < 10; i++)
+            _journal.Append(Entry());
+        _platform.Unreadable.UnionWith(unreadable.Select(u => (long)u));
+
+        var results = await new EdgeUploader(_journal, _platform).SyncAsync(1);
+
+        Assert.Equal(Enumerable.Range(1, 10).Except(unreadable).Select(s => (long)s), _platform.Received.Select(e => e.Sequence));
+        Assert.Equal(unreadable.Select(u => (long)u), results.Where(r => r.Result == "INVALID").Select(r => r.Sequence));
+        Assert.Equal(0, _journal.UnsentCount);
+    }
+
+    [Theory]
+    [InlineData("invalid_json")]
+    [InlineData(null)]
+    public async Task WhenEverythingIsRefused_NothingLeavesTheQueue(string? error)
+    {
+        for (var i = 0; i < 30; i++)
+            _journal.Append(Entry());
+        _platform.UnreadableError = error;
+        _platform.Unreadable.UnionWith(Enumerable.Range(1, 30).Select(i => (long)i));
+
+        await Assert.ThrowsAsync<EdgePlatformException>(() => new EdgeUploader(_journal, _platform).SyncAsync(1));
+
+        Assert.Equal(30, _journal.UnsentCount);
+        Assert.Empty(_platform.Received);
+    }
+
+    [Fact]
+    public async Task ASinglePassageThePlatformCannotRead_WaitsForProofThatOthersPass()
+    {
+        _journal.Append(Entry());
+        _platform.Unreadable.Add(1);
+        Assert.Empty(await new EdgeUploader(_journal, _platform).SyncAsync(1));
+        Assert.Equal(1, _journal.UnsentCount);
+        _journal.Append(Entry());
+        Assert.Equal(2, (await new EdgeUploader(_journal, _platform).SyncAsync(1)).Count);
+        Assert.Equal(0, _journal.UnsentCount);
     }
 
     [Theory]

@@ -8,7 +8,7 @@ describe('Lignes', () => {
   const next = { ...LINES[0], version: 2, effectiveFrom: '2027-02-01', reason: 'Travaux au Bardo' };
   const open = (path = PATH, versions: object = [LINES[0]]) =>
     Screen.open('MANAGER', path, { ...NETWORK, ...RIDERSHIP, 'GET lines/4/versions': versions, 'GET lines/TGM/versions': [LINES[1]] });
-  const error = (s: Screen) => s.one('app-line-editor [role=alert]').textContent!;
+  const error = (s: Screen) => s.one('app-line-editor [role=alert]').textContent;
 
   it('devrait montrer une ligne, son tracé et l\'endroit où l\'on monte', async () => {
     const s = await open();
@@ -29,7 +29,7 @@ describe('Lignes', () => {
     });
     const heights = s.all('.route em').map(number => number.offsetHeight);
     expect(heights.length).toBe(counts.length);
-    expect(new Set(heights).size).withContext(`Hauteurs : ${heights}`).toBe(1);
+    expect(new Set(heights).size).withContext(`Hauteurs : ${heights.join(', ')}`).toBe(1);
   });
 
   it('devrait publier une nouvelle version, au plus tôt demain, et garder les arrêts dans l\'ordre choisi', async () => {

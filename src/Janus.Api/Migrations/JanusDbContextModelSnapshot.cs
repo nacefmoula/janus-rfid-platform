@@ -17,7 +17,7 @@ namespace Janus.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -465,6 +465,9 @@ namespace Janus.Api.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<DateTimeOffset?>("AccessGivenAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int?>("CounterId")
                         .HasColumnType("integer");
 
@@ -601,7 +604,35 @@ namespace Janus.Api.Migrations
 
                     b.ToTable("AccountAuditLogs", null, t =>
                         {
-                            t.HasCheckConstraint("CK_AccountAuditLogs_Action", "\"Action\" IN ('ACCOUNT_CREATED', 'LOGIN_SUCCEEDED', 'LOGIN_LOCKED', 'PASSWORD_CHANGED', 'ACCESS_RESET', 'SECOND_FACTOR_ENABLED', 'ACCOUNT_DISABLED', 'ACCOUNT_ENABLED', 'COUNTER_ASSIGNED')");
+                            t.HasCheckConstraint("CK_AccountAuditLogs_Action", "\"Action\" IN ('ACCOUNT_CREATED', 'LOGIN_SUCCEEDED', 'LOGIN_LOCKED', 'LOGIN_REFUSED', 'PASSWORD_CHANGED', 'ACCESS_RESET', 'SECOND_FACTOR_ENABLED', 'ACCOUNT_DISABLED', 'ACCOUNT_ENABLED', 'COUNTER_ASSIGNED')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Accounts.AccountDevice", b =>
+                {
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("DeviceHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("AccountId", "DeviceHash");
+
+                    b.ToTable("AccountDevices", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AccountDevices_DeviceHash", "\"DeviceHash\" ~ '^[0-9A-F]{64}$'");
+
+                            t.HasCheckConstraint("CK_AccountDevices_FailedAttempts", "\"FailedAttempts\" >= 0");
                         });
                 });
 
@@ -1710,6 +1741,10 @@ namespace Janus.Api.Migrations
                     b.Property<DateOnly>("ServiceDay")
                         .HasColumnType("date");
 
+                    b.Property<string>("Source")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.HasKey("Id");
 
                     b.HasAlternateKey("Id", "OrganizationId")
@@ -1718,11 +1753,16 @@ namespace Janus.Api.Migrations
                     b.HasIndex("AccountId", "RequestId")
                         .IsUnique();
 
+                    b.HasIndex("CardUid", "ServiceDay");
+
                     b.HasIndex("OrganizationId", "ServiceDay");
 
                     b.HasIndex("AccountId", "ServiceDay", "Id");
 
-                    b.ToTable("InspectionChecks", (string)null);
+                    b.ToTable("InspectionChecks", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_InspectionChecks_Source", "\"Source\" IS NULL OR \"Source\" IN ('READER', 'TYPED')");
+                        });
                 });
 
             modelBuilder.Entity("Janus.Domain.Holders.Holder", b =>
@@ -1951,6 +1991,41 @@ namespace Janus.Api.Migrations
                         {
                             t.HasCheckConstraint("CK_HolderProofWithdrawals_ReasonCode", "\"ReasonCode\" IN ('HOLDER_REQUEST', 'DATA_ENTRY_ERROR', 'DOCUMENT_INVALID', 'FRAUD_SUSPECTED', 'PURPOSE_ENDED')");
                         });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Network.ArabicName", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Arabic")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Name", "Id");
+
+                    b.ToTable("ArabicNames", (string)null);
                 });
 
             modelBuilder.Entity("Janus.Domain.Network.NetworkLine", b =>
@@ -3302,6 +3377,15 @@ namespace Janus.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Janus.Domain.Accounts.AccountDevice", b =>
+                {
+                    b.HasOne("Janus.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Janus.Domain.Accounts.AccountSession", b =>
                 {
                     b.HasOne("Janus.Domain.Accounts.Account", null)
@@ -3618,6 +3702,15 @@ namespace Janus.Api.Migrations
                         .WithMany()
                         .HasForeignKey("ProofId", "OrganizationId")
                         .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Network.ArabicName", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

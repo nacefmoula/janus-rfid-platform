@@ -85,6 +85,8 @@ public sealed class MobileSessionTests(PhoneApiFactory factory) : IClassFixture<
             await ReadAsync(await phone.SignInAsync(account.Login, SessionClients.Inspector, "une autre phrase de passe"), HttpStatusCode.Unauthorized, "invalid_credentials");
             await using var db = factory.CreateDbContext();
             Assert.False(await db.AccountSessions.AnyAsync(s => s.AccountId == account.Id));
+            // Le mot de passe était juste : le journal en garde la trace.
+            Assert.Equal([AccountAuditActions.Refused], await db.AccountAuditLogs.Where(a => a.AccountId == account.Id).Select(a => a.Action).ToArrayAsync());
         }
     }
 
@@ -187,7 +189,7 @@ public sealed class MobileSessionTests(PhoneApiFactory factory) : IClassFixture<
         // Le jeton d'un cookie volé, présenté avec une clé fabriquée pour l'occasion.
         var account = await NewAccountAsync(AccountRoles.Inspector);
         var login = await AccountSessionClient.NewBrowser(factory).PostAsJsonAsync("/api/session", new { login = account.Login, password = Password });
-        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")).Split(';')[0]["__Host-janus=".Length..];
+        var cookie = AccountSessionClient.SessionCookieOf(login)["__Host-janus=".Length..];
         using var thief = new TestPhone(factory) { Token = cookie };
         Assert.Equal(HttpStatusCode.Unauthorized, (await thief.Http.GetAsync(Route)).StatusCode);
     }

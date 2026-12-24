@@ -22,6 +22,8 @@ export class SessionService {
   readonly organization = computed(() => this.current()?.organizationCode ?? '');
   /** La session s'est terminée sans que la personne l'ait demandé. */
   readonly expired = signal(false);
+  /** L'accès a été refait ailleurs, au guichet ou par un responsable : si elle ne l'a pas demandé, la personne doit le savoir. */
+  readonly givenAgain = signal(false);
   /** Le serveur n'a pas répondu à la lecture de la session. */
   readonly unreachable = signal(false);
   /** Quelqu'un est parti de cette page : elle garde peut-être encore ce qu'il a lu. */
@@ -90,10 +92,11 @@ export class SessionService {
     return this.current()?.permissions.includes(permission) ?? false;
   }
 
-  /** Le serveur ne reconnaît plus la session. Faux si la page le savait déjà. */
-  expire(): boolean {
+  /** Le serveur ne reconnaît plus la session, ou l'accès a été remis à neuf. Faux si la page le savait déjà. */
+  expire(givenAgain = false): boolean {
     if (!this.current()) return false;
     this.close();
+    this.givenAgain.set(givenAgain);
     this.expired.set(true);
     return true;
   }
@@ -106,6 +109,7 @@ export class SessionService {
 
   private open(session: AccountSession): void {
     this.expired.set(false);
+    this.givenAgain.set(false);
     this.unreachable.set(false);
     this.set(session);
   }

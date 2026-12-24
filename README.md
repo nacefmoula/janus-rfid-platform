@@ -4,7 +4,7 @@ Plateforme de billettique pour un réseau de transport : cartes sans contact, ab
 
 Projet de fin d'études, ESPRIT.
 
-> **Le matériel est simulé.** Le lecteur sans contact, la carte (DESFire EV3) et le module de sécurité (SAM) sont des programmes. Tout le reste est réel : base, API, site, certificats, signatures, comptabilité. Les montants, clients et passages de démonstration sont fictifs ; les lignes et les arrêts viennent d'OpenStreetMap.
+> **Le matériel est simulé.** La carte (DESFire EV3), le module de sécurité (SAM) et le poste de guichet sont des programmes ; un lecteur PC/SC peut déjà être branché, mais n'a été essayé qu'avec un lecteur virtuel. La base, l'API, le site, les certificats, les signatures et la comptabilité sont réels. Les montants, clients et passages de démonstration sont fictifs ; les lignes et les arrêts viennent d'OpenStreetMap.
 
 ## Démarrer
 
@@ -12,8 +12,6 @@ Il faut Docker avec Compose et 4 Go de mémoire libre.
 
 ```bash
 cp .env.example .env
-# Même valeur que METRICS_SCRAPE_TOKEN dans .env
-printf '%s' 'dev-metrics-scrape-token-change-me' > monitoring/prometheus/metrics_token
 # Construit et démarre la pile puis, seulement si tout a réussi, ajoute une année d'activité fictive (une seule fois)
 docker compose up --build -d && docker compose run --rm api --seed-demo-activity
 ```
@@ -43,8 +41,8 @@ Pour une mise en production : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md).
 
 ## Ce que fait Janus
 
-- **Contrôle sans réseau.** La borne lit la carte, applique une règle en six étapes et garde le passage sur son disque. Elle envoie ses passages plus tard, même après une coupure de courant ; un envoi répété ne compte qu'une fois.
-- **Ventes prouvées.** Chaque vente est une ligne signée par le guichet et chaînée à la précédente. La plateforme ne peut ni fabriquer ni effacer une vente.
+- **Contrôle sans réseau.** La borne lit la carte, applique une règle en six étapes et garde le passage sur son disque. Elle envoie ses passages plus tard, même si le programme a été tué net ; un envoi répété ne compte qu'une fois.
+- **Ventes signées.** Chaque vente est une ligne signée par le guichet et chaînée à la précédente : une ligne changée ou retirée se voit, et l'API n'a pas le droit d'en modifier ou d'en effacer une. Limite : le guichet d'aujourd'hui est simulé par le serveur, avec une clé de test publique, et l'administrateur de la machine garde la main sur la base.
 - **Caisse comptée à l'aveugle.** L'agent compte avant de voir le montant attendu. Un écart ne peut pas être masqué.
 - **Comptabilité calculée.** Étalement des abonnements, part de chaque ligne, compensation des tarifs réduits et écritures équilibrées, à partir des seules ventes signées. Un mois fermé ne change plus.
 - **Une ville en 3D, facultative.** Les écrans En direct, Fréquentation et Lignes montrent le réseau sur le relief et les bâtiments du Grand Tunis. Tout reste lisible et utilisable sans carte graphique.
@@ -56,12 +54,16 @@ Pour une mise en production : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md).
 src/Janus.Domain         Règles métier pures, sans base ni réseau
 src/Janus.CardSecurity   Cryptographie de la carte, partagée entre borne et plateforme
 src/Janus.Edge.Core      Borne et guichet : passage, vente, journal, identité, envoi
-src/Janus.Edge.Storage   Mémoire de la borne sur disque (SQLite) : elle survit à une coupure de courant
+src/Janus.Edge.Storage   Mémoire de la borne sur disque (SQLite) : chaque passage y est écrit avant la réponse
+src/Janus.Edge.PcSc      Lecteur sans contact branché à l'ordinateur (PC/SC)
+src/Janus.Edge.Terminal  Programme de la borne, à installer sur l'ordinateur d'un bus
 src/Janus.Api            API ASP.NET Core 10, PostgreSQL 18, une tranche par fonctionnalité
 src/Janus.Web            Site Angular 22 et moteur 3D
+mobile                   Applications Android du contrôleur et du voyageur (Flutter)
 tests                    Domaine, borne, API sur vraie base, HTTP de bout en bout, transport
-scripts                  Rôles de la base, certificats, sauvegarde et essai de restauration
-monitoring               Prometheus et tableau Grafana
+deploy                   Installation de la borne : service et réglages
+scripts                  Rôles de la base, certificats, sauvegarde, installation d'une version, outils de la CI
+monitoring               Prometheus, alertes et tableau Grafana
 docs                     Architecture, règles, décisions, déploiement, rapport de vérification
 ```
 
@@ -70,44 +72,58 @@ docs                     Architecture, règles, décisions, déploiement, rappor
 | Sujet | Ce qui est en place |
 |---|---|
 | Comptes | Mots de passe de 15 caractères au moins (PBKDF2-SHA512, 220 000 tours), double vérification pour les rôles sensibles, attente croissante après cinq échecs, sessions révocables |
-| Téléphones | Session liée à une clé gardée dans le matériel de l'appareil : un jeton volé ne sert à rien ; appareils visibles et coupés à distance |
+| Téléphones | Session liée à une clé du coffre d'Android, gardée dans le matériel quand le téléphone en a un : un jeton volé ne suffit pas ; appareils visibles et coupés à distance |
 | Navigateur | Cookie `__Host-` illisible par la page, protection contre les requêtes forgées, politique de contenu sans script en ligne, Trusted Types |
 | Équipements | TLS mutuel : certificat **et** jeton, liés l'un à l'autre, renouvelés seuls ; listes signées pour les bornes |
 | Base | TLS vérifié, trois rôles séparés, ventes et journaux en ajout seul, droits de modification colonne par colonne |
-| Conteneurs | Lecture seule, sans privilège ni capacité inutile, images analysées à chaque changement |
+| Conteneurs | Lecture seule, sans privilège ni capacité inutile, images analysées par la CI |
 | Sauvegardes | Chiffrées pour une clé gardée ailleurs, restauration vérifiée table par table |
 
 Décisions et limites : [ADR-011](docs/adr/ADR-011-comptes-nominatifs-et-sessions.md), [ADR-012](docs/adr/ADR-012-transport-et-identite-des-equipements.md), [ADR-014](docs/adr/ADR-014-applications-mobiles.md). Contrôles et défauts trouvés : [rapport de vérification](docs/RAPPORT_VERIFICATION.md).
 
 ## Tester
 
+Il faut le SDK .NET 10, Node.js 24, Chrome, Python 3 et Docker.
+
 ```bash
 # Règles et borne : sans base, quelques secondes
 dotnet test tests/Janus.Domain.Tests -c Release
 dotnet test tests/Janus.Edge.Tests -c Release
 
-# API : une base PostgreSQL jetable, jamais celle de la pile locale (voir le job 3 de .github/workflows/ci.yml)
-dotnet test tests/Janus.Api.Tests -c Release
+# API : une base PostgreSQL jetable, jamais celle de la pile locale. Ventes et journaux sont en ajout seul : rien ne s'y efface.
+# Les parenthèses comptent : ces variables, laissées dans le terminal, remplaceraient celles de .env pour Docker Compose.
+( docker run -d --rm --name janus-tests -p 127.0.0.1:5434:5432 -e POSTGRES_DB=janus_ci_db -e POSTGRES_USER=janus_ci_user -e POSTGRES_PASSWORD=essai postgres:18
+export POSTGRES_DB=janus_ci_db POSTGRES_USER=janus_ci_user POSTGRES_PASSWORD=essai POSTGRES_RUNTIME_USER=janus_runtime POSTGRES_RUNTIME_PASSWORD=essai-api
+export ConnectionStrings__JanusDb="Host=localhost;Port=5434;Database=janus_ci_db;Username=janus_runtime;Password=essai-api"
+export ConnectionStrings__MigrationDb="Host=localhost;Port=5434;Database=janus_ci_db;Username=janus_ci_user;Password=essai"
+dotnet test tests/Janus.Api.Tests -c Release; docker stop janus-tests )
 
 # Site
-cd src/Janus.Web && npm ci && npm test -- --watch=false
+(cd src/Janus.Web && npm ci && npm test -- --watch=false)
 
 # De bout en bout, sur la pile locale démarrée
 python3 tests/test_api.py
 python3 simulator/demo_scenario.py
 python3 tests/test_transport_security.py
+dotnet build src/Janus.Edge.Terminal && JANUS_TERMINAL=$PWD/src/Janus.Edge.Terminal/bin/Debug/net10.0/janus-terminal python3 tests/test_terminal.py
+
+# Installation d'une version, sans serveur
+python3 tests/test_deploy.py
 ```
 
 | Suite | Tests |
 |---|---:|
-| Règles métier | 659 |
-| Borne et guichet | 216 |
-| API sur PostgreSQL | 493 |
-| Site | 430 |
+| Règles métier | 670 |
+| Borne, guichet et lecteur | 332 |
+| API sur PostgreSQL | 510 |
+| Site | 443 |
+| Applications mobiles | 197 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |
+| Borne livrée, de la mise en service au programme tué net | 2 |
+| Installation d'une version | 6 |
 
-La CI ([`ci.yml`](.github/workflows/ci.yml)) lance tout à chaque changement, démarre la pile de production et l'attaque de l'extérieur, analyse les images (Trivy) et le code (SonarCloud).
+Le détail des applications mobiles est dans [mobile/README.md](mobile/README.md). La CI contrôle ce que chaque changement touche, et tout sur `main` : style, tests, images, pile de production attaquée de l'extérieur, applications sur Android, borne installée, code et dépendances. Une version publiée porte la preuve de son origine. Tout est décrit dans [docs/CI_CD.md](docs/CI_CD.md).
 
 ## Configuration
 
@@ -139,9 +155,10 @@ Toutes les variables sont décrites dans [`.env.example`](.env.example). Hors `D
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | Structure, flux et raisons des choix |
 | [REGLES_METIER](docs/REGLES_METIER.md) | Ce que fait le système, pour qui et pourquoi |
 | [DEPLOIEMENT](docs/DEPLOIEMENT.md) | Mise en production, certificats, sauvegardes |
+| [MISE_EN_SERVICE_BORNE](docs/MISE_EN_SERVICE_BORNE.md) | Essayer une borne sans matériel, l'installer dans un bus, passer aux vraies cartes |
 | [RAPPORT_VERIFICATION](docs/RAPPORT_VERIFICATION.md) | Contrôles de la refonte, défauts et corrections |
 | [ANALYSE_PROJET](docs/ANALYSE_PROJET.md) | État, risques et suite |
-| [Décisions (ADR)](docs/adr/README.md) | Treize décisions structurantes |
+| [Décisions (ADR)](docs/adr/README.md) | Seize décisions structurantes |
 | [PLAN_REFONTE](docs/PLAN_REFONTE.md) | Plan suivi et écarts |
 | [HISTORIQUE_TECHNIQUE](docs/HISTORIQUE_TECHNIQUE.md) | Détail des lots précédents |
 

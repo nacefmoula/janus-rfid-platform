@@ -1,7 +1,7 @@
 <div class="tab-stack">
   @if (draft(); as d) {
     <div class="card-panel" id="productForm">
-      <div class="card-panel-header"><h3>Nouveau produit (il ne pourra plus être modifié)</h3></div>
+      <div class="card-panel-header"><h2 class="panel-title">Nouveau produit (il ne pourra plus être modifié)</h2></div>
       <div class="card-panel-body">
         <div class="form-grid">
           <div>
@@ -63,7 +63,7 @@
 
   <div class="card-panel">
     <div class="card-panel-header">
-      <h3>Produits</h3>
+      <h2 class="panel-title">Produits</h2>
       <button type="button" class="btn btn-primary btn-sm" id="newProduct" [disabled]="saving()" (click)="startCreate()">Nouveau produit</button>
     </div>
     <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="data()?.products?.length === 0"

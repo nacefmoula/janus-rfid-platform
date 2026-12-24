@@ -1,0 +1,71 @@
+# Alertes de Janus : chacune demande une action. Essais : monitoring/prometheus/alerts.test.yml
+groups:
+  - name: service
+    rules:
+      - alert: ApiArretee
+        expr: up{job="janus-api"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: L'API ne répond plus depuis une minute.
+          action: "docker compose ps, puis docker compose logs api. Les bornes continuent sans elle ; le site et les guichets sont arrêtés."
+      - alert: ErreursServeur
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+            / sum(rate(http_server_request_duration_seconds_count[5m])) > 0.02
+          and sum(rate(http_server_request_duration_seconds_count[5m])) > 0.1
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} des demandes échouent."
+          action: "docker compose logs api db : une base saturée répond 503 database_busy."
+      - alert: ReponsesLentes
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[10m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Une demande sur vingt prend plus de {{ $value | humanizeDuration }}."
+          action: "Regarder la durée des requêtes à la base dans Grafana."
+      - alert: BasePresqueSaturee
+        expr: |
+          sum by (db_client_connection_pool_name) (db_client_connection_count{db_client_connection_state="used"})
+            / sum by (db_client_connection_pool_name) (db_client_connection_max) > 0.9
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} des connexions à la base sont prises."
+          action: "Chercher une requête longue, ou relever la taille de la réserve de connexions."
+  - name: bornes
+    rules:
+      - alert: CarteFalsifiee
+        # L'API publie chaque type à zéro dès son démarrage (EdgeSyncMetrics.Publish) : la première carte falsifiée est une augmentation.
+        expr: sum by (type) (increase(janus_edge_anomalies_total{type=~"CARD_MAC_INVALID|CARD_COUNTER_REWIND|CARD_DATA_INVALID"}[15m])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Une carte au sceau faux ou remise en arrière a été présentée ({{ $labels.type }})."
+          action: "Écran Anomalies : retrouver la carte, puis la bloquer dans l'écran Cartes."
+      - alert: BornesSansListes
+        expr: sum(increase(janus_edge_anomalies_total{type="LISTS_STALE"}[1h])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: Des bornes valident avec des listes de plus de 24 h.
+          action: "Écran Équipements : trouver celles qui n'ont pas donné de nouvelles et vérifier leur réseau."
+      - alert: AucunPassage
+        # De 6 h à 21 h à Tunis, sur un réseau qui a reçu des passages depuis deux jours : une pile neuve ne s'inquiète pas.
+        expr: |
+          (sum(increase(janus_edge_batch_events_total[1h])) or vector(0)) == 0
+          and on () (hour() >= 5 and hour() < 20)
+          and on () sum(increase(janus_edge_batch_events_total[2d])) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: Aucun passage reçu depuis une heure, en plein service.
+          action: "Vérifier l'entrée des équipements (port 8444) et son certificat : tests/test_transport_security.py."
+  - name: securite
+    rules:
+      - alert: EssaisDeConnexion
+        expr: sum(increase(janus_security_auth_failures_total[10m])) > 300
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanize }} identités refusées en dix minutes."
+          action: "Journal d'accès de nginx : une seule adresse se bloque au pare-feu ; plusieurs, surveiller les comptes visés."

@@ -6,6 +6,7 @@ import { landingPath } from '../../core/guards/session.guards';
 import { NotificationService } from '../../core/services/notification.service';
 import { SessionService } from '../../core/services/session.service';
 import { AccountFrameComponent } from './account-frame.component';
+import { apiErrorCode } from '../../core/utils/api-errors';
 
 /** Longueur minimale acceptée par le serveur (ADR-011) ; il reste seul juge des autres règles. */
 export const PASSWORD_MIN_LENGTH = 15;
@@ -94,7 +95,7 @@ export class PasswordChangeComponent {
       },
       error: (failure: HttpErrorResponse) => {
         this.busy.set(false);
-        this.error.set(MESSAGES[failure.error?.error as string] ?? 'Le changement n’a pas pu être enregistré. Réessayez.');
+        this.error.set(MESSAGES[apiErrorCode(failure) ?? ''] ?? 'Le changement n’a pas pu être enregistré. Réessayez.');
       }
     });
   }

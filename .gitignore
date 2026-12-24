@@ -9,5 +9,6 @@ dist/
 .angular/
 coverage/
 .sonarqube/
-monitoring/prometheus/metrics_token
+/borne.json
+/server-ca.crt
 *.token

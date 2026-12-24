@@ -1,3 +1,4 @@
+using Janus.Domain.EdgeSync;
 using Janus.Domain.Offline;
 using Janus.Domain.Subscriptions;
 using Janus.Domain.Validations;
@@ -12,6 +13,10 @@ public static class EdgeSignalReasons
     public const string CardWriteAborted = "CARD_WRITE_ABORTED";
     /// <summary>Journal indisponible avant l'écriture : la carte n'est pas écrite, la borne est en défaut.</summary>
     public const string JournalUnavailable = "JOURNAL_UNAVAILABLE";
+    /// <summary>La borne n'a pas encore ses listes : aucune carte n'est traitée.</summary>
+    public const string TerminalNotReady = "TERMINAL_NOT_READY";
+    /// <summary>Panne imprévue pendant le traitement : la carte est refusée, la borne reste en marche.</summary>
+    public const string TerminalFault = "TERMINAL_FAULT";
 }
 
 /// <summary>Contexte de montée fourni par le véhicule (hors heure, prise sur l'horloge de la borne).</summary>
@@ -23,7 +28,15 @@ public sealed record BoardingRequest(string LineId, string SectionId, SectionSou
 /// <summary>Données de décision en vigueur sur la borne (paquet descendant signé, lot 7.4).</summary>
 /// <param name="Lists">Listes appliquées : oppositions et jours fériés.</param>
 /// <param name="Settings">Paramètres de la règle, dont la journée de service.</param>
-public sealed record EdgeDecisionData(SubscriptionLists Lists, SubscriptionRuleSettings Settings);
+public sealed record EdgeDecisionData(SubscriptionLists Lists, SubscriptionRuleSettings Settings)
+{
+    /// <summary>Données de décision tirées des listes signées, avec les réglages communs à toutes les bornes.</summary>
+    public static EdgeDecisionData From(EquipmentLists lists)
+    {
+        ArgumentNullException.ThrowIfNull(lists);
+        return new EdgeDecisionData(lists.ToSubscriptionLists(), SubscriptionRuleSettings.Default(lists.ToServiceDayClock()));
+    }
+}
 
 /// <summary>Issue d'un passage traité par la borne.</summary>
 /// <param name="Decision">Décision de la règle hors ligne.</param>

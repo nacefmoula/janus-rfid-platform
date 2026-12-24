@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Security.Claims;
+using Janus.Api.Features.Cards;
 using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
-using Janus.Api.Features.Cards;
 using Janus.Api.Security;
-using Janus.Domain.Accounts;
 using Janus.Domain;
+using Janus.Domain.Accounts;
 using Janus.Domain.Cards;
 using Janus.Domain.Organizations;
 using Janus.Domain.Sales;

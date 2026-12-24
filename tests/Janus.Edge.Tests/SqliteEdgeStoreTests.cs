@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
@@ -130,6 +131,37 @@ public sealed class SqliteEdgeStoreTests : IDisposable
         using var ahead = _disk.Open(resumeAfterSequence: 100);
         Assert.Equal(101, ahead.Journal.Append(Entry()));
         Assert.Throws<ArgumentOutOfRangeException>(() => _disk.Open(resumeAfterSequence: -1));
+    }
+
+    [Fact]
+    public void ANewDiskOnAKnownTerminal_LeavesAVisibleGap_Once()
+    {
+        using var store = _disk.Open();
+        store.ResumeAfter(41);
+        store.ResumeAfter(41);
+        Assert.Equal(43, store.Journal.Append(Entry())); // 42 manque : l'ancien disque a pu perdre des passages
+        store.ResumeAfter(43);
+        store.ResumeAfter(20);
+        Assert.Equal(44, store.Journal.Append(Entry()));
+    }
+
+    [Fact]
+    public void TheDiskCheck_ReallyWrites_EveryTime()
+    {
+        using var store = _disk.Open();
+        byte[] Written()
+        {
+            using var log = new FileStream(_disk.Path + "-wal", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return SHA256.HashData(log);
+        }
+        store.CheckWritable();
+        for (var i = 0; i < 3; i++)
+        {
+            var before = Written();
+            store.CheckWritable();
+            Assert.NotEqual(before, Written());
+        }
+        Assert.Equal(1, store.Journal.Append(Entry()));
     }
 
     [Fact]

@@ -5,7 +5,7 @@ import { THIS_BROWSER, sessionOf } from '../../../testing/session';
 describe('Mon compte', () => {
   const PHRASE = 'quatre mots faciles à retenir';
   const open = (path: string, change: object = {}) => Screen.open('ACCOUNTANT', path, FINANCE, change);
-  const alert = (s: Screen) => s.one('form [role=alert]').textContent!;
+  const alert = (s: Screen) => s.one('form [role=alert]').textContent;
   const choose = async (s: Screen, current: string, next: string, again = next) => {
     for (const [name, value] of Object.entries({ current, next, again })) await s.write(`[formControlName=${name}]`, value);
     await s.press('form button');
@@ -84,7 +84,7 @@ describe('Mon compte', () => {
   it('devrait lister les appareils connectés et en déconnecter un', async () => {
     const lost = { ...THIS_BROWSER, id: 7, client: 'VOYAGEUR' as const, deviceName: 'Galaxy de Nour', current: false };
     const s = await Screen.open('ACCOUNTANT', '/compte', { ...FINANCE, 'GET /api/account/devices': [THIS_BROWSER, lost] });
-    expect(s.texts('app-devices li')).toEqual(['Navigateur webCet appareil', jasmine.stringMatching(/^Galaxy de NourApplication Janus Voyageur, vu le .*Déconnecter$/)] as unknown as string[]);
+    expect(s.texts('app-devices li')).toEqual(['Navigateur webCet appareil', jasmine.stringMatching(/^Galaxy de NourApplication Janus Voyageur, vu le .*Déconnecter$/)]);
     expect(s.one('app-devices button').getAttribute('aria-label')).toBe('Déconnecter Galaxy de Nour');
     s.server.use({ 'POST /api/account/devices/7/end': null, 'GET /api/account/devices': [THIS_BROWSER] });
     await s.press('app-devices button');

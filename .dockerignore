@@ -12,5 +12,4 @@ coverage/
 **/node_modules/
 **/dist/
 **/.angular/
-monitoring/prometheus/metrics_token
 *.token

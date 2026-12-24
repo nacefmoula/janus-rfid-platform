@@ -1,0 +1,57 @@
+.search {
+  width: min(260px, 100%);
+}
+.arabic {
+  min-width: 220px;
+  font-size: 17px;
+}
+.absent {
+  color: var(--warn);
+  font-size: 15px;
+}
+.arabic .form-error {
+  margin-top: 8px;
+}
+/* Au téléphone : le nom français, sa traduction dessous, puis le bouton. Rien ne défile de côté. */
+@media (max-width: 640px) {
+  .card-panel-header {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .search {
+    width: 100%;
+  }
+  .spacer,
+  thead,
+  td:first-child {
+    display: none;
+  }
+  table,
+  tbody {
+    display: block;
+  }
+  tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 12px 0;
+    border-top: 1px solid var(--rule);
+  }
+  .data-table td {
+    padding: 0;
+    border-top: 0;
+  }
+  .arabic {
+    grid-row: 2;
+    min-width: 0;
+  }
+  td:last-child {
+    grid-row: span 2;
+  }
+  tr:has(input) .arabic,
+  tr:has(input) td:last-child {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}

@@ -47,6 +47,24 @@ public sealed class SignedListsException : Exception
     public SignedListsException(string message) : base(message) { }
     /// <summary>Crée l'exception avec un message et une cause.</summary>
     public SignedListsException(string message, Exception innerException) : base(message, innerException) { }
+
+    /// <summary>Raison du refus.</summary>
+    public SignedListsRefusal Refusal { get; init; }
+}
+
+/// <summary>Ce qui a fait refuser des listes : la suite n'est pas la même.</summary>
+public enum SignedListsRefusal
+{
+    /// <summary>Document illisible ou mal formé.</summary>
+    Unreadable = 0,
+    /// <summary>Signature d'une autre clé : la plateforme en a changé, ou ce n'est pas elle. De nouveaux identifiants apportent sa clé.</summary>
+    Signature,
+    /// <summary>Listes d'une autre société.</summary>
+    Organization,
+    /// <summary>Plus anciennes que celles en service.</summary>
+    Older,
+    /// <summary>Émises dans le futur : l'horloge de la borne retarde.</summary>
+    Clock
 }
 
 /// <summary>
@@ -86,11 +104,11 @@ public static class SignedLists
         using var key = SaleJournalKeys.Import(publicKey) ?? throw new SignedListsException("The platform key of this terminal is not a P-256 public key.");
         var lists = Read(parts, key);
         if (!string.Equals(lists.Organization, organization, StringComparison.Ordinal))
-            throw new SignedListsException("These lists belong to another organization.");
+            throw new SignedListsException("These lists belong to another organization.") { Refusal = SignedListsRefusal.Organization };
         if (lists.Version < lastVersion)
-            throw new SignedListsException("These lists are older than the ones already applied.");
+            throw new SignedListsException("These lists are older than the ones already applied.") { Refusal = SignedListsRefusal.Older };
         if (lists.IssuedAt > (now + ClockTolerance).ToUnixTimeSeconds())
-            throw new SignedListsException("These lists were issued in the future: check the clock of the terminal.");
+            throw new SignedListsException("These lists were issued in the future: check the clock of the terminal.") { Refusal = SignedListsRefusal.Clock };
         return lists;
     }
 
@@ -99,7 +117,7 @@ public static class SignedLists
         try
         {
             if (!key.VerifyData(Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}"), Base64Url.DecodeFromChars(parts[2]), HashAlgorithmName.SHA256))
-                throw new SignedListsException("The signature of the lists is not the platform's.");
+                throw new SignedListsException("The signature of the lists is not the platform's.") { Refusal = SignedListsRefusal.Signature };
             return JsonSerializer.Deserialize<EquipmentLists>(Base64Url.DecodeFromChars(parts[1]), Json) ?? throw new SignedListsException("The lists are empty.");
         }
         catch (Exception ex) when (ex is FormatException or JsonException)

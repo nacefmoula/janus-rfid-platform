@@ -125,9 +125,9 @@ class TransportSecurityTests(unittest.TestCase):
     def test_02_clear_text_is_for_this_machine_only(self):
         self.assertEqual(200, call(HTTP_PORT, "/", host="localhost").status)
         for target in ("/", "/api/session", "/connexion?suite=/caisse"):
-            answer = call(HTTP_PORT, target, host="janus.example.tn")
+            answer = call(HTTP_PORT, target, host="janus.example")
             self.assertEqual(308, answer.status)
-            self.assertEqual("https://janus.example.tn" + target, answer.headers["Location"])
+            self.assertEqual("https://janus.example" + target, answer.headers["Location"])
 
     def test_03_the_page_lets_no_inline_script_run_and_is_never_kept(self):
         nonces = set()
@@ -161,8 +161,8 @@ class TransportSecurityTests(unittest.TestCase):
 
     def test_05_hsts_is_sent_for_a_real_name_only(self):
         self.assertIsNone(call(HTTP_PORT, "/", host="localhost").headers["Strict-Transport-Security"])
-        answer = subprocess.run(["curl", "-sk", "-o", os.devnull, "-D", "-", "--noproxy", "*", "--resolve", f"janus.example.tn:{HTTPS_PORT}:127.0.0.1",
-                                 f"https://janus.example.tn:{HTTPS_PORT}/"], capture_output=True, text=True, timeout=20)
+        answer = subprocess.run(["curl", "-sk", "-o", os.devnull, "-D", "-", "--noproxy", "*", "--resolve", f"janus.example:{HTTPS_PORT}:127.0.0.1",
+                                 f"https://janus.example:{HTTPS_PORT}/"], capture_output=True, text=True, timeout=20)
         self.assertRegex(answer.stdout.lower(), r"strict-transport-security: max-age=31536000")
 
     # ------------------------------------------------------------ les équipements

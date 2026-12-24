@@ -1,0 +1,50 @@
+<div class="tab-stack">
+  <div class="card-panel">
+    <div class="card-panel-header">
+      <h2 class="panel-title">Noms en arabe</h2>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" id="missingOnly" [ngModel]="missingOnly()" (ngModelChange)="missingOnly.set($event)" /> À traduire seulement ({{ missing() }})</label>
+      <input type="search" id="searchNames" class="form-input search" aria-label="Chercher un nom" placeholder="Chercher un nom" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+    </div>
+    <p class="form-hint">L'application du voyageur les montre à qui a choisi l'arabe. Un nom à traduire s'y affiche en français. Pour retirer un nom arabe, laissez-le vide.</p>
+    <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="data() !== null && shown().length === 0"
+      emptyText="Aucun nom ne correspond." (retry)="reload()"></app-tab-state>
+    @if (shown().length) {
+      <div class="table-container">
+        <table class="data-table" id="arabicNames">
+          <thead><tr><th>Type</th><th>En français</th><th>En arabe</th><th class="text-right">Actions</th></tr></thead>
+          <tbody>
+            @for (name of shown(); track name.name) {
+              <tr>
+                <td>{{ kindLabel(name.kind) }}</td>
+                <td class="free">{{ name.name }}</td>
+                <td class="free arabic">
+                  @if (editing() === name.name) {
+                    <input id="arabicInput" type="text" class="form-input" lang="ar" dir="rtl" maxlength="120" [attr.aria-label]="'Nom arabe de ' + name.name"
+                      [attr.aria-invalid]="formError() && refused() ? true : null" [attr.aria-describedby]="formError() ? 'arabicError' : null"
+                      [ngModel]="typed()" (ngModelChange)="typed.set($event)" (keydown.enter)="save(name)" (keydown.escape)="cancel(name)" />
+                    @if (formError()) { <p class="form-error" role="alert" id="arabicError" lang="fr" dir="ltr">{{ formError() }}</p> }
+                  } @else if (name.arabicName) {
+                    <bdi lang="ar">{{ name.arabicName }}</bdi>
+                  } @else {
+                    <span class="absent">À traduire</span>
+                  }
+                </td>
+                <td>
+                  <div class="row-actions">
+                    @if (editing() === name.name) {
+                      <button type="button" class="btn btn-sm" [disabled]="saving()" (click)="cancel(name)">Annuler</button>
+                      <button type="button" class="btn btn-primary btn-sm" id="saveArabic" [disabled]="saving()" (click)="save(name)">Enregistrer</button>
+                    } @else {
+                      <button type="button" class="btn btn-sm edit-arabic" [attr.data-name]="name.name" [disabled]="saving()" [attr.aria-label]="'Modifier le nom arabe de ' + name.name" (click)="edit(name)">Modifier</button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+</div>

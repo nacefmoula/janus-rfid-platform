@@ -28,15 +28,16 @@ public static class SessionEndpoints
         endpoints.MapGet("/api/session", CurrentAsync).AllowAnonymous().RequireRateLimiting(JanusRateLimitPolicies.CardsRead);
         var own = endpoints.MapGroup("/api/session").RequireAuthorization(AccountPermissions.Self).RequireRateLimiting(JanusRateLimitPolicies.Admin).RequireWebSession();
         own.MapPost("/end", LogoutAsync);
-        own.MapPost("/password", ChangePasswordAsync);
-        own.MapPost("/second-factor", EnrollSecondFactorAsync);
-        own.MapPost("/second-factor/activation", ActivateSecondFactorAsync);
+        own.MapPost("/password", ChangePasswordAsync).RequireRateLimiting(JanusRateLimitPolicies.Password);
+        own.MapPost("/second-factor", EnrollSecondFactorAsync).RequireRateLimiting(JanusRateLimitPolicies.Password);
+        own.MapPost("/second-factor/activation", ActivateSecondFactorAsync).RequireRateLimiting(JanusRateLimitPolicies.Password);
         return endpoints;
     }
 
     private static Task<IResult> LoginAsync(LoginRequest? request, HttpContext http, [AsParameters] AccountServices services, CancellationToken cancellationToken) =>
-        SignInAsync(request, http, services, admit: null, async (transaction, account, now) =>
+        SignInAsync(request, http, services, SignInOrigin.OfBrowser(http), admit: null, async (transaction, account, gate, now) =>
         {
+            gate.Succeed(DeviceCookie.Keep(http.Request, http.Response), now);
             // Toujours un nouveau jeton : un cookie posé avant la connexion ne sert jamais (fixation de session). La session
             // qu'il désignait, s'il y en avait une, est fermée : une personne en remplace une autre sur le même poste.
             if (SessionCookie.Read(http.Request) is { } previous)
@@ -57,14 +58,15 @@ public static class SessionEndpoints
     /// <param name="request">Identifiants.</param>
     /// <param name="http">Demande en cours.</param>
     /// <param name="services">Services des comptes.</param>
+    /// <param name="origin">D'où vient l'essai : il décide du compteur d'échecs.</param>
     /// <param name="admit">Dernier contrôle, une fois la personne reconnue ; rend un refus ou null.</param>
     /// <param name="open">Ouvre la session, dans la transaction qui verrouille le compte, et rend la réponse.</param>
     /// <param name="cancellationToken">Arrêt demandé.</param>
     internal static async Task<IResult> SignInAsync(
-        LoginRequest? request, HttpContext http, AccountServices services, Func<Account, IResult?>? admit,
-        Func<AccountTransaction, Account, DateTimeOffset, Task<IResult>> open, CancellationToken cancellationToken)
+        LoginRequest? request, HttpContext http, AccountServices services, SignInOrigin origin, Func<Account, IResult?>? admit,
+        Func<AccountTransaction, Account, SignInGate, DateTimeOffset, Task<IResult>> open, CancellationToken cancellationToken)
     {
-        var (db, configuration, passwords, protector, timeProvider) = services;
+        var (db, configuration, passwords, protector, strangers, timeProvider) = services;
         http.Response.Headers.CacheControl = "no-store";
         var login = AccountLogins.Normalize(request?.Login);
         var password = request?.Password is { Length: > 0 and <= PasswordRules.MaxLength } supplied ? supplied : null;
@@ -86,13 +88,13 @@ public static class SessionEndpoints
         {
             var now = timeProvider.GetUtcNow();
             var account = (await transaction.LockAsync(known.Id, cancellationToken))!;
-            // Pendant l'attente, même le bon mot de passe est refusé : sinon l'attente ne freinerait pas une recherche.
-            if (account.LockedUntil > now)
+            var gate = await SignInGate.OpenAsync(transaction, strangers, db, account, origin, cancellationToken);
+            if (gate.IsClosed(now))
                 return (Refused(http, "account_locked"), false);
             // Le mot de passe a changé entre la vérification et le verrou : l'essai portait sur l'ancien.
             if (!passwordIsRight || account.PasswordHash != known.PasswordHash)
             {
-                await CountFailureAsync(transaction, db, account, now, cancellationToken);
+                await gate.FailAsync(now, cancellationToken);
                 return (Refused(http, "invalid_password"), true);
             }
             if (account.Status != AccountStatus.Active)
@@ -100,27 +102,32 @@ public static class SessionEndpoints
             if (account.OrganizationId is { } organizationId
                 && await db.Organizations.AsNoTracking().AnyAsync(o => o.Id == organizationId && o.Status == OrganizationStatus.Suspended, cancellationToken))
                 return (Results.Json(new { error = "organization_suspended", message = "This organization is suspended." }, statusCode: StatusCodes.Status401Unauthorized), false);
+            if (account.MustChangePassword && account.PasswordChangedAt + PasswordRules.TemporaryLifetime < now)
+                return (Results.Json(new { error = "temporary_password_expired", message = "This temporary password is too old. Ask for a new one." }, statusCode: StatusCodes.Status401Unauthorized), false);
             if (account.SecondFactorEnabledAt is not null)
             {
                 if (string.IsNullOrWhiteSpace(request!.Code))
                     return (Results.Json(new { error = "second_factor_code_required", message = "Enter the code from your authenticator application." }, statusCode: StatusCodes.Status401Unauthorized), false);
                 if (AcceptCode(protector, account, request.Code, now) is not { } step)
                 {
-                    await CountFailureAsync(transaction, db, account, now, cancellationToken);
+                    await gate.FailAsync(now, cancellationToken);
                     Record(http, "invalid_second_factor");
                     return (Results.Json(new { error = "invalid_second_factor_code", message = "This code is not valid. Wait for the next one." }, statusCode: StatusCodes.Status401Unauthorized), true);
                 }
                 account.SecondFactorLastStep = step;
             }
             if (admit?.Invoke(account) is { } refusal)
-                return (refusal, false);
+            {
+                // Engagé quand même : le code à usage unique a servi, et le journal garde la trace d'un mot de passe juste.
+                transaction.Audit(account, AccountAuditActions.Refused, account.Login, now);
+                await db.SaveChangesAsync(cancellationToken);
+                return (refusal, true);
+            }
 
-            account.FailedAttempts = 0;
-            account.LockedUntil = null;
             if (rehashed is not null)
                 account.PasswordHash = rehashed;
             transaction.Audit(account, AccountAuditActions.LoggedIn, account.Login, now);
-            return (await open(transaction, account, now), true);
+            return (await open(transaction, account, gate, now), true);
         }, cancellationToken);
     }
 
@@ -147,7 +154,7 @@ public static class SessionEndpoints
     }
 
     private static Task<IResult> ChangePasswordAsync(PasswordChangeRequest? request, HttpContext http, ClaimsPrincipal user, [AsParameters] AccountServices services, CancellationToken cancellationToken) =>
-        ReplacePasswordAsync(request, http, user, services, async (transaction, account, now) =>
+        ReplacePasswordAsync(request, http, user, services, SignInOrigin.OfBrowser(http), async (transaction, account, now) =>
         {
             var token = transaction.OpenSession(account.Id, now);
             await services.Db.SaveChangesAsync(cancellationToken);
@@ -160,16 +167,16 @@ public static class SessionEndpoints
     /// <paramref name="open"/> en ouvre une neuve pour l'appareil en cours.
     /// </summary>
     internal static async Task<IResult> ReplacePasswordAsync(
-        PasswordChangeRequest? request, HttpContext http, ClaimsPrincipal user, AccountServices services,
+        PasswordChangeRequest? request, HttpContext http, ClaimsPrincipal user, AccountServices services, SignInOrigin origin,
         Func<AccountTransaction, Account, DateTimeOffset, Task<IResult>> open, CancellationToken cancellationToken)
     {
-        var (db, configuration, passwords, _, timeProvider) = services;
+        var (db, configuration, passwords, _, _, timeProvider) = services;
         http.Response.Headers.CacheControl = "no-store";
         var login = user.Identity!.Name!;
         if (PasswordRules.Validate(request?.NewPassword, login) is { } refusal)
             return Results.BadRequest(new { error = refusal, message = $"The password must be {PasswordRules.MinLength} to {PasswordRules.MaxLength} characters, not common, not repetitive, and different from the login." });
         var newPassword = request!.NewPassword!;
-        var (known, error) = await VerifyCurrentPasswordAsync(request.CurrentPassword, user, db, configuration, passwords, timeProvider, cancellationToken);
+        var (known, error) = await VerifyCurrentPasswordAsync(request.CurrentPassword, user, services, origin, cancellationToken);
         if (known is null)
             return error!;
         if (await passwords.VerifyAsync(newPassword, known.PasswordHash, cancellationToken) is not false)
@@ -198,15 +205,12 @@ public static class SessionEndpoints
         SecondFactorEnrollmentRequest? request,
         HttpContext http,
         ClaimsPrincipal user,
-        JanusDbContext db,
-        IConfiguration configuration,
-        PasswordVerifier passwords,
-        SecondFactorProtector protector,
-        TimeProvider timeProvider,
+        [AsParameters] AccountServices services,
         CancellationToken cancellationToken)
     {
+        var (db, configuration, _, protector, _, _) = services;
         http.Response.Headers.CacheControl = "no-store";
-        var (known, error) = await VerifyCurrentPasswordAsync(request?.CurrentPassword, user, db, configuration, passwords, timeProvider, cancellationToken);
+        var (known, error) = await VerifyCurrentPasswordAsync(request?.CurrentPassword, user, services, SignInOrigin.OfBrowser(http), cancellationToken);
         if (known is null)
             return error!;
         var transaction = new AccountTransaction(db, configuration);
@@ -262,41 +266,41 @@ public static class SessionEndpoints
     /// laissée ouverte ne permet pas de chercher le mot de passe.
     /// </summary>
     private static async Task<(Account? Account, IResult? Error)> VerifyCurrentPasswordAsync(
-        string? password, ClaimsPrincipal user, JanusDbContext db, IConfiguration configuration, PasswordVerifier passwords, TimeProvider timeProvider, CancellationToken cancellationToken)
+        string? password, ClaimsPrincipal user, AccountServices services, SignInOrigin origin, CancellationToken cancellationToken)
     {
+        var (db, configuration, passwords, _, strangers, timeProvider) = services;
         var accountId = JanusClaims.GetAccountId(user)!.Value;
         var known = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == accountId, cancellationToken);
+        var transaction = new AccountTransaction(db, configuration);
+        // Pendant l'attente, le calcul, volontairement lent, n'est pas lancé : une session ne peut pas occuper le serveur à refuser.
+        if ((await SignInGate.OpenAsync(transaction, strangers, db, known, origin, cancellationToken)).IsClosed(timeProvider.GetUtcNow()))
+            return (null, WrongCurrentPassword());
+        db.ChangeTracker.Clear();
         var usable = password is { Length: > 0 and <= PasswordRules.MaxLength };
         if (await passwords.VerifyAsync(usable ? password! : "-", known.PasswordHash, cancellationToken) is not { } verified)
             return (null, AccountTransaction.Busy());
-        var transaction = new AccountTransaction(db, configuration);
         var accepted = false;
         var refusal = await transaction.RunAsync(async () =>
         {
             var now = timeProvider.GetUtcNow();
             var account = (await transaction.LockAsync(accountId, cancellationToken))!;
-            var locked = account.LockedUntil > now;
-            if (!locked && verified && usable && account.PasswordHash == known.PasswordHash)
+            var gate = await SignInGate.OpenAsync(transaction, strangers, db, account, origin, cancellationToken);
+            if (gate.IsClosed(now))
+                return (WrongCurrentPassword(), false);
+            if (verified && usable && account.PasswordHash == known.PasswordHash)
             {
                 accepted = true;
                 return (Results.Empty, false);
             }
-            if (!locked)
-                await CountFailureAsync(transaction, db, account, now, cancellationToken);
-            return (Results.Json(new { error = "invalid_current_password", message = "The current password is wrong, or too many attempts were made. Wait a few minutes and try again." }, statusCode: StatusCodes.Status403Forbidden), !locked);
+            await gate.FailAsync(now, cancellationToken);
+            return (WrongCurrentPassword(), true);
         }, cancellationToken);
         db.ChangeTracker.Clear();
         return accepted ? (known, null) : (null, refusal);
     }
 
-    private static async Task CountFailureAsync(AccountTransaction transaction, JanusDbContext db, Account account, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        account.FailedAttempts++;
-        account.LockedUntil = LoginThrottle.LockedUntil(account.FailedAttempts, now);
-        if (account.LockedUntil is not null)
-            transaction.Audit(account, AccountAuditActions.Locked, account.Login, now);
-        await db.SaveChangesAsync(cancellationToken);
-    }
+    private static IResult WrongCurrentPassword() =>
+        Results.Json(new { error = "invalid_current_password", message = "The current password is wrong, or too many attempts were made. Wait a few minutes and try again." }, statusCode: StatusCodes.Status403Forbidden);
 
     private static long? AcceptCode(SecondFactorProtector protector, Account account, string? code, DateTimeOffset now) =>
         protector.Unprotect(account.SecondFactorSecret, account.Login) is { } secret ? TimeBasedCode.Match(secret, code, now, account.SecondFactorLastStep) : null;

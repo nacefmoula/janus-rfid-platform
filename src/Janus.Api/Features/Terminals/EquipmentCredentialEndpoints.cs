@@ -22,8 +22,10 @@ public sealed record EquipmentCredentialRequest(string? CertificateRequest);
 /// <param name="Authority">Certificat de l'autorité qui l'a signé (PEM).</param>
 /// <param name="ListsPublicKey">Clé publique qui signe les listes des bornes.</param>
 /// <param name="PreviousValidUntil">Fin du délai laissé aux identifiants précédents.</param>
+/// <param name="LastSequence">Dernier passage reçu de cette borne : avec un disque neuf, sa suite reprend après lui.</param>
 public sealed record EquipmentCredentialResult(
-    string Token, DateTimeOffset TokenExpiresAt, string Certificate, DateTimeOffset CertificateExpiresAt, string Authority, string ListsPublicKey, DateTimeOffset PreviousValidUntil);
+    string Token, DateTimeOffset TokenExpiresAt, string Certificate, DateTimeOffset CertificateExpiresAt, string Authority, string ListsPublicKey, DateTimeOffset PreviousValidUntil,
+    long LastSequence);
 
 /// <summary>
 /// Vie des identifiants d'un équipement (ADR-012). Il demande lui-même son premier certificat puis leur renouvellement ; un
@@ -31,6 +33,12 @@ public sealed record EquipmentCredentialResult(
 /// </summary>
 public static class EquipmentCredentialEndpoints
 {
+    /// <summary>
+    /// Renouvellements permis par heure à un équipement. Un seul suffit pour des mois ; au-delà, il est en panne ou volé, et chaque ligne
+    /// reste pour toujours.
+    /// </summary>
+    public const int RenewalsPerHour = 20;
+
     /// <summary>Enregistre les routes.</summary>
     public static IEndpointRouteBuilder MapEquipmentCredentialEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -58,6 +66,13 @@ public static class EquipmentCredentialEndpoints
             var terminal = await LockAsync(db, code, cancellationToken);
             if (terminal is not { Status: TerminalStatus.Active })
                 return Results.Conflict(new { error = "terminal_already_revoked", message = "This terminal is revoked." });
+            // Une nouvelle clé remet le compte à zéro : ce qu'un voleur a demandé avant elle ne retient pas la vraie borne.
+            var lastKey = await db.EquipmentCredentials.Where(c => c.TerminalId == terminal.Id && c.Kind == EquipmentCredentialKinds.Reset).MaxAsync(c => (long?)c.Id, cancellationToken) ?? 0;
+            if (await db.EquipmentCredentials.CountAsync(c => c.TerminalId == terminal.Id && c.Kind == EquipmentCredentialKinds.Renewed && c.Id > lastKey && c.IssuedAt > now.AddHours(-1), cancellationToken) >= RenewalsPerHour)
+            {
+                http.Response.Headers.RetryAfter = "3600";
+                return Results.Json(new { error = "too_many_renewals", message = "This equipment asked for too many credentials. Retry in an hour." }, statusCode: StatusCodes.Status429TooManyRequests);
+            }
             var hasCertificate = await db.EquipmentCredentials.AsNoTracking().Where(c => c.TerminalId == terminal.Id)
                 .OrderByDescending(c => c.Id).Select(c => c.CertificateThumbprint != null).FirstOrDefaultAsync(cancellationToken);
 
@@ -65,9 +80,11 @@ public static class EquipmentCredentialEndpoints
             Audit(db, terminal, TerminalAuditActions.CredentialsRenewed, token.ExpiresAt, code, reason: null, now);
             await db.SaveChangesAsync(cancellationToken);
 
+            var lastSequence = await db.EdgePassages.AsNoTracking().Where(p => p.TerminalId == code).MaxAsync(p => (long?)p.Sequence, cancellationToken) ?? 0;
+
             NoStore(http);
             var overlap = hasCertificate ? EquipmentCredentialPolicy.RenewalOverlap : EquipmentCredentialPolicy.EnrollmentOverlap;
-            return Results.Ok(new EquipmentCredentialResult(token.Value, token.ExpiresAt, certificate.Pem, certificate.NotAfter, authority.AuthorityPem, signer.PublicKey, now + overlap));
+            return Results.Ok(new EquipmentCredentialResult(token.Value, token.ExpiresAt, certificate.Pem, certificate.NotAfter, authority.AuthorityPem, signer.PublicKey, now + overlap, lastSequence));
         }, cancellationToken);
     }
 

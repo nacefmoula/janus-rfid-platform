@@ -21,6 +21,7 @@ public static class DemoNetworkSeeder
 {
     /// <summary>Nom logique de la ressource embarquée (voir Janus.Api.csproj).</summary>
     public const string ResourceName = "Janus.Api.DemoData.lignes-demo-grand-tunis.json";
+    private const string ArabicNamesResource = "Janus.Api.DemoData.noms-arabes-demo.json";
 
     /// <summary>Motif inscrit sur chaque version chargée.</summary>
     public const string SeedReason = "Démonstration : ligne et arrêts réels du Grand Tunis (source OpenStreetMap) ; sections fictives (une par arrêt)";
@@ -116,6 +117,40 @@ public static class DemoNetworkSeeder
         await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Charge les noms arabes de démonstration si l'organisation n'en a aucun. Ils sont traduits pour la démonstration et doivent être
+    /// relus par le réseau : l'écran « Noms en arabe » les corrige.
+    /// </summary>
+    public static async Task SeedDemoArabicNamesIfEmptyAsync(JanusDbContext db, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var organizationId = OrganizationDefaults.DemoOrganizationId;
+        if (await db.ArabicNames.AnyAsync(n => n.OrganizationId == organizationId))
+            return;
+        db.ArabicNames.AddRange(ReadDemoArabicNames().Select(n => new ArabicName { OrganizationId = organizationId, Name = n.Name, Arabic = n.Arabic, CreatedBy = SeedActor, CreatedAt = now }));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Lit et contrôle les noms arabes de démonstration.</summary>
+    /// <exception cref="InvalidOperationException">Ressource absente ou nom invalide.</exception>
+    public static IReadOnlyList<(string Name, string Arabic)> ReadDemoArabicNames()
+    {
+        using var document = ReadResource(ArabicNamesResource);
+        return
+        [
+            .. document.RootElement.GetProperty("noms").EnumerateObject()
+                .Select(n => (Name: NetworkCodes.NormalizeName(n.Name), Arabic: ArabicNameRules.Normalize(n.Value.GetString()), Written: n.Name))
+                .Select(n => n is { Name: { } name, Arabic: { } arabic } ? (name, arabic) : throw new InvalidOperationException($"Demo Arabic name of '{n.Written}' is invalid."))
+        ];
+    }
+
+    private static JsonDocument ReadResource(string name)
+    {
+        using var stream = typeof(DemoNetworkSeeder).Assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidOperationException($"Embedded resource '{name}' is missing.");
+        return JsonDocument.Parse(stream);
+    }
+
     /// <summary>Jours fériés fixes de l'année de <paramref name="serviceDay"/> et de la suivante, à partir de cette journée.</summary>
     public static IReadOnlyList<(DateOnly Day, string Name)> FixedHolidayDays(DateOnly serviceDay) =>
         [.. new[] { serviceDay.Year, serviceDay.Year + 1 }
@@ -123,16 +158,13 @@ public static class DemoNetworkSeeder
             .Where(h => h.Day >= serviceDay)
             .OrderBy(h => h.Day)];
 
-
     public static string SectionCode(int position) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"S{position:00}");
 
     /// <summary>Lit et contrôle les lignes du fichier de démonstration.</summary>
     /// <exception cref="InvalidOperationException">Ressource absente ou donnée invalide.</exception>
     public static IReadOnlyList<DemoLine> ReadDemoLines()
     {
-        using var stream = typeof(DemoNetworkSeeder).Assembly.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidOperationException($"Embedded resource '{ResourceName}' is missing.");
-        using var document = JsonDocument.Parse(stream);
+        using var document = ReadResource(ResourceName);
         var lines = new List<DemoLine>();
         foreach (var element in document.RootElement.GetProperty("lignes").EnumerateArray())
         {

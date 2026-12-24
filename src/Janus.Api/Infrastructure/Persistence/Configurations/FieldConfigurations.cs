@@ -13,12 +13,16 @@ internal sealed class InspectionCheckConfiguration : IEntityTypeConfiguration<In
 {
     public void Configure(EntityTypeBuilder<InspectionCheck> e)
     {
-        e.ToTable("InspectionChecks");
+        e.ToTable("InspectionChecks", t =>
+            t.HasCheckConstraint("CK_InspectionChecks_Source", $"\"Source\" IS NULL OR \"Source\" IN ({AccountConfiguration.SqlList(InspectionSources.All)})"));
         e.HasKey(x => x.Id);
         e.HasAlternateKey(x => new { x.Id, x.OrganizationId }).HasName("AK_InspectionChecks_Id_OrganizationId");
         e.HasIndex(x => new { x.AccountId, x.RequestId }).IsUnique();
         e.HasIndex(x => new { x.AccountId, x.ServiceDay, x.Id });
         e.HasIndex(x => new { x.OrganizationId, x.ServiceDay });
+        // Autres contrôles de la même carte dans la journée : contradiction, et contrôles répétés.
+        e.HasIndex(x => new { x.CardUid, x.ServiceDay });
+        e.Property(x => x.Source).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength);
         e.Property(x => x.LineCode).HasMaxLength(JanusSchemaLimits.NetworkCodeMaxLength).IsRequired();
         e.Property(x => x.SectionCode).HasMaxLength(JanusSchemaLimits.NetworkCodeMaxLength).IsRequired();
         e.Property(x => x.CardUid).HasMaxLength(JanusSchemaLimits.CardUidMaxLength).IsRequired();

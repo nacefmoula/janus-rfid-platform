@@ -1,0 +1,7 @@
+// Le service PC/SC ne répond qu'aux sessions ouvertes devant l'écran : sans cette règle, le compte de la borne ne verrait aucun lecteur.
+polkit.addRule(function (action, subject) {
+  if ((action.id === "org.debian.pcsc-lite.access_pcsc" || action.id === "org.debian.pcsc-lite.access_card") && subject.user === "janus-terminal") {
+    return polkit.Result.YES;
+  }
+  return polkit.Result.NOT_HANDLED;
+});

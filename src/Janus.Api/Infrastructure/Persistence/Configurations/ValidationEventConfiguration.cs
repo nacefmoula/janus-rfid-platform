@@ -1,5 +1,5 @@
-using Janus.Domain.Validations;
 using Janus.Domain.Organizations;
+using Janus.Domain.Validations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 

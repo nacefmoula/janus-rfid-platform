@@ -59,6 +59,8 @@ export class CounterFlow implements OnDestroy {
   private conclude: (result: WriteResult) => void = () => undefined;
   /** UID de la carte à créer : gardé tant que le journal ne contient pas son émission. */
   private uid = newCardUid();
+  /** Numéro d'une vraie carte sans contact, donné à la prochaine carte émise (démonstration avec un lecteur). */
+  readonly chosenUid = signal<string | null>(null);
   private issueNumber: number | null = null;
 
   readonly screen = signal<Screen>('home');
@@ -224,6 +226,15 @@ export class CounterFlow implements OnDestroy {
     this.askQuote();
   }
 
+  /** Réserve un numéro lu sur une vraie carte ; faux s'il n'est pas valable ou déjà pris. */
+  chooseCardNumber(text: string): boolean {
+    const uid = text.replace(/[\s:-]/g, '').toUpperCase();
+    if (!/^(?:[0-9A-F]{2}){4,10}$/.test(uid) || this.store.cards().includes(uid) || this.store.locked()) return false;
+    this.uid = uid;
+    this.chosenUid.set(uid);
+    return true;
+  }
+
   issue(): void {
     const profile = this.profile();
     if (!profile || !this.clientReady() || this.productCode() === undefined || !this.agreed() || this.store.locked()) return;
@@ -236,6 +247,7 @@ export class CounterFlow implements OnDestroy {
         return;
       }
       this.issueNumber = result.saleNumber;
+      this.chosenUid.set(null);
       if (this.productCode() === null) {
         this.stopAtCard();
         return;

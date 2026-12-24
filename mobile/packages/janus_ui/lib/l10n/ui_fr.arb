@@ -1,0 +1,130 @@
+{
+  "@@locale": "fr",
+  "signInTitle": "Connexion",
+  "signInLogin": "Identifiant",
+  "signInPassword": "Mot de passe",
+  "signInCode": "Code à 6 chiffres de l’application d’authentification",
+  "signInEnter": "Entrer",
+  "signInChecking": "Vérification…",
+  "signInLoginMissing": "Saisissez votre identifiant.",
+  "signInPasswordMissing": "Saisissez votre mot de passe.",
+  "signInCodeMissing": "Saisissez les 6 chiffres du code.",
+  "sessionEnded": "Votre session est terminée. Connectez-vous de nouveau.",
+  "showPassword": "Montrer le mot de passe",
+  "hidePassword": "Cacher le mot de passe",
+  "planLabel": "Plan des lignes de métro, de TGM et de bus du Grand Tunis",
+  "passwordTitle": "Choisir un mot de passe",
+  "passwordProvisional": "Votre mot de passe est provisoire. Remplacez-le pour continuer.",
+  "passwordAdvice": "Quatre ou cinq mots suffisent : une phrase est facile à retenir et difficile à deviner.",
+  "passwordCurrent": "Mot de passe actuel",
+  "passwordNew": "Nouveau mot de passe",
+  "passwordRepeat": "Le même, une seconde fois",
+  "passwordCurrentMissing": "Saisissez votre mot de passe actuel.",
+  "passwordDifferent": "Les deux saisies sont différentes.",
+  "passwordSave": "Enregistrer le mot de passe",
+  "passwordSaving": "Enregistrement…",
+  "passwordSaved": "Votre mot de passe est changé. Vos autres appareils sont déconnectés.",
+  "accountTitle": "Mon compte",
+  "accountChangePassword": "Mot de passe",
+  "accountSignOut": "Se déconnecter",
+  "devicesTitle": "Appareils connectés",
+  "devicesThis": "Cet appareil",
+  "devicesWeb": "Navigateur web",
+  "devicesDisconnect": "Déconnecter",
+  "loading": "Lecture en cours…",
+  "retry": "Réessayer",
+  "failureNoConnection": "Pas de connexion. Vérifiez votre réseau, puis réessayez.",
+  "failureUntrusted": "Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.",
+  "failureVersion": "Cette version de l’application n’est plus à jour. Installez la dernière.",
+  "failurePhone": "Le téléphone n’a pas pu enregistrer. Libérez de la place, puis réessayez.",
+  "failureBusy": "Le serveur est très demandé. Réessayez dans un instant.",
+  "failureCredentials": "L’identifiant ou le mot de passe n’est pas le bon, ou il y a eu trop d’essais. Attendez quelques minutes.",
+  "failureCode": "Ce code n’est pas valable. Attendez le suivant.",
+  "failureApplication": "Ce compte est prévu pour une autre application Janus.",
+  "failureSuspended": "Votre société est suspendue. Contactez votre responsable.",
+  "failureClock": "L’heure du téléphone n’a pas pu être vérifiée. Réessayez.",
+  "failureCurrentPassword": "Le mot de passe actuel n’est pas le bon, ou il y a eu trop d’essais. Attendez quelques minutes.",
+  "failurePasswordCommon": "Ce mot de passe est trop courant. Prenez une phrase.",
+  "failurePasswordLogin": "Le mot de passe ne doit pas contenir votre identifiant.",
+  "failurePasswordSimple": "Ce mot de passe répète les mêmes caractères. Prenez une phrase.",
+  "failurePasswordSame": "Choisissez un mot de passe différent de l’actuel.",
+  "failurePasswordLong": "Ce mot de passe est trop long : 128 caractères au plus.",
+  "failureDevice": "Cet appareil n’est déjà plus connecté.",
+  "passwordTooShort": "Il faut au moins {count} caractères.",
+  "@passwordTooShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "passwordLength": "{length} caractères sur {count}",
+  "@passwordLength": {
+    "placeholders": {
+      "length": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "devicesSeen": "Vu le {date} à {time}",
+  "@devicesSeen": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesDisconnected": "{name} est déconnecté.",
+  "@devicesDisconnected": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesDisconnectName": "Déconnecter {name}",
+  "@devicesDisconnectName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "failureOther": "La demande n’a pas abouti ({code}).",
+  "@failureOther": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "demoAccount": "Compte de démonstration",
+  "signInForgotten": "Mot de passe oublié ?",
+  "accessGivenAgain": "Votre accès a été refait. Connectez-vous avec le nouveau mot de passe.",
+  "eraseIncomplete": "Ce téléphone n’a pas pu tout effacer. Votre accès n’y marche plus. Pour finir, effacez les données de l’application dans les réglages d’Android.",
+  "startProblem": "Le téléphone n’a pas pu ouvrir la mémoire protégée de l’application.",
+  "lockTitle": "Verrouillez d’abord ce téléphone",
+  "lockText": "Cette application montre des données de la société. Choisissez un code, un schéma ou une empreinte dans les réglages.",
+  "lockOpen": "Ouvrir les réglages",
+  "lockAdvice": "Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.",
+  "signOutTitle": "Se déconnecter ?",
+  "signOutText": "Il faudra votre mot de passe pour revenir.",
+  "signOutStay": "Rester",
+  "failureExpired": "Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.",
+  "failureTooMany": "Trop de demandes en peu de temps. Attendez une minute, puis réessayez.",
+  "lineSpoken": "Ligne {code}",
+  "@lineSpoken": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "passwordUnknown": "Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau."
+}

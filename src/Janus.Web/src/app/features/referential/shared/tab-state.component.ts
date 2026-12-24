@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 @Component({
   selector: 'app-tab-state',
   standalone: true,
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./referential.shared.css'],
   template: `
     @if (error()) {
@@ -24,5 +24,5 @@ export class TabStateComponent {
   readonly error = input.required<string | null>();
   readonly empty = input.required<boolean>();
   readonly emptyText = input.required<string>();
-  readonly retry = output<void>();
+  readonly retry = output();
 }

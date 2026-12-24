@@ -9,6 +9,7 @@ import { NetworkService } from '../../core/services/network.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { ReferentialApiService } from '../../core/services/referential-api.service';
 import { SessionService } from '../../core/services/session.service';
+import { accessCode } from '../../core/utils/access-code';
 import { shortCardNumber } from '../../core/utils/card-number';
 import { formatCount } from '../../core/utils/format';
 import { Reading } from '../../core/utils/reading';
@@ -18,6 +19,7 @@ import { IconComponent } from '../../shared/components/icon/icon.component';
 
 const CORRECTION_REASONS = [['DATA_ENTRY_ERROR', 'Erreur de saisie'], ['HOLDER_REQUEST', 'Demande du client']] as const;
 const WITHDRAWAL_REASONS = [['DOCUMENT_INVALID', 'Document non valable'], ['DATA_ENTRY_ERROR', 'Erreur de saisie'], ['FRAUD_SUSPECTED', 'Fraude suspectée'], ['HOLDER_REQUEST', 'Demande du client']] as const;
+const ACCESS_REASONS = [['FIRST_ACCESS', 'Premier accès'], ['FORGOTTEN_PASSWORD', 'Mot de passe oublié'], ['PHONE_CHANGED', 'Téléphone perdu ou changé']] as const;
 const ERASURE_REASONS = [['HOLDER_REQUEST', 'Demande du client'], ['PURPOSE_ENDED', 'Dossier devenu inutile']] as const;
 
 const CARD_STATES: Readonly<Record<CardState, string>> = { USABLE: 'En service', BLOCKED: 'Bloquée', LOST: 'Perdue', STOLEN: 'Volée' };
@@ -160,16 +162,18 @@ export class ClientsComponent implements OnInit {
   async giveAccess(holder: Holder): Promise<void> {
     const answer = await this.ask.open({
       title: `Donner un accès à ${this.fullName()} ?`,
-      text: "Le client verra sa carte, ses trajets et les lignes. S'il a déjà un accès, l'ancien mot de passe est remplacé.",
+      text: "Vérifiez d'abord sa pièce d'identité. Il verra sa carte, ses trajets et les lignes. S'il a déjà un accès, ses appareils sont déconnectés, avec un message, et ses anciens trajets ne sont plus montrés.",
+      fields: [{ id: 'reason', label: 'Motif', type: 'select', options: ACCESS_REASONS }],
       action: "Donner l'accès",
-      run: () => this.api.giveAccess(holder.id)
+      run: values => this.api.giveAccess(holder.id, values['reason'])
     });
     if (!answer) return;
     const { login, temporaryPassword } = answer.result as TravellerAccess;
     await this.ask.open({
       title: `Accès : ${login}`,
-      text: 'Remettez cet identifiant et ce mot de passe provisoire au client. Le mot de passe ne sera plus jamais montré.',
-      secret: temporaryPassword
+      text: "Remettez cet identifiant et ce mot de passe provisoire au client, ou laissez-le scanner le code avec l'application Janus Voyageur. Ils ne seront plus jamais montrés.",
+      secret: temporaryPassword,
+      scan: { text: accessCode(login, temporaryPassword), label: "Accès à scanner avec l'application Janus Voyageur" }
     });
   }
 

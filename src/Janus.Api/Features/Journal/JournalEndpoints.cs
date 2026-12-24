@@ -13,7 +13,8 @@ namespace Janus.Api.Features.Journal;
 /// <param name="Subject">Ce qui a changé : carte, équipement, identifiant de compte, numéro de client ou code du référentiel.</param>
 /// <param name="Actor">Auteur.</param>
 /// <param name="Reason">Motif, s'il y en a un.</param>
-public sealed record JournalEntry(long? Id, DateTimeOffset At, string Action, string Subject, string Actor, string? Reason);
+/// <param name="ReceivedAt">Heure de réception d'un acte fait sans réseau et envoyé plus tard ; absente sinon.</param>
+public sealed record JournalEntry(long? Id, DateTimeOffset At, string Action, string Subject, string Actor, string? Reason, DateTimeOffset? ReceivedAt = null);
 
 /// <summary>
 /// Journal de la société, registre par registre, du plus récent au plus ancien. Un client n'y figure que par son numéro : son nom
@@ -46,18 +47,23 @@ public static class JournalEndpoints
         var entries = register switch
         {
             "cards" => db.CardAuditLogs.AsNoTracking().Where(a => a.OrganizationId == organization.Id && a.Id < before)
-                .OrderByDescending(a => a.Id).Select(a => new JournalEntry(a.Id, a.CreatedAt, a.Action, a.CardUid, a.Actor, a.Reason)),
+                .OrderByDescending(a => a.Id).Select(a => new JournalEntry(a.Id, a.CreatedAt, a.Action, a.CardUid, a.Actor, a.Reason, null)),
             "holders" => db.HolderAuditLogs.AsNoTracking().Where(a => a.OrganizationId == organization.Id && a.Id < before)
-                .OrderByDescending(a => a.Id).Select(a => new JournalEntry(a.Id, a.CreatedAt, a.Action, a.HolderId.ToString(), a.CreatedBy, a.ReasonCode)),
+                .OrderByDescending(a => a.Id).Select(a => new JournalEntry(a.Id, a.CreatedAt, a.Action, a.HolderId.ToString(), a.CreatedBy, a.ReasonCode, null)),
             "equipment" => db.TerminalAuditLogs.AsNoTracking().Where(a => a.OrganizationId == organization.Id && a.Id < before)
-                .OrderByDescending(a => a.Id).Select(a => new JournalEntry(a.Id, a.CreatedAt, a.Action, a.TerminalCode, a.Actor, a.Reason)),
+                .OrderByDescending(a => a.Id).Select(a => new JournalEntry(a.Id, a.CreatedAt, a.Action, a.TerminalCode, a.Actor, a.Reason, null)),
             "accounts" => db.AccountAuditLogs.AsNoTracking().Where(a => a.OrganizationId == organization.Id && a.Id < before)
-                .OrderByDescending(a => a.Id).Select(a => new JournalEntry(a.Id, a.CreatedAt, a.Action, db.Accounts.Where(x => x.Id == a.AccountId).Select(x => x.Login).Single(), a.Actor, a.Reason)),
+                .OrderByDescending(a => a.Id).Select(a => new JournalEntry(a.Id, a.CreatedAt, a.Action, db.Accounts.Where(x => x.Id == a.AccountId).Select(x => x.Login).Single(), a.Actor, a.Reason, null)),
+            // Une carte contrôlée n'est désignée que par la fin de son numéro : ce registre suit les contrôleurs, pas les voyageurs.
+            "inspections" => db.InspectionChecks.AsNoTracking().Where(c => c.OrganizationId == organization.Id && c.Id < before)
+                .OrderByDescending(c => c.Id).Select(c => new JournalEntry(c.Id, c.CheckedAt, c.Accepted ? "CHECK_ACCEPTED" : "CHECK_REFUSED",
+                    c.CardUid.Substring(c.CardUid.Length > 4 ? c.CardUid.Length - 4 : 0) + " " + c.LineCode + " " + c.SectionCode,
+                    db.Accounts.Where(a => a.Id == c.AccountId).Select(a => a.Login).Single(), c.Reason, c.ReceivedAt)),
             "referential" => Referential(db, organization.Id),
             _ => null
         };
         if (entries is null)
-            return Results.NotFound(new { error = "register_not_found", message = "register must be cards, holders, equipment, accounts or referential." });
+            return Results.NotFound(new { error = "register_not_found", message = "register must be cards, holders, equipment, accounts, inspections or referential." });
         var items = await entries.Take(size + 1).ToListAsync(cancellationToken);
         var hasMore = items.Count > size;
         if (hasMore)
@@ -77,6 +83,8 @@ public static class JournalEndpoints
                 .Select(g => new { At = g.CreatedAt, Action = "PRICE_GRID_PUBLISHED", Subject = g.Version.ToString(), Actor = g.CreatedBy, g.Reason }))
             .Concat(db.PublicHolidayEvents.Where(h => h.OrganizationId == organizationId)
                 .Select(h => new { At = h.CreatedAt, Action = "HOLIDAY_" + h.Action, Subject = h.Name, Actor = h.CreatedBy, h.Reason }))
+            .Concat(db.ArabicNames.Where(n => n.OrganizationId == organizationId)
+                .Select(n => new { At = n.CreatedAt, Action = n.Arabic == null ? "ARABIC_NAME_REMOVED" : "ARABIC_NAME_SAVED", Subject = n.Name, Actor = n.CreatedBy, Reason = n.Arabic ?? "" }))
             .OrderByDescending(e => e.At).ThenBy(e => e.Subject)
-            .Select(e => new JournalEntry(null, e.At, e.Action, e.Subject, e.Actor, e.Reason));
+            .Select(e => new JournalEntry(null, e.At, e.Action, e.Subject, e.Actor, e.Reason, null));
 }

@@ -40,8 +40,11 @@ public static class FieldEndpoints
         var items = await db.FieldReports.AsNoTracking()
             .Where(r => r.OrganizationId == organization.Id && (afterId == null || r.Id < afterId))
             .OrderByDescending(r => r.Id).Take(size + 1)
-            .Select(r => new FieldReportView(r.Id, r.Category, r.Kind, r.LineCode, r.SectionCode, r.Note, r.ReportedAt, r.CreatedBy,
-                db.InspectionChecks.Where(c => c.Id == r.CheckId).Select(c => c.CardUid.Substring(c.CardUid.Length > 4 ? c.CardUid.Length - 4 : 0)).SingleOrDefault()))
+            .Select(r => new FieldReportView(r.Id, r.Category, r.Kind, r.LineCode, r.SectionCode, r.Note, r.ReportedAt, r.ReceivedAt, r.CreatedBy,
+                db.InspectionChecks.Where(c => c.Id == r.CheckId).Select(c => new ReportedCheckView(
+                    c.CardUid.Substring(c.CardUid.Length > 4 ? c.CardUid.Length - 4 : 0), c.CheckedAt, c.ReceivedAt, c.Accepted, c.Reason, c.Source,
+                    db.InspectionChecks.Any(o => o.OrganizationId == c.OrganizationId && o.ServiceDay == c.ServiceDay && o.CardUid == c.CardUid && o.Accepted != c.Accepted)))
+                    .SingleOrDefault()))
             .ToListAsync(cancellationToken);
         var hasMore = items.Count > size;
         if (hasMore)
@@ -71,11 +74,14 @@ public static class FieldEndpoints
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
         if (organization is null)
             return error!;
-        return Results.Ok(await db.FieldMessages.AsNoTracking().Where(m => m.OrganizationId == organization.Id)
-            .OrderByDescending(m => m.Id).Take(DefaultLimit)
-            .Select(m => new FieldMessageView(m.Id, m.Text, m.CreatedBy, m.CreatedAt))
-            .ToListAsync(cancellationToken));
+        return Results.Ok(await Views(db, db.FieldMessages.AsNoTracking().Where(m => m.OrganizationId == organization.Id)
+            .OrderByDescending(m => m.Id).Take(DefaultLimit)).ToListAsync(cancellationToken));
     }
+
+    /// <summary>Messages avec le nom de leur auteur : une personne, pas un identifiant.</summary>
+    internal static IQueryable<FieldMessageView> Views(JanusDbContext db, IQueryable<FieldMessage> messages) =>
+        messages.Select(m => new FieldMessageView(m.Id, m.Text, m.CreatedBy,
+            db.Accounts.Where(a => a.Login == m.CreatedBy).Select(a => a.DisplayName).FirstOrDefault(), m.CreatedAt));
 
     private static async Task<IResult> SendAsync(
         string organizationCode, FieldMessageRequest? request, ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken)
@@ -90,6 +96,6 @@ public static class FieldEndpoints
         var message = new FieldMessage { OrganizationId = organization.Id, Text = text, CreatedBy = ReferentialTransaction.ActorOf(user), CreatedAt = timeProvider.GetUtcNow() };
         db.FieldMessages.Add(message);
         await db.SaveChangesAsync(cancellationToken);
-        return Results.Json(new FieldMessageView(message.Id, message.Text, message.CreatedBy, message.CreatedAt), statusCode: StatusCodes.Status201Created);
+        return Results.Json(await Views(db, db.FieldMessages.AsNoTracking().Where(m => m.Id == message.Id)).SingleAsync(cancellationToken), statusCode: StatusCodes.Status201Created);
     }
 }

@@ -40,10 +40,15 @@ public sealed class Account
     public DateTimeOffset? SecondFactorEnabledAt { get; set; }
     /// <summary>Dernier pas de temps accepté (rejeu interdit).</summary>
     public long? SecondFactorLastStep { get; set; }
-    /// <summary>Échecs de connexion d'affilée.</summary>
+    /// <summary>Échecs d'affilée depuis des appareils inconnus (<see cref="LoginThrottle.StrangerFailureLimit"/>).</summary>
     public int FailedAttempts { get; set; }
-    /// <summary>Fin de l'attente imposée après des échecs.</summary>
+    /// <summary>Fin de l'attente imposée aux appareils inconnus ; un appareil connu a la sienne (<see cref="AccountDevice"/>).</summary>
     public DateTimeOffset? LockedUntil { get; set; }
+    /// <summary>
+    /// Dernière remise d'accès d'un voyageur par un guichet. Ses trajets d'avant ne sont plus montrés : un mot de passe remis à la
+    /// mauvaise personne n'ouvre pas le passé de la vraie.
+    /// </summary>
+    public DateTimeOffset? AccessGivenAt { get; set; }
     /// <summary>Création.</summary>
     public DateTimeOffset CreatedAt { get; set; }
     /// <summary>Acteur de la création.</summary>
@@ -79,6 +84,21 @@ public sealed class AccountSession
 
     /// <summary>Indique que la session est utilisable à l'instant <paramref name="now"/>.</summary>
     public bool IsOpen(DateTimeOffset now) => RevokedAt is null && now < ExpiresAt && now < LastSeenAt + SessionClients.IdleTimeout(Client);
+}
+
+/// <summary>Appareil qui s'est déjà connecté à ce compte : navigateur ou téléphone. Il a son propre compteur d'échecs.</summary>
+public sealed class AccountDevice
+{
+    /// <summary>Compte.</summary>
+    public long AccountId { get; set; }
+    /// <summary>Empreinte SHA-256 de ce qui désigne l'appareil : son cookie, ou la clé du téléphone.</summary>
+    public required string DeviceHash { get; set; }
+    /// <summary>Première connexion réussie.</summary>
+    public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>Échecs d'affilée depuis cet appareil.</summary>
+    public int FailedAttempts { get; set; }
+    /// <summary>Fin de l'attente imposée à cet appareil.</summary>
+    public DateTimeOffset? LockedUntil { get; set; }
 }
 
 /// <summary>Raisons de fermeture d'une session (liste fermée, contrainte en base).</summary>
@@ -127,6 +147,8 @@ public static class AccountAuditActions
     public const string LoggedIn = "LOGIN_SUCCEEDED";
     /// <summary>Attente imposée après des échecs répétés.</summary>
     public const string Locked = "LOGIN_LOCKED";
+    /// <summary>Bonne personne, mauvaise application : le mot de passe était juste.</summary>
+    public const string Refused = "LOGIN_REFUSED";
     /// <summary>Mot de passe changé par la personne.</summary>
     public const string PasswordChanged = "PASSWORD_CHANGED";
     /// <summary>Accès remis à zéro : mot de passe provisoire et second facteur retiré.</summary>
@@ -142,5 +164,5 @@ public static class AccountAuditActions
 
     /// <summary>Toutes les valeurs.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Created, LoggedIn, Locked, PasswordChanged, AccessReset, SecondFactorEnabled, Disabled, Enabled, CounterAssigned];
+        [Created, LoggedIn, Locked, Refused, PasswordChanged, AccessReset, SecondFactorEnabled, Disabled, Enabled, CounterAssigned];
 }

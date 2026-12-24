@@ -1,0 +1,67 @@
+# Mises à jour proposées chaque lundi, regroupées : une proposition par famille, vérifiée par toute la CI avant d'être fusionnée.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"]
+    schedule: { interval: weekly, day: monday, timezone: Africa/Tunis }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: Africa/Tunis }
+    cooldown: { default-days: 7 }
+    # .NET 10 est la version suivie longtemps : la 11 se décide, elle ne se subit pas.
+    ignore:
+      - dependency-name: "Microsoft.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      dotnet: { update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /src/Janus.Web
+    schedule: { interval: weekly, day: monday, timezone: Africa/Tunis }
+    cooldown: { default-days: 7 }
+    groups:
+      web: { update-types: [minor, patch] }
+
+  - package-ecosystem: pub
+    directory: /mobile
+    schedule: { interval: weekly, day: monday, timezone: Africa/Tunis }
+    cooldown: { default-days: 7 }
+    groups:
+      mobile: { update-types: [minor, patch] }
+
+  - package-ecosystem: gradle
+    directories:
+      - /mobile/apps/controle/android
+      - /mobile/apps/voyageur/android
+      - /mobile/packages/janus_device/android
+      - /mobile/packages/janus_scanner/android
+    schedule: { interval: weekly, day: monday, timezone: Africa/Tunis }
+    cooldown: { default-days: 7 }
+    groups:
+      android: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: docker
+    directories: [/src/Janus.Api, /src/Janus.Web]
+    schedule: { interval: weekly, day: monday, timezone: Africa/Tunis }
+    cooldown: { default-days: 7 }
+    groups:
+      images: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: Africa/Tunis }
+    cooldown: { default-days: 7 }
+    ignore:
+      # Changer de PostgreSQL demande de convertir la base : ce n'est pas une mise à jour automatique.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+    groups:
+      stack: { patterns: ["*"], update-types: [minor, patch] }

@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
 import { SessionService } from '../services/session.service';
+import { apiErrorCode } from '../utils/api-errors';
 
 const READ_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
@@ -21,8 +22,8 @@ export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
     token && !READ_METHODS.includes(request.method) ? request.clone({ setHeaders: { 'X-Janus-Csrf': token } }) : request;
   return next(outgoing).pipe(
     catchError((error: HttpErrorResponse) => {
-      const lost = error.status === 401 || error.error?.error === 'csrf_rejected';
-      if (lost && token && session.expire()) {
+      const lost = error.status === 401 || apiErrorCode(error) === 'csrf_rejected';
+      if (lost && token && session.expire(apiErrorCode(error) === 'access_reset')) {
         void router.navigate(['/connexion'], { queryParams: { retour: router.url } });
       }
       return throwError(() => error);

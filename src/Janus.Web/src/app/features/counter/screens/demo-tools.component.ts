@@ -9,6 +9,7 @@ import { CounterStore } from '../shared/counter-store';
 import { textOf } from '../../../core/utils/text-of';
 
 const UPLOAD_LABELS: Readonly<Record<string, string>> = { NotSent: 'À envoyer', Accepted: 'Reçue', Stopped: 'Refusée' };
+const RESULT_LABELS: Readonly<Record<string, string>> = { DUPLICATE: 'déjà connue', CONFLICT: 'en conflit', ANOMALY: 'avec une anomalie', INVALID: 'illisible' };
 const STATUS_LABELS: Readonly<Record<string, string>> = { Pending: 'En attente', Confirmed: 'Confirmée', Abandoned: 'Abandonnée' };
 const JOURNAL_LINES = 50;
 
@@ -30,9 +31,18 @@ export class DemoToolsComponent implements OnDestroy {
   readonly error = signal<string | null>(null);
   readonly lines = computed(() => [...(this.store.journal()?.entries ?? [])].reverse().slice(0, JOURNAL_LINES));
   readonly writeLabel = writeLabel;
+  /** Numéro lu par « janus-terminal card » sur une carte posée sur un vrai lecteur. */
+  realCard = '';
+  readonly refused = signal(false);
 
   ngOnDestroy(): void {
     this.command?.unsubscribe();
+  }
+
+  useRealCard(): void {
+    const accepted = this.flow.chooseCardNumber(this.realCard);
+    this.refused.set(!accepted);
+    if (accepted) this.realCard = '';
   }
 
   setOnline(online: boolean): void {
@@ -44,8 +54,9 @@ export class DemoToolsComponent implements OnDestroy {
     });
   }
 
-  uploadLabel(upload: string): string {
-    return textOf(UPLOAD_LABELS, upload);
+  uploadLabel(upload: string, result?: string | null): string {
+    const detail = RESULT_LABELS[result ?? ''];
+    return textOf(UPLOAD_LABELS, upload) + (detail ? `, ${detail}` : '');
   }
 
   statusLabel(status: string): string {

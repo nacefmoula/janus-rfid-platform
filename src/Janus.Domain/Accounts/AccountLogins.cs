@@ -15,6 +15,20 @@ public static class AccountLogins
     /// <summary>Longueur maximale du nom affiché.</summary>
     public const int DisplayNameMaxLength = 80;
 
+    /// <summary>Début de l'identifiant d'un voyageur, suivi du numéro de son dossier.</summary>
+    public const string TravellerPrefix = "voyageur-";
+
+    /// <summary>
+    /// Identifiants qu'un agent ne peut pas prendre : ceux des voyageurs, donnés par la plateforme, et les noms que le journal utilise
+    /// pour ses propres actions.
+    /// </summary>
+    public static bool IsReserved(string login)
+    {
+        ArgumentNullException.ThrowIfNull(login);
+        return login is "system" or "admin" or "janus" or "root"
+            || (login.StartsWith(TravellerPrefix, StringComparison.Ordinal) && login.Skip(TravellerPrefix.Length).All(char.IsAsciiDigit));
+    }
+
     /// <summary>Normalise un identifiant saisi (espaces retirés, minuscules) ; null s'il est vide.</summary>
     public static string? Normalize(string? login) => string.IsNullOrWhiteSpace(login) ? null : login.Trim().ToLowerInvariant();
 

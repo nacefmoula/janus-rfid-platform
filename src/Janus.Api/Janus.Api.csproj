@@ -11,20 +11,21 @@
   <ItemGroup>
     <!-- Lot 7.1a : lignes de démonstration du Grand Tunis (Development uniquement ; arrêts réels, sections fictives). -->
     <EmbeddedResource Include="..\..\docs\data\lignes-demo-grand-tunis.json" LogicalName="Janus.Api.DemoData.lignes-demo-grand-tunis.json" />
+    <EmbeddedResource Include="..\..\docs\data\noms-arabes-demo.json" LogicalName="Janus.Api.DemoData.noms-arabes-demo.json" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
-    <!-- Outil de création des migrations : inutile dans l'image, et les trois quarts des paquets à télécharger. -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0" Condition="'$(JANUS_IMAGE_BUILD)' != 'true'">
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <!-- Outil de création des migrations. « PrivateAssets=all » le laisse hors de l'image. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <!-- Direct package reference to override vulnerable transitive dependency (GHSA-846f-f764-76mx / GHSA-2fmv-rv2c-59x7) -->
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <!-- Citée pour imposer une version corrigée (GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7). -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <!-- OpenTelemetry & Prometheus Observability -->
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.20.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.20.0" />
-    <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" Version="1.20.0-beta.1" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+    <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" />
   </ItemGroup>
 </Project>

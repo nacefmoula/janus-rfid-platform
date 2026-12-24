@@ -7,6 +7,8 @@ namespace Janus.Edge.Hardware;
 public interface ICardReader
 {
     /// <summary>Carte présente dans le champ, ou null. L'UID est connu dès l'anticollision, avant toute authentification.</summary>
+    /// <exception cref="CardReaderUnavailableException">Lecteur débranché ou muet.</exception>
+    /// <exception cref="CardUnreadableException">Carte posée mais illisible ; dit une fois par présentation.</exception>
     ICardSession? DetectCard();
 }
 

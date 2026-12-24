@@ -88,6 +88,8 @@ public static class AccountEndpoints
         var login = AccountLogins.Normalize(request.Login);
         if (!AccountLogins.IsValid(login))
             return Results.BadRequest(new { error = "invalid_login", message = $"login must be {AccountLogins.MinLength} to {AccountLogins.MaxLength} characters: a-z, 0-9, '.', '-' and '_', starting and ending with a letter or a digit." });
+        if (AccountLogins.IsReserved(login!))
+            return Results.BadRequest(new { error = "reserved_login", message = "This login is reserved by the platform. Choose another one." });
         if (AccountLogins.NormalizeDisplayName(request.DisplayName) is not { } displayName)
             return Results.BadRequest(new { error = "invalid_display_name", message = $"displayName must be 1 to {AccountLogins.DisplayNameMaxLength} characters." });
         var (counterId, counterError) = await FindCounterAsync(db, organizationId, role, request.CounterCode, cancellationToken);
@@ -126,9 +128,9 @@ public static class AccountEndpoints
     }
 
     private static async Task<IResult> ResetAccessAsync(
-        string organizationCode, long accountId, AccountActionRequest? request, HttpContext http, ClaimsPrincipal user, JanusDbContext db, IConfiguration configuration,
-        PasswordVerifier passwords, TimeProvider timeProvider, CancellationToken cancellationToken)
+        string organizationCode, long accountId, AccountActionRequest? request, HttpContext http, ClaimsPrincipal user, [AsParameters] AccountServices services, CancellationToken cancellationToken)
     {
+        var (db, configuration, passwords, _, strangers, timeProvider) = services;
         var temporary = PasswordRules.GenerateTemporary();
         if (await passwords.CreateAsync(temporary, cancellationToken) is not { } hash)
             return AccountTransaction.Busy();
@@ -142,6 +144,7 @@ public static class AccountEndpoints
             account.SecondFactorLastStep = null;
             account.FailedAttempts = 0;
             account.LockedUntil = null;
+            strangers.Forget(account.Id);
             await transaction.CloseSessionsAsync(account.Id, SessionEndReasons.AccessReset, now, cancellationToken);
             transaction.Audit(account, AccountAuditActions.AccessReset, ReferentialTransaction.ActorOf(user), now, reason);
             http.Response.Headers.CacheControl = "no-store";

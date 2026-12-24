@@ -63,6 +63,8 @@
 
 ## 4. Contrôles automatiques
 
+Chiffres du 23 décembre 2026, au moment de cette vérification. Les chiffres à jour sont dans le [README](../README.md#tester).
+
 | Suite | Résultat |
 |---|---|
 | Règles métier (`Janus.Domain.Tests`) | 648 tests réussis |
@@ -72,12 +74,35 @@
 | HTTP de bout en bout (`tests/test_api.py`), scénario de démonstration, métriques | 39 réussis, scénario et métriques conformes |
 | Transport (`tests/test_transport_security.py`) | 17 réussis, sur la pile locale et sur celle de production |
 
-Toutes sont dans la CI et bloquent une fusion.
+Toutes sont dans la CI. Elles bloquent une fusion si la règle décrite dans [CI_CD.md](CI_CD.md) est posée dans GitHub.
 
 ## 5. Ce qui n'est pas couvert
 
 - **Le matériel.** Carte, lecteur et module de sécurité sont simulés ; rien ici ne prouve le comportement d'une vraie borne.
+- **Le poste de guichet.** Il est simulé par le serveur : son programme reste à écrire.
+- **Les risques d'exploitation connus** : clés d'autorité dans des fichiers, journaux sur le même serveur que la base, sociétés séparées par l'application et non par la base ([analyse](ANALYSE_PROJET.md) §3).
+- **Un essai avec un lecteur d'écran**, sur le site comme sur les téléphones.
 - **Un test d'intrusion par un organisme tiers**, à prévoir avant une exploitation réelle.
 - **La charge d'un vrai réseau.** L'essai porte sur une machine de quatre cœurs et un jeu de démonstration.
 - **Un choix assumé :** qui connaît un identifiant peut ralentir la connexion de cette personne, quinze minutes au plus ([ADR-011](adr/ADR-011-comptes-nominatifs-et-sessions.md) §2.7).
 - **Un choix assumé :** le serveur ne refuse pas une vente faite caisse fermée. Elle est signée et peut arriver d'un guichet hors réseau ; elle est comptée dans la caisse suivante et reste visible.
+
+## 6. Ce qui est venu après : téléphones, borne et noms en arabe
+
+Du 23 au 24 décembre 2026, chaque ajout a été relu par des relecteurs automatiques qui n'avaient pas écrit le code, chacun avec sa propre copie et le droit de tout casser. Leurs défauts sont corrigés, avec un test quand c'est possible.
+
+| Relecture | Trouvé (critique ou bloquant · élevé ou majeur · moyen · faible) | Les plus graves, corrigés |
+|---|:-:|---|
+| Serveur et sessions des téléphones | 0 · 2 · 4 · 9 | Un compte pouvait être gardé bloqué par des essais répétés ; un constat envoyé plus tard passait pour un constat en direct |
+| Sécurité des applications | 0 · 0 · 4 · 9 | Une réponse tardive réécrivait les données de la personne précédente après une déconnexion |
+| Parcours des applications | 1 · 6 · 9 · 12 | L'application publiée perdait l'icône de ses rappels, ce qui bloquait ses rafraîchissements ; une réponse 403 vidait la file des contrôles en attente |
+| Écrans des applications | 3 · 21 · autres mineurs | Résultat illisible téléphone couché ; clavier par-dessus le mot de passe |
+| Programme de la borne | 0 · 3 · 7 · 7 | Une réponse inattendue du serveur arrêtait la borne ; des listes refusées retenaient les passages |
+| Lecture par un nouveau venu | 0 · 8 · 22 · 20 | Le guide de la borne et celui du premier compte ne pouvaient pas être suivis dans l'ordre |
+| Dernière relecture des corrections | 0 · 1 · 6 · 11 | Le contrôle du disque plein n'écrivait rien, donc ne voyait rien ; la clé d'une autre borne remplaçait une identité en marche |
+
+La dernière ligne montre pourquoi il faut relire les corrections elles-mêmes : un essai simulait le disque plein autrement qu'un vrai disque plein. Il a été refait sur un disque réellement rempli.
+
+Décisions : [ADR-014](adr/ADR-014-applications-mobiles.md), [ADR-015](adr/ADR-015-noms-en-arabe.md), [ADR-016](adr/ADR-016-programme-de-la-borne.md).
+
+**Reste à éprouver avec du matériel ou des personnes :** un vrai téléphone et son lecteur, une carte DESFire EV3, un module SAM, un vrai lecteur, un ordinateur `arm64`, une coupure de courant, et l'arabe relu par une personne arabophone.

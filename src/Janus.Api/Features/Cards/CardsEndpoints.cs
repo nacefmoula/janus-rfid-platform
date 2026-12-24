@@ -1,14 +1,14 @@
 using System.Security.Claims;
-using Microsoft.EntityFrameworkCore;
 using Janus.Api.Common;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Observability;
 using Janus.Api.Security;
-using Janus.Domain.Accounts;
 using Janus.Domain;
+using Janus.Domain.Accounts;
 using Janus.Domain.Cards;
 using Janus.Domain.Organizations;
 using Janus.Domain.Wallet;
+using Microsoft.EntityFrameworkCore;
 
 namespace Janus.Api.Features.Cards;
 
@@ -19,23 +19,32 @@ public static class CardsEndpoints
     public static IEndpointRouteBuilder MapCardsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // PAG-01: Endpoint administratif paginé pour l'inventaire des cartes (avec filtres recherche et statut, tri déterministe)
-        endpoints.MapGet("/api/cards", async (HttpRequest http, ClaimsPrincipal user, JanusDbContext db) => {
+        endpoints.MapGet("/api/cards", async (HttpRequest http, ClaimsPrincipal user, JanusDbContext db) =>
+        {
             var paging = PageRequest.FromQuery(http.Query);
             var query = db.Cards.AsNoTracking().VisibleTo(user);
 
-            if (http.Query.TryGetValue("status", out var statusStr) && !string.IsNullOrWhiteSpace(statusStr)) {
+            if (http.Query.TryGetValue("status", out var statusStr) && !string.IsNullOrWhiteSpace(statusStr))
+            {
                 var statusVal = statusStr.ToString().Trim();
-                if (!statusVal.Equals("ALL", StringComparison.OrdinalIgnoreCase)) {
-                    if (Enum.TryParse<CardStatus>(statusVal, true, out var parsedStatus)) {
+                if (!statusVal.Equals("ALL", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (Enum.TryParse<CardStatus>(statusVal, true, out var parsedStatus))
+                    {
                         query = query.Where(c => c.Status == parsedStatus);
-                    } else {
+                    }
+                    else
+                    {
                         return Results.BadRequest(new { error = "invalid_status", message = "Invalid status filter. Allowed values: Active, Revoked, ALL." });
                     }
                 }
             }
 
-            if (http.Query.TryGetValue("q", out var qStr) && !string.IsNullOrWhiteSpace(qStr)) {
-                var q = qStr.ToString().Trim().ToUpperInvariant();
+            if (http.Query.TryGetValue("q", out var qStr) && !string.IsNullOrWhiteSpace(qStr))
+            {
+                if (!ShortText.TryRead(qStr.ToString(), JanusSchemaLimits.CardLabelMaxLength, out var text) || text is null)
+                    return Results.BadRequest(new { error = "invalid_search", message = $"q must be 1 to {JanusSchemaLimits.CardLabelMaxLength} visible characters." });
+                var q = text.ToUpperInvariant();
                 query = query.Where(c => c.Uid.ToUpper().Contains(q) || c.Label.ToUpper().Contains(q));
             }
 
@@ -57,7 +66,8 @@ public static class CardsEndpoints
             .RequireAuthorization(AccountPermissions.CardsManage)
             .RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
-        endpoints.MapGet("/api/cards/{uid}", async (string uid, HttpRequest http, ClaimsPrincipal user, JanusDbContext db) => {
+        endpoints.MapGet("/api/cards/{uid}", async (string uid, HttpRequest http, ClaimsPrincipal user, JanusDbContext db) =>
+        {
             if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
                 return Results.BadRequest(new { error = "invalid_uid", message = "Valid card UID is required." });
 
@@ -81,7 +91,8 @@ public static class CardsEndpoints
                 .Select(t => new { t.Id, t.TerminalId, t.EventId, t.AmountMillimes, t.BalanceAfterMillimes, t.CreatedAt })
                 .ToListAsync();
 
-            return Results.Ok(new {
+            return Results.Ok(new
+            {
                 card.Uid,
                 organizationCode,
                 status = card.Status.ToString(),
@@ -92,10 +103,11 @@ public static class CardsEndpoints
                 offset,
                 transactions = txs
             });
-        // JANUS-SEC-002: L'accès aux détails financiers et à l'historique complet est strictement restreint aux administrateurs
+            // JANUS-SEC-002: L'accès aux détails financiers et à l'historique complet est strictement restreint aux administrateurs
         }).RequireAuthorization(AccountPermissions.CardsServe).RequireRateLimiting(JanusRateLimitPolicies.Admin);
 
-        endpoints.MapGet("/api/cards/{uid}/audit", async (string uid, HttpRequest http, ClaimsPrincipal user, JanusDbContext db) => {
+        endpoints.MapGet("/api/cards/{uid}/audit", async (string uid, HttpRequest http, ClaimsPrincipal user, JanusDbContext db) =>
+        {
             if (string.IsNullOrWhiteSpace(uid) || uid.Length > JanusSchemaLimits.CardUidMaxLength)
                 return Results.BadRequest(new { error = "invalid_uid", message = "Valid card UID is required." });
 
@@ -126,7 +138,8 @@ public static class CardsEndpoints
                 ))
                 .ToListAsync();
 
-            return Results.Ok(new {
+            return Results.Ok(new
+            {
                 cardUid = normalized,
                 items = audits,
                 page = paging.Page,
@@ -167,7 +180,8 @@ public static class CardsEndpoints
 
         if (request.BalanceMillimes is not null || request.ExpectedBalanceMillimes is not null)
         {
-            return Results.BadRequest(new {
+            return Results.BadRequest(new
+            {
                 error = "wallet_removed",
                 message = "Cards no longer carry money: balanceMillimes and expectedBalanceMillimes are not accepted. Only status, label and reason can change."
             });
@@ -175,8 +189,8 @@ public static class CardsEndpoints
 
         // LOT-3A / INP-01 : bornes alignées sur le schéma (Cards.Label varchar(120), CardAuditLogs.Reason varchar(256)).
         // Sans ce contrôle, PostgreSQL lève 22001 (string_data_right_truncation) et l'API répond 500 au lieu de 400.
-        if (request.Label is not null && request.Label.Length > JanusSchemaLimits.CardLabelMaxLength)
-            return Results.BadRequest(new { error = "invalid_label", message = $"Label must not exceed {JanusSchemaLimits.CardLabelMaxLength} characters." });
+        if (!ShortText.TryRead(request.Label, JanusSchemaLimits.CardLabelMaxLength, out _))
+            return Results.BadRequest(new { error = "invalid_label", message = $"Label must not exceed {JanusSchemaLimits.CardLabelMaxLength} visible characters." });
 
         if (request.Reason is not null && request.Reason.Trim().Length > JanusSchemaLimits.AuditReasonMaxLength)
             return Results.BadRequest(new { error = "invalid_reason", message = $"Reason must not exceed {JanusSchemaLimits.AuditReasonMaxLength} characters." });
@@ -212,7 +226,8 @@ public static class CardsEndpoints
                 var card = await db.Cards.FromSqlInterpolated($"SELECT * FROM \"Cards\" WHERE \"Uid\" = {normalized} FOR UPDATE").SingleOrDefaultAsync();
                 if (card is null || !JanusClaims.CanSee(user, card.OrganizationId))
                 {
-                    return FinancialStep.Abort(Results.NotFound(new {
+                    return FinancialStep.Abort(Results.NotFound(new
+                    {
                         error = "card_not_found",
                         message = "Unknown card. A card is issued only by a CARD_ISSUE sale at a counter."
                     }));
@@ -235,7 +250,8 @@ public static class CardsEndpoints
                 // le trigger lèverait 23000 et l'API répondrait 500.
                 if (requestedStatus == CardStatus.Active && await db.CardLossDeclarations.AsNoTracking().AnyAsync(d => d.CardId == card.Id))
                 {
-                    return FinancialStep.Abort(Results.Conflict(new {
+                    return FinancialStep.Abort(Results.Conflict(new
+                    {
                         error = "card_declared_lost",
                         message = "This card is declared lost or stolen: it stays revoked. Issue a replacement card at a counter."
                     }));
@@ -250,7 +266,8 @@ public static class CardsEndpoints
 
                 // Traçabilité d'audit avec identité réelle persistée (SEC-06). Les colonnes de solde de l'audit sont obligatoires :
                 // elles recopient le solde historique figé (lot 7.3b), jamais modifié.
-                db.CardAuditLogs.Add(new CardAuditLog {
+                db.CardAuditLogs.Add(new CardAuditLog
+                {
                     OrganizationId = card.OrganizationId,
                     CardUid = normalized,
                     Action = "ADMIN_CARD_UPDATED",
@@ -273,7 +290,8 @@ public static class CardsEndpoints
                             prevStatus, card.Status, auditReason, actor);
                     }
 
-                    return Results.Ok(new {
+                    return Results.Ok(new
+                    {
                         card.Uid,
                         status = card.Status.ToString(),
                         card.Label

@@ -74,14 +74,14 @@ describe('CounterComponent', () => {
   };
   const next = async (label?: string) => {
     const button = h.one<HTMLButtonElement>('#primary');
-    if (label) expect(button.textContent!.trim()).toBe(label);
-    expect(button.disabled).withContext(`bouton « ${button.textContent!.trim()} »`).toBeFalse();
+    if (label) expect(button.textContent.trim()).toBe(label);
+    expect(button.disabled).withContext(`bouton « ${button.textContent.trim()} »`).toBeFalse();
     button.click();
     h.refresh();
     await h.settle();
   };
   const blocked = () => h.one<HTMLButtonElement>('#primary').disabled;
-  const title = () => h.one('h1').textContent!.replace(/\s+/g, ' ').trim();
+  const title = () => h.one('h1').textContent.replace(/\s+/g, ' ').trim();
   const errors = () => h.all('[role=alert]').map(e => e.textContent).join('|');
   const quoted = (change: object = {}) => h.reply('POST', `${SIM}/quotes`, {
     isAllowed: true, refusal: null, amountMillimes: 35500, firstServiceDay: '2026-12-16', lastServiceDay: '2027-01-14', truncatedByProfile: false, ...change
@@ -185,6 +185,21 @@ describe('CounterComponent', () => {
       expect(errors()).toBe('');
     });
 
+    it('devrait émettre la carte sous le numéro d\'une vraie carte lue, et refuser un numéro impossible', async () => {
+      await ready(issued);
+      const use = async (number: string) => { h.type('#realCardUid', number); await h.settle(); h.click('#useRealCard'); await h.settle(); };
+      for (const wrong of ['04A1B2', '04A1B2C3D', 'bonjour!', '04'.repeat(11), CARD]) {
+        await use(wrong);
+        expect(h.one('#realCardError').textContent).withContext(wrong).toContain('ne convient pas');
+        expect(h.component.flow.chosenUid()).toBeNull();
+      }
+      await use('04 a1:b2-c3 d4 e5 f6');
+      expect(h.all('#realCardError').length).toBe(0);
+      expect(h.one('#chosenCard').textContent).toContain('04A1B2C3D4E5F6');
+      await anonymousCard();
+      expect((await createCard(issued)).request.body.cardUid).toBe('04A1B2C3D4E5F6');
+    });
+
     it('devrait oublier le client et le parcours en quittant la page', async () => {
       await presentCard({}, 7);
       readHolder();
@@ -210,7 +225,7 @@ describe('CounterComponent', () => {
 
   describe('envoi des ventes', () => {
     const synced = (status = 'UpToDate') => h.reply('POST', `${SIM}/sync`, { status, accepted: 0, unsent: 0 });
-    const state = () => h.one('#sendState').textContent!.trim();
+    const state = () => h.one('#sendState').textContent.trim();
 
     it('devrait reprendre l\'envoi à l\'ouverture et dire combien de ventes attendent', async () => {
       h.refresh();
@@ -780,10 +795,10 @@ describe('CounterComponent', () => {
 
     it('devrait dire qu\'une vente envoyée a été enregistrée avec une anomalie', async () => {
       await ready([sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION', CARD, { uploadResult: 'ANOMALY' }), sale(3, 'PROFILE_RENEWAL', CARD, { status: 'Abandoned', uploadResult: 'ANOMALY' })]);
-      expect(h.one('#flaggedState').textContent!.replace(/\s+/g, ' ').trim()).toBe('Une vente enregistrée avec une anomalie : le responsable la verra');
+      expect(h.one('#flaggedState').textContent.replace(/\s+/g, ' ').trim()).toBe('Une vente enregistrée avec une anomalie : le responsable la verra');
       h.component.store.journal.set(journal([sale(1, 'CARD_ISSUE', CARD, { uploadResult: 'ANOMALY' }), sale(2, 'SUBSCRIPTION', CARD, { uploadResult: 'ANOMALY' })]));
       h.refresh();
-      expect(h.one('#flaggedState').textContent!.replace(/\s+/g, ' ').trim()).toBe('2 ventes enregistrées avec une anomalie : le responsable les verra');
+      expect(h.one('#flaggedState').textContent.replace(/\s+/g, ' ').trim()).toBe('2 ventes enregistrées avec une anomalie : le responsable les verra');
       h.component.store.journal.set(journal(issued));
       h.refresh();
       expect(h.all('#flaggedState').length).toBe(0);
@@ -900,15 +915,15 @@ describe('CounterComponent', () => {
 
     it('devrait calculer le rendu et refuser une somme insuffisante', async () => {
       await atPayment();
-      expect(h.all('.given button').map(b => b.textContent!.trim())).toEqual(['35,500\u00a0DT', '40\u00a0DT', '50\u00a0DT']);
+      expect(h.all('.given button').map(b => b.textContent.trim())).toEqual(['35,500\u00a0DT', '40\u00a0DT', '50\u00a0DT']);
       expect(blocked()).withContext('le rendu est facultatif').toBeFalse();
       h.click('.given button', 2);
-      expect(h.one('#change strong').textContent!.trim()).toBe('14,500\u00a0DT');
+      expect(h.one('#change strong').textContent.trim()).toBe('14,500\u00a0DT');
       h.type('#given', '35,499');
       expect(h.one('#change').textContent).toContain('Il manque 0,001\u00a0DT');
       expect(blocked()).toBeTrue();
       h.type('#given', '35,5');
-      expect(h.one('#change strong').textContent!.trim()).toBe('0\u00a0DT');
+      expect(h.one('#change strong').textContent.trim()).toBe('0\u00a0DT');
       expect(blocked()).toBeFalse();
       h.type('#given', 'abc');
       expect(h.one('#change').textContent).toContain('Écrivez une somme');
@@ -1102,8 +1117,8 @@ describe('CounterComponent', () => {
     expect(rows.length).toBe(50);
     expect(rows[0].textContent).toContain('Abandonnée');
     expect(rows[0].textContent).not.toContain('À envoyer');
-    expect(rows[1].textContent).toContain('Reçue (RECORDED)');
+    expect(rows[1].textContent).not.toContain('RECORDED');
     expect(rows[1].textContent).toContain('sig-51');
-    expect(h.one('#journalTable caption').textContent).toContain('50 dernières lignes sur 52');
+    expect(h.one('#journalTable caption').textContent).toContain('les 50 lignes les plus récentes sur 52');
   });
 });
