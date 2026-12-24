@@ -47,7 +47,7 @@ public sealed class EquipmentCredentialClient(HttpClient http)
         {
             using var certificate = X509Certificate2.CreateFromPem(certificatePem);
             using var bound = certificate.CopyWithPrivateKey(key);
-            return X509CertificateLoader.LoadPkcs12(bound.Export(X509ContentType.Pkcs12), password: null);
+            return EquipmentIdentity.WithPersistedKey(bound);
         }
         catch (Exception ex) when (ex is ArgumentException or CryptographicException)
         {

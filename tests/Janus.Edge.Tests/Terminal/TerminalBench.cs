@@ -1,0 +1,222 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Janus.CardSecurity;
+using Janus.Domain.EdgeSync;
+using Janus.Edge.Hardware;
+using Janus.Edge.Identity;
+using Janus.Edge.Processing;
+using Janus.Edge.Simulated;
+using Janus.Edge.Terminal;
+using Janus.Edge.Terminal.Hardware;
+using Janus.Edge.Terminal.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using static Janus.Edge.Tests.StubHandler;
+
+namespace Janus.Edge.Tests.Terminal;
+
+/// <summary>Horloge réglable, horodatages compris : l'heure et les durées avancent ensemble.</summary>
+internal sealed class SteppedClock(DateTimeOffset now) : TimeProvider
+{
+    private DateTimeOffset _now = now;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+    public override long GetTimestamp() => _now.UtcTicks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public void Advance(TimeSpan by) => _now += by;
+}
+
+/// <summary>Plateforme jouée en HTTP : identifiants, listes signées et réception des passages, avec ses pannes.</summary>
+internal sealed class StubPlatform : IDisposable
+{
+    public const string EnrollmentKey = "enrollment-key";
+    private readonly ECDsa _authorityKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    private readonly ECDsa _listsKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    private readonly TimeProvider _time;
+    private int _tokens;
+
+    public StubPlatform(TimeProvider time) => _time = time;
+
+    public Dictionary<string, VirtualCardFile> Cards { get; } = [];
+    public List<string> Opposed { get; } = [];
+    public List<JsonElement> Received { get; } = [];
+    public List<string> Requests { get; } = [];
+    public string Token { get; private set; } = EnrollmentKey;
+    public bool Offline { get; set; }
+    public bool RefuseCredentials { get; set; }
+    public string? ForgedLists { get; set; }
+
+    public HttpMessageHandler Handler() => new StubHandler((request, body) =>
+    {
+        var path = request.RequestUri!.AbsolutePath;
+        Requests.Add(path);
+        if (Offline)
+            throw new HttpRequestException("no network");
+        if (request.Headers.Authorization?.Parameter != Token)
+            return Json(HttpStatusCode.Unauthorized, """{"error":"unauthorized"}""");
+        return path switch
+        {
+            "/api/equipment/me/credentials" => RefuseCredentials ? Json(HttpStatusCode.Conflict, """{"error":"terminal_already_revoked"}""") : Credentials(body!),
+            "/api/terminals/me/lists" => Text(HttpStatusCode.OK, ForgedLists ?? Lists()),
+            "/api/terminals/me/validation-batches" => Batch(body!),
+            "/api/terminals/me/simulated-card" => Cards.TryGetValue(JsonDocument.Parse(body!).RootElement.GetProperty("cardUid").GetString()!, out var card)
+                ? Json(HttpStatusCode.OK, JsonSerializer.Serialize(card, JsonSerializerOptions.Web))
+                : Json(HttpStatusCode.NotFound, """{"error":"card_not_found"}"""),
+            _ => Json(HttpStatusCode.NotFound, "{}"),
+        };
+    });
+
+    public string Lists(string organization = "DEMO") => SignedLists.Sign(
+        new EquipmentLists(organization, _time.GetUtcNow().ToUnixTimeSeconds(), _time.GetUtcNow().ToUnixTimeSeconds(), Opposed, [], [], "Africa/Tunis", 180), _listsKey);
+
+    public void Dispose()
+    {
+        _authorityKey.Dispose();
+        _listsKey.Dispose();
+    }
+
+    private HttpResponseMessage Credentials(string body)
+    {
+        var pem = JsonDocument.Parse(body).RootElement.GetProperty("certificateRequest").GetString()!;
+        var asked = CertificateRequest.LoadSigningRequestPem(pem, HashAlgorithmName.SHA256, signerSignaturePadding: null);
+        var now = _time.GetUtcNow();
+        using var certificate = new CertificateRequest($"CN={TerminalBench.Code}, O=DEMO", ECDsaOf(asked), HashAlgorithmName.SHA256)
+            .Create(new X500DistinguishedName("CN=Test authority"), X509SignatureGenerator.CreateForECDsa(_authorityKey), now.AddMinutes(-5), now.AddDays(90), [1, 2, 3, 4]);
+        Token = $"token-{++_tokens}";
+        return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+        {
+            token = Token, tokenExpiresAt = now.AddDays(90), certificate = certificate.ExportCertificatePem(),
+            listsPublicKey = Convert.ToBase64String(_listsKey.ExportSubjectPublicKeyInfo())
+        }));
+    }
+
+    private static ECDsa ECDsaOf(CertificateRequest request) => request.PublicKey.GetECDsaPublicKey()!;
+
+    private HttpResponseMessage Batch(string body)
+    {
+        var events = JsonDocument.Parse(body).RootElement.GetProperty("events").EnumerateArray().Select(e => e.Clone()).ToList();
+        Received.AddRange(events);
+        var results = events.Select(e => new { eventId = e.GetProperty("eventId").GetGuid(), sequence = e.GetProperty("sequence").GetInt64(), result = "RECORDED" });
+        return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new { results }));
+    }
+}
+
+/// <summary>Le vrai programme de la borne, avec une horloge réglable et une plateforme jouée ; ses services avancent pas à pas.</summary>
+internal sealed class TerminalBench : IDisposable
+{
+    public const string Code = "BUS-DEMO-01";
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("janus-terminal-");
+    private readonly Action<IServiceCollection>? _services;
+    private IHost? _host;
+
+    public TerminalBench(Action<IServiceCollection>? services = null)
+    {
+        _services = services;
+        Platform = new StubPlatform(Clock);
+    }
+
+    public SteppedClock Clock { get; } = new(EdgeTestRig.T0);
+    public StubPlatform Platform { get; }
+    public string Folder => _root.FullName;
+    public IServiceProvider Services => _host!.Services;
+    public TerminalFiles Files => Services.GetRequiredService<TerminalFiles>();
+    public IEventJournal Journal => Services.GetRequiredService<IEventJournal>();
+    public PassageService Passages => Services.GetServices<IHostedService>().OfType<PassageService>().Single();
+    public SyncService Sync => Services.GetServices<IHostedService>().OfType<SyncService>().Single();
+    public StatusService Status => Services.GetServices<IHostedService>().OfType<StatusService>().Single();
+    public RecordingPassengerSignal Signal { get; } = new();
+
+    /// <summary>Allume la borne ; une borne déjà allumée est redémarrée sur le même disque.</summary>
+    public TerminalBench Start(params string[] settings)
+    {
+        _host?.Dispose();
+        _host = Build(_root.FullName, builder =>
+        {
+            builder.Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
+            builder.Services.AddSingleton<Func<EquipmentIdentity?, HttpMessageHandler>>(_ => Platform.Handler());
+            builder.Services.Replace(ServiceDescriptor.Singleton<ITerminalHardware>(sp =>
+                new SignalSpy(ActivatorUtilities.CreateInstance<SimulatedHardware>(sp), Signal)));
+            _services?.Invoke(builder.Services);
+        }, settings);
+        TerminalHost.Resume(_host.Services);
+        return this;
+    }
+
+    /// <summary>Allume, enrôle et reçoit les premières listes.</summary>
+    public async Task<TerminalBench> InServiceAsync(params string[] settings)
+    {
+        Start(settings);
+        await Services.GetRequiredService<PlatformConnection>().EnrollAsync(StubPlatform.EnrollmentKey, CancellationToken.None);
+        Assert.True(await Sync.StepAsync(CancellationToken.None));
+        return this;
+    }
+
+    public static IHost Build(string folder, Action<HostApplicationBuilder>? configure = null, params string[] settings) => TerminalHost.Build(
+        [
+            "--environment=Development", $"--Terminal:Code={Code}", "--Terminal:Organization=DEMO", "--Terminal:Platform=https://janus.example:8444",
+            $"--Terminal:DataDirectory={folder}", "--Terminal:Hardware=Simulated", "--Terminal:Line=L1", "--Terminal:Section=S1", .. settings
+        ],
+        builder =>
+        {
+            builder.Logging.ClearProviders();
+            configure?.Invoke(builder);
+        });
+
+    /// <summary>Carte vendue par le guichet, connue de la plateforme.</summary>
+    public string Sold(string uid = EdgeTestRig.Uid)
+    {
+        Platform.Cards[uid] = EdgeTestRig.IssueCard(uid: uid).ToFile();
+        return uid;
+    }
+
+    /// <summary>Pose une carte, laisse la borne la voir, puis la retire.</summary>
+    public PassengerSignal Tap(string uid)
+    {
+        var before = Signal.Signals.Count;
+        Put(uid);
+        Assert.True(Passages.Step());
+        Lift();
+        Assert.Equal(before + 1, Signal.Signals.Count);
+        return Signal.Signals[^1];
+    }
+
+    public void Put(string uid)
+    {
+        File.WriteAllText(Files.Field, uid);
+        File.SetLastWriteTimeUtc(Files.Field, Clock.GetUtcNow().UtcDateTime);
+    }
+
+    /// <summary>Retire la carte assez longtemps pour que la borne le voie.</summary>
+    public void Lift()
+    {
+        File.Delete(Files.Field);
+        Clock.Advance(PassageService.RemovalDelay);
+        Assert.True(Passages.Step());
+    }
+
+    public TerminalSnapshot Snapshot()
+    {
+        Status.Step();
+        return TerminalSnapshot.Read(Files.Status)!;
+    }
+
+    public void Dispose()
+    {
+        _host?.Dispose();
+        Platform.Dispose();
+        _root.Delete(recursive: true);
+    }
+
+    private sealed class SignalSpy(ITerminalHardware inner, IPassengerSignal signal) : ITerminalHardware
+    {
+        public string Description => inner.Description;
+        public ICardReader Reader => inner.Reader;
+        public ISecureModule SecureModule => inner.SecureModule;
+        public IPassengerSignal Signal => signal;
+        public void Dispose() => inner.Dispose();
+    }
+}

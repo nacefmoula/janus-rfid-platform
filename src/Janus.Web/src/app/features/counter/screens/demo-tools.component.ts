@@ -30,9 +30,17 @@ export class DemoToolsComponent implements OnDestroy {
   readonly error = signal<string | null>(null);
   readonly lines = computed(() => [...(this.store.journal()?.entries ?? [])].reverse().slice(0, JOURNAL_LINES));
   readonly writeLabel = writeLabel;
+  /** Numéro lu par « janus-terminal card » sur une carte posée sur un vrai lecteur. */
+  realCard = '';
 
   ngOnDestroy(): void {
     this.command?.unsubscribe();
+  }
+
+  useRealCard(): void {
+    const accepted = this.flow.chooseCardNumber(this.realCard);
+    this.error.set(accepted ? null : 'Ce numéro ne convient pas : 8 à 20 chiffres hexadécimaux, et une carte pas encore émise.');
+    if (accepted) this.realCard = '';
   }
 
   setOnline(online: boolean): void {

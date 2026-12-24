@@ -36,6 +36,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapSimulatorEndpoints();
         endpoints.MapCounterSimulatorEndpoints(environment, configuration);
         endpoints.MapTerminalSimulatorEndpoints(environment, configuration);
+        endpoints.MapSimulatedCardEndpoints(environment, configuration);
         endpoints.MapDashboardEndpoints();
         endpoints.MapWalletEndpoints();
         endpoints.MapOrganizationEndpoints();

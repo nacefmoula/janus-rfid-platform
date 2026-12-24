@@ -4,7 +4,9 @@
     <Project Path="src/Janus.CardSecurity/Janus.CardSecurity.csproj" />
     <Project Path="src/Janus.Domain/Janus.Domain.csproj" />
     <Project Path="src/Janus.Edge.Core/Janus.Edge.Core.csproj" />
+    <Project Path="src/Janus.Edge.PcSc/Janus.Edge.PcSc.csproj" />
     <Project Path="src/Janus.Edge.Storage/Janus.Edge.Storage.csproj" />
+    <Project Path="src/Janus.Edge.Terminal/Janus.Edge.Terminal.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Janus.Api.Tests/Janus.Api.Tests.csproj" />

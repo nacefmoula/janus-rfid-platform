@@ -17,6 +17,7 @@ else
       tests/web/*) web=true ;;
       mobile/*) mobile=true ;;
       src/* | tests/Janus.*) dotnet=true stack=true ;;
+      deploy/borne/* | scripts/ci/package-terminal.sh) stack=true ;;
       compose*.yaml | monitoring/* | simulator/* | tests/*.py | .env.example) stack=true ;;
       *) dotnet=true web=true mobile=true stack=true ;;
     esac

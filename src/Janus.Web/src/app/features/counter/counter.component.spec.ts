@@ -185,6 +185,21 @@ describe('CounterComponent', () => {
       expect(errors()).toBe('');
     });
 
+    it('devrait émettre la carte sous le numéro d\'une vraie carte lue, et refuser un numéro impossible', async () => {
+      await ready(issued);
+      const use = async (number: string) => { h.type('#realCardUid', number); await h.settle(); h.click('#useRealCard'); await h.settle(); };
+      for (const wrong of ['04A1B2', '04A1B2C3D', 'bonjour!', '04'.repeat(11), CARD]) {
+        await use(wrong);
+        expect(h.one('#toolsError').textContent).withContext(wrong).toContain('ne convient pas');
+        expect(h.component.flow.chosenUid()).toBeNull();
+      }
+      await use('04 a1:b2-c3 d4 e5 f6');
+      expect(h.all('#toolsError').length).toBe(0);
+      expect(h.one('#chosenCard').textContent).toContain('04A1B2C3D4E5F6');
+      await anonymousCard();
+      expect((await createCard(issued)).request.body.cardUid).toBe('04A1B2C3D4E5F6');
+    });
+
     it('devrait oublier le client et le parcours en quittant la page', async () => {
       await presentCard({}, 7);
       readHolder();

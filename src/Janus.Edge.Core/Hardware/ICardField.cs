@@ -1,0 +1,23 @@
+namespace Janus.Edge.Hardware;
+
+/// <summary>
+/// Champ d'un lecteur sans contact : dit seulement quelle carte est posée, sans l'authentifier. Un UID se copie : à lui seul, il ne
+/// prouve rien et n'ouvre jamais le passage.
+/// </summary>
+public interface ICardField
+{
+    /// <summary>UID de la carte posée (hexadécimal, majuscules), ou null si le champ est vide.</summary>
+    /// <exception cref="CardReaderUnavailableException">Lecteur débranché ou muet.</exception>
+    string? ReadUid();
+}
+
+/// <summary>Le lecteur de cartes ne répond pas.</summary>
+public sealed class CardReaderUnavailableException : Exception
+{
+    /// <summary>Crée l'exception.</summary>
+    public CardReaderUnavailableException() : base("The card reader is unavailable.") { }
+    /// <summary>Crée l'exception avec un message.</summary>
+    public CardReaderUnavailableException(string message) : base(message) { }
+    /// <summary>Crée l'exception avec un message et une cause.</summary>
+    public CardReaderUnavailableException(string message, Exception innerException) : base(message, innerException) { }
+}

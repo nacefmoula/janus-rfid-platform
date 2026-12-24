@@ -1,0 +1,54 @@
+# Borne JANUS (docs/MISE_EN_SERVICE_BORNE.md). Démarre sans attendre le réseau : une borne en marche hors réseau est normale.
+[Unit]
+Description=Borne JANUS
+After=pcscd.socket time-sync.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/opt/janus-terminal/janus-terminal run
+EnvironmentFile=-/etc/janus-terminal/environment
+User=janus-terminal
+Group=janus-terminal
+UMask=0027
+
+# Données gardées sans courant, puis fichiers de passage en mémoire. Le logiciel de bord, membre du groupe, y écrit la position.
+StateDirectory=janus-terminal
+StateDirectoryMode=0700
+RuntimeDirectory=janus-terminal
+RuntimeDirectoryMode=0770
+
+# Bloquée ou tombée, elle repart seule. 78 : réglages incomplets, recommencer ne changerait rien.
+WatchdogSec=60
+Restart=always
+RestartSec=2
+RestartPreventExitStatus=78
+
+# Elle n'a besoin que du réseau, de ses deux dossiers et du service PC/SC. (.NET compile en mémoire : MemoryDenyWriteExecute est exclu.)
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=512M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

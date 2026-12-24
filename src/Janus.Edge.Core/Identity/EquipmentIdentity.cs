@@ -2,6 +2,7 @@ using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 
 namespace Janus.Edge.Identity;
 
@@ -36,17 +37,56 @@ public sealed class EquipmentIdentity : IDisposable
     /// <summary>Clé publique qui signe les listes.</summary>
     public string ListsPublicKey { get; }
 
+    /// <summary>Fin de validité de l'identité : celle du jeton ou du certificat, la plus proche.</summary>
+    public DateTimeOffset ExpiresAt
+    {
+        get
+        {
+            var certificateEnd = new DateTimeOffset(Certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero);
+            return certificateEnd < TokenExpiresAt ? certificateEnd : TokenExpiresAt;
+        }
+    }
+
     /// <summary>Date à partir de laquelle l'équipement demande son renouvellement : aux deux tiers de la vie du plus court des deux.</summary>
     public DateTimeOffset RenewFrom
     {
         get
         {
             var start = new DateTimeOffset(Certificate.NotBefore.ToUniversalTime(), TimeSpan.Zero);
-            var certificateEnd = new DateTimeOffset(Certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero);
-            var end = certificateEnd < TokenExpiresAt ? certificateEnd : TokenExpiresAt;
-            return start + (end - start) * 2 / 3;
+            return start + (ExpiresAt - start) * 2 / 3;
         }
     }
+
+    /// <summary>
+    /// Document à garder pour le prochain démarrage. Il contient la clé privée et le jeton : il ne va que dans un fichier lisible par
+    /// le seul compte de l'équipement.
+    /// </summary>
+    public string Export()
+    {
+        using var key = Certificate.GetECDsaPrivateKey() ?? throw new CryptographicException("The equipment certificate has no private key.");
+        return JsonSerializer.Serialize(new Document(Token, TokenExpiresAt, Certificate.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), ListsPublicKey), Json);
+    }
+
+    /// <summary>Relit un document écrit par <see cref="Export"/>.</summary>
+    /// <exception cref="CryptographicException">Document illisible ou incomplet.</exception>
+    public static EquipmentIdentity Import(string document)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(document);
+        try
+        {
+            var content = JsonSerializer.Deserialize<Document>(document, Json) ?? throw new CryptographicException("The equipment identity is empty.");
+            using var pem = X509Certificate2.CreateFromPem(content.Certificate, content.PrivateKey);
+            return new EquipmentIdentity(content.Token, content.TokenExpiresAt, WithPersistedKey(pem), content.ListsPublicKey);
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            throw new CryptographicException("The equipment identity cannot be read.", ex);
+        }
+    }
+
+    // SChannel (Windows) ne présente pas un certificat dont la clé n'existe qu'en mémoire : le passage par PKCS#12 la range.
+    internal static X509Certificate2 WithPersistedKey(X509Certificate2 certificate) =>
+        X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pkcs12), password: null, X509KeyStorageFlags.Exportable);
 
     /// <summary>
     /// Connexion HTTP d'un équipement : TLS 1.2 ou 1.3, certificat client présenté, et serveur accepté seulement si son certificat
@@ -87,4 +127,8 @@ public sealed class EquipmentIdentity : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => Certificate.Dispose();
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true };
+
+    private sealed record Document(string Token, DateTimeOffset TokenExpiresAt, string Certificate, string PrivateKey, string ListsPublicKey);
 }

@@ -36,7 +36,7 @@ flowchart LR
 | Faille dans une dépendance | Versions et empreintes verrouillées (NuGet, npm, pub, images) ; audit à la restauration, à la proposition et chaque lundi ; Trivy sur les images |
 | Secret publié | gitleaks sur tout l'historique, en plus de la protection de GitHub à l'envoi |
 | Action détournée | Actions fixées à un commit, droits en lecture seule par défaut, `zizmor` et `actionlint` |
-| Permission Android ajoutée par une dépendance | Liste fermée, comparée à chaque application construite |
+| Permission Android ajoutée par une dépendance | Liste fermée, comparée à chaque application construite (`scripts/ci/check-apk.sh`) |
 | Image remplacée après publication | Provenance et inventaire (SBOM) signés, vérifiés avant l'installation |
 | Mise en production ratée | Sauvegarde avant, retour automatique à la version précédente |
 
@@ -45,6 +45,10 @@ CodeQL ne lit ni Dart ni Kotlin : ces deux langages sont couverts par leurs anal
 ## Essai sur Android
 
 Le travail « Phone » démarre la vraie pile, vérifie le contrat entre les applications et l'API, puis fait tourner les deux applications sur un émulateur Android 8 et Android 15 : coffre matériel, mémoire chiffrée, notifications, parcours complet. Un émulateur n'a pas de lecteur sans contact : la lecture d'une vraie carte reste à essayer sur un téléphone.
+
+## Essai de la borne
+
+Le travail « End to end » construit l'archive de la borne, l'installe comme sur un bus, puis déroule sa vie : clé refusée, mise en service par TLS mutuel, passages, réseau coupé, programme tué net, retour. Un service PC/SC réel, avec un lecteur virtuel, y éprouve la lecture d'une carte. Il manque une vraie carte et un vrai module de sécurité.
 
 ## Publier une version
 
@@ -65,10 +69,13 @@ Dans *Settings → Environments → release*, demandez votre accord avant chaque
 |---|---|---|
 | `JANUS_SERVER` | variable | Adresse `https://` du serveur |
 | `JANUS_AUTHORITY` | variable, facultative | Certificat de votre autorité, PEM en base64 |
+| `JANUS_PHONE` | variable, facultative | Numéro à appeler, montré au voyageur qui ne peut pas bloquer sa carte lui-même |
 | `ANDROID_KEYSTORE` | secret | `base64 -w0 janus.jks` |
 | `ANDROID_KEYSTORE_PASSWORD` | secret | Mot de passe de ce fichier |
 
-Gardez `janus.jks` en deux endroits sûrs : sans elle, plus aucune mise à jour n'est possible. Sans ces réglages, seules les images du serveur sont publiées.
+Une version contient aussi la borne, pour `x64` et `arm64` ([installation](MISE_EN_SERVICE_BORNE.md)).
+
+Gardez `janus.jks` en deux endroits sûrs : sans elle, plus aucune mise à jour n'est possible. Sans ces réglages, seules les images du serveur et la borne sont publiées.
 
 ## Refaire un contrôle chez soi
 

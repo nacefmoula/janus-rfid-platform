@@ -86,6 +86,14 @@ public sealed class VirtualDesfireCard
     internal CardContractFile ContractFile(int index) =>
         _contracts.TryGetValue(index, out var file) ? file : throw new ArgumentOutOfRangeException(nameof(index), index, "No contract in this slot.");
 
+    /// <summary>Reprise d'une carte gardée dans un fichier : son compteur et ses derniers passages.</summary>
+    internal void Resume(long transactionCounter, IEnumerable<SubscriptionPassageRecord> passages)
+    {
+        TransactionCounter = transactionCounter;
+        _passages.Clear();
+        _passages.AddRange(passages.TakeLast(CardLayout.PassageRecordCapacity));
+    }
+
     internal VirtualDesfireCard CopyWithSameKeys() => CopyWithKeys((byte[])_authKey.Clone(), (byte[])_macKey.Clone());
 
     internal VirtualDesfireCard CopyWithKeys(byte[] authKey, byte[] macKey)

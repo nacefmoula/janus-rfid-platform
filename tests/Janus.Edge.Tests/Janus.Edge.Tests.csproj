@@ -17,7 +17,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Janus.Edge.Core\Janus.Edge.Core.csproj" />
+    <ProjectReference Include="..\..\src\Janus.Edge.PcSc\Janus.Edge.PcSc.csproj" />
     <ProjectReference Include="..\..\src\Janus.Edge.Storage\Janus.Edge.Storage.csproj" />
+    <ProjectReference Include="..\..\src\Janus.Edge.Terminal\Janus.Edge.Terminal.csproj" />
     <ProjectReference Include="..\Janus.Edge.Conformance\Janus.Edge.Conformance.csproj" />
   </ItemGroup>
 </Project>

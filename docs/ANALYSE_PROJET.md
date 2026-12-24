@@ -13,7 +13,7 @@ Janus couvre toute la vie d'un abonnement de transport : vente signée au guiche
 
 **Ce qui est solide.** Les ventes et les passages sont prouvés par des signatures et des sceaux, et la base refuse de les réécrire. Les identités sont nominatives. Les échanges sont chiffrés de bout en bout, avec un certificat par équipement. La règle de validation est un seul code, partagé entre la borne, le contrôleur et la plateforme.
 
-**Ce qui manque pour un vrai réseau.** Le matériel, d'abord : carte, lecteur et module de sécurité sont simulés. Ensuite, l'environnement d'un exploitant : clés dans un module matériel, copie des journaux hors du serveur, test d'intrusion par un tiers et essai de charge à l'échelle.
+**Ce qui manque pour un vrai réseau.** Le matériel, d'abord : la carte et le module de sécurité sont simulés. Le programme de la borne est prêt et sait déjà se servir d'un vrai lecteur ; il reste à écrire le pilote des vraies cartes ([MISE_EN_SERVICE_BORNE.md](MISE_EN_SERVICE_BORNE.md) §5). Ensuite, l'environnement d'un exploitant : clés dans un module matériel, copie des journaux hors du serveur, test d'intrusion par un tiers et essai de charge à l'échelle.
 
 ## 2. Ce que la refonte a changé
 

@@ -156,13 +156,15 @@ jobs:
         env:
           SERVER: ${{ vars.JANUS_SERVER }}
           AUTHORITY: ${{ vars.JANUS_AUTHORITY }}
+          PHONE: ${{ vars.JANUS_PHONE }}
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           umask 077
           base64 --decode <<< "$KEYSTORE" > "$RUNNER_TEMP/janus.jks"
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=janus\nkeyPassword=%s\n' "$RUNNER_TEMP/janus.jks" "$PASSWORD" "$PASSWORD" > android/key.properties
-          jq -n --arg server "$SERVER" --arg authority "$AUTHORITY" '{JANUS_SERVER: $server, JANUS_AUTHORITY: $authority}' > "$RUNNER_TEMP/production.json"
+          jq -n --arg server "$SERVER" --arg authority "$AUTHORITY" --arg phone "$PHONE" \
+            '{JANUS_SERVER: $server, JANUS_AUTHORITY: $authority, JANUS_PHONE: $phone}' > "$RUNNER_TEMP/production.json"
       - name: Build the application
         working-directory: mobile/apps/${{ matrix.app }}
         env:
@@ -201,11 +203,42 @@ jobs:
           path: ${{ runner.temp }}/out/*
           retention-days: 7
 
+  terminal:
+    name: Terminal
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Sans cache, comme les images.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build the archives
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: for target in linux-x64 linux-arm64; do scripts/ci/package-terminal.sh "$VERSION" "$target" "$RUNNER_TEMP/out"; done
+      - name: Prove where they come from
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-terminal
+          path: ${{ runner.temp }}/out/*
+          retention-days: 7
+
   publish:
     name: Prepare the release page
-    needs: [verify, images, android]
-    # Sans clé Android, une version du serveur se publie quand même.
-    if: ${{ !cancelled() && needs.images.result == 'success' }}
+    needs: [verify, images, terminal, android]
+    # Sans clé Android, une version du serveur et de la borne se publie quand même.
+    if: ${{ !cancelled() && needs.images.result == 'success' && needs.terminal.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

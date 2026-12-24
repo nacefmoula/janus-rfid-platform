@@ -2,7 +2,6 @@ using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
 using Janus.CardSecurity;
 using Janus.Domain.EdgeSync;
-using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
 using Janus.Edge.Simulated;
@@ -63,9 +62,6 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
 
     /// <summary>Durée pendant laquelle un passage reçu par la plateforme reste dans le fichier de la borne.</summary>
     public static readonly TimeSpan SentRetention = TimeSpan.FromDays(30);
-
-    private static readonly TimeSpan AntiPassbackWindow = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan MaxListAge = TimeSpan.FromHours(24);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IServiceScopeFactory _scopeFactory;
@@ -199,8 +195,7 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
         {
             throw new TerminalSimulatorUnavailableException("The demo terminal has no signed lists yet: the platform must answer once before the first passage.", ex);
         }
-        var lists = state.Lists.Current!;
-        return new EdgeDecisionData(lists.ToSubscriptionLists(), new SubscriptionRuleSettings(AntiPassbackWindow, MaxListAge, lists.ToServiceDayClock()));
+        return EdgeDecisionData.From(state.Lists.Current!);
     }
 
     // La suite de la borne reprend là où elle s'est arrêtée, et jamais avant le dernier passage reçu par la plateforme.

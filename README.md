@@ -57,12 +57,15 @@ src/Janus.Domain         Règles métier pures, sans base ni réseau
 src/Janus.CardSecurity   Cryptographie de la carte, partagée entre borne et plateforme
 src/Janus.Edge.Core      Borne et guichet : passage, vente, journal, identité, envoi
 src/Janus.Edge.Storage   Mémoire de la borne sur disque (SQLite) : elle survit à une coupure de courant
+src/Janus.Edge.PcSc      Lecteur sans contact branché à l'ordinateur (PC/SC)
+src/Janus.Edge.Terminal  Programme de la borne, à installer sur l'ordinateur d'un bus
 src/Janus.Api            API ASP.NET Core 10, PostgreSQL 18, une tranche par fonctionnalité
 src/Janus.Web            Site Angular 22 et moteur 3D
 mobile                   Applications Android du contrôleur et du voyageur (Flutter)
 tests                    Domaine, borne, API sur vraie base, HTTP de bout en bout, transport
+deploy                   Installation de la borne : service et réglages
 scripts                  Rôles de la base, certificats, sauvegarde, installation d'une version, outils de la CI
-monitoring               Prometheus et tableau Grafana
+monitoring               Prometheus, alertes et tableau Grafana
 docs                     Architecture, règles, décisions, déploiement, rapport de vérification
 ```
 
@@ -97,6 +100,7 @@ cd src/Janus.Web && npm ci && npm test -- --watch=false
 python3 tests/test_api.py
 python3 simulator/demo_scenario.py
 python3 tests/test_transport_security.py
+JANUS_TERMINAL=service python3 tests/test_terminal.py   # borne installée par deploy/borne/install.sh
 
 # Installation d'une version, sans serveur
 python3 tests/test_deploy.py
@@ -104,13 +108,14 @@ python3 tests/test_deploy.py
 
 | Suite | Tests |
 |---|---:|
-| Règles métier | 659 |
-| Borne et guichet | 216 |
-| API sur PostgreSQL | 493 |
-| Site | 431 |
-| Applications mobiles | 123 |
+| Règles métier | 670 |
+| Borne, guichet et lecteur | 271 |
+| API sur PostgreSQL | 509 |
+| Site | 440 |
+| Applications mobiles | 197 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |
+| Borne livrée, de la mise en service à la coupure de courant | 2 |
 | Installation d'une version | 6 |
 
 La CI contrôle chaque changement : style, tests, images, pile de production attaquée de l'extérieur, applications sur Android, code et dépendances. Une version publiée porte la preuve de son origine. Tout est décrit dans [docs/CI_CD.md](docs/CI_CD.md).
@@ -145,9 +150,10 @@ Toutes les variables sont décrites dans [`.env.example`](.env.example). Hors `D
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | Structure, flux et raisons des choix |
 | [REGLES_METIER](docs/REGLES_METIER.md) | Ce que fait le système, pour qui et pourquoi |
 | [DEPLOIEMENT](docs/DEPLOIEMENT.md) | Mise en production, certificats, sauvegardes |
+| [MISE_EN_SERVICE_BORNE](docs/MISE_EN_SERVICE_BORNE.md) | Essayer une borne sans matériel, l'installer dans un bus, passer aux vraies cartes |
 | [RAPPORT_VERIFICATION](docs/RAPPORT_VERIFICATION.md) | Contrôles de la refonte, défauts et corrections |
 | [ANALYSE_PROJET](docs/ANALYSE_PROJET.md) | État, risques et suite |
-| [Décisions (ADR)](docs/adr/README.md) | Treize décisions structurantes |
+| [Décisions (ADR)](docs/adr/README.md) | Seize décisions structurantes |
 | [PLAN_REFONTE](docs/PLAN_REFONTE.md) | Plan suivi et écarts |
 | [HISTORIQUE_TECHNIQUE](docs/HISTORIQUE_TECHNIQUE.md) | Détail des lots précédents |
 

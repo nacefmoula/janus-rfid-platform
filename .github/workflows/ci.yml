@@ -69,7 +69,16 @@ jobs:
         run: dotnet format --no-restore --verify-no-changes --severity warn
       - name: Check that no model change lacks its migration
         run: dotnet ef migrations has-pending-model-changes --project src/Janus.Api --configuration Release --no-build
+      # Un vrai service PC/SC et son lecteur virtuel : le pilote du lecteur est essayé sans matériel.
+      - name: Start a virtual card reader
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends pcscd vsmartcard-vpcd > /dev/null
+          sudo systemctl stop pcscd.socket pcscd.service
+          sudo pcscd --disable-polkit
       - name: Test the business rules and the terminal
+        env:
+          JANUS_PCSC: "1"
         run: |
           for suite in Domain Edge; do
             dotnet test "tests/Janus.$suite.Tests" --configuration Release --no-build \
@@ -355,6 +364,29 @@ jobs:
         run: python3 simulator/demo_scenario.py
       - name: Check that the supervision receives its measures
         run: python3 tests/verify_metrics.py
+      - name: Check that every alert fires when it should
+        run: |
+          docker compose cp monitoring/prometheus/alerts.test.yml prometheus:/tmp/alerts.test.yml
+          docker compose exec -T prometheus sh -c 'cp /etc/prometheus/alerts.yml /tmp && cd /tmp && promtool test rules alerts.test.yml'
+          test "$(curl -fsS http://localhost:9090/api/v1/rules | jq '[.data.groups[].rules[]] | length')" = "$(grep -c 'alert: ' monitoring/prometheus/alerts.yml)"
+      # La borne livrée, installée comme sur un bus : service durci, certificat client, coupure de réseau, programme tué net.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+      - name: Install the terminal on this machine
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends pcscd vsmartcard-vpcd > /dev/null
+          archive=$(scripts/ci/package-terminal.sh 0.0.0 linux-x64 "$RUNNER_TEMP/terminal" | tail -1)
+          tar xzf "$archive" -C "$RUNNER_TEMP/terminal"
+          sudo "$RUNNER_TEMP"/terminal/janus-terminal-0.0.0-linux-x64/install.sh
+      - name: Test the terminal, from its first day to a power cut
+        env:
+          JANUS_TERMINAL: service
+          JANUS_PCSC: "1"
+        run: python3 tests/test_terminal.py
       - name: Start again from nothing, as the README says
         run: |
           docker compose down -v
@@ -364,7 +396,7 @@ jobs:
           grep -q '"voyageur.demo"' <<< "$accounts"
       - name: Show the logs
         if: failure()
-        run: docker compose logs
+        run: docker compose logs; sudo journalctl -u janus-terminal -u pcscd --no-pager
       - name: Stop everything
         if: always()
         run: docker compose down -v
@@ -379,9 +411,9 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: janus-rfid-platform
       JANUS_VERSION: ci
-      WEB_NAMES: janus.example.tn
+      WEB_NAMES: janus.example
       ADMIN_TOKEN_ENABLED: "true"
-      JANUS_SITE_NAME: janus.example.tn
+      JANUS_SITE_NAME: janus.example
       COMPOSE_FILE: compose.yaml:compose.production.yaml
       HTTP_PORT: "8180"
       HTTPS_PORT: "8143"

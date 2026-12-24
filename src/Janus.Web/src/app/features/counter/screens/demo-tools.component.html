@@ -12,6 +12,13 @@
     <button type="button" class="btn" id="networkToggle" [disabled]="commanding()" (click)="setOnline(!journal.online)">{{ journal.online ? 'Couper le réseau' : 'Rétablir le réseau' }}</button>
     <button type="button" class="btn" id="sendNow" [disabled]="store.sending() || !store.waiting() || journal.stopped" (click)="store.send()">Envoyer les ventes maintenant</button>
   </div>
+  <form class="tools" id="realCard" (ngSubmit)="useRealCard()">
+    <label for="realCardUid">Numéro d'une vraie carte sans contact, pour la prochaine carte émise
+      <input id="realCardUid" class="form-input" name="realCardUid" autocomplete="off" maxlength="40" placeholder="04 A1 B2 C3 D4 E5 F6" [(ngModel)]="realCard" [disabled]="store.locked()">
+    </label>
+    <button type="submit" class="btn" id="useRealCard" [disabled]="!realCard.trim() || store.locked()">Utiliser ce numéro</button>
+  </form>
+  @if (flow.chosenUid(); as uid) { <p class="form-hint" role="status" id="chosenCard">La prochaine carte émise portera le numéro {{ uid }}.</p> }
   @if (error()) { <p class="form-error" role="alert" id="toolsError">{{ error() }}</p> }
   @if (lines().length) {
     <div class="table-container">

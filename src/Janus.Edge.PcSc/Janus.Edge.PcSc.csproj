@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Lecteur sans contact par PC/SC (ADR-016) : celui d'un ordinateur sous Linux ou Windows, branché en USB ou intégré. Projet à part :
+    Janus.Edge.Core reste sans dépendance native.
+  -->
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Janus.Edge.Core\Janus.Edge.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Janus.Edge.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="PCSC" />
+  </ItemGroup>
+</Project>

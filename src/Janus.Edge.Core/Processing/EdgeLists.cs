@@ -8,13 +8,20 @@ namespace Janus.Edge.Processing;
 /// version et de son heure ; il est alors gardé, pour qu'une borne rallumée sans réseau reprenne le service avec lui.
 /// </summary>
 /// <param name="store">Mémoire des listes.</param>
-/// <param name="publicKey">Clé publique de la plateforme, connue de la borne depuis sa mise en service.</param>
+/// <param name="publicKey">Clé publique de la plateforme, lue à chaque vérification : elle arrive avec les identifiants de la borne et peut changer avec eux.</param>
 /// <param name="organization">Société de la borne.</param>
 /// <param name="timeProvider">Horloge de la borne.</param>
-public sealed class EdgeLists(IEquipmentListStore store, string publicKey, string organization, TimeProvider timeProvider)
+public sealed class EdgeLists(IEquipmentListStore store, Func<string> publicKey, string organization, TimeProvider timeProvider)
 {
+    // Écrites par l'envoi, lues par le traitement des passages : deux fils d'exécution.
+    private volatile EquipmentLists? _current;
+
+    /// <summary>Listes d'une borne dont la clé de plateforme ne change pas.</summary>
+    public EdgeLists(IEquipmentListStore store, string publicKey, string organization, TimeProvider timeProvider)
+        : this(store, () => publicKey, organization, timeProvider) { }
+
     /// <summary>Listes en service ; null tant que la borne n'en a jamais accepté.</summary>
-    public EquipmentLists? Current { get; private set; }
+    public EquipmentLists? Current => _current;
 
     /// <summary>
     /// Reprend les listes gardées, au démarrage. Elles sont vérifiées comme si elles venaient d'arriver : un fichier modifié sur le
@@ -28,7 +35,7 @@ public sealed class EdgeLists(IEquipmentListStore store, string publicKey, strin
             return false;
         try
         {
-            Current = Open(document);
+            _current = Open(document);
             return true;
         }
         catch (SignedListsException)
@@ -50,9 +57,9 @@ public sealed class EdgeLists(IEquipmentListStore store, string publicKey, strin
         {
             // Une carte perdue doit être refusée même si le disque est plein : les listes servent, le journal signalera la panne.
         }
-        Current = lists;
+        _current = lists;
     }
 
     private EquipmentLists Open(string document) =>
-        SignedLists.Open(document, publicKey, organization, Current?.Version ?? 0, timeProvider.GetUtcNow());
+        SignedLists.Open(document, publicKey(), organization, Current?.Version ?? 0, timeProvider.GetUtcNow());
 }
