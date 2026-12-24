@@ -69,8 +69,7 @@ public sealed class SqliteEdgeStore : IDisposable
     /// <param name="path">Fichier ; son dossier est créé s'il manque.</param>
     /// <param name="equipmentId">Code de la borne.</param>
     /// <param name="resumeAfterSequence">
-    /// Dernière séquence déjà reçue par la plateforme, si elle est connue : le journal ne donnera pas de séquence plus petite. Un journal
-    /// neuf saute un numéro de plus : la plateforme voit un trou, et les passages perdus avec l'ancien disque ne passent pas inaperçus.
+    /// Dernière séquence déjà reçue par la plateforme, si elle est connue : le journal continue juste après, sans jamais redescendre.
     /// </param>
     /// <exception cref="JournalUnavailableException">Fichier abîmé, déjà ouvert, d'une autre borne, ou disque inaccessible.</exception>
     public static SqliteEdgeStore Open(string path, string equipmentId, long resumeAfterSequence = 0)
@@ -99,7 +98,10 @@ public sealed class SqliteEdgeStore : IDisposable
         }
     }
 
-    /// <summary>La suite du journal ne descendra pas en dessous de cette séquence, déjà reçue par la plateforme.</summary>
+    /// <summary>
+    /// La suite du journal ne descendra pas en dessous de cette séquence, déjà reçue par la plateforme. Un journal neuf saute un numéro :
+    /// la plateforme voit un trou, et les passages perdus avec l'ancien disque ne passent pas inaperçus.
+    /// </summary>
     /// <exception cref="JournalUnavailableException">Disque indisponible.</exception>
     public void ResumeAfter(long sequence)
     {
@@ -107,7 +109,7 @@ public sealed class SqliteEdgeStore : IDisposable
         Run(connection =>
         {
             using var transaction = connection.BeginTransaction();
-            Resume(connection, sequence);
+            Resume(connection, sequence, skipped: 1);
             transaction.Commit();
             return sequence;
         });
@@ -213,11 +215,11 @@ public sealed class SqliteEdgeStore : IDisposable
         transaction.Commit();
     }
 
-    // sqlite_sequence n'a pas de contrainte d'unicité : la ligne est modifiée si elle existe, ajoutée sinon. Elle n'existe pas dans un
-    // journal qui n'a jamais rien numéroté : l'ancien disque a pu perdre des passages, le numéro sauté le dit.
-    private static void Resume(SqliteConnection connection, long sequence)
+    // sqlite_sequence n'a pas de contrainte d'unicité : la ligne est modifiée si elle existe, ajoutée sinon, avec les numéros à sauter.
+    // Elle n'existe pas dans un journal qui n'a jamais rien numéroté.
+    private static void Resume(SqliteConnection connection, long sequence, int skipped = 0)
     {
         if (sequence > 0 && Execute(connection, "UPDATE sqlite_sequence SET seq = max(seq, $sequence) WHERE name = 'Events'", ("$sequence", sequence)) == 0)
-            Execute(connection, "INSERT INTO sqlite_sequence (name, seq) VALUES ('Events', $sequence)", ("$sequence", sequence + 1));
+            Execute(connection, "INSERT INTO sqlite_sequence (name, seq) VALUES ('Events', $sequence)", ("$sequence", sequence + skipped));
     }
 }

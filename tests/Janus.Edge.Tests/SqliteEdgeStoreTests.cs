@@ -117,20 +117,32 @@ public sealed class SqliteEdgeStoreTests : IDisposable
     }
 
     [Fact]
-    public void ANewDisk_ContinuesAfterTheLastPassageThePlatformReceived_LeavesAVisibleGap_AndNeverGoesBack()
+    public void ANewDisk_ContinuesAfterTheLastPassageThePlatformReceived_AndNeverGoesBack()
     {
         using (var fresh = _disk.Open(resumeAfterSequence: 41))
         {
-            Assert.Equal(43, fresh.Journal.Append(Entry())); // 42 manque : la plateforme voit que l'ancien disque a pu perdre des passages
+            Assert.Equal(42, fresh.Journal.Append(Entry()));
             // Le passage est reçu puis effacé : seul le compteur de séquences sait encore qu'il a existé.
-            fresh.Journal.RecordUploads([new EdgeJournalUpload(43, "RECORDED")]);
+            fresh.Journal.RecordUploads([new EdgeJournalUpload(42, "RECORDED")]);
             Assert.Equal(1, fresh.Journal.PurgeSent(DateTimeOffset.MaxValue));
         }
         using (var behind = _disk.Open(resumeAfterSequence: 10))
-            Assert.Equal(44, behind.Journal.Append(Entry()));
+            Assert.Equal(43, behind.Journal.Append(Entry()));
         using var ahead = _disk.Open(resumeAfterSequence: 100);
         Assert.Equal(101, ahead.Journal.Append(Entry()));
         Assert.Throws<ArgumentOutOfRangeException>(() => _disk.Open(resumeAfterSequence: -1));
+    }
+
+    [Fact]
+    public void ANewDiskOnAKnownTerminal_LeavesAVisibleGap_Once()
+    {
+        using var store = _disk.Open();
+        store.ResumeAfter(41);
+        store.ResumeAfter(41);
+        Assert.Equal(43, store.Journal.Append(Entry())); // 42 manque : l'ancien disque a pu perdre des passages
+        store.ResumeAfter(43);
+        store.ResumeAfter(20);
+        Assert.Equal(44, store.Journal.Append(Entry()));
     }
 
     [Fact]
