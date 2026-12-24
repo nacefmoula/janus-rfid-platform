@@ -514,6 +514,7 @@ public sealed class CounterSimulatorTests : IAsyncDisposable
         await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
         var start = (await DemoSalesAsync(factory))[^1].SaleNumber;
         Assert.True((await OkAsync(client, HttpMethod.Post, Sales, await SaleRequestAsync(client, first, Guid.NewGuid()))).GetProperty("succeeded").GetBoolean());
+        factory.SimulatedTime.Advance(TimeSpan.FromSeconds(1)); // vendue, puis perdue : pas au même instant
         await DeclareLostAsync(client, first);
         var second = (await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = first })).GetProperty("newCardUid").GetString()!;
         await OkAsync(client, HttpMethod.Post, "/api/simulator/counter/sync");
@@ -625,6 +626,7 @@ public sealed class CounterSimulatorTests : IAsyncDisposable
         var replaced = new List<string>();
         foreach (var lost in old)
         {
+            factory.SimulatedTime.Advance(TimeSpan.FromSeconds(1)); // vendue, puis perdue : pas au même instant
             await DeclareLostAsync(client, lost);
             var replacement = await OkAsync(client, HttpMethod.Post, Replacements, new { lostCardUid = lost });
             Assert.Equal("CARD_ISSUE, NEW_CARD_FEE", Describe(replacement));
