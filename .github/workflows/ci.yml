@@ -260,10 +260,10 @@ jobs:
         if: matrix.app == 'voyageur'
         working-directory: mobile/apps/voyageur/android
         run: ./gradlew :janus_device:testDebugUnitTest :janus_scanner:testDebugUnitTest
-      - name: Check the permissions the application asks for
+      - name: Check the permissions and the resources of the application
         env:
           APP: ${{ matrix.app }}
-        run: scripts/ci/check-permissions.sh "$APP" "mobile/apps/$APP/build/app/outputs/flutter-apk/app-release.apk"
+        run: scripts/ci/check-apk.sh "$APP" "mobile/apps/$APP/build/app/outputs/flutter-apk/app-release.apk"
 
   images:
     name: Images (build, SBOM, known vulnerabilities)

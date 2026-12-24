@@ -29,79 +29,75 @@ class _LinesScreenState extends State<LinesScreen> {
     final open = network == null || _open == null ? null : network.lineOf(_open!);
     final known = open != null && planLines.any((line) => line.code == open.code);
     final dates = Dates(texts.localeName);
-    return CustomScrollView(
-      slivers: [
-        SliverPersistentHeader(
-          pinned: true,
-          delegate: _PlanHeader(
-            height: (MediaQuery.sizeOf(context).height * 0.32).clamp(170, 320),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                TweenAnimationBuilder<Rect?>(
-                  tween: RectTween(end: known ? NetworkPlan.around(open.code) : NetworkPlan.center),
-                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 700),
-                  curve: Curves.easeInOutCubic,
-                  builder: (context, view, _) =>
-                      NetworkPlan(label: ui.planLabel, focus: known ? open.code : null, view: view),
-                ),
-                PositionedDirectional(
-                  end: 0,
-                  bottom: 0,
-                  child: Container(
-                    color: colors.surface,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    child: Text(
-                      '© OpenStreetMap contributors',
-                      textDirection: TextDirection.ltr,
-                      style: styles.labelSmall!.copyWith(color: colors.inkSoft),
-                    ),
+    // Couché, le plan laisse la place à la liste dès qu'on fait défiler.
+    final low = AppShell.isLow(context);
+    return BackAction(
+      enabled: _open != null,
+      onBack: () => setState(() => _open = null),
+      child: CustomScrollView(
+        slivers: [
+          SliverPersistentHeader(
+            pinned: !low,
+            delegate: _PlanHeader(
+              height: low ? 150 : (MediaQuery.sizeOf(context).height * 0.32).clamp(170, 320),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  TweenAnimationBuilder<Rect?>(
+                    tween: RectTween(end: known ? NetworkPlan.around(open.code) : NetworkPlan.center),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 700),
+                    curve: Curves.easeInOutCubic,
+                    builder: (context, view, _) =>
+                        NetworkPlan(label: ui.planLabel, focus: known ? open.code : null, view: view, numbered: true),
                   ),
-                ),
-                if (open != null)
-                  PositionedDirectional(
-                    start: 12,
-                    top: 12,
-                    child: FilledButton.icon(
-                      onPressed: () => setState(() => _open = null),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                  const PlanCredit(),
+                  if (open != null)
+                    PositionedDirectional(
+                      start: 12,
+                      top: 12,
+                      child: FilledButton.icon(
+                        onPressed: () => setState(() => _open = null),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                        ),
+                        icon: const Icon(Icons.zoom_out_map_rounded, size: 20),
+                        label: Text(texts.linesAll),
                       ),
-                      icon: const Icon(Icons.zoom_out_map_rounded, size: 20),
-                      label: Text(texts.linesAll),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(Shape.page, 20, Shape.page, 28),
+            sliver: SliverList.list(
+              children: [
+                Semantics(header: true, child: Text(texts.linesTitle, style: styles.displaySmall)),
+                const SizedBox(height: 8),
+                ReadingNotice(reading: traveller.network),
+                if (network?.holiday case final holiday?)
+                  Text(
+                    texts.nextHoliday(isolate(holiday.nameIn(texts.localeName)), dates.long(holiday.day)),
+                    style: styles.bodyMedium!.copyWith(color: colors.inkSoft),
+                  ),
+                const SizedBox(height: 14),
+                for (final line in network?.lines ?? const <ServiceLine>[])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _LineCard(
+                      line: line,
+                      open: line.code == _open,
+                      onTap: () => setState(() => _open = line.code == _open ? null : line.code),
                     ),
                   ),
               ],
             ),
           ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(Shape.page, 20, Shape.page, 28),
-          sliver: SliverList.list(
-            children: [
-              Semantics(header: true, child: Text(texts.linesTitle, style: styles.displaySmall)),
-              const SizedBox(height: 8),
-              ReadingNotice(reading: traveller.network),
-              if (network?.holiday case final holiday?)
-                Text(
-                  texts.nextHoliday(isolate(holiday.name), dates.long(holiday.day)),
-                  style: styles.bodyMedium!.copyWith(color: colors.inkSoft),
-                ),
-              const SizedBox(height: 14),
-              for (final line in network?.lines ?? const <ServiceLine>[])
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _LineCard(
-                    line: line,
-                    open: line.code == _open,
-                    onTap: () => setState(() => _open = line.code == _open ? null : line.code),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -144,8 +140,8 @@ class _LineCard extends StatelessWidget {
                         children: [
                           Text(
                             [
-                              line.stops.firstOrNull?.name,
-                              line.stops.lastOrNull?.name,
+                              line.stops.firstOrNull?.nameIn(texts.localeName),
+                              line.stops.lastOrNull?.nameIn(texts.localeName),
                             ].nonNulls.map(isolate).join(' – '),
                             style: styles.titleMedium,
                           ),
@@ -179,7 +175,7 @@ class _LineCard extends StatelessWidget {
                               constraints: const BoxConstraints(minHeight: 42),
                               child: Align(
                                 alignment: AlignmentDirectional.centerStart,
-                                child: Text(stop.name, style: styles.bodyLarge),
+                                child: Text(stop.nameIn(texts.localeName), style: styles.bodyLarge),
                               ),
                             ),
                           ),

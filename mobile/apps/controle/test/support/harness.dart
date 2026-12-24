@@ -15,6 +15,8 @@ enum TestScreen {
   usual(Size(412, 915), 1, 2),
   small(Size(320, 568), 1, 1),
   largeText(Size(412, 915), 1.8, 1),
+  hugeText(Size(412, 915), 2, 1),
+  lying(Size(800, 360), 1, 1),
   tablet(Size(840, 1180), 1, 1);
 
   const TestScreen(this.size, this.text, this.density);
@@ -28,7 +30,10 @@ enum TestScreen {
 
 /// Toute l'application devant un faux serveur : vrais écrans, vrais dépôts, vraie file d'envoi, clé logicielle.
 class ControleHarness {
-  ControleHarness(this.tester, {this.simulation = true});
+  ControleHarness(this.tester, {this.simulation = true, this.readerState = ReaderState.ready});
+
+  /// État du lecteur sans contact du téléphone.
+  final ReaderState readerState;
 
   static const String network = 'GET /api/inspection/network';
   static const String checks = 'POST /api/inspection/checks';
@@ -43,8 +48,26 @@ class ControleHarness {
   /// 23 décembre 2026, 10 h 12 à Tunis.
   final FakeServer server = FakeServer(now: DateTime.utc(2026, 12, 23, 9, 12));
   final MemoryDocuments documents = MemoryDocuments();
+
+  /// La clé du téléphone survit à l'application, comme dans le coffre d'Android.
+  final SoftwareKey key = SoftwareKey();
+  SessionRepository? _sessions;
   final MemoryOutbox outbox = MemoryOutbox();
-  final SimulatedCardReader reader = SimulatedCardReader();
+  late final _TestReader _simulated = _TestReader(readerState);
+
+  /// Ce que l'application a demandé au téléphone : `signal`, `keepScreenOn`…
+  final List<(String, Object?)> phone = [];
+
+  /// Le téléphone a un code ou une empreinte.
+  bool locked = true;
+  MockStreamHandlerEventSink? _network;
+
+  /// Les réponses senties, de la première à la dernière.
+  List<PhoneSignal> get felt => [
+    for (final (method, arguments) in phone)
+      if (method == 'signal')
+        PhoneSignal.values.firstWhere((signal) => '${signal.pattern}' == '${(arguments! as Map)['pattern']}'),
+  ];
   InspectionRepository? _open;
 
   InspectionRepository get inspections => _open!;
@@ -217,7 +240,11 @@ class ControleHarness {
       (call) async => call.method == 'name' ? 'Samsung SM-A155F' : null,
     );
     if (signedIn) {
-      documents.values['session'] = jsonEncode({'token': 'jm_1', 'offset': 0, 'session': session()});
+      documents.values['session'] = jsonEncode({
+        'token': 'jm_1',
+        'key': base64UrlOf((await key.publicPoint()).x),
+        'session': session(),
+      });
       documents.values['last-login'] = 'sami.gharbi';
       if (onDuty) {
         documents.values['place'] = jsonEncode({'line': '4', 'stop': 'BARDO'});
@@ -226,12 +253,55 @@ class ControleHarness {
     await start(theme: theme);
   }
 
+  void _mockPhone() {
+    tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(const MethodChannel('janus/phone'), (call) async {
+        phone.add((call.method, call.arguments));
+        return switch (call.method) {
+          'name' => 'Samsung SM-A155F',
+          'isLocked' => locked,
+          _ => null,
+        };
+      })
+      ..setMockStreamHandler(
+        const EventChannel('janus/network'),
+        MockStreamHandler.inline(
+          onListen: (_, events) {
+            _network = events;
+          },
+          onCancel: (_) {
+            _network = null;
+          },
+        ),
+      );
+  }
+
+  /// Android annonce qu'un réseau est revenu.
+  Future<void> networkBack() async {
+    _network?.success(true);
+    await settle();
+  }
+
+  /// Le geste « Retour » d'Android ; faux si l'application se quitterait.
+  Future<bool> back() async {
+    final stays = await tester.binding.handlePopRoute();
+    await settle();
+    return stays;
+  }
+
   /// Démarre l'application sur la mémoire du téléphone, comme après l'avoir tuée.
   Future<void> start({ThemeMode theme = ThemeMode.light}) async {
+    _mockPhone();
+    unawaited(_sessions?.dispose());
     final clock = ServerClock(device: () => server.now);
-    final key = SoftwareKey();
     final api = server.api(clock: clock, key: key, fallbackKey: SoftwareKey.new);
-    final sessions = SessionRepository(app: JanusApp.inspector, api: api, store: documents, key: key, clock: clock);
+    final sessions = _sessions = SessionRepository(
+      app: JanusApp.inspector,
+      api: api,
+      store: documents,
+      key: key,
+      clock: clock,
+    );
     final repository = _open = InspectionRepository(
       api: api,
       store: documents,
@@ -252,7 +322,7 @@ class ControleHarness {
           sessions: sessions,
         ),
         inspections: repository,
-        reader: reader,
+        reader: _simulated,
         themeMode: theme,
       ),
     );
@@ -277,14 +347,22 @@ class ControleHarness {
   Future<void> tapText(String text) async {
     final target = find.text(text);
     for (var i = 0; i < 40 && target.evaluate().isEmpty; i++) {
-      await tester.drag(find.byType(Scrollable).hitTestable().first, const Offset(0, -160));
+      // Couché, l'écran a aussi une barre d'onglets qui défile : ce n'est pas elle qu'on veut.
+      final inTab = find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable)).hitTestable();
+      final scrollable = inTab.evaluate().isEmpty ? find.byType(Scrollable).hitTestable() : inTab;
+      await tester.drag(scrollable.first, const Offset(0, -160));
       await tester.pump();
     }
     await tap(target.last);
   }
 
   Future<void> present(String card) async {
-    reader.present(card);
+    _simulated.present(card);
+    await settle();
+  }
+
+  Future<void> presentForeign() async {
+    _simulated.presentForeign();
     await settle();
   }
 
@@ -297,7 +375,18 @@ class ControleHarness {
   /// À la fin d'un test : ferme l'application et ses minuteurs.
   Future<void> close() async {
     await tester.pumpWidget(const SizedBox());
+    unawaited(_sessions?.dispose());
     unawaited(inspections.dispose());
     await tester.pump(const Duration(minutes: 20));
   }
+}
+
+/// Lecteur simulé dont l'état se choisit.
+class _TestReader extends SimulatedCardReader {
+  _TestReader(this._state);
+
+  final ReaderState _state;
+
+  @override
+  Future<ReaderState> state() async => _state;
 }

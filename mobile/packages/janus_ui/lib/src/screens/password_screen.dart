@@ -124,7 +124,11 @@ class _PasswordScreenState extends State<PasswordScreen> {
                 children: [
                   if (_task.failure case final failure?) ...[
                     Notice(
-                      failureText(texts, failure, {'password_too_short': texts.passwordTooShort(passwordMinLength)}),
+                      failure is NoConnection
+                          ? texts.passwordUnknown
+                          : failureText(texts, failure, {
+                              'password_too_short': texts.passwordTooShort(passwordMinLength),
+                            }),
                       tone: Tone.problem,
                     ),
                     const SizedBox(height: 16),

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/ui_texts.dart';
 import '../theme/janus_colors.dart';
 
 /// Couleur écrite par le serveur (`#0f7b3c`) ; un gris si elle est illisible.
@@ -10,7 +11,10 @@ Color lineColor(String hex) {
 
 /// Pastille d'une ligne : sa couleur est celle du plan, son numéro est toujours écrit.
 class LineBadge extends StatelessWidget {
-  const LineBadge({super.key, required this.code, required this.color, this.size = 32});
+  const LineBadge({super.key, required this.code, required this.color, this.size = 32, this.spoken});
+
+  /// Ce que lit un lecteur d'écran : « Ligne 4 », et non « 4 ».
+  final String? spoken;
 
   final String code;
   final Color color;
@@ -29,6 +33,7 @@ class LineBadge extends StatelessWidget {
       heightFactor: 1,
       child: Text(
         code,
+        semanticsLabel: spoken ?? UiTexts.of(context).lineSpoken(code),
         // Un code de ligne s'écrit de gauche à droite dans toutes les langues.
         textDirection: TextDirection.ltr,
         style: Theme.of(context).textTheme.labelLarge!.copyWith(

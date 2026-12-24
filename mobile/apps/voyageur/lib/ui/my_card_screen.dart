@@ -24,7 +24,8 @@ class MyCardScreen extends StatefulWidget {
 }
 
 class _MyCardScreenState extends State<MyCardScreen> {
-  bool _blocked = false;
+  /// Carte que la personne vient de bloquer.
+  String? _blocked;
 
   Future<void> _declareLoss(TravelCard card) async {
     final traveller = VoyageurScope.of(context);
@@ -35,9 +36,10 @@ class _MyCardScreenState extends State<MyCardScreen> {
       builder: (_) => LossSheet(traveller: traveller, card: card),
     );
     if (done ?? false) {
-      setState(() => _blocked = true);
-      await traveller.cards.load();
+      setState(() => _blocked = card.uid);
     }
+    // Même après un échec : la réponse a pu se perdre, et la carte être bloquée.
+    await traveller.cards.load();
   }
 
   @override
@@ -47,7 +49,9 @@ class _MyCardScreenState extends State<MyCardScreen> {
     final traveller = VoyageurScope.of(context);
     final mine = traveller.cards.value?.value;
     final card = mine?.current;
-    final urgent = traveller.reminders.where((reminder) => reminder is! HolidayComes).length;
+    final today = traveller.today;
+    // Ce que la carte montre déjà juste au-dessus ne se répète pas ici.
+    final others = traveller.reminders.where((reminder) => reminder is FareEnds || reminder is CardEnds).length;
     return RefreshIndicator(
       onRefresh: traveller.refresh,
       child: ListView(
@@ -62,7 +66,6 @@ class _MyCardScreenState extends State<MyCardScreen> {
           ),
           const SizedBox(height: 16),
           ReadingNotice(reading: traveller.cards),
-          if (_blocked) ...[Notice(texts.lossDone, tone: Tone.good), const SizedBox(height: 14)],
           if (mine != null && card == null) Notice(texts.cardNone, tone: Tone.warning),
           if (mine != null && card != null) ...[
             Center(
@@ -72,8 +75,8 @@ class _MyCardScreenState extends State<MyCardScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            _Situation(card: card, today: mine.today),
-            if (urgent > 0) ...[
+            _Situation(card: card, today: today, justBlocked: card.uid == _blocked),
+            if (others > 0) ...[
               const SizedBox(height: 10),
               Panel(
                 onTap: widget.onReminders,
@@ -82,7 +85,7 @@ class _MyCardScreenState extends State<MyCardScreen> {
                   children: [
                     const Icon(Icons.notifications_active_outlined),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(texts.remindersWaiting(urgent), style: styles.titleMedium)),
+                    Expanded(child: Text(texts.remindersWaiting(others), style: styles.titleMedium)),
                     const Icon(Icons.chevron_right_rounded),
                   ],
                 ),
@@ -95,7 +98,7 @@ class _MyCardScreenState extends State<MyCardScreen> {
               PanelList(
                 children: [
                   for (final contract in card.contracts)
-                    _ContractRow(contract: contract, today: mine.today, network: traveller.network.value?.value),
+                    _ContractRow(contract: contract, today: today, network: traveller.network.value?.value),
                 ],
               ),
             ],
@@ -139,16 +142,20 @@ class _MyCardScreenState extends State<MyCardScreen> {
 
 /// Ce que la carte permet aujourd'hui, en une phrase.
 class _Situation extends StatelessWidget {
-  const _Situation({required this.card, required this.today});
+  const _Situation({required this.card, required this.today, required this.justBlocked});
 
   final TravelCard card;
   final Day today;
+  final bool justBlocked;
 
   @override
   Widget build(BuildContext context) {
     final texts = Texts.of(context);
     final styles = Theme.of(context).textTheme;
     final dates = Dates(texts.localeName);
+    if (card.lost && justBlocked && card.replacedBy == null) {
+      return Notice('${texts.lossDone} ${texts.cardLostText}', tone: Tone.good);
+    }
     if (card.lost) {
       return Notice(
         '${texts.cardLostTitle}. ${card.replacedBy == null ? texts.cardLostText : texts.cardReplaced}',
@@ -160,7 +167,12 @@ class _Situation extends StatelessWidget {
     }
     final best = card.best(today);
     if (best == null) {
-      return Notice('${texts.contractNoneTitle}. ${texts.contractNoneText}', tone: Tone.warning);
+      final next = card.lastInRow(today) ?? card.nextAfterGap(today);
+      return Notice(
+        '${texts.contractNoneTitle}. '
+        '${next == null ? texts.contractNoneText : texts.contractLater(dates.short(next.firstDay))}',
+        tone: Tone.warning,
+      );
     }
     final left = best.lastDay.since(today) + 1;
     final details = Column(
@@ -168,7 +180,7 @@ class _Situation extends StatelessWidget {
       children: [
         Text(texts.daysLeft(left), style: styles.headlineSmall),
         const SizedBox(height: 4),
-        Text(best.productName, style: styles.bodyMedium),
+        Text(best.nameIn(texts.localeName), style: styles.bodyMedium),
         Text(texts.until(dates.short(best.lastDay)), style: styles.bodyMedium),
       ],
     );
@@ -212,37 +224,29 @@ class _ContractRow extends StatelessWidget {
     return MergeSemantics(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    contract.productName,
-                    style: styles.titleMedium!.copyWith(color: past ? colors.inkSoft : colors.ink),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    contract.firstDay > today
-                        ? texts.from(dates.short(contract.firstDay))
-                        : past
-                        ? texts.ended(dates.short(contract.lastDay))
-                        : texts.untilShort(dates.short(contract.lastDay)),
-                    style: styles.bodySmall,
-                  ),
-                ],
-              ),
+            Text(
+              contract.nameIn(texts.localeName),
+              style: styles.titleMedium!.copyWith(color: past ? colors.inkSoft : colors.ink),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(height: 2),
+            Text(
+              contract.firstDay > today
+                  ? texts.from(dates.short(contract.firstDay))
+                  : past
+                  ? texts.ended(dates.short(contract.lastDay))
+                  : texts.untilShort(dates.short(contract.lastDay)),
+              style: styles.bodySmall,
+            ),
+            const SizedBox(height: 8),
             if (contract.wholeNetwork)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 130),
-                child: Text(texts.wholeNetwork, textAlign: TextAlign.end, style: styles.bodySmall),
-              )
+              Text(texts.wholeNetwork, style: styles.bodySmall)
             else
               Wrap(
                 spacing: 6,
+                runSpacing: 6,
                 children: [
                   for (final line in contract.lines)
                     LineBadge(code: line, color: lineColor(network?.lineOf(line)?.color ?? '')),

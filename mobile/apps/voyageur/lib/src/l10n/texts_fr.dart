@@ -31,16 +31,7 @@ class TextsFr extends Texts {
   String get language => 'Langue';
 
   @override
-  String get french => 'Français';
-
-  @override
-  String get arabic => 'العربية';
-
-  @override
   String get helloAnyone => 'Bonjour';
-
-  @override
-  String get cardFlip => 'Retourner la carte';
 
   @override
   String get cardNumber => 'Numéro';
@@ -52,7 +43,7 @@ class TextsFr extends Texts {
   String get cardNone => 'Aucune carte n’est à votre nom. Un guichet peut vous en faire une.';
 
   @override
-  String get cardLostTitle => 'Carte bloquée pour toujours';
+  String get cardLostTitle => 'Carte bloquée définitivement';
 
   @override
   String get cardLostText =>
@@ -71,7 +62,7 @@ class TextsFr extends Texts {
   String get contractNoneTitle => 'Aucun abonnement en cours';
 
   @override
-  String get contractNoneText => 'Il se vend au guichet, avec votre carte.';
+  String get contractNoneText => 'Achetez-en un au guichet, avec votre carte.';
 
   @override
   String get contracts => 'Mes abonnements';
@@ -89,7 +80,7 @@ class TextsFr extends Texts {
   String get stateStopped => 'Arrêtée';
 
   @override
-  String get stateLost => 'Bloquée pour toujours';
+  String get stateLost => 'Bloquée définitivement';
 
   @override
   String get lossOpen => 'J’ai perdu ma carte';
@@ -126,11 +117,7 @@ class TextsFr extends Texts {
   String get lossRefused => 'Vous n’avez pas été reconnu : la carte n’est pas bloquée.';
 
   @override
-  String get lossPassword => 'Ce téléphone n’a ni empreinte ni code. Saisissez votre mot de passe Janus.';
-
-  @override
-  String get lossOffline =>
-      'Pas de réponse du serveur : votre carte n’est pas encore bloquée. Réessayez, ou appelez un guichet.';
+  String get lossPassword => 'Ce téléphone ne peut pas vérifier que c’est vous. Saisissez votre mot de passe Janus.';
 
   @override
   String get lossDone => 'Votre carte est bloquée. Plus personne ne peut s’en servir.';
@@ -167,7 +154,7 @@ class TextsFr extends Texts {
 
   @override
   String get notifyText =>
-      'Trois jours avant la fin de votre abonnement, puis le dernier jour. Le rappel est préparé ici : rien n’est envoyé ailleurs.';
+      'Trois jours avant la fin de votre abonnement, puis le dernier jour. Trente jours avant la fin d’un tarif réduit. Le rappel reste sur votre téléphone.';
 
   @override
   String get notifyRefused =>
@@ -177,10 +164,10 @@ class TextsFr extends Texts {
   String get cardEndsTitle => 'Votre carte arrive à sa date de fin';
 
   @override
-  String get accessScan => 'Scanner l’accès remis au guichet';
+  String get accessScan => 'Scanner le code reçu au guichet';
 
   @override
-  String get accessHint => 'Cadrez le code écrit sur le papier du guichet.';
+  String get accessHint => 'Cadrez le code imprimé sur le papier du guichet.';
 
   @override
   String get accessWrong => 'Ce code n’est pas un accès Janus.';
@@ -190,8 +177,7 @@ class TextsFr extends Texts {
       'L’appareil photo n’est pas disponible. Recopiez l’identifiant et le mot de passe du papier.';
 
   @override
-  String get accessHelp =>
-      'Pas encore d’accès ? Un guichet vous en remet un, avec votre carte et une pièce d’identité.';
+  String get accessHelp => 'Pas encore de code ? Demandez-le au guichet, avec votre carte et une pièce d’identité.';
 
   @override
   String get today => 'Aujourd’hui';
@@ -234,7 +220,7 @@ class TextsFr extends Texts {
 
   @override
   String ended(String day) {
-    return 'Fini depuis le $day';
+    return 'Fini le $day';
   }
 
   @override
@@ -250,7 +236,7 @@ class TextsFr extends Texts {
 
   @override
   String tripsAsOf(String time) {
-    return 'À jour à $time. Les bornes envoient les passages par groupes : un trajet récent peut manquer.';
+    return 'À jour à $time. Vos derniers trajets peuvent apparaître plus tard.';
   }
 
   @override
@@ -270,11 +256,11 @@ class TextsFr extends Texts {
   }
 
   @override
-  String contractEndsTitle(int left) {
+  String contractEndsTitle(int left, String day) {
     String _temp0 = intl.Intl.pluralLogic(
       left,
       locale: localeName,
-      other: 'Votre abonnement finit dans $left jours',
+      other: 'Votre abonnement finit $day',
       one: 'Votre abonnement finit demain',
       zero: 'Votre abonnement finit aujourd’hui',
     );
@@ -283,15 +269,15 @@ class TextsFr extends Texts {
 
   @override
   String contractEndsText(String name, String day) {
-    return '$name, jusqu’au $day compris. Le suivant se vend au guichet.';
+    return '$name, jusqu’au $day compris. Renouvelez-le au guichet.';
   }
 
   @override
-  String fareEndsTitle(int left) {
+  String fareEndsTitle(int left, String day) {
     String _temp0 = intl.Intl.pluralLogic(
       left,
       locale: localeName,
-      other: 'Votre tarif réduit finit dans $left jours',
+      other: 'Votre tarif réduit finit $day',
       one: 'Votre tarif réduit finit demain',
       zero: 'Votre tarif réduit finit aujourd’hui',
     );
@@ -312,11 +298,11 @@ class TextsFr extends Texts {
   }
 
   @override
-  String holidayTitle(int left) {
+  String holidayTitle(int left, String day) {
     String _temp0 = intl.Intl.pluralLogic(
       left,
       locale: localeName,
-      other: 'Jour férié dans $left jours',
+      other: 'Jour férié $day',
       one: 'Jour férié demain',
       zero: 'Jour férié aujourd’hui',
     );
@@ -324,8 +310,8 @@ class TextsFr extends Texts {
   }
 
   @override
-  String holidayText(String name, String day) {
-    return '$name, $day.';
+  String holidayText(String name) {
+    return '$name. Les abonnements du dimanche servent aussi ce jour-là.';
   }
 
   @override
@@ -336,5 +322,56 @@ class TextsFr extends Texts {
   @override
   String modeAndStops(String mode, String stops) {
     return '$mode, $stops';
+  }
+
+  @override
+  String get cardShowNumber => 'Voir le numéro';
+
+  @override
+  String get cardShowFront => 'Voir la carte';
+
+  @override
+  String contractLater(String day) {
+    return 'Votre abonnement commence le $day.';
+  }
+
+  @override
+  String get lossPasswordWrong => 'Mot de passe incorrect. Réessayez.';
+
+  @override
+  String get lossUsePassword => 'Utiliser mon mot de passe';
+
+  @override
+  String get lossUnknown =>
+      'Nous ne savons pas encore si votre carte est bloquée : la réponse n’est pas arrivée. Réessayez dès que vous avez du réseau.';
+
+  @override
+  String call(String number) {
+    return 'Appeler le $number';
+  }
+
+  @override
+  String get accessRefused =>
+      'Android ne laisse pas Janus utiliser l’appareil photo. Autorisez-le, ou recopiez l’identifiant et le mot de passe du papier.';
+
+  @override
+  String get openSettings => 'Ouvrir les réglages';
+
+  @override
+  String get forgotten => 'Un guichet vous remet un nouveau code, valable 72 heures.';
+
+  @override
+  String get suspended => 'Le service est arrêté pour le moment. Adressez-vous à un guichet.';
+
+  @override
+  String get contractRenew => 'Renouvelez-le au guichet.';
+
+  @override
+  String get fareRenew => 'Apportez un nouveau document au guichet.';
+
+  @override
+  String remindersCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count rappels', one: '1 rappel');
+    return '$_temp0';
   }
 }

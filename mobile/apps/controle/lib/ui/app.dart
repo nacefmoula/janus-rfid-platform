@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:janus_device/janus_device.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,18 +28,22 @@ class ControleApp extends StatefulWidget {
 }
 
 class _ControleAppState extends State<ControleApp> {
-  late final Duty _duty = Duty(widget.inspections, widget.services.sessions);
+  late final Duty _duty = Duty(
+    widget.inspections,
+    widget.services.sessions,
+    widget.services.documents,
+    widget.services.phone.networkBack,
+  );
 
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_open());
-  }
-
+  /// L'heure d'abord, puis la file d'envoi, puis la session : au premier écran, rien de ce qui attend n'est oublié.
   Future<void> _open() async {
-    await widget.services.sessions.restore();
+    await widget.services.sessions.restoreClock();
     await widget.inspections.open();
+    await widget.services.sessions.restore();
   }
+
+  /// L'application du contrôleur n'existe qu'en français.
+  final Texts _texts = lookupTexts(const Locale('fr'));
 
   @override
   void dispose() {
@@ -64,10 +66,18 @@ class _ControleAppState extends State<ControleApp> {
       locale: const Locale('fr'),
       supportedLocales: Texts.supportedLocales,
       localizationsDelegates: const [Texts.delegate, UiTexts.delegate, ...GlobalMaterialLocalizations.delegates],
+      builder: (context, child) =>
+          TrialBanner(enabled: widget.services.environment.trial, label: 'ESSAI', child: child!),
       home: SessionGate(
         appName: 'Janus Contrôle',
+        start: _open,
         sessions: widget.services.sessions,
         deviceName: widget.services.phone.name,
+        forgotten: _texts.forgotten,
+        lock: (
+          isSet: widget.services.phone.isLocked,
+          openSettings: () => widget.services.phone.openSettings(PhoneSettings.lock),
+        ),
         signInExtra: widget.services.environment.simulation
             ? (context, fill) => DemoAccounts(api: widget.services.api, role: 'INSPECTOR', onChosen: fill)
             : null,

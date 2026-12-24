@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:janus_controle/data/inspection.dart';
 import 'package:janus_controle/ui/check_screen.dart';
+import 'package:janus_core/janus_core.dart';
+import 'package:janus_device/janus_device.dart';
 import 'package:janus_testing/janus_testing.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,8 +32,9 @@ void main() {
     await tester.enterText(find.byKey(const Key('password')), 'phrase de passe');
     for (final (code, text) in [
       ('invalid_credentials', 'n’est pas le bon'),
-      ('wrong_application', 'n’utilise pas cette application'),
+      ('wrong_application', 'une autre application Janus'),
       ('organization_suspended', 'est suspendue'),
+      ('temporary_password_expired', 'n’est plus valable'),
     ]) {
       app.server.use({'POST /api/mobile/session': Reply.refusal(401, code)});
       await app.tapText('Entrer');
@@ -39,7 +42,7 @@ void main() {
     }
     app.server.online = false;
     await app.tapText('Entrer');
-    expect(find.textContaining('Le serveur ne répond pas'), findsOneWidget);
+    expect(find.textContaining('Pas de connexion'), findsOneWidget);
 
     app.server.online = true;
     app.useDefaults();
@@ -113,27 +116,33 @@ void main() {
     final app = await open(tester);
     await app.present(good);
     expect(find.text('En règle'), findsOneWidget);
-    expect(find.text('Tarif réduit : demandez le justificatif.'), findsOneWidget);
+    expect(find.text('Demandez le justificatif : tarif Scolaire.'), findsOneWidget);
+    expect(find.text('La personne peut voyager.'), findsNothing);
     final sent = app.server.asked(ControleHarness.checks).single.body!;
     expect(
-      (sent['cardUid'], sent['lineCode'], sent['sectionCode'], sent.containsKey('occurredAt')),
-      (good, '4', 'BARDO', false),
+      (sent['cardUid'], sent['lineCode'], sent['sectionCode'], sent['source'], sent.containsKey('occurredAt')),
+      (good, '4', 'BARDO', 'READER', false),
     );
 
     await app.present(ended);
     expect(find.text('Pas en règle'), findsOneWidget);
+    expect(find.text('Abonnement fini le 20 décembre 2026.'), findsOneWidget);
     expect(find.text('En règle'), findsNothing);
     await app.tapText('Carte suivante');
     expect(find.text('Approchez une carte'), findsOneWidget);
+    await app.tapText('Contrôle précédent');
+    expect(find.text('Pas en règle'), findsOneWidget);
+    // Bloquée : le même mot, avec ou sans réseau.
+    await app.present(blocked);
+    expect(find.text('Carte bloquée'), findsOneWidget);
+    expect(app.felt, [PhoneSignal.proof, PhoneSignal.no, PhoneSignal.no]);
     await app.close();
   });
 
   testWidgets('la même carte restée contre le téléphone n’est contrôlée qu’une fois', (tester) async {
     final app = await open(tester);
-    app.reader
-      ..present(good)
-      ..present(good);
-    await app.settle();
+    await app.present(good);
+    await app.present(good);
     await app.present(good);
     expect(app.server.asked(ControleHarness.checks), hasLength(1));
     await app.close();
@@ -145,7 +154,8 @@ void main() {
     await app.present(good);
     expect(find.text('À vérifier'), findsOneWidget);
     expect(find.text('En règle'), findsNothing);
-    expect(find.text('1 en attente'), findsOneWidget);
+    expect(find.text('Hors réseau · 1'), findsOneWidget);
+    expect(app.felt.last, PhoneSignal.check);
     await app.present(blocked);
     expect(find.text('Carte bloquée'), findsOneWidget);
 
@@ -160,7 +170,7 @@ void main() {
     expect(
       app.server
           .asked(ControleHarness.checks)
-          .every((check) => check.body!['occurredAt'] == '2026-12-23T09:12:00.000Z'),
+          .every((check) => check.body!['occurredAt'] == '2026-12-23T09:12:00.000Z' && check.body!['deferred'] == true),
       isTrue,
     );
     await app.close();
@@ -177,7 +187,7 @@ void main() {
     await app.settle();
     expect(app.server.asked(ControleHarness.checks), hasLength(1));
     await app.tapText('Ma journée');
-    expect(find.text('Contrôles faits sans réseau'), findsOneWidget);
+    expect(find.text('Faits sans réseau'), findsOneWidget);
     expect(find.text('En attente d’envoi'), findsNothing);
     await app.close();
   });
@@ -200,8 +210,12 @@ void main() {
     app.server.online = false;
     await app.present(blocked);
     await app.tapText('Faire un constat');
+    // Sans réponse du serveur, l'application ne devine pas le motif : le contrôleur choisit.
+    expect(find.text('Choisissez un motif.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Envoyer')).enabled, isFalse);
+    await app.tapText('Carte d’une autre personne');
     await app.tapText('Envoyer');
-    expect(find.textContaining('partira dès que le réseau revient'), findsOneWidget);
+    expect(find.text('Constat gardé. Il partira avec le réseau.'), findsOneWidget);
     app.server.online = true;
     await app.flush();
     expect(
@@ -216,9 +230,11 @@ void main() {
 
   testWidgets('un objet sans contact qui n’est pas une carte est expliqué', (tester) async {
     final app = await open(tester);
-    app.reader.presentForeign();
+    await app.presentForeign();
+    expect(find.text('Ce n’est pas une carte Janus'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
     await app.settle();
-    expect(find.textContaining('Ce n’est pas une carte Janus'), findsOneWidget);
+    expect(find.text('Approchez une carte'), findsOneWidget);
     expect(app.server.asked(ControleHarness.checks), isEmpty);
     await app.close();
   });
@@ -240,7 +256,9 @@ void main() {
     await tester.enterText(find.byType(TextField), '04 a1 b2 c3 d4 e5 f6');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await app.settle();
-    expect(app.server.asked(ControleHarness.checks).single.body!['cardUid'], good);
+    final body = app.server.asked(ControleHarness.checks).single.body!;
+    expect((body['cardUid'], body['source']), (good, 'TYPED'));
+    expect(find.textContaining('Vérifiez qu’il est bien celui de la carte'), findsOneWidget);
     await app.close();
   });
 
@@ -249,6 +267,173 @@ void main() {
     for (final bad in ['', '04A1', '04A1B2C3D', '04G1B2C3', '04A1B2C3D4E5F604A1B2C3', "04A1B2C3' OR"]) {
       expect(NumberSheet.normalize(bad), isNull, reason: bad);
     }
+  });
+
+  // ---------------------------------------------------------------- réseau faible
+
+  /// Le serveur répond, mais après [wait].
+  void slow(ControleHarness app, Duration wait) => app.server.use({
+    ControleHarness.checks: (Received request) async {
+      await Future<void>.delayed(wait);
+      return ControleHarness.checkAnswer(request.body!);
+    },
+  });
+
+  testWidgets('une carte bloquée connue est signalée tout de suite, même si le réseau traîne', (tester) async {
+    final app = await open(tester);
+    slow(app, const Duration(seconds: 30));
+    await app.present(blocked);
+    expect(find.text('Carte bloquée'), findsOneWidget);
+    expect(app.felt, [PhoneSignal.no]);
+    await app.close();
+  });
+
+  testWidgets('au bout d’une seconde et demie l’écran dit « à vérifier », puis la réponse le corrige', (tester) async {
+    final app = await open(tester);
+    slow(app, const Duration(seconds: 4));
+    await app.present(good);
+    expect(find.text('Contrôle en cours…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await app.settle();
+    expect(find.text('À vérifier'), findsOneWidget);
+    expect(find.textContaining('Le réseau est lent'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await app.settle();
+    expect(find.text('En règle'), findsOneWidget);
+    expect(app.felt, [PhoneSignal.check, PhoneSignal.proof]);
+    await app.close();
+  });
+
+  testWidgets('la carte suivante n’attend pas la précédente, et l’écran parle toujours de la dernière', (tester) async {
+    final app = await open(tester);
+    slow(app, const Duration(seconds: 3));
+    await app.present(good);
+    await app.present(ended);
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('En règle'), findsNothing, reason: 'réponse de la personne précédente');
+    }
+    expect(find.text('Pas en règle'), findsOneWidget);
+    expect(app.server.asked(ControleHarness.checks), hasLength(2), reason: 'les deux contrôles sont enregistrés');
+    await app.close();
+  });
+
+  testWidgets('une réponse d’un serveur plus récent ne bloque pas le lecteur', (tester) async {
+    final app = await open(tester);
+    app.server.use({
+      ControleHarness.checks: (Received request) =>
+          ControleHarness.checkAnswer(request.body!)
+            ..['lastPassage'] = {'at': '2026-12-23T07:10:00Z', 'lineCode': '4', 'sectionCode': null},
+    });
+    await app.present(good);
+    expect(find.text('À vérifier'), findsOneWidget);
+    expect(find.textContaining('Mettez-la à jour'), findsOneWidget);
+    app.useDefaults();
+    await app.present(ended);
+    expect(find.text('Pas en règle'), findsOneWidget);
+    await app.close();
+  });
+
+  testWidgets('le réseau revient : la file part seule, et « Hors réseau » disparaît', (tester) async {
+    final app = await open(tester);
+    app.server.online = false;
+    await app.present(good);
+    expect(find.textContaining('Hors réseau'), findsWidgets);
+    app.server.online = true;
+    await app.networkBack();
+    expect(app.inspections.outbox.waiting, 0);
+    expect(find.textContaining('Hors réseau'), findsNothing);
+    await app.close();
+  });
+
+  testWidgets('« Envoyer maintenant » dit ce qui se passe', (tester) async {
+    final app = await open(tester);
+    app.server.online = false;
+    await app.present(good);
+    await app.tapText('Ma journée');
+    expect(find.textContaining('Ouvrez-la avant 72 heures'), findsOneWidget);
+    await app.tapText('Envoyer maintenant');
+    expect(find.textContaining('Toujours pas de réseau'), findsOneWidget);
+    app.server.online = true;
+    await app.tapText('Envoyer maintenant');
+    expect(find.textContaining('Ouvrez-la avant 72 heures'), findsNothing);
+    await app.close();
+  });
+
+  testWidgets('trente contrôles envoyés à la suite ne relisent la journée que quelques fois', (tester) async {
+    final app = await open(tester);
+    app.server.online = false;
+    for (var i = 0; i < 30; i++) {
+      await app.inspections.check('04A1B2C3D4E5${10 + i}', (line: '4', stop: 'BARDO'));
+    }
+    await app.tapText('Ma journée');
+    app.server.online = true;
+    final before = app.server.asked(ControleHarness.day).length;
+    await app.networkBack();
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(app.server.asked(ControleHarness.checks), hasLength(30));
+    expect(app.server.asked(ControleHarness.day).length - before, lessThan(4));
+    await app.close();
+  });
+
+  testWidgets('un réseau piégé se dit, et ne passe pas pour une absence de réseau', (tester) async {
+    final app = await open(tester);
+    app.server.trusted = false;
+    await tester.pump(const Duration(minutes: 5));
+    await app.settle();
+    expect(find.textContaining('Ce réseau n’est pas sûr'), findsOneWidget);
+    await app.close();
+  });
+
+  // ---------------------------------------------------------------- constat
+
+  testWidgets('un objet qui passe pendant l’écriture d’un constat n’efface rien', (tester) async {
+    final app = await open(tester);
+    await app.present(ended);
+    await app.tapText('Faire un constat');
+    await tester.enterText(find.byType(TextField).last, 'Titre fini');
+    await app.presentForeign();
+    await app.present(good);
+    expect(find.text('Titre fini'), findsOneWidget);
+    await app.tapText('Annuler');
+    expect(find.text('Pas en règle'), findsOneWidget);
+    expect(app.server.asked(ControleHarness.checks), hasLength(1));
+    await app.close();
+  });
+
+  testWidgets('un constat oublié se fait plus tard, depuis la journée', (tester) async {
+    final app = await open(tester);
+    await app.tapText('Ma journée');
+    await app.tapText('En règle');
+    expect(find.text('Contrôle de 09:58'), findsOneWidget);
+    await app.tapText('Faire un constat');
+    expect(find.text('Pas de titre valable'), findsNothing, reason: 'le titre était valable');
+    await app.tapText('Carte d’une autre personne');
+    await app.tapText('Envoyer');
+    expect(app.server.asked(ControleHarness.reports).single.body, containsPair('checkId', 30));
+    expect(find.text('Constat fait'), findsOneWidget);
+    await app.tapText('Retour');
+    await app.tapText('Il n’y a pas d’abonnement sur cette carte.');
+    expect(find.text('Constat fait'), findsOneWidget, reason: 'déjà fait, d’après le serveur');
+    await app.close();
+  });
+
+  testWidgets('un constat en cours d’écriture reste à son auteur quand la session s’arrête', (tester) async {
+    final app = await open(tester);
+    await app.present(ended);
+    final inspection = app.inspections.recent.single;
+    app.server.use({ControleHarness.network: Reply.refusal(401, 'session_ended')});
+    await app.tapText('Faire un constat');
+    await tester.pump(const Duration(minutes: 5));
+    await app.settle();
+    expect(find.text('Connexion'), findsOneWidget);
+    expect(find.text('Envoyer'), findsNothing, reason: 'rien de la personne précédente ne reste devant la suivante');
+    // Le dernier appui était déjà parti : l'envoi porte quand même le bon nom.
+    final item = await app.inspections.reportOffence(inspection, ReportKind.noValidTicket, null);
+    expect((item.owner, item.state), ('sami.gharbi', SendState.waiting));
+    await app.close();
   });
 
   // ---------------------------------------------------------------- service
@@ -272,7 +457,7 @@ void main() {
     app.server.online = false;
     await app.start();
     expect(find.text('Bardo'), findsOneWidget);
-    expect(find.textContaining('Cartes bloquées connues le 23/12/2026 à 10:10'), findsOneWidget);
+    expect(find.textContaining('Liste des cartes bloquées reçue le 23/12/2026 à 10:10'), findsOneWidget);
     await app.tapText('Ma journée');
     expect(find.textContaining('Hors réseau : données du'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
@@ -291,6 +476,81 @@ void main() {
     app.server.online = false;
     await app.present(blocked);
     expect(find.text('Carte bloquée'), findsOneWidget);
+    await app.close();
+  });
+
+  testWidgets('toucher le lieu propose les arrêts, sans finir le service', (tester) async {
+    final app = await open(tester);
+    await app.tapText('Bardo');
+    expect(find.text('Où êtes-vous ?'), findsOneWidget);
+    await app.tapText('Habib Thameur');
+    expect(find.text('Arrêt 2 sur 5'), findsOneWidget);
+    await app.tapText('Habib Thameur');
+    await app.tapText('Changer de ligne');
+    expect(find.text('Commencer le service'), findsOneWidget);
+    await app.close();
+  });
+
+  testWidgets('« Retour » remonte d’un pas, et ne quitte qu’à la fin', (tester) async {
+    final app = await open(tester);
+    await app.present(good);
+    expect(await app.back(), isTrue);
+    expect(find.text('Approchez une carte'), findsOneWidget);
+    await app.tapText('Messages');
+    expect(await app.back(), isTrue);
+    expect(find.text('Approchez une carte').hitTestable(), findsOneWidget);
+    expect(await app.back(), isFalse, reason: 'plus rien à fermer : Android quitte l’application');
+    await app.close();
+  });
+
+  testWidgets('l’écran reste allumé pendant le contrôle, puis se repose', (tester) async {
+    final app = await open(tester);
+    List<Object?> light() => [
+      for (final (method, on) in app.phone)
+        if (method == 'keepScreenOn') on,
+    ];
+    expect(light(), [true]);
+    await app.tapText('Messages');
+    expect(light(), [true, false]);
+    await app.tapText('Contrôler');
+    await tester.pump(const Duration(minutes: 11));
+    expect(light(), [true, false, true, false]);
+    await app.present(good);
+    expect(light().last, isTrue);
+    await app.close();
+  });
+
+  testWidgets('le son se coupe, et reste coupé', (tester) async {
+    final app = await open(tester);
+    await app.tap(find.byTooltip('Mon compte'));
+    await app.tapText('Son à chaque contrôle');
+    await app.back();
+    await app.start();
+    await app.present(good);
+    final signal = app.phone.lastWhere((call) => call.$1 == 'signal').$2! as Map;
+    expect(signal['tone'], isNull);
+    await app.close();
+  });
+
+  testWidgets('derrière une autre application, plus rien n’est demandé', (tester) async {
+    final app = await open(tester);
+    void go(List<AppLifecycleState> states) => states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    app.server.use({
+      ControleHarness.network: (Received _) async {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        return Reply.refusal(503, 'service_busy');
+      },
+    });
+    const away = [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused];
+    const back = [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed];
+    go([...away, ...back]);
+    await tester.pump(const Duration(milliseconds: 500));
+    go(away);
+    await tester.pump(const Duration(seconds: 5));
+    final before = app.server.asked(ControleHarness.network).length;
+    await tester.pump(const Duration(minutes: 11));
+    expect(app.server.asked(ControleHarness.network).length, before);
+    go(back);
     await app.close();
   });
 
@@ -321,7 +581,7 @@ void main() {
     expect(find.text('Nouveau'), findsNWidgets(2));
     expect(find.text('2'), findsNothing);
     await app.start();
-    expect(find.byType(Badge).evaluate().map((badge) => (badge.widget as Badge).isLabelVisible), [false]);
+    expect(find.byType(Badge), findsNothing);
     await app.close();
   });
 
@@ -333,14 +593,14 @@ void main() {
     await app.present(good);
     await app.tap(find.byTooltip('Mon compte'));
     await app.tapText('Se déconnecter');
-    expect(find.textContaining('1 contrôle attend le réseau'), findsOneWidget);
-    await app.tapText('Rester connecté');
+    expect(find.textContaining('1 envoi attend le réseau'), findsOneWidget);
+    await app.tapText('Rester');
     expect(app.server.asked('POST /api/mobile/session/end'), isEmpty);
     await app.tapText('Se déconnecter');
-    await app.tapText('Se déconnecter quand même');
+    await app.tapText('Se déconnecter');
     expect(find.text('Connexion'), findsOneWidget);
     expect(app.outbox.values, hasLength(1), reason: 'le contrôle attend sa prochaine connexion');
-    expect(app.documents.values.keys, ['last-login']);
+    expect(app.documents.values.keys, unorderedEquals(['last-login', 'clock']));
     await app.close();
   });
 
@@ -351,6 +611,71 @@ void main() {
     expect(find.text('Votre session est terminée. Connectez-vous de nouveau.'), findsOneWidget);
     expect(find.text('sami.gharbi'), findsOneWidget, reason: 'l’identifiant est proposé');
     expect(app.outbox.values, hasLength(1));
+    await app.close();
+  });
+
+  testWidgets('dix heures sont la limite, même sans réseau et sans redémarrer', (tester) async {
+    final app = await open(tester);
+    app.server
+      ..online = false
+      ..now = app.server.now.add(const Duration(hours: 14));
+    await tester.pump(const Duration(hours: 1));
+    await app.settle();
+    expect(find.text('Connexion'), findsOneWidget);
+    await app.close();
+  });
+
+  testWidgets('un téléphone sans verrouillage n’ouvre rien', (tester) async {
+    final app = ControleHarness(tester)
+      ..useDefaults()
+      ..locked = false;
+    await app.open();
+    expect(find.text('Verrouillez d’abord ce téléphone'), findsOneWidget);
+    expect(find.text('Bardo'), findsNothing);
+    await app.tapText('Ouvrir les réglages');
+    expect(app.phone, contains(('openSettings', 'lock')));
+    app.locked = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await app.settle();
+    expect(find.text('Bardo'), findsOneWidget);
+    await app.close();
+  });
+
+  testWidgets('un coffre occupé au démarrage se dit, et se relit', (tester) async {
+    final app = ControleHarness(tester)..useDefaults();
+    await app.open();
+    app.documents.busy = true;
+    await app.start();
+    expect(find.textContaining('n’a pas pu ouvrir la mémoire protégée'), findsOneWidget);
+    app.documents.busy = false;
+    await app.tapText('Réessayer');
+    expect(find.text('Bardo'), findsOneWidget);
+    await app.close();
+  });
+
+  testWidgets('un mot de passe refait ailleurs garde les contrôles en attente', (tester) async {
+    final app = await open(tester);
+    app.server.online = false;
+    await app.present(good);
+    app.server
+      ..online = true
+      ..use({
+        ControleHarness.network: Reply.refusal(401, 'access_reset'),
+        ControleHarness.checks: (Received request) => request.headers['authorization'] == 'DPoP jm_1'
+            ? Reply.refusal(401, 'access_reset')
+            : Reply.refusal(403, 'password_change_required'),
+        'POST /api/mobile/session': {
+          'token': 'jm_2',
+          'session': ControleHarness.session(pending: 'password_change_required'),
+        },
+      });
+    await app.networkBack();
+    expect(find.textContaining('Votre accès a été refait'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('password')), 'provisoire');
+    await app.tapText('Entrer');
+    await tester.pump(const Duration(seconds: 160));
+    expect([for (final item in await app.outbox.all()) (item.state, item.error)], [(SendState.waiting, null)]);
     await app.close();
   });
 
@@ -398,7 +723,7 @@ void main() {
     handle.dispose();
   });
 
-  test('le constat proposé est celui que le contrôle montre', () {
+  test('un motif n’est proposé que si le serveur l’a montré', () {
     Inspection of(Verdict verdict, [String reason = '']) => Inspection(
       requestId: 'a',
       cardUid: good,
@@ -409,11 +734,14 @@ void main() {
           ? null
           : CheckAnswer(id: 1, checkedAt: DateTime.utc(2026, 12, 23), accepted: false, reason: reason),
     );
-    expect(ReportKind.likelyFor(of(Verdict.invalid, 'OUTSIDE_PERIMETER')), ReportKind.wrongLine);
-    expect(ReportKind.likelyFor(of(Verdict.invalid, 'NO_SUBSCRIPTION')), ReportKind.noValidTicket);
-    expect(ReportKind.likelyFor(of(Verdict.blocked)), ReportKind.noValidTicket);
-    // Sans réponse du serveur, on ne peut pas écrire que la personne n'avait pas de titre.
-    expect(ReportKind.likelyFor(of(Verdict.unverified)), ReportKind.otherPerson);
+    expect(ReportKind.shownBy(of(Verdict.invalid, 'OUTSIDE_PERIMETER')), ReportKind.wrongLine);
+    expect(ReportKind.shownBy(of(Verdict.invalid, 'NO_SUBSCRIPTION')), ReportKind.noValidTicket);
+    expect(ReportKind.shownBy(of(Verdict.invalid, 'PROFILE_EXPIRED')), ReportKind.missingDocument);
+    for (final verdict in [Verdict.blocked, Verdict.unverified, Verdict.valid]) {
+      expect(ReportKind.shownBy(of(verdict)), isNull);
+    }
+    expect(ReportKind.possibleFor(of(Verdict.valid)), [ReportKind.otherPerson, ReportKind.missingDocument]);
+    expect(ReportKind.possibleFor(of(Verdict.unverified)), hasLength(4));
   });
 
   test('les couleurs des lignes gardent leur numéro lisible', () {

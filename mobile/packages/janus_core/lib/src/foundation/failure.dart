@@ -30,7 +30,10 @@ final class UntrustedServer extends Failure {
 
 /// La session est finie ou a été coupée : il faut se reconnecter.
 final class SessionEnded extends Failure {
-  const SessionEnded();
+  const SessionEnded({this.givenAgain = false});
+
+  /// L'accès a été refait, au guichet ou par un responsable. Si la personne ne l'a pas demandé, elle doit le savoir.
+  final bool givenAgain;
 
   @override
   bool get canRetry => false;
@@ -54,6 +57,9 @@ final class Refused extends Failure {
 
   @override
   bool get canRetry => status == 429 || status >= 500;
+
+  /// Le même envoi serait toujours refusé. Un 401 ou un 403 parle du compte, pas de l'envoi : il se règle, puis l'envoi repart.
+  bool get isFinal => status >= 400 && status < 500 && !const {401, 403, 408, 425, 429}.contains(status);
 
   @override
   String toString() => 'Refused($status, $code)';

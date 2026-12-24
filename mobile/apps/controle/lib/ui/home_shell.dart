@@ -45,7 +45,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       return;
     }
     _messages.addListener(_changed);
-    _readUntil = int.tryParse(await _scope.services.documents.read(_read) ?? '') ?? 0;
+    try {
+      _readUntil = int.tryParse(await _scope.services.documents.read(_read) ?? '') ?? 0;
+    } on PhoneFailure {
+      // Tous les messages paraîtront nouveaux : rien de grave.
+    }
     await Future.wait([_scope.duty.start(), _messages.load()]);
   }
 
@@ -89,44 +93,39 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _tab = tab;
     });
     if (tab == 3) {
-      unawaited(_scope.services.documents.write(_read, '$_readUntil'));
+      unawaited(_keepRead());
       unawaited(_messages.load());
     }
   }
 
-  Future<bool> _confirmSignOut(BuildContext context) async {
-    final waiting = _scope.duty.waiting;
-    if (waiting == 0) {
-      return true;
+  Future<void> _keepRead() async {
+    try {
+      await _scope.services.documents.write(_read, '$_readUntil');
+    } on PhoneFailure {
+      // Les messages resteront marqués comme nouveaux.
     }
-    final texts = Texts.of(context);
-    return await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(texts.signOutWaitingTitle),
-            content: Text(texts.signOutWaiting(waiting)),
-            actionsOverflowButtonSpacing: 4,
-            actions: [
-              TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(texts.signOutLeave)),
-              FilledButton(onPressed: () => Navigator.of(context).pop(false), child: Text(texts.signOutStay)),
-            ],
-          ),
-        ) ??
-        false;
   }
 
   Future<void> _openAccount() => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => AccountScreen(
-        sessions: _scope.services.sessions,
-        localTime: tunisTime,
-        beforeSignOut: (context) async {
-          final leave = await _confirmSignOut(context);
-          if (leave && context.mounted) {
-            Navigator.of(context).popUntil((route) => route.isFirst);
-          }
-          return leave;
-        },
+      builder: (_) => AnimatedBuilder(
+        animation: _scope.duty,
+        builder: (context, _) => AccountScreen(
+          sessions: _scope.services.sessions,
+          localTime: tunisTime,
+          leaving: (context) => switch (_scope.duty.waiting) {
+            0 => null,
+            final waiting => Texts.of(context).signOutWaiting(waiting),
+          },
+          extra: [
+            SwitchRow(
+              icon: Icons.volume_up_outlined,
+              label: Texts.of(context).sound,
+              value: _scope.duty.sound,
+              onChanged: (enabled) => unawaited(_scope.duty.setSound(enabled: enabled)),
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -134,89 +133,65 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final texts = Texts.of(context);
-    final colors = JanusColors.of(context);
     return AnimatedBuilder(
       animation: _scope.duty,
-      builder: (context, _) => Scaffold(
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          titleSpacing: Shape.page,
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const JanusMark(size: 26),
-              const SizedBox(width: 10),
-              Flexible(child: Text(texts.appName, overflow: TextOverflow.ellipsis)),
-            ],
-          ),
+      builder: (context, _) {
+        final duty = _scope.duty;
+        final linked = duty.online && duty.overdue == 0;
+        return AppShell(
+          appName: texts.appName,
+          crowded: !linked,
+          selected: _tab,
+          onSelected: _select,
           actions: [
-            if (_scope.duty.waiting > 0 || !_scope.duty.online)
-              _Link(waiting: _scope.duty.waiting, online: _scope.duty.online, onTap: () => _select(1)),
+            if (!linked) _Link(waiting: duty.overdue, online: duty.online, onTap: () => _select(1)),
             IconButton(
               tooltip: texts.account,
               onPressed: () => unawaited(_openAccount()),
               icon: InitialsAvatar(name: widget.session.displayName, size: 36),
             ),
-            const SizedBox(width: 6),
           ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: IndexedStack(
-                index: _tab,
-                sizing: StackFit.expand,
-                children: [
-                  TickerMode(
-                    enabled: _tab == 0,
-                    child: _scope.duty.line == null ? DutyScreen(duty: _scope.duty) : CheckScreen(active: _tab == 0),
-                  ),
-                  DayScreen(active: _tab == 1),
-                  const IncidentScreen(),
-                  MessagesScreen(messages: _messages, readUntil: _shownUntil),
-                ],
-              ),
+          tabs: [
+            (
+              icon: Icons.contactless_outlined,
+              chosen: Icons.contactless_rounded,
+              label: texts.tabCheck,
+              count: 0,
+              countLabel: null,
             ),
-          ),
-        ),
-        bottomNavigationBar: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: colors.rule)),
-          ),
-          child: NavigationBar(
-            selectedIndex: _tab,
-            onDestinationSelected: _select,
-            destinations: [
-              NavigationDestination(
-                icon: const Icon(Icons.contactless_outlined),
-                selectedIcon: const Icon(Icons.contactless_rounded),
-                label: texts.tabCheck,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.receipt_long_outlined),
-                selectedIcon: const Icon(Icons.receipt_long_rounded),
-                label: texts.tabDay,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.warning_amber_outlined),
-                selectedIcon: const Icon(Icons.warning_rounded),
-                label: texts.tabReport,
-              ),
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: _unread > 0,
-                  label: Text('$_unread'),
-                  child: const Icon(Icons.notifications_outlined),
-                ),
-                selectedIcon: const Icon(Icons.notifications_rounded),
-                label: texts.tabMessages,
-              ),
-            ],
-          ),
-        ),
-      ),
+            (
+              icon: Icons.receipt_long_outlined,
+              chosen: Icons.receipt_long_rounded,
+              label: texts.tabDay,
+              count: 0,
+              countLabel: null,
+            ),
+            (
+              icon: Icons.warning_amber_outlined,
+              chosen: Icons.warning_rounded,
+              label: texts.tabReport,
+              count: 0,
+              countLabel: null,
+            ),
+            (
+              icon: Icons.notifications_outlined,
+              chosen: Icons.notifications_rounded,
+              label: texts.tabMessages,
+              count: _unread,
+              countLabel: texts.messagesCount(_unread),
+            ),
+          ],
+          children: [
+            TickerMode(
+              enabled: _tab == 0,
+              child: duty.line == null ? DutyScreen(duty: duty) : CheckScreen(active: _tab == 0),
+            ),
+            DayScreen(active: _tab == 1),
+            const IncidentScreen(),
+            MessagesScreen(messages: _messages, readUntil: _shownUntil),
+          ],
+        );
+      },
     );
   }
 }
@@ -253,7 +228,11 @@ class _Link extends StatelessWidget {
                     Icon(online ? Icons.sync_rounded : Icons.cloud_off_rounded, size: 18, color: JanusColors.onUnsure),
                     const SizedBox(width: 6),
                     Text(
-                      waiting > 0 ? texts.waiting(waiting) : texts.offline,
+                      online
+                          ? texts.waiting(waiting)
+                          : waiting > 0
+                          ? texts.offlineWaiting(waiting)
+                          : texts.offline,
                       style: Theme.of(context).textTheme.labelMedium!.copyWith(color: JanusColors.onUnsure),
                     ),
                   ],

@@ -19,7 +19,7 @@ class UiTextsAr extends UiTexts {
   String get signInPassword => 'كلمة السر';
 
   @override
-  String get signInCode => 'الرمز المكوّن من 6 أرقام من تطبيقك';
+  String get signInCode => 'الرمز المكوّن من 6 أرقام من تطبيق المصادقة';
 
   @override
   String get signInEnter => 'دخول';
@@ -37,7 +37,7 @@ class UiTextsAr extends UiTexts {
   String get signInCodeMissing => 'أدخل أرقام الرمز الستة.';
 
   @override
-  String get sessionEnded => 'انتهت جلستك. سجّل الدخول من جديد.';
+  String get sessionEnded => 'انتهت مدة الدخول. سجّل الدخول من جديد.';
 
   @override
   String get showPassword => 'إظهار كلمة السر';
@@ -46,7 +46,7 @@ class UiTextsAr extends UiTexts {
   String get hidePassword => 'إخفاء كلمة السر';
 
   @override
-  String get planLabel => 'مخطط خطوط المترو والقطار والحافلات في تونس الكبرى';
+  String get planLabel => 'مخطط خطوط المترو وقطار TGM والحافلات في تونس الكبرى';
 
   @override
   String get passwordTitle => 'اختيار كلمة السر';
@@ -70,7 +70,7 @@ class UiTextsAr extends UiTexts {
   String get passwordCurrentMissing => 'أدخل كلمة السر الحالية.';
 
   @override
-  String get passwordDifferent => 'الكلمتان غير متطابقتين.';
+  String get passwordDifferent => 'كلمتا السر غير متطابقتين.';
 
   @override
   String get passwordSave => 'حفظ كلمة السر';
@@ -79,19 +79,13 @@ class UiTextsAr extends UiTexts {
   String get passwordSaving => 'جارٍ الحفظ…';
 
   @override
-  String get passwordSaved => 'تم تغيير كلمة السر، وتم قطع اتصال أجهزتك الأخرى.';
+  String get passwordSaved => 'تم تغيير كلمة السر، وتم تسجيل خروج أجهزتك الأخرى.';
 
   @override
   String get accountTitle => 'حسابي';
 
   @override
-  String get accountLogin => 'المعرّف';
-
-  @override
-  String get accountCompany => 'الشركة';
-
-  @override
-  String get accountChangePassword => 'تغيير كلمة السر';
+  String get accountChangePassword => 'كلمة السر';
 
   @override
   String get accountSignOut => 'تسجيل الخروج';
@@ -106,7 +100,7 @@ class UiTextsAr extends UiTexts {
   String get devicesWeb => 'متصفح الويب';
 
   @override
-  String get devicesDisconnect => 'قطع الاتصال';
+  String get devicesDisconnect => 'تسجيل خروجه';
 
   @override
   String get loading => 'جارٍ التحميل…';
@@ -115,16 +109,10 @@ class UiTextsAr extends UiTexts {
   String get retry => 'إعادة المحاولة';
 
   @override
-  String get back => 'رجوع';
+  String get failureNoConnection => 'لا يوجد اتصال. تحقّق من الشبكة ثم أعد المحاولة.';
 
   @override
-  String get close => 'إغلاق';
-
-  @override
-  String get failureNoConnection => 'الخادم لا يستجيب. تحقّق من الشبكة ثم أعد المحاولة.';
-
-  @override
-  String get failureUntrusted => 'هذه الشبكة لا توصل إلى خادم جانوس الحقيقي. غيّر الشبكة قبل المتابعة.';
+  String get failureUntrusted => 'هذه الشبكة غير آمنة. استعمل شبكة أخرى.';
 
   @override
   String get failureVersion => 'هذا الإصدار من التطبيق قديم. ثبّت أحدث إصدار.';
@@ -136,13 +124,14 @@ class UiTextsAr extends UiTexts {
   String get failureBusy => 'الخادم مشغول. أعد المحاولة بعد لحظات.';
 
   @override
-  String get failureCredentials => 'المعرّف أو كلمة السر غير صحيحة، أو تجاوزت عدد المحاولات. انتظر بضع دقائق.';
+  String get failureCredentials =>
+      'المعرّف أو كلمة السر غير صحيحة، أو تجاوزت العدد المسموح به من المحاولات. انتظر بضع دقائق.';
 
   @override
   String get failureCode => 'هذا الرمز غير صالح. انتظر الرمز التالي.';
 
   @override
-  String get failureApplication => 'هذا الحساب لا يستعمل هذا التطبيق.';
+  String get failureApplication => 'هذا الحساب مخصّص لتطبيق آخر من Janus.';
 
   @override
   String get failureSuspended => 'شركتك موقوفة. اتصل بالمسؤول.';
@@ -151,7 +140,8 @@ class UiTextsAr extends UiTexts {
   String get failureClock => 'تعذّر التحقق من ساعة الهاتف. أعد المحاولة.';
 
   @override
-  String get failureCurrentPassword => 'كلمة السر الحالية غير صحيحة، أو تجاوزت عدد المحاولات. انتظر بضع دقائق.';
+  String get failureCurrentPassword =>
+      'كلمة السر الحالية غير صحيحة، أو تجاوزت العدد المسموح به من المحاولات. انتظر بضع دقائق.';
 
   @override
   String get failurePasswordCommon => 'كلمة السر هذه شائعة جدا. اختر جملة.';
@@ -183,17 +173,17 @@ class UiTextsAr extends UiTexts {
 
   @override
   String devicesSeen(String date, String time) {
-    return 'آخر ظهور يوم $date على الساعة $time';
+    return 'آخر استعمال يوم $date على الساعة $time';
   }
 
   @override
   String devicesDisconnected(String name) {
-    return 'تم قطع اتصال $name.';
+    return 'تم تسجيل خروج $name.';
   }
 
   @override
   String devicesDisconnectName(String name) {
-    return 'قطع اتصال $name';
+    return 'تسجيل خروج $name';
   }
 
   @override
@@ -203,4 +193,53 @@ class UiTextsAr extends UiTexts {
 
   @override
   String get demoAccount => 'حساب تجريبي';
+
+  @override
+  String get signInForgotten => 'نسيت كلمة السر؟';
+
+  @override
+  String get accessGivenAgain => 'تم تجديد دخولك. سجّل الدخول بكلمة السر الجديدة.';
+
+  @override
+  String get eraseIncomplete =>
+      'لم يتمكّن هذا الهاتف من مسح كل شيء. لم يعد دخولك صالحا عليه. لإتمام المسح، امسح بيانات التطبيق من إعدادات أندرويد.';
+
+  @override
+  String get startProblem => 'لم يتمكّن الهاتف من فتح الذاكرة المحمية للتطبيق.';
+
+  @override
+  String get lockTitle => 'اقفل هذا الهاتف أولا';
+
+  @override
+  String get lockText => 'يعرض هذا التطبيق بيانات الشركة. اختر رمزا أو نمطا أو بصمة في الإعدادات.';
+
+  @override
+  String get lockOpen => 'فتح الإعدادات';
+
+  @override
+  String get lockAdvice => 'هذا الهاتف يُفتح دون رمز: من يجده يرى بطاقتك ورحلاتك.';
+
+  @override
+  String get signOutTitle => 'تسجيل الخروج؟';
+
+  @override
+  String get signOutText => 'ستحتاج إلى كلمة السر للعودة.';
+
+  @override
+  String get signOutStay => 'البقاء';
+
+  @override
+  String get failureExpired => 'لم تعد كلمة السر المؤقتة صالحة: كانت مدتها 72 ساعة. اطلب واحدة أخرى.';
+
+  @override
+  String get failureTooMany => 'طلبات كثيرة في وقت قصير. انتظر دقيقة ثم أعد المحاولة.';
+
+  @override
+  String lineSpoken(String code) {
+    return 'الخط $code';
+  }
+
+  @override
+  String get passwordUnknown =>
+      'لم يصل الرد: ربما تغيّرت كلمة السر. أعد المحاولة. إذا طلب منك التطبيق تسجيل الدخول، جرّب كلمة السر الجديدة أولا.';
 }

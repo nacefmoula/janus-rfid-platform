@@ -110,7 +110,7 @@ abstract class UiTexts {
   /// No description provided for @signInCode.
   ///
   /// In fr, this message translates to:
-  /// **'Code à 6 chiffres de votre application'**
+  /// **'Code à 6 chiffres de l’application d’authentification'**
   String get signInCode;
 
   /// No description provided for @signInEnter.
@@ -239,22 +239,10 @@ abstract class UiTexts {
   /// **'Mon compte'**
   String get accountTitle;
 
-  /// No description provided for @accountLogin.
-  ///
-  /// In fr, this message translates to:
-  /// **'Identifiant'**
-  String get accountLogin;
-
-  /// No description provided for @accountCompany.
-  ///
-  /// In fr, this message translates to:
-  /// **'Société'**
-  String get accountCompany;
-
   /// No description provided for @accountChangePassword.
   ///
   /// In fr, this message translates to:
-  /// **'Changer le mot de passe'**
+  /// **'Mot de passe'**
   String get accountChangePassword;
 
   /// No description provided for @accountSignOut.
@@ -299,28 +287,16 @@ abstract class UiTexts {
   /// **'Réessayer'**
   String get retry;
 
-  /// No description provided for @back.
-  ///
-  /// In fr, this message translates to:
-  /// **'Retour'**
-  String get back;
-
-  /// No description provided for @close.
-  ///
-  /// In fr, this message translates to:
-  /// **'Fermer'**
-  String get close;
-
   /// No description provided for @failureNoConnection.
   ///
   /// In fr, this message translates to:
-  /// **'Le serveur ne répond pas. Vérifiez le réseau, puis réessayez.'**
+  /// **'Pas de connexion. Vérifiez votre réseau, puis réessayez.'**
   String get failureNoConnection;
 
   /// No description provided for @failureUntrusted.
   ///
   /// In fr, this message translates to:
-  /// **'Ce réseau ne mène pas au vrai serveur de Janus. Changez de réseau avant de continuer.'**
+  /// **'Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.'**
   String get failureUntrusted;
 
   /// No description provided for @failureVersion.
@@ -356,7 +332,7 @@ abstract class UiTexts {
   /// No description provided for @failureApplication.
   ///
   /// In fr, this message translates to:
-  /// **'Ce compte n’utilise pas cette application.'**
+  /// **'Ce compte est prévu pour une autre application Janus.'**
   String get failureApplication;
 
   /// No description provided for @failureSuspended.
@@ -454,6 +430,96 @@ abstract class UiTexts {
   /// In fr, this message translates to:
   /// **'Compte de démonstration'**
   String get demoAccount;
+
+  /// No description provided for @signInForgotten.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe oublié ?'**
+  String get signInForgotten;
+
+  /// No description provided for @accessGivenAgain.
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre accès a été refait. Connectez-vous avec le nouveau mot de passe.'**
+  String get accessGivenAgain;
+
+  /// No description provided for @eraseIncomplete.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce téléphone n’a pas pu tout effacer. Votre accès n’y marche plus. Pour finir, effacez les données de l’application dans les réglages d’Android.'**
+  String get eraseIncomplete;
+
+  /// No description provided for @startProblem.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le téléphone n’a pas pu ouvrir la mémoire protégée de l’application.'**
+  String get startProblem;
+
+  /// No description provided for @lockTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Verrouillez d’abord ce téléphone'**
+  String get lockTitle;
+
+  /// No description provided for @lockText.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cette application montre des données de la société. Choisissez un code, un schéma ou une empreinte dans les réglages.'**
+  String get lockText;
+
+  /// No description provided for @lockOpen.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ouvrir les réglages'**
+  String get lockOpen;
+
+  /// No description provided for @lockAdvice.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.'**
+  String get lockAdvice;
+
+  /// No description provided for @signOutTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Se déconnecter ?'**
+  String get signOutTitle;
+
+  /// No description provided for @signOutText.
+  ///
+  /// In fr, this message translates to:
+  /// **'Il faudra votre mot de passe pour revenir.'**
+  String get signOutText;
+
+  /// No description provided for @signOutStay.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rester'**
+  String get signOutStay;
+
+  /// No description provided for @failureExpired.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.'**
+  String get failureExpired;
+
+  /// No description provided for @failureTooMany.
+  ///
+  /// In fr, this message translates to:
+  /// **'Trop de demandes en peu de temps. Attendez une minute, puis réessayez.'**
+  String get failureTooMany;
+
+  /// No description provided for @lineSpoken.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ligne {code}'**
+  String lineSpoken(String code);
+
+  /// No description provided for @passwordUnknown.
+  ///
+  /// In fr, this message translates to:
+  /// **'Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau.'**
+  String get passwordUnknown;
 }
 
 class _UiTextsDelegate extends LocalizationsDelegate<UiTexts> {

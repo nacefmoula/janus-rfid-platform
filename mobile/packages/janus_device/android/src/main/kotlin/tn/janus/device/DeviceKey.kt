@@ -3,10 +3,10 @@ package tn.janus.device
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.ProviderException
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
@@ -22,6 +22,8 @@ internal class DeviceKey {
     @Synchronized
     fun publicPoint(): ByteArray {
         val certificate = store.getCertificate(ALIAS) ?: run {
+            // Présente mais illisible à cet instant : en créer une autre fermerait la session de la personne pour rien.
+            check(!store.containsAlias(ALIAS)) { "key busy" }
             create()
             store.getCertificate(ALIAS)
         }
@@ -50,8 +52,9 @@ internal class DeviceKey {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 return generate(strongBox = true)
-            } catch (_: StrongBoxUnavailableException) {
-                // Pas de puce dédiée : l'environnement sécurisé du processeur garde la clé.
+            } catch (_: ProviderException) {
+                // Pas de puce dédiée, ou une puce en panne (certains téléphones ne le disent qu'ainsi) : l'environnement sécurisé du
+                // processeur garde la clé.
             }
         }
         generate(strongBox = false)

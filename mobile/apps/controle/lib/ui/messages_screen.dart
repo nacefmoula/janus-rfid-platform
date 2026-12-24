@@ -16,6 +16,14 @@ class MessagesScreen extends StatelessWidget {
   /// Dernier message déjà vu lors de l'ouverture de l'écran.
   final int readUntil;
 
+  /// « Aujourd'hui à 08:40, Rania Sassi ». Aujourd'hui est la journée de service de la lecture, pas celle du téléphone.
+  static String _signature(Texts texts, FieldMessage message, DateTime now) {
+    final at = tunisTime(message.at);
+    return serviceDayOf(message.at) == serviceDayOf(now)
+        ? texts.messageToday(at, message.author)
+        : texts.messageBy(at, at, message.author);
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: messages,
@@ -62,10 +70,7 @@ class MessagesScreen extends StatelessWidget {
                         ),
                       Text(message.text, style: styles.bodyLarge),
                       const SizedBox(height: 8),
-                      Text(
-                        texts.messageBy(tunisTime(message.at), tunisTime(message.at), message.author),
-                        style: styles.bodySmall,
-                      ),
+                      Text(_signature(texts, message, dated!.at), style: styles.bodySmall),
                     ],
                   ),
                 ),

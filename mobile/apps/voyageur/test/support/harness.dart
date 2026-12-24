@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -17,6 +18,8 @@ enum TestScreen {
   usual(Size(412, 915), 1, 2),
   small(Size(320, 568), 1, 1),
   largeText(Size(412, 915), 1.8, 1),
+  hugeText(Size(412, 915), 2, 1),
+  lying(Size(800, 360), 1, 1),
   tablet(Size(840, 1180), 1, 1);
 
   const TestScreen(this.size, this.text, this.density);
@@ -56,6 +59,9 @@ class FakeNotifier implements Notifier {
   Future<bool> allow() async => allowed;
 
   @override
+  Future<bool> isAllowed() async => allowed;
+
+  @override
   Future<void> clear() async => planned = const [];
 
   @override
@@ -64,7 +70,9 @@ class FakeNotifier implements Notifier {
 
 /// Toute l'application devant un faux serveur : vrais écrans, vrais dépôts, clé logicielle.
 class VoyageurHarness {
-  VoyageurHarness(this.tester);
+  VoyageurHarness(this.tester, {this.helpPhone = ''});
+
+  final String helpPhone;
 
   static const String cards = 'GET /api/traveller/cards';
   static const String trips = 'GET /api/traveller/trips';
@@ -76,13 +84,24 @@ class VoyageurHarness {
   /// 23 décembre 2026, 10 h 12 à Tunis.
   final FakeServer server = FakeServer(now: DateTime.utc(2026, 12, 23, 9, 12));
   final MemoryDocuments documents = MemoryDocuments();
+
+  /// La clé du téléphone survit à l'application, comme dans le coffre d'Android.
+  final SoftwareKey key = SoftwareKey();
+  SessionRepository? _sessions;
   final FakeScanner scanner = FakeScanner();
   final FakePresence presence = FakePresence();
   final FakeNotifier notifier = FakeNotifier();
 
+  /// Ce que l'application a demandé au téléphone : `openSettings`, `dial`…
+  final List<(String, Object?)> phone = [];
+
+  /// Le téléphone a un code ou une empreinte.
+  bool locked = true;
+
   void useDefaults() => server.use({
     'POST /api/mobile/session': {'token': 'jm_1', 'session': session()},
     'POST /api/mobile/session/end': null,
+    'GET /api/mobile/session': session(),
     'GET /api/session/demo-accounts': const <Object>[],
     'GET /api/account/devices': [
       {
@@ -220,7 +239,11 @@ class VoyageurHarness {
     );
     documents.values['language'] = language;
     if (signedIn) {
-      documents.values['session'] = jsonEncode({'token': 'jm_1', 'offset': 0, 'session': session()});
+      documents.values['session'] = jsonEncode({
+        'token': 'jm_1',
+        'key': base64UrlOf((await key.publicPoint()).x),
+        'session': session(),
+      });
       documents.values['last-login'] = 'voyageur-42';
     }
     await start(theme: theme);
@@ -228,11 +251,18 @@ class VoyageurHarness {
 
   /// Démarre l'application sur la mémoire du téléphone, comme après l'avoir tuée.
   Future<void> start({ThemeMode theme = ThemeMode.light}) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('janus/phone'), (call) async {
+      phone.add((call.method, call.arguments));
+      return switch (call.method) {
+        'name' => 'Samsung SM-A155F',
+        'isLocked' => locked,
+        _ => null,
+      };
+    });
     final clock = ServerClock(device: () => server.now);
-    final key = SoftwareKey();
     final api = server.api(clock: clock, key: key, fallbackKey: SoftwareKey.new);
     final services = JanusServices(
-      environment: JanusEnvironment(server: api.server, release: false),
+      environment: JanusEnvironment(server: api.server, helpPhone: helpPhone, release: false),
       phone: const Phone(),
       clock: clock,
       api: api,
@@ -240,10 +270,13 @@ class VoyageurHarness {
       outbox: MemoryOutbox(),
       sessions: SessionRepository(app: JanusApp.traveller, api: api, store: documents, key: key, clock: clock),
     );
+    addTearDown(services.sessions.dispose);
     // Les images de la carte se décodent pour de vrai : l'horloge des tests ne les attend pas.
     await tester.runAsync(() async {
       final binding = TestWidgetsFlutterBinding.instance;
       await tester.pumpWidget(const SizedBox());
+      unawaited(_sessions?.dispose());
+      _sessions = services.sessions;
       for (final family in ['civil', 'sco', 'uni', 'grat']) {
         await precacheImage(AssetImage('assets/cards/card-$family.webp'), binding.rootElement!);
       }
@@ -252,7 +285,12 @@ class VoyageurHarness {
       VoyageurApp(
         key: UniqueKey(),
         traveller: Traveller(
-          repository: TravellerRepository(api: api, store: documents, clock: clock),
+          repository: TravellerRepository(
+            api: api,
+            store: documents,
+            clock: clock,
+            owner: () => services.sessions.session?.login,
+          ),
           services: services,
           scanner: scanner,
           presence: presence,
@@ -261,6 +299,20 @@ class VoyageurHarness {
         themeMode: theme,
       ),
     );
+    await settle();
+  }
+
+  /// Le geste « Retour » d'Android ; faux si l'application se quitterait.
+  Future<bool> back() async {
+    final stays = await tester.binding.handlePopRoute();
+    await settle();
+    return stays;
+  }
+
+  /// Tire l'écran vers le bas pour relire.
+  Future<void> pullDown() async {
+    unawaited(tester.state<RefreshIndicatorState>(find.byType(RefreshIndicator).hitTestable().first).show());
+    await settle();
     await settle();
   }
 
@@ -281,7 +333,10 @@ class VoyageurHarness {
   Future<void> tapText(String text) async {
     final target = find.text(text);
     for (var i = 0; i < 40 && target.evaluate().isEmpty; i++) {
-      await tester.drag(find.byType(Scrollable).hitTestable().first, const Offset(0, -160));
+      // Couché, l'écran a aussi une barre d'onglets qui défile : ce n'est pas elle qu'on veut.
+      final inTab = find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable)).hitTestable();
+      final scrollable = inTab.evaluate().isEmpty ? find.byType(Scrollable).hitTestable() : inTab;
+      await tester.drag(scrollable.first, const Offset(0, -160));
       await tester.pump();
     }
     await tap(target.last);

@@ -21,13 +21,9 @@ class _DutyScreenState extends State<DutyScreen> {
   ServiceLine? _line;
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: _line == null,
-    onPopInvokedWithResult: (popped, _) {
-      if (!popped) {
-        setState(() => _line = null);
-      }
-    },
+  Widget build(BuildContext context) => BackAction(
+    enabled: _line != null,
+    onBack: () => setState(() => _line = null),
     child: AnimatedSwitcher(
       duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 240),
       child: switch (_line) {
@@ -133,11 +129,17 @@ class _StopChoice extends StatelessWidget {
           if (planLines.any((known) => known.code == line.code))
             SliverToBoxAdapter(
               child: SizedBox(
-                height: 190,
-                child: NetworkPlan(
-                  label: texts.lineName(line.code),
-                  focus: line.code,
-                  view: NetworkPlan.around(line.code),
+                height: AppShell.isLow(context) ? 120 : 190,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    NetworkPlan(
+                      label: texts.lineName(line.code),
+                      focus: line.code,
+                      view: NetworkPlan.around(line.code),
+                    ),
+                    const PlanCredit(),
+                  ],
                 ),
               ),
             ),

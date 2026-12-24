@@ -3,6 +3,18 @@ import 'package:janus_core/janus_core.dart';
 /// Où se trouve le contrôleur : sa ligne et l'arrêt où il est monté.
 typedef Place = ({String line, String stop});
 
+/// D'où vient le numéro d'une carte. Un numéro tapé se trompe plus facilement : le responsable doit pouvoir le savoir.
+enum CardSource {
+  reader('READER'),
+  typed('TYPED');
+
+  const CardSource(this.code);
+
+  final String code;
+
+  static CardSource of(Object? code) => values.firstWhere((source) => source.code == code, orElse: () => reader);
+}
+
 /// Réponse du serveur à un contrôle.
 final class CheckAnswer {
   const CheckAnswer({
@@ -15,6 +27,7 @@ final class CheckAnswer {
     this.profileName,
     this.needsProof = false,
     this.lastPassage,
+    this.brief = false,
   });
 
   factory CheckAnswer.read(Json json) => CheckAnswer(
@@ -40,9 +53,15 @@ final class CheckAnswer {
   final Day? lastServiceDay;
   final String? profileName;
 
+  /// L'abonnement était fini le jour du contrôle ; faux s'il n'a pas commencé, ou si le serveur ne donne pas de date.
+  bool get isOver => lastServiceDay != null && lastServiceDay! < serviceDayOf(checkedAt);
+
   /// Tarif réduit ou gratuit : la personne doit présenter son justificatif.
   final bool needsProof;
   final ({DateTime at, String line, String stop})? lastPassage;
+
+  /// Le serveur n'a donné que oui ou non et la raison.
+  final bool brief;
 }
 
 /// Ce que l'écran montre d'une carte approchée.
@@ -53,7 +72,7 @@ enum Verdict {
   /// Le serveur a répondu : elle ne peut pas voyager.
   invalid,
 
-  /// Sans réseau, mais la carte est sur la liste des cartes bloquées.
+  /// Carte bloquée, d'après le serveur ou, sans réseau, d'après la dernière liste reçue.
   blocked,
 
   /// Sans réseau : seul le serveur pourra le dire. Jamais « en règle ».
@@ -74,24 +93,61 @@ final class Inspection {
     this.answer,
     this.error,
     this.late = false,
+    this.waiting = false,
+    this.source = CardSource.reader,
+    this.owner,
   });
 
   factory Inspection.of(OutboxItem item, {required bool knownBlocked}) {
-    final answer = item.result == null ? null : CheckAnswer.read(Json(item.result!));
+    final answer = _answerOf(item);
     return Inspection(
       requestId: item.id,
       cardUid: item.body['cardUid'] as String? ?? '',
       place: (line: item.body['lineCode'] as String? ?? '', stop: item.body['sectionCode'] as String? ?? ''),
       at: item.occurredAt,
       verdict: switch (item.state) {
-        SendState.sent when answer != null => answer.accepted ? Verdict.valid : Verdict.invalid,
+        SendState.sent when answer != null => _verdictOf(answer),
         SendState.refused => Verdict.refused,
         _ => knownBlocked ? Verdict.blocked : Verdict.unverified,
       },
       answer: answer,
-      error: item.error,
+      error: item.state == SendState.sent && answer == null ? OutboxItem.unreadable : item.error,
       late: item.late,
+      waiting: item.state == SendState.waiting,
+      source: CardSource.of(item.body['source']),
+      owner: item.owner,
     );
+  }
+
+  /// Un contrôle de la journée que ce téléphone n'a plus : le serveur n'en donne que l'essentiel.
+  factory Inspection.ofDay(DayItem item) => Inspection(
+    requestId: '',
+    cardUid: item.cardEnd,
+    place: item.place,
+    at: item.at,
+    verdict: item.accepted
+        ? Verdict.valid
+        : item.reason == _blockedReason
+        ? Verdict.blocked
+        : Verdict.invalid,
+    answer: CheckAnswer(id: item.id, checkedAt: item.at, accepted: item.accepted, reason: item.reason, brief: true),
+  );
+
+  static const String _blockedReason = 'CARD_OPPOSED';
+
+  static Verdict _verdictOf(CheckAnswer answer) => answer.accepted
+      ? Verdict.valid
+      : answer.reason == _blockedReason
+      ? Verdict.blocked
+      : Verdict.invalid;
+
+  /// Null aussi quand le serveur, plus récent, répond dans une forme inconnue : le contrôle est enregistré, et l'écran le dit.
+  static CheckAnswer? _answerOf(OutboxItem item) {
+    try {
+      return item.result == null ? null : CheckAnswer.read(Json(item.result!));
+    } on Unreadable {
+      return null;
+    }
   }
 
   final String requestId;
@@ -104,6 +160,13 @@ final class Inspection {
 
   /// Fait sans réseau : sa réponse est venue après coup, ou viendra.
   final bool late;
+
+  /// Pas encore de réponse : en route, ou en attente du réseau.
+  final bool waiting;
+  final CardSource source;
+
+  /// Qui a fait ce contrôle sur ce téléphone ; null s'il vient de la journée du serveur.
+  final String? owner;
 
   /// Fin du numéro : assez pour reconnaître la carte, trop peu pour la copier.
   String get cardEnd => cardUid.length > 4 ? cardUid.substring(cardUid.length - 4) : cardUid;
@@ -175,7 +238,7 @@ final class FieldMessage {
   factory FieldMessage.read(Json json) => FieldMessage(
     id: json.integer('id'),
     text: json.text('text'),
-    author: json.text('createdBy'),
+    author: json.textOrNull('authorName') ?? json.text('createdBy'),
     at: json.instant('createdAt'),
   );
 
@@ -201,12 +264,19 @@ enum ReportKind {
   final String code;
   final bool offence;
 
-  /// Constat le plus probable après un contrôle.
-  static ReportKind likelyFor(Inspection inspection) => switch (inspection.verdict) {
-    Verdict.valid => otherPerson,
-    Verdict.invalid when inspection.answer?.reason == 'OUTSIDE_PERIMETER' => wrongLine,
-    Verdict.unverified => otherPerson,
-    _ => noValidTicket,
+  /// Constats possibles après un contrôle. Quand le titre est valable, on ne peut pas écrire qu'il manque.
+  static List<ReportKind> possibleFor(Inspection inspection) => [
+    for (final kind in values)
+      if (kind.offence && (inspection.verdict != Verdict.valid || kind == otherPerson || kind == missingDocument)) kind,
+  ];
+
+  /// Constat que la réponse du serveur montre ; null si le contrôleur doit choisir. Il engage la personne contrôlée : l'application ne
+  /// le devine jamais.
+  static ReportKind? shownBy(Inspection inspection) => switch (inspection.answer?.reason) {
+    'OUTSIDE_PERIMETER' => wrongLine,
+    'NO_SUBSCRIPTION' || 'SUBSCRIPTION_NOT_IN_PERIOD' || 'DAY_NOT_COVERED' || 'CARD_EXPIRED' => noValidTicket,
+    'PROFILE_EXPIRED' => missingDocument,
+    _ => null,
   };
 }
 

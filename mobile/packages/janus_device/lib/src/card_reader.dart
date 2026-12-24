@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import 'phone.dart';
+
 /// Ce que le lecteur a vu.
 sealed class CardSeen {
   const CardSeen();
@@ -50,7 +52,7 @@ class PhoneCardReader implements CardReader {
       ReaderState.values.asNameMap()[await _phone.invokeMethod<String>('readerState')] ?? ReaderState.missing;
 
   @override
-  Future<void> openSettings() => _phone.invokeMethod('openReaderSettings');
+  Future<void> openSettings() => const Phone().openSettings(PhoneSettings.reader);
 }
 
 /// Lecteur simulé : une carte est « approchée » en la choisissant à l'écran.

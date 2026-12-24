@@ -5,6 +5,7 @@ import 'environment.dart';
 import 'phone.dart';
 import 'sealed_store.dart';
 import 'server_client.dart';
+import 'uptime.dart';
 
 /// Pièces communes aux deux applications, assemblées une fois au démarrage.
 class JanusServices {
@@ -21,7 +22,7 @@ class JanusServices {
   /// Assemble les vraies pièces : coffre matériel, mémoire scellée et serveur.
   static Future<JanusServices> start(JanusApp app, JanusEnvironment environment) async {
     const phone = Phone();
-    final clock = ServerClock();
+    final clock = ServerClock(uptime: uptime, boot: await phone.boot());
     final key = HardwareDeviceKey();
     final store = await SealedStore.open(vault: const HardwareVault(), factory: databaseFactory);
     final api = JanusApi(

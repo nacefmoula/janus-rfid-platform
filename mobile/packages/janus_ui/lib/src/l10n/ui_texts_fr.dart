@@ -19,7 +19,7 @@ class UiTextsFr extends UiTexts {
   String get signInPassword => 'Mot de passe';
 
   @override
-  String get signInCode => 'Code à 6 chiffres de votre application';
+  String get signInCode => 'Code à 6 chiffres de l’application d’authentification';
 
   @override
   String get signInEnter => 'Entrer';
@@ -86,13 +86,7 @@ class UiTextsFr extends UiTexts {
   String get accountTitle => 'Mon compte';
 
   @override
-  String get accountLogin => 'Identifiant';
-
-  @override
-  String get accountCompany => 'Société';
-
-  @override
-  String get accountChangePassword => 'Changer le mot de passe';
+  String get accountChangePassword => 'Mot de passe';
 
   @override
   String get accountSignOut => 'Se déconnecter';
@@ -116,17 +110,10 @@ class UiTextsFr extends UiTexts {
   String get retry => 'Réessayer';
 
   @override
-  String get back => 'Retour';
+  String get failureNoConnection => 'Pas de connexion. Vérifiez votre réseau, puis réessayez.';
 
   @override
-  String get close => 'Fermer';
-
-  @override
-  String get failureNoConnection => 'Le serveur ne répond pas. Vérifiez le réseau, puis réessayez.';
-
-  @override
-  String get failureUntrusted =>
-      'Ce réseau ne mène pas au vrai serveur de Janus. Changez de réseau avant de continuer.';
+  String get failureUntrusted => 'Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.';
 
   @override
   String get failureVersion => 'Cette version de l’application n’est plus à jour. Installez la dernière.';
@@ -145,7 +132,7 @@ class UiTextsFr extends UiTexts {
   String get failureCode => 'Ce code n’est pas valable. Attendez le suivant.';
 
   @override
-  String get failureApplication => 'Ce compte n’utilise pas cette application.';
+  String get failureApplication => 'Ce compte est prévu pour une autre application Janus.';
 
   @override
   String get failureSuspended => 'Votre société est suspendue. Contactez votre responsable.';
@@ -207,4 +194,56 @@ class UiTextsFr extends UiTexts {
 
   @override
   String get demoAccount => 'Compte de démonstration';
+
+  @override
+  String get signInForgotten => 'Mot de passe oublié ?';
+
+  @override
+  String get accessGivenAgain => 'Votre accès a été refait. Connectez-vous avec le nouveau mot de passe.';
+
+  @override
+  String get eraseIncomplete =>
+      'Ce téléphone n’a pas pu tout effacer. Votre accès n’y marche plus. Pour finir, effacez les données de l’application dans les réglages d’Android.';
+
+  @override
+  String get startProblem => 'Le téléphone n’a pas pu ouvrir la mémoire protégée de l’application.';
+
+  @override
+  String get lockTitle => 'Verrouillez d’abord ce téléphone';
+
+  @override
+  String get lockText =>
+      'Cette application montre des données de la société. Choisissez un code, un schéma ou une empreinte dans les réglages.';
+
+  @override
+  String get lockOpen => 'Ouvrir les réglages';
+
+  @override
+  String get lockAdvice =>
+      'Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.';
+
+  @override
+  String get signOutTitle => 'Se déconnecter ?';
+
+  @override
+  String get signOutText => 'Il faudra votre mot de passe pour revenir.';
+
+  @override
+  String get signOutStay => 'Rester';
+
+  @override
+  String get failureExpired =>
+      'Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.';
+
+  @override
+  String get failureTooMany => 'Trop de demandes en peu de temps. Attendez une minute, puis réessayez.';
+
+  @override
+  String lineSpoken(String code) {
+    return 'Ligne $code';
+  }
+
+  @override
+  String get passwordUnknown =>
+      'Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau.';
 }

@@ -102,4 +102,17 @@ class DeviceTest {
         assertEquals("", CardNumber.of(byteArrayOf(8, 1, 2, 3)))
         assertEquals("", CardNumber.of(ByteArray(0)))
     }
+
+    @Test
+    fun `renewing the vault makes everything sealed before unreadable`() {
+        val vault = Vault(file, PaperWrapper())
+        val context = "document/session".toByteArray()
+        val sealed = vault.seal("amira".toByteArray(), context)
+        assertContentEquals("amira".toByteArray(), vault.open(sealed, context))
+        vault.renew()
+        assertNull(vault.open(sealed, context))
+        assertContentEquals("leila".toByteArray(), vault.open(vault.seal("leila".toByteArray(), context), context))
+        vault.renew()
+        vault.renew()
+    }
 }

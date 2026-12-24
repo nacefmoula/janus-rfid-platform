@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/phone_services.dart';
 import '../data/traveller.dart';
 import '../src/l10n/texts.dart';
+import 'dates.dart';
 import 'scope.dart';
 
 /// Blocage de sa carte. C'est définitif : la feuille le dit, le téléphone vérifie que c'est la bonne personne, puis le serveur décide.
@@ -21,60 +22,122 @@ class LossSheet extends StatefulWidget {
 }
 
 class _LossSheetState extends State<LossSheet> {
+  /// Le serveur ne dit pas si l'essai est faux ou de trop. Après deux erreurs, l'écran parle des deux.
+  static const int _patience = 2;
+
   final Task _task = Task();
   final TextEditingController _password = TextEditingController();
+  final FocusNode _passwordFocus = FocusNode();
 
-  /// Le même identifiant d'un essai à l'autre : une réponse perdue ne fait pas deux déclarations.
-  final String _requestId = newRequestId();
   LossReason _reason = LossReason.lost;
   bool _refused = false;
   bool _asksPassword = false;
+  bool _missing = false;
   bool _hidden = true;
+  int _wrong = 0;
 
   @override
   void dispose() {
     _task.dispose();
     _password.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
+  void _askPassword() {
+    setState(() {
+      _refused = false;
+      _asksPassword = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _passwordFocus.requestFocus());
+  }
+
   Future<void> _block() async {
-    final texts = Texts.of(context);
-    setState(() => _refused = false);
-    if (!_asksPassword) {
-      switch (await widget.traveller.presence.confirm(texts.lossReason)) {
+    if (_asksPassword && _password.text.isEmpty) {
+      setState(() => _missing = true);
+      _passwordFocus.requestFocus();
+      return;
+    }
+    setState(() {
+      _refused = false;
+      _missing = false;
+    });
+    var blocked = false;
+    await _task.run(() async {
+      if (await _isPerson()) {
+        await _declare();
+        blocked = true;
+      }
+    });
+    if (!mounted) {
+      return;
+    }
+    if (blocked) {
+      Navigator.of(context).pop(true);
+    } else if (_task.failure case Refused(code: 'invalid_credentials')) {
+      setState(() => _wrong++);
+      _password.clear();
+      _passwordFocus.requestFocus();
+    }
+  }
+
+  /// Le téléphone, ou à défaut le serveur, reconnaît la personne.
+  Future<bool> _isPerson() async {
+    if (_asksPassword) {
+      // Le serveur vérifie le mot de passe en ouvrant une session neuve, qui remplace celle de ce téléphone si elle s'ouvre.
+      final sessions = widget.traveller.services.sessions;
+      await sessions.signIn(
+        login: sessions.session!.login,
+        password: _password.text,
+        deviceName: await widget.traveller.services.phone.name(),
+      );
+      return true;
+    }
+    final answer = await widget.traveller.presence.confirm(Texts.of(context).lossReason);
+    if (mounted) {
+      switch (answer) {
         case PresenceAnswer.confirmed:
           break;
         case PresenceAnswer.refused:
-          if (mounted) {
-            setState(() => _refused = true);
-          }
-          return;
+          setState(() => _refused = true);
         case PresenceAnswer.unavailable:
-          if (mounted) {
-            setState(() => _asksPassword = true);
-          }
-          return;
+          _askPassword();
       }
-    } else if (_password.text.isEmpty) {
-      return;
     }
-    final done = await _task.run(() async {
-      if (_asksPassword) {
-        // Le serveur vérifie le mot de passe en ouvrant une session neuve, qui remplace celle de ce téléphone.
-        final sessions = widget.traveller.services.sessions;
-        await sessions.signIn(
-          login: sessions.session!.login,
-          password: _password.text,
-          deviceName: await widget.traveller.services.phone.name(),
-        );
+    return answer == PresenceAnswer.confirmed;
+  }
+
+  /// Une réponse perdue ne dit pas si la carte est bloquée : on relit la carte avant d'inquiéter la personne.
+  Future<void> _declare() async {
+    final Traveller(:repository, :lossRequestOf) = widget.traveller;
+    try {
+      await repository.declareLoss(widget.card, _reason, lossRequestOf(widget.card));
+    } on Failure catch (failure) {
+      if (!failure.canRetry || !await _isAlreadyLost()) {
+        rethrow;
       }
-      await widget.traveller.repository.declareLoss(widget.card, _reason, _requestId);
-    });
-    if (done && mounted) {
-      Navigator.of(context).pop(true);
     }
   }
+
+  Future<bool> _isAlreadyLost() async {
+    try {
+      final now = await widget.traveller.repository.cards();
+      return !now.fromPhone && now.value.cards.any((card) => card.uid == widget.card.uid && card.lost);
+    } on Failure {
+      return false;
+    }
+  }
+
+  String _said(Texts texts, UiTexts ui, Failure? failure) => switch (failure) {
+    null => texts.lossRefused,
+    // Un réseau piégé n'est pas un réseau absent : la personne doit en changer.
+    UntrustedServer() => failureText(ui, failure),
+    _ when failure.canRetry => texts.lossUnknown,
+    _ => failureText(ui, failure, {
+      'invalid_credentials': _wrong <= _patience ? texts.lossPasswordWrong : ui.failureCurrentPassword,
+      'organization_suspended': texts.suspended,
+    }),
+  };
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(animation: _task, builder: _content);
@@ -82,9 +145,9 @@ class _LossSheetState extends State<LossSheet> {
   Widget _content(BuildContext context, Widget? _) {
     final texts = Texts.of(context);
     final ui = UiTexts.of(context);
-    final colors = JanusColors.of(context);
     final styles = Theme.of(context).textTheme;
     final failure = _task.failure;
+    final phone = widget.traveller.services.environment.helpPhone;
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(Shape.page, 0, Shape.page, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
@@ -97,21 +160,10 @@ class _LossSheetState extends State<LossSheet> {
           const SizedBox(height: 18),
           Text(texts.lossWhy, style: styles.titleSmall),
           const SizedBox(height: 8),
-          SegmentedButton<LossReason>(
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(value: LossReason.lost, label: Text(texts.lossLost)),
-              ButtonSegment(value: LossReason.stolen, label: Text(texts.lossStolen)),
-            ],
-            selected: {_reason},
-            onSelectionChanged: _task.busy ? null : (chosen) => setState(() => _reason = chosen.single),
-            style: SegmentedButton.styleFrom(
-              minimumSize: const Size(0, 52),
-              textStyle: styles.labelLarge,
-              selectedBackgroundColor: colors.action,
-              selectedForegroundColor: colors.onAction,
-              side: BorderSide(color: colors.inkSoft),
-            ),
+          ChoiceRow<LossReason>(
+            options: {LossReason.lost: texts.lossLost, LossReason.stolen: texts.lossStolen},
+            chosen: _reason,
+            onChosen: _task.busy ? null : (reason) => setState(() => _reason = reason),
           ),
           if (_asksPassword) ...[
             const SizedBox(height: 18),
@@ -120,26 +172,37 @@ class _LossSheetState extends State<LossSheet> {
             TextField(
               key: const Key('loss-password'),
               controller: _password,
+              focusNode: _passwordFocus,
               obscureText: _hidden,
               autocorrect: false,
               enableSuggestions: false,
               enabled: !_task.busy,
+              textDirection: TextDirection.ltr,
+              textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.password],
               decoration: InputDecoration(
                 labelText: ui.signInPassword,
+                errorText: _missing ? ui.signInPasswordMissing : null,
                 suffixIcon: PasswordEye(hidden: _hidden, onChanged: (hidden) => setState(() => _hidden = hidden)),
               ),
+              onSubmitted: (_) => unawaited(_block()),
             ),
           ],
           if (_refused || failure != null) ...[
             const SizedBox(height: 16),
             Notice(
-              failure == null
-                  ? texts.lossRefused
-                  : failure.canRetry
-                  ? texts.lossOffline
-                  : failureText(ui, failure),
+              _said(texts, ui, failure),
               tone: Tone.problem,
+              action: _refused ? texts.lossUsePassword : null,
+              onAction: _refused ? _askPassword : null,
+            ),
+          ],
+          if (failure != null && failure.canRetry && phone.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => unawaited(widget.traveller.services.phone.dial(phone)),
+              icon: const Icon(Icons.call_rounded),
+              label: Text(texts.call(isolate(phone))),
             ),
           ],
           const SizedBox(height: 20),

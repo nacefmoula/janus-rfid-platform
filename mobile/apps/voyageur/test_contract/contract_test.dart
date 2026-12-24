@@ -26,7 +26,7 @@ void main() {
     final store = MemoryDocuments();
     api = JanusApi(server: address, client: IOClient(HttpClient()), signer: ProofSigner(key, clock), clock: clock);
     sessions = SessionRepository(app: JanusApp.traveller, api: api, store: store, key: key, clock: clock);
-    traveller = TravellerRepository(api: api, store: store, clock: clock);
+    traveller = TravellerRepository(api: api, store: store, clock: clock, owner: () => sessions.session?.login);
     await sessions.signIn(login: 'voyageur.demo', password: password, deviceName: 'Contrat');
   });
   tearDown(() async {
@@ -56,7 +56,7 @@ void main() {
     for (final trip in (await traveller.trips()).value) {
       expect(network.lineOf(trip.line), isNotNull);
     }
-    expect(remindersOf(cards, network), isA<List<Reminder>>());
+    expect(remindersOf(cards, network, cards.today), isA<List<Reminder>>());
   });
 
   test('une carte d’une autre personne ne se bloque pas ; la sienne, une fois pour toutes', () async {
@@ -75,6 +75,6 @@ void main() {
     await traveller.declareLoss(card, LossReason.stolen, request);
     final after = (await traveller.cards()).value;
     expect(after.cards.firstWhere((item) => item.uid == card.uid).state, 'STOLEN');
-    expect(remindersOf(after, null).first, isA<CardLost>());
+    expect(remindersOf(after, null, after.today).first, isA<CardLost>());
   });
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:janus_device/janus_device.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,7 +21,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
   bool _refused = false;
 
   Future<void> _notify(bool wanted) async {
-    final allowed = await VoyageurScope.of(context).setNotify(wanted, Texts.of(context));
+    final allowed = await VoyageurScope.of(context).setNotify(wanted: wanted);
     if (mounted) {
       setState(() => _refused = !allowed);
     }
@@ -68,7 +69,15 @@ class _RemindersScreenState extends State<RemindersScreen> {
               ],
             ),
           ),
-          if (_refused) ...[const SizedBox(height: 12), Notice(texts.notifyRefused, tone: Tone.warning)],
+          if ((_refused && !traveller.notify) || traveller.notifyBlocked) ...[
+            const SizedBox(height: 12),
+            Notice(
+              texts.notifyRefused,
+              tone: Tone.warning,
+              action: texts.openSettings,
+              onAction: () => unawaited(traveller.services.phone.openSettings(PhoneSettings.notifications)),
+            ),
+          ],
         ],
       ),
     );

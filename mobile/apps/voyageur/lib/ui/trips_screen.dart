@@ -21,7 +21,7 @@ class TripsScreen extends StatelessWidget {
     final traveller = VoyageurScope.of(context);
     final reading = traveller.trips.value;
     final network = traveller.network.value?.value;
-    final today = traveller.cards.value?.value.today;
+    final today = traveller.today;
     final days = <Day, List<Trip>>{};
     for (final trip in reading?.value ?? const <Trip>[]) {
       days.putIfAbsent(trip.day, () => []).add(trip);
@@ -58,7 +58,7 @@ class TripsScreen extends StatelessWidget {
                           const SizedBox(width: 14),
                           Expanded(
                             child: Text(
-                              network?.lineOf(trip.line)?.stopName(trip.stop) ?? trip.stop,
+                              network?.lineOf(trip.line)?.stopName(trip.stop, texts.localeName) ?? trip.stop,
                               style: styles.titleMedium,
                             ),
                           ),

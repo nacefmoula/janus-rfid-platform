@@ -20,7 +20,12 @@ Future<void> main() async {
   runApp(
     VoyageurApp(
       traveller: Traveller(
-        repository: TravellerRepository(api: services.api, store: services.documents, clock: services.clock),
+        repository: TravellerRepository(
+          api: services.api,
+          store: services.documents,
+          clock: services.clock,
+          owner: () => services.sessions.session?.login,
+        ),
         services: services,
         scanner: const CameraAccessScanner(),
         presence: PhonePresence(),

@@ -35,11 +35,20 @@ class PhonePresence implements Presence {
           : PresenceAnswer.refused;
     } on LocalAuthException catch (error) {
       return switch (error.code) {
-        LocalAuthExceptionCode.noCredentialsSet || LocalAuthExceptionCode.uiUnavailable => PresenceAnswer.unavailable,
+        // Le téléphone ne sait pas demander : la personne donnera son mot de passe. Elle doit toujours pouvoir bloquer sa carte.
+        LocalAuthExceptionCode.noCredentialsSet ||
+        LocalAuthExceptionCode.noBiometricHardware ||
+        LocalAuthExceptionCode.noBiometricsEnrolled ||
+        LocalAuthExceptionCode.uiUnavailable ||
+        LocalAuthExceptionCode.temporaryLockout ||
+        LocalAuthExceptionCode.biometricLockout ||
+        LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable ||
+        LocalAuthExceptionCode.deviceError ||
+        LocalAuthExceptionCode.unknownError => PresenceAnswer.unavailable,
         _ => PresenceAnswer.refused,
       };
     } on PlatformException {
-      return PresenceAnswer.refused;
+      return PresenceAnswer.unavailable;
     }
   }
 }
@@ -48,9 +57,14 @@ class PhonePresence implements Presence {
 typedef NoticeText = ({DateTime at, String title, String body});
 
 /// Rappels montrés par le téléphone, sans serveur de messages : rien ne part vers un tiers.
+///
+/// Ce n'est qu'un confort : aucune de ces demandes ne lève d'erreur, et aucune ne retient la lecture d'une carte ni un départ.
 abstract interface class Notifier {
   /// Demande la permission ; faux si la personne refuse.
   Future<bool> allow();
+
+  /// La permission est encore là : elle se retire à tout moment dans les réglages d'Android.
+  Future<bool> isAllowed();
 
   /// Remplace tous les rappels prévus.
   Future<void> plan(List<NoticeText> notices, {required String channelName});
@@ -60,32 +74,54 @@ abstract interface class Notifier {
 }
 
 class PhoneNotifier implements Notifier {
-  PhoneNotifier([FlutterLocalNotificationsPlugin? plugin]) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+  PhoneNotifier({FlutterLocalNotificationsPlugin? plugin, this._phoneNow = DateTime.now})
+    : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   final FlutterLocalNotificationsPlugin _plugin;
-  Future<void>? _ready;
 
-  Future<void> _open() => _ready ??= _plugin.initialize(
-    settings: const InitializationSettings(android: AndroidInitializationSettings('@drawable/ic_notification')),
-  );
+  /// Les réveils d'Android suivent l'horloge du téléphone, pas celle du serveur.
+  final DateTime Function() _phoneNow;
+  bool _ready = false;
 
-  @override
-  Future<bool> allow() async {
-    await _open();
-    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    return await android?.requestNotificationsPermission() ?? false;
+  AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+
+  /// Exécute [work] une fois le greffon ouvert ; [otherwise] si Android refuse. Un échec se retente à la demande suivante.
+  Future<T> _try<T>(T otherwise, Future<T> Function() work) async {
+    try {
+      if (!_ready) {
+        await _plugin.initialize(
+          settings: const InitializationSettings(android: AndroidInitializationSettings('@drawable/ic_notification')),
+        );
+        _ready = true;
+      }
+      return await work();
+    } on PlatformException {
+      return otherwise;
+    } on MissingPluginException {
+      return otherwise;
+    } on ArgumentError {
+      return otherwise;
+    }
   }
 
   @override
-  Future<void> clear() async {
-    await _open();
+  Future<bool> allow() => _try(false, () async => await _android?.requestNotificationsPermission() ?? false);
+
+  @override
+  Future<bool> isAllowed() => _try(false, () async => await _android?.areNotificationsEnabled() ?? false);
+
+  @override
+  Future<void> clear() => _try(null, _plugin.cancelAll);
+
+  @override
+  Future<void> plan(List<NoticeText> notices, {required String channelName}) => _try(null, () async {
     await _plugin.cancelAll();
-  }
-
-  @override
-  Future<void> plan(List<NoticeText> notices, {required String channelName}) async {
-    await clear();
     for (final (index, notice) in notices.indexed) {
+      // Une horloge en avance a déjà dépassé cette heure : Android refuserait, et les rappels suivants avec.
+      if (!notice.at.isAfter(_phoneNow().add(const Duration(minutes: 1)))) {
+        continue;
+      }
       await _plugin.zonedSchedule(
         id: index,
         title: notice.title,
@@ -98,5 +134,5 @@ class PhoneNotifier implements Notifier {
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       );
     }
-  }
+  });
 }

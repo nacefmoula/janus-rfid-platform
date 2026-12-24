@@ -47,7 +47,8 @@ class JanusScannerPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
         waiting = null
         when (resultCode) {
             Activity.RESULT_OK -> result.success(data?.getStringExtra(ScanActivity.VALUE))
-            ScanActivity.NO_CAMERA -> result.error("camera", "refused", null)
+            ScanActivity.REFUSED -> result.error("camera", "refused", null)
+            ScanActivity.NO_CAMERA -> result.error("camera", "unavailable", null)
             else -> result.success(null)
         }
         return true

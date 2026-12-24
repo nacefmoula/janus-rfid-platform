@@ -6,6 +6,9 @@ import 'package:janus_core/janus_core.dart';
 class MemoryDocuments implements DocumentStore {
   final Map<String, String> values = {};
 
+  /// Coffre du téléphone qui ne répond pas, comme juste après l'allumage.
+  bool busy = false;
+
   @override
   Future<void> clear({Set<String> keep = const {}}) async => values.removeWhere((name, _) => !keep.contains(name));
 
@@ -13,7 +16,7 @@ class MemoryDocuments implements DocumentStore {
   Future<void> delete(String name) async => values.remove(name);
 
   @override
-  Future<String?> read(String name) async => values[name];
+  Future<String?> read(String name) async => busy ? throw const PhoneFailure('busy') : values[name];
 
   @override
   Future<void> write(String name, String text) async => values[name] = text;
@@ -28,9 +31,15 @@ class MemoryOutbox implements OutboxStore {
   Future<void> add(OutboxItem item) => replace(item);
 
   @override
-  Future<List<OutboxItem>> all() async => [
-    for (final text in values.values) OutboxItem.read(Json.from(jsonDecode(text))),
-  ];
+  Future<List<OutboxItem>> all() async => [for (final text in values.values) ?_read(text)];
+
+  static OutboxItem? _read(String text) {
+    try {
+      return OutboxItem.read(Json.from(jsonDecode(text)));
+    } on Unreadable {
+      return null;
+    }
+  }
 
   @override
   Future<void> remove(Iterable<String> ids) async => ids.forEach(values.remove);

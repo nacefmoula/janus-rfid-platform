@@ -37,13 +37,7 @@ class TextsFr extends Texts {
   String get dutyStop => 'Où montez-vous ?';
 
   @override
-  String get dutyStart => 'Commencer';
-
-  @override
   String get dutyChangeLine => 'Changer de ligne';
-
-  @override
-  String get dutyEnd => 'Finir le service';
 
   @override
   String get dutyNoLine => 'Aucune ligne n’est en service aujourd’hui.';
@@ -61,16 +55,16 @@ class TextsFr extends Texts {
   String get readerHint => 'Posez-la au dos du téléphone et gardez-la une seconde.';
 
   @override
-  String get readerOff => 'Le lecteur sans contact est éteint.';
+  String get readerOff => 'Lecteur éteint';
 
   @override
-  String get readerOffAction => 'L’allumer dans les réglages';
+  String get readerOffAction => 'L’allumer';
 
   @override
-  String get readerMissing => 'Ce téléphone n’a pas de lecteur sans contact. Saisissez le numéro écrit sur la carte.';
+  String get readerMissing => 'Saisissez le numéro';
 
   @override
-  String get readerForeign => 'Ce n’est pas une carte Janus : c’est un téléphone, une carte bancaire ou un passeport.';
+  String get readerForeign => 'Ce n’est pas une carte Janus';
 
   @override
   String get readerChecking => 'Contrôle en cours…';
@@ -125,7 +119,7 @@ class TextsFr extends Texts {
 
   @override
   String get adviceUnverified =>
-      'Pas de réseau : seul le serveur peut répondre. Le contrôle est gardé, sa réponse arrivera dans « Ma journée ».';
+      'Pas de réseau. La personne continue son trajet. La réponse arrivera dans « Ma journée ».';
 
   @override
   String get adviceBlocked => 'Cette carte a été déclarée perdue ou volée, ou arrêtée par le responsable.';
@@ -134,7 +128,7 @@ class TextsFr extends Texts {
   String get adviceOutside => 'L’abonnement ne comprend pas cette ligne.';
 
   @override
-  String get advicePeriod => 'L’abonnement est fini, ou il n’a pas encore commencé.';
+  String get advicePeriod => 'L’abonnement n’est pas valable aujourd’hui.';
 
   @override
   String get adviceProfile => 'Le tarif réduit de cette carte est arrivé à sa fin.';
@@ -156,7 +150,7 @@ class TextsFr extends Texts {
 
   @override
   String numberReadHint(String end) {
-    return 'Numéro reconnu : … $end. Le téléphone ne prouve pas que la carte est authentique.';
+    return 'Numéro reconnu : … $end. Seule la borne prouve que la carte est authentique.';
   }
 
   @override
@@ -175,13 +169,7 @@ class TextsFr extends Texts {
   String get detailNoPassage => 'Aucun passage reçu aujourd’hui';
 
   @override
-  String get detailCard => 'Carte';
-
-  @override
   String get detailPlace => 'Contrôlée à';
-
-  @override
-  String get profileCheck => 'Tarif réduit : demandez le justificatif.';
 
   @override
   String get nextCard => 'Carte suivante';
@@ -191,9 +179,6 @@ class TextsFr extends Texts {
 
   @override
   String get reportDone => 'Constat fait';
-
-  @override
-  String get offenceTitle => 'Constat';
 
   @override
   String get offenceNone => 'Pas de titre valable';
@@ -229,7 +214,7 @@ class TextsFr extends Texts {
   String get reportSent => 'Constat envoyé.';
 
   @override
-  String get reportWaiting => 'Constat gardé : il partira dès que le réseau revient.';
+  String get reportWaiting => 'Constat gardé. Il partira avec le réseau.';
 
   @override
   String get incidentTitle => 'Signaler un incident';
@@ -256,7 +241,7 @@ class TextsFr extends Texts {
   String get incidentSent => 'Signalement envoyé au responsable.';
 
   @override
-  String get incidentWaiting => 'Signalement gardé : il partira dès que le réseau revient.';
+  String get incidentWaiting => 'Signalement gardé. Il partira avec le réseau.';
 
   @override
   String get incidentNeedsPlace => 'Commencez votre service pour indiquer la ligne.';
@@ -278,18 +263,19 @@ class TextsFr extends Texts {
 
   @override
   String dayReports(int count) {
-    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'envois', one: 'envoi');
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'signalements', one: 'signalement');
     return '$_temp0';
   }
 
   @override
-  String get dayWaiting => 'Contrôles faits sans réseau';
+  String get dayWaiting => 'Faits sans réseau';
 
   @override
-  String get dayWaitingHint => 'Ils partiront seuls dès que le réseau revient. Vous pouvez fermer l’application.';
+  String get dayWaitingHint =>
+      'Ils partiront quand l’application sera ouverte avec du réseau. Ouvrez-la avant 72 heures.';
 
   @override
-  String get dayList => 'Reçus par le serveur';
+  String get dayList => 'Contrôles envoyés';
 
   @override
   String get dayReported => 'constat fait';
@@ -310,26 +296,10 @@ class TextsFr extends Texts {
   String get offline => 'Hors réseau';
 
   @override
-  String get offlineListNever =>
-      'Hors réseau, et la liste des cartes bloquées n’est jamais arrivée : toute carte est à vérifier.';
-
-  @override
-  String get dataOld => 'Hors réseau : données du téléphone.';
-
-  @override
-  String get signOutWaitingTitle => 'Des contrôles ne sont pas partis';
-
-  @override
-  String get signOutStay => 'Rester connecté';
-
-  @override
-  String get signOutLeave => 'Se déconnecter quand même';
+  String get offlineListNever => 'Hors réseau, et sans liste des cartes bloquées : toute carte est à vérifier.';
 
   @override
   String get tooOld => 'Trop ancien : plus de 72 heures sans réseau.';
-
-  @override
-  String get today => 'Aujourd’hui';
 
   @override
   String waiting(int count) {
@@ -344,7 +314,7 @@ class TextsFr extends Texts {
     final intl.DateFormat timeDateFormat = intl.DateFormat.Hm(localeName);
     final String timeString = timeDateFormat.format(time);
 
-    return 'Hors réseau. Cartes bloquées connues le $dateString à $timeString.';
+    return 'Hors réseau. Liste des cartes bloquées reçue le $dateString à $timeString.';
   }
 
   @override
@@ -384,19 +354,19 @@ class TextsFr extends Texts {
       count,
       locale: localeName,
       other:
-          '$count contrôles attendent le réseau. Ils restent dans ce téléphone et partiront à votre prochaine connexion ici.',
-      one: '1 contrôle attend le réseau. Il reste dans ce téléphone et partira à votre prochaine connexion ici.',
+          '$count envois attendent le réseau. Ils restent dans ce téléphone et partiront à votre prochaine connexion ici, avant 72 heures.',
+      one: '1 envoi attend le réseau. Il reste dans ce téléphone et partira à votre prochaine connexion ici, avant 72 heures.',
     );
     return '$_temp0';
   }
 
   @override
-  String waitingForOther(int count, String login) {
+  String waitingForOther(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count envois de $login attendent sa connexion sur ce téléphone.',
-      one: '1 envoi de $login attend sa connexion sur ce téléphone.',
+      other: '$count envois d’une autre personne attendent sa connexion sur ce téléphone.',
+      one: '1 envoi d’une autre personne attend sa connexion sur ce téléphone.',
     );
     return '$_temp0';
   }
@@ -427,10 +397,115 @@ class TextsFr extends Texts {
   }
 
   @override
-  String dayDate(DateTime date) {
-    final intl.DateFormat dateDateFormat = intl.DateFormat.yMMMMEEEEd(localeName);
-    final String dateString = dateDateFormat.format(date);
+  String get stopChoose => 'Changer d’arrêt';
 
-    return '$dateString';
+  @override
+  String get placeTitle => 'Où êtes-vous ?';
+
+  @override
+  String get readerOffHint => 'Le lecteur sans contact du téléphone est coupé. Allumez-le, ou saisissez le numéro.';
+
+  @override
+  String get readerMissingHint =>
+      'Ce téléphone n’a pas de lecteur sans contact. Le numéro est écrit au dos de la carte.';
+
+  @override
+  String get readerForeignHint => 'C’est un téléphone, une carte bancaire ou un passeport.';
+
+  @override
+  String get previousCheck => 'Contrôle précédent';
+
+  @override
+  String get adviceSlow =>
+      'Le réseau est lent. La réponse s’affichera ici, ou dans « Ma journée » si vous passez à la carte suivante.';
+
+  @override
+  String get adviceUnreadable =>
+      'Le contrôle est enregistré, mais cette version de l’application ne sait pas lire la réponse. Mettez-la à jour.';
+
+  @override
+  String adviceEnded(String day) {
+    return 'Abonnement fini le $day.';
   }
+
+  @override
+  String get adviceNotStarted => 'L’abonnement n’a pas encore commencé.';
+
+  @override
+  String adviceProof(String fare) {
+    return 'Demandez le justificatif : tarif $fare.';
+  }
+
+  @override
+  String numberTypedHint(String end) {
+    return 'Numéro saisi : … $end. Vérifiez qu’il est bien celui de la carte.';
+  }
+
+  @override
+  String get offenceChoose => 'Choisissez un motif.';
+
+  @override
+  String offenceTitleCard(String end) {
+    return 'Constat, carte … $end';
+  }
+
+  @override
+  String get cancel => 'Annuler';
+
+  @override
+  String get daySending => 'Envoi…';
+
+  @override
+  String get dayStillOffline => 'Toujours pas de réseau.';
+
+  @override
+  String get dayOpen => 'Voir ce contrôle';
+
+  @override
+  String checkedAt(DateTime time) {
+    final intl.DateFormat timeDateFormat = intl.DateFormat.Hm(localeName);
+    final String timeString = timeDateFormat.format(time);
+
+    return 'Contrôle de $timeString';
+  }
+
+  @override
+  String offlineWaiting(int count) {
+    return 'Hors réseau · $count';
+  }
+
+  @override
+  String offlineListOld(DateTime date, DateTime time) {
+    final intl.DateFormat dateDateFormat = intl.DateFormat.yMd(localeName);
+    final String dateString = dateDateFormat.format(date);
+    final intl.DateFormat timeDateFormat = intl.DateFormat.Hm(localeName);
+    final String timeString = timeDateFormat.format(time);
+
+    return 'Hors réseau. La liste des cartes bloquées date de plus de 24 heures ($dateString à $timeString) : une carte bloquée depuis peut passer pour une carte à vérifier.';
+  }
+
+  @override
+  String messagesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count nouveaux messages',
+      one: '1 nouveau message',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String messageToday(DateTime time, String author) {
+    final intl.DateFormat timeDateFormat = intl.DateFormat.Hm(localeName);
+    final String timeString = timeDateFormat.format(time);
+
+    return 'Aujourd’hui à $timeString, $author';
+  }
+
+  @override
+  String get sound => 'Son à chaque contrôle';
+
+  @override
+  String get forgotten => 'Votre responsable vous en donne un autre, valable 72 heures.';
 }

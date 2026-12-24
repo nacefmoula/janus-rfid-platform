@@ -65,6 +65,55 @@ void main() {
     }
   });
 
+  test('le temps écoulé depuis l’allumage avance, et ne vient pas de l’horloge', () async {
+    final before = uptime();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    final after = uptime();
+    expect(after - before, greaterThanOrEqualTo(const Duration(milliseconds: 25)));
+    expect(after, lessThan(const Duration(days: 3650)), reason: 'une date donnerait plus de cinquante ans');
+  });
+
+  test('chaque réponse a son rythme ; le son se coupe à part', () async {
+    final asked = <Object?>[];
+    messenger.setMockMethodCallHandler(phone, (call) async => asked.add((call.method, call.arguments)));
+    const it = Phone();
+    for (final signal in PhoneSignal.values) {
+      await it.signal(signal, sound: true);
+    }
+    await it.signal(PhoneSignal.no, sound: false);
+    final patterns = [for (final call in asked.cast<(String, Object?)>()) '${call.$2}'];
+    expect(patterns.toSet(), hasLength(5));
+    expect(patterns.last, contains('tone: null'));
+  });
+
+  test('un confort du téléphone qui manque n’arrête rien, et un doute ne bloque personne', () async {
+    messenger.setMockMethodCallHandler(phone, (call) async => throw PlatformException(code: 'device'));
+    const it = Phone();
+    await it.signal(PhoneSignal.yes, sound: true);
+    await it.keepScreenOn(enabled: true);
+    await it.openSettings(PhoneSettings.lock);
+    await it.dial('71 000 000');
+    expect((await it.isLocked(), await it.boot()), (true, ''));
+    messenger.setMockMethodCallHandler(phone, (call) async => call.method == 'bootCount' ? 41 : false);
+    expect((await it.isLocked(), await it.boot()), (false, '41'));
+    messenger.setMockMethodCallHandler(phone, null);
+    await it.keepScreenOn(enabled: false);
+  });
+
+  test('une application publiée refuse les réglages d’essai, sauf si elle s’annonce comme un essai', () {
+    JanusEnvironment built({bool simulation = false, bool screenshots = false, bool trial = false}) => JanusEnvironment(
+      server: Uri.parse('https://janus.tn'),
+      simulation: simulation,
+      screenshots: screenshots,
+      trial: trial,
+      release: true,
+    );
+    expect(built().problem, isNull);
+    expect(built(simulation: true).problem, contains('JANUS_TRIAL'));
+    expect(built(screenshots: true).problem, contains('JANUS_TRIAL'));
+    expect(built(simulation: true, screenshots: true, trial: true).problem, isNull);
+  });
+
   test('une application publiée n’accepte qu’une adresse chiffrée', () {
     String? problem(String server, {bool release = true}) =>
         JanusEnvironment(server: Uri.parse(server), release: release).problem;

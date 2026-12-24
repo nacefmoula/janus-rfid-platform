@@ -50,8 +50,35 @@ void main() {
       await databaseFactory.deleteDatabase(path);
     });
 
+    test('la clé du coffre changée, rien de ce qui a été scellé ne s’ouvre plus', () async {
+      final path = '${await databaseFactory.getDatabasesPath()}/depart.db';
+      final store = await SealedStore.open(vault: vault, factory: databaseFactory, path: path);
+      await store.write('session', 'jeton');
+      await store.write('language', 'ar');
+      final sealed = await vault.seal(Uint8List.fromList([1]), 'essai');
+      await store.clear(keep: {'language'});
+      expect(await vault.open(sealed, 'essai'), isNull);
+      expect(await store.read('session'), isNull);
+      expect(await store.read('language'), 'ar');
+      await store.close();
+      await databaseFactory.deleteDatabase(path);
+    });
+
     test('un téléphone sans lecteur le dit', () async {
       expect(await const PhoneCardReader().state(), ReaderState.missing);
+    });
+
+    test('le téléphone donne son temps d’allumage, son verrou, et répond aux signaux', () async {
+      const phone = Phone();
+      final before = uptime();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(uptime() - before, greaterThanOrEqualTo(const Duration(milliseconds: 40)));
+      expect(int.parse(await phone.boot()), greaterThan(0));
+      expect(await phone.isLocked(), isTrue, reason: 'scripts/ci/phone-tests.sh pose un code');
+      for (final signal in PhoneSignal.values) {
+        await phone.signal(signal, sound: true);
+      }
+      await phone.networkBack.first.timeout(const Duration(seconds: 20));
     });
   });
 

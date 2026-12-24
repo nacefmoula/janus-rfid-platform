@@ -19,6 +19,7 @@ void main() {
 
   setUp(() {
     sqfliteFfiInit();
+    PaperVault.key = 0;
     folder = Directory.systemTemp.createTempSync('janus');
     path = '${folder.path}/janus.db';
   });
@@ -45,6 +46,39 @@ void main() {
     expect((await store.read('session'), await store.read('last-login')), (null, 'sami'));
     await store.clear();
     expect(await store.read('last-login'), isNull);
+    await store.close();
+  });
+
+  test('quand la personne s’en va, rien de ce qu’elle a fait ne se relit, même dans les restes du disque', () async {
+    var store = await open();
+    await store.write('session', 'secret');
+    await store.write('language', 'ar');
+    await store.add(item('fini'));
+    await store.replace(OutboxItem.read(Json.from({...item('fini').toJson(), 'state': 'sent'})));
+    await store.close();
+    final before = File(path).readAsBytesSync();
+    store = await open();
+    await store.clear(keep: {'language', 'absent'});
+    expect((await store.read('session'), await store.read('language')), (null, 'ar'));
+    expect(await store.all(), isEmpty);
+    expect(File('$path-wal').existsSync() ? File('$path-wal').lengthSync() : 0, 0);
+    await store.close();
+
+    // Quelqu'un remet l'ancien fichier : la clé a changé.
+    File(path).writeAsBytesSync(before);
+    store = await open();
+    expect(await store.read('session'), isNull);
+    expect(await store.all(), isEmpty);
+    await store.close();
+  });
+
+  test('ce qui attend encore survit au départ de la personne', () async {
+    final store = await open();
+    await store.write('session', 'secret');
+    await store.add(item('attend'));
+    await store.clear();
+    expect([for (final item in await store.all()) item.id], ['attend']);
+    expect(await store.read('session'), isNull);
     await store.close();
   });
 
@@ -161,6 +195,9 @@ class _BlindVault implements Vault {
 
   @override
   Future<Uint8List?> open(Uint8List sealed, String context) => seal(sealed, context);
+
+  @override
+  Future<void> renew() async {}
 }
 
 class _BrokenVault implements Vault {
@@ -171,4 +208,7 @@ class _BrokenVault implements Vault {
 
   @override
   Future<Uint8List?> open(Uint8List sealed, String context) => throw const PhoneFailure('open');
+
+  @override
+  Future<void> renew() => throw const PhoneFailure('renew');
 }

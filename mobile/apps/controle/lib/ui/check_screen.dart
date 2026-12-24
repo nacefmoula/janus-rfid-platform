@@ -29,14 +29,24 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
   /// La même carte, restée au dos du téléphone, n'est pas contrôlée deux fois.
   static const Duration _sameCard = Duration(seconds: 3);
 
+  /// Au-delà, personne n'attend plus devant une rame : l'écran dit « à vérifier », et la réponse le remplacera si elle arrive.
+  static const Duration _patience = Duration(milliseconds: 1500);
+  static const Duration _foreignShown = Duration(seconds: 4);
+
   late final ControleScope _scope = ControleScope.of(context);
+  late final AwakeTimer _awake = AwakeTimer(_scope.services.phone.keepScreenOn);
   StreamSubscription<CardSeen>? _cards;
   ReaderState _reader = ReaderState.ready;
   Inspection? _shown;
+
+  /// Chaque carte approchée a son rang. Seule la dernière parle à l'écran ; les autres sont gardées et envoyées quand même.
+  int _rank = 0;
   bool _busy = false;
-  bool _foreign = false;
+  Timer? _slow;
+  Timer? _foreign;
   String? _lastCard;
   DateTime? _lastAt;
+  String? _said;
   List<DemoCard> _demo = const [];
   bool _storageFull = false;
   bool _opened = false;
@@ -66,6 +76,9 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_readState());
+      if (widget.active) {
+        _awake.touch();
+      }
     }
   }
 
@@ -73,6 +86,9 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scope.duty.removeListener(_followDuty);
+    _slow?.cancel();
+    _foreign?.cancel();
+    _awake.release();
     unawaited(_cards?.cancel());
     super.dispose();
   }
@@ -80,9 +96,11 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
   void _listen() {
     if (widget.active && _cards == null) {
       _cards = _scope.reader.cards.listen(_onCard, onError: (Object _) => unawaited(_readState()));
+      _awake.touch();
     } else if (!widget.active && _cards != null) {
       unawaited(_cards!.cancel());
       _cards = null;
+      _awake.release();
     }
   }
 
@@ -104,31 +122,39 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// La réponse du serveur à un contrôle encore affiché remplace « à vérifier ».
+  /// La réponse du serveur à un contrôle encore affiché remplace ce que le téléphone disait sans lui.
   void _followDuty() {
-    if (_shown case final shown? when mounted) {
+    if (!mounted) {
+      return;
+    }
+    if (_shown case final shown?) {
       final fresh = _scope.inspections.find(shown.requestId);
-      if (fresh != null && fresh.verdict != shown.verdict) {
-        _feel(fresh.verdict);
-        setState(() => _shown = fresh);
+      if (fresh != null && (fresh.verdict != shown.verdict || (fresh.answer == null) != (shown.answer == null))) {
+        _show(fresh, felt: fresh.verdict != shown.verdict);
         return;
       }
     }
-    if (mounted) {
-      setState(() {});
-    }
+    setState(() {});
     if (_scope.duty.online && _demo.isEmpty && _scope.services.environment.simulation) {
       unawaited(_readDemo());
     }
   }
 
+  /// Une feuille est ouverte par-dessus : une carte qui passe n'efface pas ce que le contrôleur est en train d'écrire.
+  bool get _inFront => ModalRoute.of(context)?.isCurrent ?? true;
+
   void _onCard(CardSeen seen) {
+    if (!_inFront) {
+      return;
+    }
+    _awake.touch();
     switch (seen) {
       case ForeignSeen():
-        unawaited(HapticFeedback.heavyImpact());
+        _signal(PhoneSignal.no);
+        _foreign?.cancel();
         setState(() {
           _shown = null;
-          _foreign = true;
+          _foreign = Timer(_foreignShown, _forgetForeign);
         });
       case NumberSeen(:final number):
         final now = DateTime.now();
@@ -136,36 +162,77 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
           _lastAt = now;
           return;
         }
-        unawaited(_check(number));
+        unawaited(_check(number, CardSource.reader));
     }
   }
 
-  Future<void> _check(String number) async {
+  void _forgetForeign() {
+    _foreign?.cancel();
+    if (mounted) {
+      setState(() => _foreign = null);
+    }
+  }
+
+  Future<void> _check(String number, CardSource source) async {
     final place = _scope.duty.place;
-    if (place == null || _busy || !(ModalRoute.of(context)?.isCurrent ?? true)) {
+    if (place == null) {
       return;
     }
+    final rank = ++_rank;
     _lastCard = number;
     _lastAt = DateTime.now();
+    _slow?.cancel();
     unawaited(HapticFeedback.selectionClick());
+    _foreign?.cancel();
     setState(() {
+      _foreign = null;
       _busy = true;
-      _foreign = false;
       _storageFull = false;
+      _said = null;
       _shown = null;
     });
-    Inspection? inspection;
     try {
-      inspection = await _scope.inspections.check(number, place);
+      final inspection = await _scope.inspections.check(
+        number,
+        place,
+        source: source,
+        written: (first) {
+          if (!mounted || rank != _rank) {
+            return;
+          }
+          if (first.verdict == Verdict.blocked) {
+            // Bloquée d'après la liste du téléphone : la personne n'attend pas le réseau pour l'apprendre.
+            _show(first);
+          } else {
+            _slow = Timer(_patience, () {
+              if (mounted && rank == _rank && _busy) {
+                _show(_scope.inspections.find(first.requestId) ?? first);
+              }
+            });
+          }
+        },
+      );
+      if (mounted && rank == _rank && (_busy || _shown?.requestId == inspection.requestId)) {
+        final before = _shown?.verdict;
+        _show(inspection, felt: inspection.verdict != before);
+      }
     } on PhoneFailure {
-      _storageFull = true;
+      if (mounted && rank == _rank) {
+        setState(() {
+          _busy = false;
+          _storageFull = true;
+        });
+      }
+    } finally {
+      if (rank == _rank) {
+        _slow?.cancel();
+      }
     }
-    if (!mounted) {
-      return;
-    }
-    if (inspection != null) {
-      _feel(inspection.verdict);
-      _scope.duty.seen(online: !inspection.late || inspection.answer != null);
+  }
+
+  void _show(Inspection inspection, {bool felt = true}) {
+    if (felt) {
+      _feel(inspection);
     }
     setState(() {
       _busy = false;
@@ -173,89 +240,127 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
     });
   }
 
-  /// Oui et non se sentent sans regarder l'écran : une impulsion, ou deux fortes.
-  void _feel(Verdict verdict) {
-    if (verdict == Verdict.valid) {
-      unawaited(HapticFeedback.mediumImpact());
-    } else if (verdict == Verdict.unverified) {
-      unawaited(HapticFeedback.lightImpact());
-    } else {
-      unawaited(HapticFeedback.vibrate());
-    }
-  }
+  /// Chaque réponse se sent sans regarder l'écran : une impulsion pour oui, deux longues pour non, trois courtes à vérifier.
+  void _feel(Inspection inspection) => _signal(switch (inspection.verdict) {
+    Verdict.valid when inspection.answer!.needsProof => PhoneSignal.proof,
+    Verdict.valid => PhoneSignal.yes,
+    Verdict.invalid || Verdict.blocked => PhoneSignal.no,
+    Verdict.unverified || Verdict.refused => PhoneSignal.check,
+  });
+
+  void _signal(PhoneSignal signal) => unawaited(_scope.services.phone.signal(signal, sound: _scope.duty.sound));
 
   Future<void> _enterNumber() async {
+    _awake.touch();
     final number = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => const NumberSheet(),
     );
-    if (number != null) {
-      await _check(number);
+    if (number != null && mounted) {
+      await _check(number, CardSource.typed);
     }
   }
 
   Future<void> _report(Inspection inspection) async {
-    final item = await showModalBottomSheet<OutboxItem>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => OffenceSheet(inspections: _scope.inspections, inspection: inspection),
-    );
-    if (item == null || !mounted) {
-      return;
+    final said = await askReport(context, inspection);
+    if (said != null && mounted) {
+      setState(() => _said = said);
     }
-    final texts = Texts.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(switch (item.state) {
-          SendState.sent => texts.reportSent,
-          SendState.waiting => texts.reportWaiting,
-          SendState.refused => texts.reportRefused,
-        }),
-      ),
-    );
-    setState(() {});
   }
+
+  void _next() => setState(() {
+    _shown = null;
+    _said = null;
+  });
 
   @override
   Widget build(BuildContext context) {
     final texts = Texts.of(context);
     final duty = _scope.duty;
     final shown = _shown;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        PlaceBar(duty: duty),
-        Expanded(
-          child: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
-            switchInCurve: Curves.easeOutCubic,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: ScaleTransition(scale: Tween(begin: 0.97, end: 1.0).animate(animation), child: child),
+    return BackAction(
+      enabled: shown != null,
+      onBack: _next,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PlaceBar(duty: duty, thin: AppShell.isLow(context)),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: ScaleTransition(scale: Tween(begin: 0.97, end: 1.0).animate(animation), child: child),
+              ),
+              child: shown == null
+                  ? _waiting(texts, duty)
+                  : VerdictView(
+                      key: ValueKey('${shown.requestId}-${shown.verdict.name}'),
+                      inspection: shown,
+                      duty: duty,
+                      reported: _scope.inspections.isReported(shown),
+                      said: _said,
+                      nextLabel: texts.nextCard,
+                      onNext: _next,
+                      onReport: shown.verdict == Verdict.refused ? null : () => unawaited(_report(shown)),
+                    ),
             ),
-            child: shown == null
-                ? _waiting(texts, duty)
-                : VerdictView(
-                    key: ValueKey('${shown.requestId}-${shown.verdict.name}'),
-                    inspection: shown,
-                    duty: duty,
-                    reported: _scope.inspections.isReported(shown.requestId),
-                    onNext: () => setState(() => _shown = null),
-                    onReport: shown.verdict == Verdict.refused ? null : () => unawaited(_report(shown)),
-                  ),
           ),
-        ),
-      ],
+        ],
+      ),
+    );
+  }
+
+  /// Titre, explication et action de l'écran d'attente : ce que le lecteur peut faire maintenant.
+  ({String title, String hint, String? action, VoidCallback? onAction}) _state(Texts texts) {
+    if (_busy) {
+      return (title: texts.readerChecking, hint: '', action: null, onAction: null);
+    }
+    if (_foreign != null) {
+      return (title: texts.readerForeign, hint: texts.readerForeignHint, action: null, onAction: null);
+    }
+    return switch (_reader) {
+      ReaderState.off => (
+        title: texts.readerOff,
+        hint: texts.readerOffHint,
+        action: texts.readerOffAction,
+        onAction: () => unawaited(_scope.reader.openSettings()),
+      ),
+      ReaderState.missing => (
+        title: texts.readerMissing,
+        hint: texts.readerMissingHint,
+        action: texts.manualOpen,
+        onAction: () => unawaited(_enterNumber()),
+      ),
+      ReaderState.ready => (title: texts.readerReady, hint: texts.readerHint, action: null, onAction: null),
+    };
+  }
+
+  /// Hors réseau : depuis quand la liste des cartes bloquées est connue. Un réseau piégé, lui, a son propre message.
+  Widget _offline(Texts texts, Duty duty) {
+    if (duty.failure case final UntrustedServer failure) {
+      return Notice(failureText(UiTexts.of(context), failure), tone: Tone.problem);
+    }
+    final at = _scope.inspections.blockedAt;
+    if (at == null) {
+      return Notice(texts.offlineListNever, tone: Tone.warning);
+    }
+    final local = tunisTime(at);
+    return Notice(
+      _scope.inspections.isBlockedListOld ? texts.offlineListOld(local, local) : texts.offlineList(local, local),
+      tone: Tone.warning,
     );
   }
 
   Widget _waiting(Texts texts, Duty duty) {
     final styles = Theme.of(context).textTheme;
     final colors = JanusColors.of(context);
-    final blockedAt = _scope.inspections.blockedAt;
+    final state = _state(texts);
+    final last = _scope.inspections.recent.firstOrNull;
+    final low = AppShell.isLow(context);
     return LayoutBuilder(
       key: const ValueKey('waiting'),
       builder: (context, size) => SingleChildScrollView(
@@ -270,63 +375,66 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
                   spacing: 10,
                   children: [
                     if (_storageFull) Notice(UiTexts.of(context).failurePhone, tone: Tone.problem),
-                    if (!duty.online)
-                      Notice(
-                        blockedAt == null
-                            ? texts.offlineListNever
-                            : texts.offlineList(tunisTime(blockedAt), tunisTime(blockedAt)),
-                        tone: Tone.warning,
-                      ),
-                    if (_foreign) Notice(texts.readerForeign, tone: Tone.warning),
-                    if (_reader == ReaderState.missing) Notice(texts.readerMissing),
-                    if (_reader == ReaderState.off)
-                      Notice(
-                        texts.readerOff,
-                        tone: Tone.warning,
-                        action: texts.readerOffAction,
-                        onAction: () => unawaited(_scope.reader.openSettings()),
-                      ),
+                    if (!duty.online) _offline(texts, duty),
                   ],
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 18, horizontal: Shape.page),
+                padding: EdgeInsets.symmetric(vertical: low ? 8 : 18, horizontal: Shape.page),
                 child: Column(
                   children: [
-                    ReaderTarget(busy: _busy, listening: _reader == ReaderState.ready),
-                    const SizedBox(height: 20),
+                    ReaderTarget(
+                      busy: _busy,
+                      listening: _reader == ReaderState.ready,
+                      size: low ? 112 : (size.maxHeight * 0.36).clamp(120, 208),
+                    ),
+                    SizedBox(height: low ? 8 : 18),
                     Semantics(
                       liveRegion: true,
-                      child: Text(
-                        _busy ? texts.readerChecking : texts.readerReady,
-                        textAlign: TextAlign.center,
-                        style: styles.headlineMedium,
-                      ),
+                      child: Text(state.title, textAlign: TextAlign.center, style: styles.headlineMedium),
                     ),
                     const SizedBox(height: 6),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 320),
+                      constraints: const BoxConstraints(maxWidth: 340),
                       child: Text(
-                        texts.readerHint,
+                        state.hint,
                         textAlign: TextAlign.center,
                         style: styles.bodyMedium!.copyWith(color: colors.inkSoft),
                       ),
                     ),
+                    if (state.action case final action?) ...[
+                      const SizedBox(height: 16),
+                      FilledButton(onPressed: state.onAction, child: Text(action)),
+                    ],
                   ],
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.only(bottom: 14),
                 child: Column(
                   children: [
                     if (_scope.services.environment.simulation) ...[
-                      _DemoCards(cards: _demo, enabled: !_busy, onChosen: _present),
+                      _DemoCards(cards: _demo, onChosen: _present),
                       const SizedBox(height: 14),
                     ],
-                    OutlinedButton.icon(
-                      onPressed: _busy ? null : _enterNumber,
-                      icon: const Icon(Icons.dialpad_rounded),
-                      label: Text(texts.manualOpen),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 10,
+                      runSpacing: 4,
+                      children: [
+                        if (_reader != ReaderState.missing)
+                          OutlinedButton.icon(
+                            onPressed: () => unawaited(_enterNumber()),
+                            icon: const Icon(Icons.dialpad_rounded),
+                            label: Text(texts.manualOpen),
+                          ),
+                        if (last != null && !_busy)
+                          TextButton.icon(
+                            onPressed: () => setState(() => _shown = last),
+                            icon: const Icon(Icons.history_rounded),
+                            label: Text(texts.previousCheck),
+                          ),
+                      ],
                     ),
                   ],
                 ),
@@ -343,16 +451,26 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
       _lastCard = null;
       reader.present(card.cardUid);
     } else {
-      unawaited(_check(card.cardUid));
+      unawaited(_check(card.cardUid, CardSource.reader));
     }
   }
 }
 
 /// Où se fait le contrôle : la ligne, l'arrêt, et deux flèches pour avancer avec la rame.
 class PlaceBar extends StatelessWidget {
-  const PlaceBar({super.key, required this.duty});
+  const PlaceBar({super.key, required this.duty, this.thin = false});
 
   final Duty duty;
+
+  /// Téléphone couché : le petit plan de la ligne laisse sa place à la réponse.
+  final bool thin;
+
+  Future<void> _choose(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => PlaceSheet(duty: duty),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -370,7 +488,9 @@ class PlaceBar extends StatelessWidget {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 6, 6),
+            padding: thin
+                ? const EdgeInsets.symmetric(horizontal: 6)
+                : const EdgeInsetsDirectional.fromSTEB(6, 8, 6, 6),
             child: Row(
               children: [
                 IconButton(
@@ -381,15 +501,15 @@ class PlaceBar extends StatelessWidget {
                 Expanded(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(Shape.control),
-                    onTap: () => unawaited(duty.move(null)),
+                    onTap: () => unawaited(_choose(context)),
                     child: Semantics(
                       button: true,
-                      hint: texts.dutyChangeLine,
+                      hint: texts.stopChoose,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
                         child: Row(
                           children: [
-                            LineBadge(code: line.code, color: lineColor(line.color), size: 38),
+                            LineBadge(code: line.code, color: lineColor(line.color), size: thin ? 32 : 38),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -397,7 +517,7 @@ class PlaceBar extends StatelessWidget {
                                 children: [
                                   Text(
                                     line.stopName(place.stop),
-                                    maxLines: 2,
+                                    maxLines: thin ? 1 : 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: styles.titleLarge,
                                   ),
@@ -405,6 +525,7 @@ class PlaceBar extends StatelessWidget {
                                 ],
                               ),
                             ),
+                            Icon(Icons.expand_more_rounded, color: colors.inkSoft),
                           ],
                         ),
                       ),
@@ -419,24 +540,93 @@ class PlaceBar extends StatelessWidget {
               ],
             ),
           ),
-          ExcludeSemantics(
-            child: SizedBox(
-              height: 14,
-              width: double.infinity,
-              child: CustomPaint(
-                painter: _ProgressPainter(
-                  color: lineColor(line.color),
-                  rest: colors.rule,
-                  ground: colors.surface,
-                  count: line.stops.length,
-                  index: index,
+          if (!thin)
+            ExcludeSemantics(
+              child: SizedBox(
+                height: 14,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _ProgressPainter(
+                    color: lineColor(line.color),
+                    rest: colors.rule,
+                    ground: colors.surface,
+                    count: line.stops.length,
+                    index: index,
+                  ),
+                ),
+              ),
+            ),
+          Divider(color: colors.rule),
+        ],
+      ),
+    );
+  }
+}
+
+/// Changer d'arrêt, de ligne, ou finir : un appui de trop sur le lieu ne termine plus le service.
+class PlaceSheet extends StatelessWidget {
+  const PlaceSheet({super.key, required this.duty});
+
+  final Duty duty;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = Texts.of(context);
+    final colors = JanusColors.of(context);
+    final styles = Theme.of(context).textTheme;
+    final line = duty.line!;
+    void leave(Place? place) {
+      Navigator.of(context).pop();
+      unawaited(duty.move(place));
+    }
+
+    return ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(Shape.page, 0, Shape.page, 20),
+      children: [
+        Row(
+          children: [
+            LineBadge(code: line.code, color: lineColor(line.color)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Semantics(header: true, child: Text(texts.placeTitle, style: styles.headlineSmall)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        for (final (index, stop) in line.stops.indexed)
+          Semantics(
+            selected: stop.code == duty.place?.stop,
+            button: true,
+            child: InkWell(
+              onTap: () => leave((line: line.code, stop: stop.code)),
+              child: IntrinsicHeight(
+                child: Row(
+                  children: [
+                    StopRail(color: lineColor(line.color), first: index == 0, last: index == line.stops.length - 1),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 50),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(stop.name, style: styles.titleMedium),
+                        ),
+                      ),
+                    ),
+                    if (stop.code == duty.place?.stop) Icon(Icons.check_rounded, color: colors.ink),
+                  ],
                 ),
               ),
             ),
           ),
-          Divider(color: colors.rule),
-        ],
-      ),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: () => leave(null),
+          icon: const Icon(Icons.swap_horiz_rounded),
+          label: Text(texts.dutyChangeLine),
+        ),
+      ],
     );
   }
 }
@@ -487,10 +677,9 @@ class _ProgressPainter extends CustomPainter {
 
 /// Cartes de démonstration, à « approcher » d'un doigt.
 class _DemoCards extends StatelessWidget {
-  const _DemoCards({required this.cards, required this.enabled, required this.onChosen});
+  const _DemoCards({required this.cards, required this.onChosen});
 
   final List<DemoCard> cards;
-  final bool enabled;
   final void Function(DemoCard card) onChosen;
 
   @override
@@ -523,7 +712,7 @@ class _DemoCards extends StatelessWidget {
                   child: Panel(
                     radius: Shape.control,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    onTap: enabled ? () => onChosen(card) : null,
+                    onTap: () => onChosen(card),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

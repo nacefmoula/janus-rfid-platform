@@ -3,7 +3,7 @@
   "signInTitle": "Connexion",
   "signInLogin": "Identifiant",
   "signInPassword": "Mot de passe",
-  "signInCode": "Code à 6 chiffres de votre application",
+  "signInCode": "Code à 6 chiffres de l’application d’authentification",
   "signInEnter": "Entrer",
   "signInChecking": "Vérification…",
   "signInLoginMissing": "Saisissez votre identifiant.",
@@ -25,9 +25,7 @@
   "passwordSaving": "Enregistrement…",
   "passwordSaved": "Votre mot de passe est changé. Vos autres appareils sont déconnectés.",
   "accountTitle": "Mon compte",
-  "accountLogin": "Identifiant",
-  "accountCompany": "Société",
-  "accountChangePassword": "Changer le mot de passe",
+  "accountChangePassword": "Mot de passe",
   "accountSignOut": "Se déconnecter",
   "devicesTitle": "Appareils connectés",
   "devicesThis": "Cet appareil",
@@ -35,16 +33,14 @@
   "devicesDisconnect": "Déconnecter",
   "loading": "Lecture en cours…",
   "retry": "Réessayer",
-  "back": "Retour",
-  "close": "Fermer",
-  "failureNoConnection": "Le serveur ne répond pas. Vérifiez le réseau, puis réessayez.",
-  "failureUntrusted": "Ce réseau ne mène pas au vrai serveur de Janus. Changez de réseau avant de continuer.",
+  "failureNoConnection": "Pas de connexion. Vérifiez votre réseau, puis réessayez.",
+  "failureUntrusted": "Ce réseau n’est pas sûr : il ne mène pas au serveur de Janus. Changez de réseau.",
   "failureVersion": "Cette version de l’application n’est plus à jour. Installez la dernière.",
   "failurePhone": "Le téléphone n’a pas pu enregistrer. Libérez de la place, puis réessayez.",
   "failureBusy": "Le serveur est très demandé. Réessayez dans un instant.",
   "failureCredentials": "L’identifiant ou le mot de passe n’est pas le bon, ou il y a eu trop d’essais. Attendez quelques minutes.",
   "failureCode": "Ce code n’est pas valable. Attendez le suivant.",
-  "failureApplication": "Ce compte n’utilise pas cette application.",
+  "failureApplication": "Ce compte est prévu pour une autre application Janus.",
   "failureSuspended": "Votre société est suspendue. Contactez votre responsable.",
   "failureClock": "L’heure du téléphone n’a pas pu être vérifiée. Réessayez.",
   "failureCurrentPassword": "Le mot de passe actuel n’est pas le bon, ou il y a eu trop d’essais. Attendez quelques minutes.",
@@ -108,5 +104,27 @@
       }
     }
   },
-  "demoAccount": "Compte de démonstration"
+  "demoAccount": "Compte de démonstration",
+  "signInForgotten": "Mot de passe oublié ?",
+  "accessGivenAgain": "Votre accès a été refait. Connectez-vous avec le nouveau mot de passe.",
+  "eraseIncomplete": "Ce téléphone n’a pas pu tout effacer. Votre accès n’y marche plus. Pour finir, effacez les données de l’application dans les réglages d’Android.",
+  "startProblem": "Le téléphone n’a pas pu ouvrir la mémoire protégée de l’application.",
+  "lockTitle": "Verrouillez d’abord ce téléphone",
+  "lockText": "Cette application montre des données de la société. Choisissez un code, un schéma ou une empreinte dans les réglages.",
+  "lockOpen": "Ouvrir les réglages",
+  "lockAdvice": "Ce téléphone s’ouvre sans code : la personne qui le trouve voit votre carte et vos trajets.",
+  "signOutTitle": "Se déconnecter ?",
+  "signOutText": "Il faudra votre mot de passe pour revenir.",
+  "signOutStay": "Rester",
+  "failureExpired": "Ce mot de passe provisoire n’est plus valable : il servait pendant 72 heures. Demandez-en un autre.",
+  "failureTooMany": "Trop de demandes en peu de temps. Attendez une minute, puis réessayez.",
+  "lineSpoken": "Ligne {code}",
+  "@lineSpoken": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "passwordUnknown": "Pas de réponse : votre mot de passe a peut-être déjà changé. Réessayez. Si l’application vous demande de vous reconnecter, essayez d’abord le nouveau."
 }

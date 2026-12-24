@@ -6,4 +6,7 @@ abstract interface class Vault {
 
   /// Null si le contenu n'est pas lisible : abîmé, déplacé, ou écrit avec une clé perdue.
   Future<Uint8List?> open(Uint8List sealed, String context);
+
+  /// Oublie la clé : tout ce qui a été scellé jusqu'ici devient illisible.
+  Future<void> renew();
 }

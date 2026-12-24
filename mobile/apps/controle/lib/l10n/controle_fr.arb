@@ -9,18 +9,16 @@
   "dutyTitle": "Commencer le service",
   "dutyLine": "Votre ligne",
   "dutyStop": "Où montez-vous ?",
-  "dutyStart": "Commencer",
   "dutyChangeLine": "Changer de ligne",
-  "dutyEnd": "Finir le service",
   "dutyNoLine": "Aucune ligne n’est en service aujourd’hui.",
   "stopPrevious": "Arrêt précédent",
   "stopNext": "Arrêt suivant",
   "readerReady": "Approchez une carte",
   "readerHint": "Posez-la au dos du téléphone et gardez-la une seconde.",
-  "readerOff": "Le lecteur sans contact est éteint.",
-  "readerOffAction": "L’allumer dans les réglages",
-  "readerMissing": "Ce téléphone n’a pas de lecteur sans contact. Saisissez le numéro écrit sur la carte.",
-  "readerForeign": "Ce n’est pas une carte Janus : c’est un téléphone, une carte bancaire ou un passeport.",
+  "readerOff": "Lecteur éteint",
+  "readerOffAction": "L’allumer",
+  "readerMissing": "Saisissez le numéro",
+  "readerForeign": "Ce n’est pas une carte Janus",
   "readerChecking": "Contrôle en cours…",
   "manualOpen": "Saisir le numéro",
   "manualTitle": "Numéro de la carte",
@@ -38,29 +36,26 @@
   "verdictUnverified": "À vérifier",
   "verdictRefused": "Contrôle non enregistré",
   "adviceValid": "La personne peut voyager.",
-  "adviceUnverified": "Pas de réseau : seul le serveur peut répondre. Le contrôle est gardé, sa réponse arrivera dans « Ma journée ».",
+  "adviceUnverified": "Pas de réseau. La personne continue son trajet. La réponse arrivera dans « Ma journée ».",
   "adviceBlocked": "Cette carte a été déclarée perdue ou volée, ou arrêtée par le responsable.",
   "adviceOutside": "L’abonnement ne comprend pas cette ligne.",
-  "advicePeriod": "L’abonnement est fini, ou il n’a pas encore commencé.",
+  "advicePeriod": "L’abonnement n’est pas valable aujourd’hui.",
   "adviceProfile": "Le tarif réduit de cette carte est arrivé à sa fin.",
   "adviceNone": "Il n’y a pas d’abonnement sur cette carte.",
   "adviceDay": "L’abonnement ne sert que les dimanches et les jours fériés.",
   "adviceExpired": "La carte a dépassé sa date de fin.",
   "adviceUnknown": "Ce numéro n’est pas celui d’une carte de la société.",
   "adviceOther": "Cette carte ne donne pas accès au réseau.",
-  "numberReadHint": "Numéro reconnu : … {end}. Le téléphone ne prouve pas que la carte est authentique.",
+  "numberReadHint": "Numéro reconnu : … {end}. Seule la borne prouve que la carte est authentique.",
   "detailTitle": "Abonnement",
   "detailEnd": "Dernier jour",
   "detailProfile": "Tarif",
   "detailPassage": "Dernier passage",
   "detailNoPassage": "Aucun passage reçu aujourd’hui",
-  "detailCard": "Carte",
   "detailPlace": "Contrôlée à",
-  "profileCheck": "Tarif réduit : demandez le justificatif.",
   "nextCard": "Carte suivante",
   "makeReport": "Faire un constat",
   "reportDone": "Constat fait",
-  "offenceTitle": "Constat",
   "offenceNone": "Pas de titre valable",
   "offenceLine": "Titre valable, mais pas sur cette ligne",
   "offenceOther": "Carte d’une autre personne",
@@ -72,7 +67,7 @@
   "send": "Envoyer",
   "sending": "Envoi…",
   "reportSent": "Constat envoyé.",
-  "reportWaiting": "Constat gardé : il partira dès que le réseau revient.",
+  "reportWaiting": "Constat gardé. Il partira avec le réseau.",
   "incidentTitle": "Signaler un incident",
   "incidentDown": "La borne ne répond pas",
   "incidentDamaged": "La borne est abîmée",
@@ -81,29 +76,24 @@
   "incidentWhere": "Lieu",
   "incidentLineOnly": "Toute la ligne",
   "incidentSent": "Signalement envoyé au responsable.",
-  "incidentWaiting": "Signalement gardé : il partira dès que le réseau revient.",
+  "incidentWaiting": "Signalement gardé. Il partira avec le réseau.",
   "incidentNeedsPlace": "Commencez votre service pour indiquer la ligne.",
   "reportRefused": "Ce contrôle a déjà son constat, ou le serveur l’a refusé.",
   "dayNone": "Aucun contrôle pour le moment.",
   "dayChecks": "{count, plural, one{contrôle} other{contrôles}}",
   "dayInvalid": "pas en règle",
-  "dayReports": "{count, plural, one{envoi} other{envois}}",
-  "dayWaiting": "Contrôles faits sans réseau",
-  "dayWaitingHint": "Ils partiront seuls dès que le réseau revient. Vous pouvez fermer l’application.",
-  "dayList": "Reçus par le serveur",
+  "dayReports": "{count, plural, one{signalement} other{signalements}}",
+  "dayWaiting": "Faits sans réseau",
+  "dayWaitingHint": "Ils partiront quand l’application sera ouverte avec du réseau. Ouvrez-la avant 72 heures.",
+  "dayList": "Contrôles envoyés",
   "dayReported": "constat fait",
   "daySendNow": "Envoyer maintenant",
   "dayStateWaiting": "En attente d’envoi",
   "messagesNone": "Aucun message ces 30 derniers jours.",
   "messagesNew": "Nouveau",
   "offline": "Hors réseau",
-  "offlineListNever": "Hors réseau, et la liste des cartes bloquées n’est jamais arrivée : toute carte est à vérifier.",
-  "dataOld": "Hors réseau : données du téléphone.",
-  "signOutWaitingTitle": "Des contrôles ne sont pas partis",
-  "signOutStay": "Rester connecté",
-  "signOutLeave": "Se déconnecter quand même",
+  "offlineListNever": "Hors réseau, et sans liste des cartes bloquées : toute carte est à vérifier.",
   "tooOld": "Trop ancien : plus de 72 heures sans réseau.",
-  "today": "Aujourd’hui",
   "waiting": "{count, plural, one{1 en attente} other{{count} en attente}}",
   "@waiting": {
     "placeholders": {
@@ -112,7 +102,7 @@
       }
     }
   },
-  "offlineList": "Hors réseau. Cartes bloquées connues le {date} à {time}.",
+  "offlineList": "Hors réseau. Liste des cartes bloquées reçue le {date} à {time}.",
   "@offlineList": {
     "placeholders": {
       "date": {
@@ -173,7 +163,7 @@
       }
     }
   },
-  "signOutWaiting": "{count, plural, one{1 contrôle attend le réseau. Il reste dans ce téléphone et partira à votre prochaine connexion ici.} other{{count} contrôles attendent le réseau. Ils restent dans ce téléphone et partiront à votre prochaine connexion ici.}}",
+  "signOutWaiting": "{count, plural, one{1 envoi attend le réseau. Il reste dans ce téléphone et partira à votre prochaine connexion ici, avant 72 heures.} other{{count} envois attendent le réseau. Ils restent dans ce téléphone et partiront à votre prochaine connexion ici, avant 72 heures.}}",
   "@signOutWaiting": {
     "placeholders": {
       "count": {
@@ -181,14 +171,11 @@
       }
     }
   },
-  "waitingForOther": "{count, plural, one{1 envoi de {login} attend sa connexion sur ce téléphone.} other{{count} envois de {login} attendent sa connexion sur ce téléphone.}}",
+  "waitingForOther": "{count, plural, one{1 envoi d’une autre personne attend sa connexion sur ce téléphone.} other{{count} envois d’une autre personne attendent sa connexion sur ce téléphone.}}",
   "@waitingForOther": {
     "placeholders": {
       "count": {
         "type": "int"
-      },
-      "login": {
-        "type": "String"
       }
     }
   },
@@ -235,15 +222,6 @@
       }
     }
   },
-  "dayDate": "{date}",
-  "@dayDate": {
-    "placeholders": {
-      "date": {
-        "type": "DateTime",
-        "format": "yMMMMEEEEd"
-      }
-    }
-  },
   "@dayChecks": {
     "placeholders": {
       "count": {
@@ -264,5 +242,103 @@
         "type": "String"
       }
     }
-  }
+  },
+  "stopChoose": "Changer d’arrêt",
+  "placeTitle": "Où êtes-vous ?",
+  "readerOffHint": "Le lecteur sans contact du téléphone est coupé. Allumez-le, ou saisissez le numéro.",
+  "readerMissingHint": "Ce téléphone n’a pas de lecteur sans contact. Le numéro est écrit au dos de la carte.",
+  "readerForeignHint": "C’est un téléphone, une carte bancaire ou un passeport.",
+  "previousCheck": "Contrôle précédent",
+  "adviceSlow": "Le réseau est lent. La réponse s’affichera ici, ou dans « Ma journée » si vous passez à la carte suivante.",
+  "adviceUnreadable": "Le contrôle est enregistré, mais cette version de l’application ne sait pas lire la réponse. Mettez-la à jour.",
+  "adviceEnded": "Abonnement fini le {day}.",
+  "@adviceEnded": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "adviceNotStarted": "L’abonnement n’a pas encore commencé.",
+  "adviceProof": "Demandez le justificatif : tarif {fare}.",
+  "@adviceProof": {
+    "placeholders": {
+      "fare": {
+        "type": "String"
+      }
+    }
+  },
+  "numberTypedHint": "Numéro saisi : … {end}. Vérifiez qu’il est bien celui de la carte.",
+  "@numberTypedHint": {
+    "placeholders": {
+      "end": {
+        "type": "String"
+      }
+    }
+  },
+  "offenceChoose": "Choisissez un motif.",
+  "offenceTitleCard": "Constat, carte … {end}",
+  "@offenceTitleCard": {
+    "placeholders": {
+      "end": {
+        "type": "String"
+      }
+    }
+  },
+  "cancel": "Annuler",
+  "daySending": "Envoi…",
+  "dayStillOffline": "Toujours pas de réseau.",
+  "dayOpen": "Voir ce contrôle",
+  "checkedAt": "Contrôle de {time}",
+  "@checkedAt": {
+    "placeholders": {
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      }
+    }
+  },
+  "offlineWaiting": "Hors réseau · {count}",
+  "@offlineWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "offlineListOld": "Hors réseau. La liste des cartes bloquées date de plus de 24 heures ({date} à {time}) : une carte bloquée depuis peut passer pour une carte à vérifier.",
+  "@offlineListOld": {
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMd"
+      },
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      }
+    }
+  },
+  "messagesCount": "{count, plural, one{1 nouveau message} other{{count} nouveaux messages}}",
+  "@messagesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "messageToday": "Aujourd’hui à {time}, {author}",
+  "@messageToday": {
+    "placeholders": {
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      },
+      "author": {
+        "type": "String"
+      }
+    }
+  },
+  "sound": "Son à chaque contrôle",
+  "forgotten": "Votre responsable vous en donne un autre, valable 72 heures."
 }

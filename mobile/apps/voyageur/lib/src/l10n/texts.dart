@@ -131,29 +131,11 @@ abstract class Texts {
   /// **'Langue'**
   String get language;
 
-  /// No description provided for @french.
-  ///
-  /// In fr, this message translates to:
-  /// **'Français'**
-  String get french;
-
-  /// No description provided for @arabic.
-  ///
-  /// In fr, this message translates to:
-  /// **'العربية'**
-  String get arabic;
-
   /// No description provided for @helloAnyone.
   ///
   /// In fr, this message translates to:
   /// **'Bonjour'**
   String get helloAnyone;
-
-  /// No description provided for @cardFlip.
-  ///
-  /// In fr, this message translates to:
-  /// **'Retourner la carte'**
-  String get cardFlip;
 
   /// No description provided for @cardNumber.
   ///
@@ -176,7 +158,7 @@ abstract class Texts {
   /// No description provided for @cardLostTitle.
   ///
   /// In fr, this message translates to:
-  /// **'Carte bloquée pour toujours'**
+  /// **'Carte bloquée définitivement'**
   String get cardLostTitle;
 
   /// No description provided for @cardLostText.
@@ -212,7 +194,7 @@ abstract class Texts {
   /// No description provided for @contractNoneText.
   ///
   /// In fr, this message translates to:
-  /// **'Il se vend au guichet, avec votre carte.'**
+  /// **'Achetez-en un au guichet, avec votre carte.'**
   String get contractNoneText;
 
   /// No description provided for @contracts.
@@ -248,7 +230,7 @@ abstract class Texts {
   /// No description provided for @stateLost.
   ///
   /// In fr, this message translates to:
-  /// **'Bloquée pour toujours'**
+  /// **'Bloquée définitivement'**
   String get stateLost;
 
   /// No description provided for @lossOpen.
@@ -320,14 +302,8 @@ abstract class Texts {
   /// No description provided for @lossPassword.
   ///
   /// In fr, this message translates to:
-  /// **'Ce téléphone n’a ni empreinte ni code. Saisissez votre mot de passe Janus.'**
+  /// **'Ce téléphone ne peut pas vérifier que c’est vous. Saisissez votre mot de passe Janus.'**
   String get lossPassword;
-
-  /// No description provided for @lossOffline.
-  ///
-  /// In fr, this message translates to:
-  /// **'Pas de réponse du serveur : votre carte n’est pas encore bloquée. Réessayez, ou appelez un guichet.'**
-  String get lossOffline;
 
   /// No description provided for @lossDone.
   ///
@@ -398,7 +374,7 @@ abstract class Texts {
   /// No description provided for @notifyText.
   ///
   /// In fr, this message translates to:
-  /// **'Trois jours avant la fin de votre abonnement, puis le dernier jour. Le rappel est préparé ici : rien n’est envoyé ailleurs.'**
+  /// **'Trois jours avant la fin de votre abonnement, puis le dernier jour. Trente jours avant la fin d’un tarif réduit. Le rappel reste sur votre téléphone.'**
   String get notifyText;
 
   /// No description provided for @notifyRefused.
@@ -416,13 +392,13 @@ abstract class Texts {
   /// No description provided for @accessScan.
   ///
   /// In fr, this message translates to:
-  /// **'Scanner l’accès remis au guichet'**
+  /// **'Scanner le code reçu au guichet'**
   String get accessScan;
 
   /// No description provided for @accessHint.
   ///
   /// In fr, this message translates to:
-  /// **'Cadrez le code écrit sur le papier du guichet.'**
+  /// **'Cadrez le code imprimé sur le papier du guichet.'**
   String get accessHint;
 
   /// No description provided for @accessWrong.
@@ -440,7 +416,7 @@ abstract class Texts {
   /// No description provided for @accessHelp.
   ///
   /// In fr, this message translates to:
-  /// **'Pas encore d’accès ? Un guichet vous en remet un, avec votre carte et une pièce d’identité.'**
+  /// **'Pas encore de code ? Demandez-le au guichet, avec votre carte et une pièce d’identité.'**
   String get accessHelp;
 
   /// No description provided for @today.
@@ -494,7 +470,7 @@ abstract class Texts {
   /// No description provided for @ended.
   ///
   /// In fr, this message translates to:
-  /// **'Fini depuis le {day}'**
+  /// **'Fini le {day}'**
   String ended(String day);
 
   /// No description provided for @remindersWaiting.
@@ -506,7 +482,7 @@ abstract class Texts {
   /// No description provided for @tripsAsOf.
   ///
   /// In fr, this message translates to:
-  /// **'À jour à {time}. Les bornes envoient les passages par groupes : un trajet récent peut manquer.'**
+  /// **'À jour à {time}. Vos derniers trajets peuvent apparaître plus tard.'**
   String tripsAsOf(String time);
 
   /// No description provided for @stops.
@@ -530,20 +506,20 @@ abstract class Texts {
   /// No description provided for @contractEndsTitle.
   ///
   /// In fr, this message translates to:
-  /// **'{left, plural, =0{Votre abonnement finit aujourd’hui} =1{Votre abonnement finit demain} other{Votre abonnement finit dans {left} jours}}'**
-  String contractEndsTitle(int left);
+  /// **'{left, plural, =0{Votre abonnement finit aujourd’hui} =1{Votre abonnement finit demain} other{Votre abonnement finit {day}}}'**
+  String contractEndsTitle(int left, String day);
 
   /// No description provided for @contractEndsText.
   ///
   /// In fr, this message translates to:
-  /// **'{name}, jusqu’au {day} compris. Le suivant se vend au guichet.'**
+  /// **'{name}, jusqu’au {day} compris. Renouvelez-le au guichet.'**
   String contractEndsText(String name, String day);
 
   /// No description provided for @fareEndsTitle.
   ///
   /// In fr, this message translates to:
-  /// **'{left, plural, =0{Votre tarif réduit finit aujourd’hui} =1{Votre tarif réduit finit demain} other{Votre tarif réduit finit dans {left} jours}}'**
-  String fareEndsTitle(int left);
+  /// **'{left, plural, =0{Votre tarif réduit finit aujourd’hui} =1{Votre tarif réduit finit demain} other{Votre tarif réduit finit {day}}}'**
+  String fareEndsTitle(int left, String day);
 
   /// No description provided for @fareEndedTitle.
   ///
@@ -566,14 +542,14 @@ abstract class Texts {
   /// No description provided for @holidayTitle.
   ///
   /// In fr, this message translates to:
-  /// **'{left, plural, =0{Jour férié aujourd’hui} =1{Jour férié demain} other{Jour férié dans {left} jours}}'**
-  String holidayTitle(int left);
+  /// **'{left, plural, =0{Jour férié aujourd’hui} =1{Jour férié demain} other{Jour férié {day}}}'**
+  String holidayTitle(int left, String day);
 
   /// No description provided for @holidayText.
   ///
   /// In fr, this message translates to:
-  /// **'{name}, {day}.'**
-  String holidayText(String name, String day);
+  /// **'{name}. Les abonnements du dimanche servent aussi ce jour-là.'**
+  String holidayText(String name);
 
   /// No description provided for @lostOn.
   ///
@@ -586,6 +562,90 @@ abstract class Texts {
   /// In fr, this message translates to:
   /// **'{mode}, {stops}'**
   String modeAndStops(String mode, String stops);
+
+  /// No description provided for @cardShowNumber.
+  ///
+  /// In fr, this message translates to:
+  /// **'Voir le numéro'**
+  String get cardShowNumber;
+
+  /// No description provided for @cardShowFront.
+  ///
+  /// In fr, this message translates to:
+  /// **'Voir la carte'**
+  String get cardShowFront;
+
+  /// No description provided for @contractLater.
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre abonnement commence le {day}.'**
+  String contractLater(String day);
+
+  /// No description provided for @lossPasswordWrong.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe incorrect. Réessayez.'**
+  String get lossPasswordWrong;
+
+  /// No description provided for @lossUsePassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Utiliser mon mot de passe'**
+  String get lossUsePassword;
+
+  /// No description provided for @lossUnknown.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nous ne savons pas encore si votre carte est bloquée : la réponse n’est pas arrivée. Réessayez dès que vous avez du réseau.'**
+  String get lossUnknown;
+
+  /// No description provided for @call.
+  ///
+  /// In fr, this message translates to:
+  /// **'Appeler le {number}'**
+  String call(String number);
+
+  /// No description provided for @accessRefused.
+  ///
+  /// In fr, this message translates to:
+  /// **'Android ne laisse pas Janus utiliser l’appareil photo. Autorisez-le, ou recopiez l’identifiant et le mot de passe du papier.'**
+  String get accessRefused;
+
+  /// No description provided for @openSettings.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ouvrir les réglages'**
+  String get openSettings;
+
+  /// No description provided for @forgotten.
+  ///
+  /// In fr, this message translates to:
+  /// **'Un guichet vous remet un nouveau code, valable 72 heures.'**
+  String get forgotten;
+
+  /// No description provided for @suspended.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le service est arrêté pour le moment. Adressez-vous à un guichet.'**
+  String get suspended;
+
+  /// No description provided for @contractRenew.
+  ///
+  /// In fr, this message translates to:
+  /// **'Renouvelez-le au guichet.'**
+  String get contractRenew;
+
+  /// No description provided for @fareRenew.
+  ///
+  /// In fr, this message translates to:
+  /// **'Apportez un nouveau document au guichet.'**
+  String get fareRenew;
+
+  /// No description provided for @remindersCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, one{1 rappel} other{{count} rappels}}'**
+  String remindersCount(int count);
 }
 
 class _TextsDelegate extends LocalizationsDelegate<Texts> {

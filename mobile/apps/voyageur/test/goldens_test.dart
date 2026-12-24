@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:janus_voyageur/data/phone_services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/harness.dart';
@@ -43,12 +44,68 @@ void main() {
   testWidgets('en arabe, en grand', (tester) => tour(tester, 'ar_grand', language: 'ar', screen: TestScreen.largeText));
   testWidgets('la nuit', (tester) => tour(tester, 'nuit', theme: ThemeMode.dark));
 
+  testWidgets('la perte, quand tout ne va pas', (tester) async {
+    final app = VoyageurHarness(tester, helpPhone: '71 000 000')..useDefaults();
+    await app.open();
+    app.presence.answer = PresenceAnswer.unavailable;
+    await app.tapText('J’ai perdu ma carte');
+    await app.tapText('Bloquer ma carte');
+    await app.tapText('Bloquer ma carte');
+    await shot(tester, 'perte_1_mot_de_passe');
+    app.server.online = false;
+    await tester.enterText(find.byKey(const Key('loss-password')), 'une phrase de passe');
+    await app.tapText('Bloquer ma carte');
+    await shot(tester, 'perte_2_sans_reponse');
+    app.server.online = true;
+    app.server.use({
+      VoyageurHarness.cards: VoyageurHarness.myCards(cards: [VoyageurHarness.card(state: 'LOST')]),
+    });
+    await app.tapText('Bloquer ma carte');
+    await shot(tester, 'perte_3_bloquee');
+  });
+
+  testWidgets('le clavier ouvert', (tester) async {
+    final app = VoyageurHarness(tester)..useDefaults();
+    await app.open(signedIn: false, screen: TestScreen.small);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.tap(find.byKey(const Key('login')));
+    await app.settle();
+    await shot(tester, 'clavier_petit');
+    tester.view.resetViewInsets();
+  });
+
   testWidgets('situations de la carte', (tester) async {
     final app = VoyageurHarness(tester)..useDefaults();
     for (final (name, cards) in <(String, List<Object?>)>[
       ('perdue', [VoyageurHarness.card(state: 'LOST')]),
       ('arretee', [VoyageurHarness.card(state: 'BLOCKED', nature: 'CIVIL')]),
       ('sans_abonnement', [VoyageurHarness.card(contracts: const [], nature: 'CIVIL', fareEnd: null)]),
+      (
+        'plusieurs_lignes',
+        [
+          VoyageurHarness.card(
+            contracts: [
+              VoyageurHarness.contract(
+                'Lignes au choix, 30 jours',
+                '2026-12-10',
+                '2027-01-08',
+                lines: ['1', '2', '4', 'TGM', '20B'],
+              ),
+            ],
+            fareEnd: '2027-01-20',
+          ),
+        ],
+      ),
+      (
+        'commence_plus_tard',
+        [
+          VoyageurHarness.card(
+            contracts: [VoyageurHarness.contract('Réseau 30 jours', '2026-12-28', '2027-01-26')],
+            nature: 'CIVIL',
+            fareEnd: null,
+          ),
+        ],
+      ),
       (
         'fin_proche',
         [

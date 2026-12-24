@@ -8,10 +8,12 @@ final class Contract {
     required this.lines,
     required this.firstDay,
     required this.lastDay,
+    this.arabicName,
   });
 
   factory Contract.read(Json json) => Contract(
     productName: json.text('productName'),
+    arabicName: json.textOrNull('productArabicName'),
     wholeNetwork: json.flag('wholeNetwork'),
     lines: json.texts('lines'),
     firstDay: json.day('firstServiceDay'),
@@ -19,10 +21,13 @@ final class Contract {
   );
 
   final String productName;
+  final String? arabicName;
   final bool wholeNetwork;
   final List<String> lines;
   final Day firstDay;
   final Day lastDay;
+
+  String nameIn(String language) => language == 'ar' ? arabicName ?? productName : productName;
 
   bool runsOn(Day day) => firstDay.compareTo(day) <= 0 && lastDay.compareTo(day) >= 0;
 }
@@ -52,6 +57,7 @@ final class TravelCard {
     this.declaredAt,
     this.replacedBy,
     this.fareName,
+    this.fareArabicName,
     this.fareLastDay,
     this.lastDay,
   });
@@ -64,6 +70,7 @@ final class TravelCard {
     declaredAt: json.instantOrNull('declaredAt'),
     replacedBy: json.textOrNull('replacedBy'),
     fareName: json.textOrNull('profileName'),
+    fareArabicName: json.textOrNull('profileArabicName'),
     fareLastDay: json.dayOrNull('profileLastServiceDay'),
     lastDay: json.dayOrNull('cardLastServiceDay'),
   );
@@ -77,8 +84,11 @@ final class TravelCard {
   final DateTime? declaredAt;
   final String? replacedBy;
   final String? fareName;
+  final String? fareArabicName;
   final Day? fareLastDay;
   final Day? lastDay;
+
+  String? fareIn(String language) => language == 'ar' ? fareArabicName ?? fareName : fareName;
 
   bool get usable => state == 'USABLE';
 
@@ -99,10 +109,31 @@ final class TravelCard {
     return running.firstOrNull;
   }
 
-  /// Vrai si un abonnement déjà acheté prend la suite.
-  bool hasNext(Day today) {
-    final end = best(today)?.lastDay ?? today;
-    return contracts.any((contract) => contract.firstDay > end);
+  /// Dernier abonnement d'une suite sans trou à partir d'aujourd'hui ou de demain : c'est sa fin qui compte. Null si rien ne court.
+  Contract? lastInRow(Day today) {
+    var last = best(today);
+    var covered = last?.lastDay ?? today;
+    for (var moved = true; moved;) {
+      moved = false;
+      for (final contract in contracts) {
+        if (contract.lastDay > covered && !(contract.firstDay > covered.addDays(1))) {
+          last = contract;
+          covered = contract.lastDay;
+          moved = true;
+        }
+      }
+    }
+    return last;
+  }
+
+  /// Premier abonnement déjà acheté qui commencera plus tard, après un trou.
+  Contract? nextAfterGap(Day today) {
+    final covered = lastInRow(today)?.lastDay ?? today;
+    final later = [
+      for (final contract in contracts)
+        if (contract.firstDay > covered) contract,
+    ]..sort((a, b) => a.firstDay.compareTo(b.firstDay));
+    return later.firstOrNull;
   }
 }
 
@@ -148,6 +179,20 @@ final class Trip {
   final String stop;
 }
 
+/// Jour férié à venir.
+final class Holiday {
+  const Holiday({required this.day, required this.name, this.arabicName});
+
+  factory Holiday.read(Json json) =>
+      Holiday(day: json.day('day'), name: json.text('name'), arabicName: json.textOrNull('arabicName'));
+
+  final Day day;
+  final String name;
+  final String? arabicName;
+
+  String nameIn(String language) => language == 'ar' ? arabicName ?? name : name;
+}
+
 /// Le réseau du jour, et le prochain jour férié.
 final class TravelNetwork {
   const TravelNetwork({required this.today, required this.lines, this.holiday});
@@ -158,7 +203,7 @@ final class TravelNetwork {
       today: json.day('serviceDay'),
       lines: json.list('lines', ServiceLine.read),
       holiday: switch (json.objectOrNull('nextHoliday')) {
-        final holiday? => (day: holiday.day('day'), name: holiday.text('name')),
+        final holiday? => Holiday.read(holiday),
         null => null,
       },
     );
@@ -166,7 +211,7 @@ final class TravelNetwork {
 
   final Day today;
   final List<ServiceLine> lines;
-  final ({Day day, String name})? holiday;
+  final Holiday? holiday;
 
   ServiceLine? lineOf(String code) => lines.where((line) => line.code == code).firstOrNull;
 }

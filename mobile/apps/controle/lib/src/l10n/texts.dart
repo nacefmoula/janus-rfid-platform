@@ -142,23 +142,11 @@ abstract class Texts {
   /// **'Où montez-vous ?'**
   String get dutyStop;
 
-  /// No description provided for @dutyStart.
-  ///
-  /// In fr, this message translates to:
-  /// **'Commencer'**
-  String get dutyStart;
-
   /// No description provided for @dutyChangeLine.
   ///
   /// In fr, this message translates to:
   /// **'Changer de ligne'**
   String get dutyChangeLine;
-
-  /// No description provided for @dutyEnd.
-  ///
-  /// In fr, this message translates to:
-  /// **'Finir le service'**
-  String get dutyEnd;
 
   /// No description provided for @dutyNoLine.
   ///
@@ -193,25 +181,25 @@ abstract class Texts {
   /// No description provided for @readerOff.
   ///
   /// In fr, this message translates to:
-  /// **'Le lecteur sans contact est éteint.'**
+  /// **'Lecteur éteint'**
   String get readerOff;
 
   /// No description provided for @readerOffAction.
   ///
   /// In fr, this message translates to:
-  /// **'L’allumer dans les réglages'**
+  /// **'L’allumer'**
   String get readerOffAction;
 
   /// No description provided for @readerMissing.
   ///
   /// In fr, this message translates to:
-  /// **'Ce téléphone n’a pas de lecteur sans contact. Saisissez le numéro écrit sur la carte.'**
+  /// **'Saisissez le numéro'**
   String get readerMissing;
 
   /// No description provided for @readerForeign.
   ///
   /// In fr, this message translates to:
-  /// **'Ce n’est pas une carte Janus : c’est un téléphone, une carte bancaire ou un passeport.'**
+  /// **'Ce n’est pas une carte Janus'**
   String get readerForeign;
 
   /// No description provided for @readerChecking.
@@ -319,7 +307,7 @@ abstract class Texts {
   /// No description provided for @adviceUnverified.
   ///
   /// In fr, this message translates to:
-  /// **'Pas de réseau : seul le serveur peut répondre. Le contrôle est gardé, sa réponse arrivera dans « Ma journée ».'**
+  /// **'Pas de réseau. La personne continue son trajet. La réponse arrivera dans « Ma journée ».'**
   String get adviceUnverified;
 
   /// No description provided for @adviceBlocked.
@@ -337,7 +325,7 @@ abstract class Texts {
   /// No description provided for @advicePeriod.
   ///
   /// In fr, this message translates to:
-  /// **'L’abonnement est fini, ou il n’a pas encore commencé.'**
+  /// **'L’abonnement n’est pas valable aujourd’hui.'**
   String get advicePeriod;
 
   /// No description provided for @adviceProfile.
@@ -379,7 +367,7 @@ abstract class Texts {
   /// No description provided for @numberReadHint.
   ///
   /// In fr, this message translates to:
-  /// **'Numéro reconnu : … {end}. Le téléphone ne prouve pas que la carte est authentique.'**
+  /// **'Numéro reconnu : … {end}. Seule la borne prouve que la carte est authentique.'**
   String numberReadHint(String end);
 
   /// No description provided for @detailTitle.
@@ -412,23 +400,11 @@ abstract class Texts {
   /// **'Aucun passage reçu aujourd’hui'**
   String get detailNoPassage;
 
-  /// No description provided for @detailCard.
-  ///
-  /// In fr, this message translates to:
-  /// **'Carte'**
-  String get detailCard;
-
   /// No description provided for @detailPlace.
   ///
   /// In fr, this message translates to:
   /// **'Contrôlée à'**
   String get detailPlace;
-
-  /// No description provided for @profileCheck.
-  ///
-  /// In fr, this message translates to:
-  /// **'Tarif réduit : demandez le justificatif.'**
-  String get profileCheck;
 
   /// No description provided for @nextCard.
   ///
@@ -447,12 +423,6 @@ abstract class Texts {
   /// In fr, this message translates to:
   /// **'Constat fait'**
   String get reportDone;
-
-  /// No description provided for @offenceTitle.
-  ///
-  /// In fr, this message translates to:
-  /// **'Constat'**
-  String get offenceTitle;
 
   /// No description provided for @offenceNone.
   ///
@@ -523,7 +493,7 @@ abstract class Texts {
   /// No description provided for @reportWaiting.
   ///
   /// In fr, this message translates to:
-  /// **'Constat gardé : il partira dès que le réseau revient.'**
+  /// **'Constat gardé. Il partira avec le réseau.'**
   String get reportWaiting;
 
   /// No description provided for @incidentTitle.
@@ -577,7 +547,7 @@ abstract class Texts {
   /// No description provided for @incidentWaiting.
   ///
   /// In fr, this message translates to:
-  /// **'Signalement gardé : il partira dès que le réseau revient.'**
+  /// **'Signalement gardé. Il partira avec le réseau.'**
   String get incidentWaiting;
 
   /// No description provided for @incidentNeedsPlace.
@@ -613,25 +583,25 @@ abstract class Texts {
   /// No description provided for @dayReports.
   ///
   /// In fr, this message translates to:
-  /// **'{count, plural, one{envoi} other{envois}}'**
+  /// **'{count, plural, one{signalement} other{signalements}}'**
   String dayReports(int count);
 
   /// No description provided for @dayWaiting.
   ///
   /// In fr, this message translates to:
-  /// **'Contrôles faits sans réseau'**
+  /// **'Faits sans réseau'**
   String get dayWaiting;
 
   /// No description provided for @dayWaitingHint.
   ///
   /// In fr, this message translates to:
-  /// **'Ils partiront seuls dès que le réseau revient. Vous pouvez fermer l’application.'**
+  /// **'Ils partiront quand l’application sera ouverte avec du réseau. Ouvrez-la avant 72 heures.'**
   String get dayWaitingHint;
 
   /// No description provided for @dayList.
   ///
   /// In fr, this message translates to:
-  /// **'Reçus par le serveur'**
+  /// **'Contrôles envoyés'**
   String get dayList;
 
   /// No description provided for @dayReported.
@@ -673,44 +643,14 @@ abstract class Texts {
   /// No description provided for @offlineListNever.
   ///
   /// In fr, this message translates to:
-  /// **'Hors réseau, et la liste des cartes bloquées n’est jamais arrivée : toute carte est à vérifier.'**
+  /// **'Hors réseau, et sans liste des cartes bloquées : toute carte est à vérifier.'**
   String get offlineListNever;
-
-  /// No description provided for @dataOld.
-  ///
-  /// In fr, this message translates to:
-  /// **'Hors réseau : données du téléphone.'**
-  String get dataOld;
-
-  /// No description provided for @signOutWaitingTitle.
-  ///
-  /// In fr, this message translates to:
-  /// **'Des contrôles ne sont pas partis'**
-  String get signOutWaitingTitle;
-
-  /// No description provided for @signOutStay.
-  ///
-  /// In fr, this message translates to:
-  /// **'Rester connecté'**
-  String get signOutStay;
-
-  /// No description provided for @signOutLeave.
-  ///
-  /// In fr, this message translates to:
-  /// **'Se déconnecter quand même'**
-  String get signOutLeave;
 
   /// No description provided for @tooOld.
   ///
   /// In fr, this message translates to:
   /// **'Trop ancien : plus de 72 heures sans réseau.'**
   String get tooOld;
-
-  /// No description provided for @today.
-  ///
-  /// In fr, this message translates to:
-  /// **'Aujourd’hui'**
-  String get today;
 
   /// No description provided for @waiting.
   ///
@@ -721,7 +661,7 @@ abstract class Texts {
   /// No description provided for @offlineList.
   ///
   /// In fr, this message translates to:
-  /// **'Hors réseau. Cartes bloquées connues le {date} à {time}.'**
+  /// **'Hors réseau. Liste des cartes bloquées reçue le {date} à {time}.'**
   String offlineList(DateTime date, DateTime time);
 
   /// No description provided for @dataAt.
@@ -751,14 +691,14 @@ abstract class Texts {
   /// No description provided for @signOutWaiting.
   ///
   /// In fr, this message translates to:
-  /// **'{count, plural, one{1 contrôle attend le réseau. Il reste dans ce téléphone et partira à votre prochaine connexion ici.} other{{count} contrôles attendent le réseau. Ils restent dans ce téléphone et partiront à votre prochaine connexion ici.}}'**
+  /// **'{count, plural, one{1 envoi attend le réseau. Il reste dans ce téléphone et partira à votre prochaine connexion ici, avant 72 heures.} other{{count} envois attendent le réseau. Ils restent dans ce téléphone et partiront à votre prochaine connexion ici, avant 72 heures.}}'**
   String signOutWaiting(int count);
 
   /// No description provided for @waitingForOther.
   ///
   /// In fr, this message translates to:
-  /// **'{count, plural, one{1 envoi de {login} attend sa connexion sur ce téléphone.} other{{count} envois de {login} attendent sa connexion sur ce téléphone.}}'**
-  String waitingForOther(int count, String login);
+  /// **'{count, plural, one{1 envoi d’une autre personne attend sa connexion sur ce téléphone.} other{{count} envois d’une autre personne attendent sa connexion sur ce téléphone.}}'**
+  String waitingForOther(int count);
 
   /// No description provided for @stopOf.
   ///
@@ -784,11 +724,155 @@ abstract class Texts {
   /// **'Le serveur a refusé ce contrôle ({code}).'**
   String checkError(String code);
 
-  /// No description provided for @dayDate.
+  /// No description provided for @stopChoose.
   ///
   /// In fr, this message translates to:
-  /// **'{date}'**
-  String dayDate(DateTime date);
+  /// **'Changer d’arrêt'**
+  String get stopChoose;
+
+  /// No description provided for @placeTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Où êtes-vous ?'**
+  String get placeTitle;
+
+  /// No description provided for @readerOffHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le lecteur sans contact du téléphone est coupé. Allumez-le, ou saisissez le numéro.'**
+  String get readerOffHint;
+
+  /// No description provided for @readerMissingHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce téléphone n’a pas de lecteur sans contact. Le numéro est écrit au dos de la carte.'**
+  String get readerMissingHint;
+
+  /// No description provided for @readerForeignHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'C’est un téléphone, une carte bancaire ou un passeport.'**
+  String get readerForeignHint;
+
+  /// No description provided for @previousCheck.
+  ///
+  /// In fr, this message translates to:
+  /// **'Contrôle précédent'**
+  String get previousCheck;
+
+  /// No description provided for @adviceSlow.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le réseau est lent. La réponse s’affichera ici, ou dans « Ma journée » si vous passez à la carte suivante.'**
+  String get adviceSlow;
+
+  /// No description provided for @adviceUnreadable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le contrôle est enregistré, mais cette version de l’application ne sait pas lire la réponse. Mettez-la à jour.'**
+  String get adviceUnreadable;
+
+  /// No description provided for @adviceEnded.
+  ///
+  /// In fr, this message translates to:
+  /// **'Abonnement fini le {day}.'**
+  String adviceEnded(String day);
+
+  /// No description provided for @adviceNotStarted.
+  ///
+  /// In fr, this message translates to:
+  /// **'L’abonnement n’a pas encore commencé.'**
+  String get adviceNotStarted;
+
+  /// No description provided for @adviceProof.
+  ///
+  /// In fr, this message translates to:
+  /// **'Demandez le justificatif : tarif {fare}.'**
+  String adviceProof(String fare);
+
+  /// No description provided for @numberTypedHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Numéro saisi : … {end}. Vérifiez qu’il est bien celui de la carte.'**
+  String numberTypedHint(String end);
+
+  /// No description provided for @offenceChoose.
+  ///
+  /// In fr, this message translates to:
+  /// **'Choisissez un motif.'**
+  String get offenceChoose;
+
+  /// No description provided for @offenceTitleCard.
+  ///
+  /// In fr, this message translates to:
+  /// **'Constat, carte … {end}'**
+  String offenceTitleCard(String end);
+
+  /// No description provided for @cancel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Annuler'**
+  String get cancel;
+
+  /// No description provided for @daySending.
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoi…'**
+  String get daySending;
+
+  /// No description provided for @dayStillOffline.
+  ///
+  /// In fr, this message translates to:
+  /// **'Toujours pas de réseau.'**
+  String get dayStillOffline;
+
+  /// No description provided for @dayOpen.
+  ///
+  /// In fr, this message translates to:
+  /// **'Voir ce contrôle'**
+  String get dayOpen;
+
+  /// No description provided for @checkedAt.
+  ///
+  /// In fr, this message translates to:
+  /// **'Contrôle de {time}'**
+  String checkedAt(DateTime time);
+
+  /// No description provided for @offlineWaiting.
+  ///
+  /// In fr, this message translates to:
+  /// **'Hors réseau · {count}'**
+  String offlineWaiting(int count);
+
+  /// No description provided for @offlineListOld.
+  ///
+  /// In fr, this message translates to:
+  /// **'Hors réseau. La liste des cartes bloquées date de plus de 24 heures ({date} à {time}) : une carte bloquée depuis peut passer pour une carte à vérifier.'**
+  String offlineListOld(DateTime date, DateTime time);
+
+  /// No description provided for @messagesCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, one{1 nouveau message} other{{count} nouveaux messages}}'**
+  String messagesCount(int count);
+
+  /// No description provided for @messageToday.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aujourd’hui à {time}, {author}'**
+  String messageToday(DateTime time, String author);
+
+  /// No description provided for @sound.
+  ///
+  /// In fr, this message translates to:
+  /// **'Son à chaque contrôle'**
+  String get sound;
+
+  /// No description provided for @forgotten.
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre responsable vous en donne un autre, valable 72 heures.'**
+  String get forgotten;
 }
 
 class _TextsDelegate extends LocalizationsDelegate<Texts> {

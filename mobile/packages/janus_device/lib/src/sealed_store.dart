@@ -70,14 +70,33 @@ class SealedStore implements DocumentStore, OutboxStore {
   @override
   Future<void> delete(String name) => _guard(() => _db.delete('documents', where: 'name = ?', whereArgs: [name]));
 
+  /// Efface aussi les envois terminés. Si plus rien n'attend, la clé du coffre est changée : ce qui resterait dans la mémoire du
+  /// téléphone après l'effacement ne se lit plus.
   @override
-  Future<void> clear({Set<String> keep = const {}}) => _guard(
-    () => _db.delete(
-      'documents',
-      where: 'name NOT IN (${List.filled(keep.length, '?').join(', ')})',
-      whereArgs: [...keep],
-    ),
-  );
+  Future<void> clear({Set<String> keep = const {}}) async {
+    await _guard(
+      () => _db.delete(
+        'documents',
+        where: 'name NOT IN (${List.filled(keep.length, '?').join(', ')})',
+        whereArgs: [...keep],
+      ),
+    );
+    final items = await all();
+    await remove([
+      for (final item in items)
+        if (item.state != SendState.waiting) item.id,
+    ]);
+    final left = await _guard(() => _db.query('outbox', columns: ['id'], limit: 1));
+    if (left.isEmpty) {
+      final kept = {for (final name in keep) name: ?await read(name)};
+      await _vault.renew();
+      for (final MapEntry(:key, :value) in kept.entries) {
+        await write(key, value);
+      }
+    }
+    // Le journal de SQLite garde les anciennes pages jusqu'à ce qu'il soit vidé.
+    await _guard(() => _db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)'));
+  }
 
   // ---------------------------------------------------------------- file d'envoi
 

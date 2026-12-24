@@ -4,28 +4,35 @@ import 'traveller.dart';
 
 /// Tout ce que le voyageur lit de lui-même, et la déclaration qui bloque sa carte.
 class TravellerRepository {
-  TravellerRepository({required this._api, required DocumentStore store, required ServerClock clock})
-    : _cards = CachedReading(
-        store: store,
-        clock: clock,
-        name: 'cards',
-        fetch: () => _api.get('/api/traveller/cards'),
-        read: MyCards.read,
-      ),
-      _trips = CachedReading(
-        store: store,
-        clock: clock,
-        name: 'trips',
-        fetch: () => _api.get('/api/traveller/trips'),
-        read: (body) => Json.from(body).list('trips', Trip.read),
-      ),
-      _network = CachedReading(
-        store: store,
-        clock: clock,
-        name: 'network',
-        fetch: () => _api.get('/api/traveller/network'),
-        read: TravelNetwork.read,
-      );
+  TravellerRepository({
+    required this._api,
+    required DocumentStore store,
+    required ServerClock clock,
+    required String? Function() owner,
+  }) : _cards = CachedReading(
+         store: store,
+         clock: clock,
+         owner: owner,
+         name: 'cards',
+         fetch: () => _api.get('/api/traveller/cards'),
+         read: MyCards.read,
+       ),
+       _trips = CachedReading(
+         store: store,
+         clock: clock,
+         owner: owner,
+         name: 'trips',
+         fetch: () => _api.get('/api/traveller/trips'),
+         read: (body) => Json.from(body).list('trips', Trip.read),
+       ),
+       _network = CachedReading(
+         store: store,
+         clock: clock,
+         owner: owner,
+         name: 'network',
+         fetch: () => _api.get('/api/traveller/network'),
+         read: TravelNetwork.read,
+       );
 
   final JanusApi _api;
   final CachedReading<MyCards> _cards;
@@ -42,10 +49,20 @@ class TravellerRepository {
 
   /// Bloque une carte pour toujours.
   ///
-  /// Rien n'est mis en attente : sans réponse du serveur, la carte n'est **pas** bloquée et la personne doit le savoir. [requestId] est
-  /// gardé d'un essai à l'autre, pour qu'une réponse perdue ne compte pas deux fois.
-  Future<void> declareLoss(TravelCard card, LossReason reason, String requestId) => _api.post(
-    '/api/traveller/loss-declarations',
-    {'cardUid': card.uid, 'reason': reason.code, 'requestId': requestId},
-  );
+  /// Rien n'est mis en attente : sans réponse, personne ne sait si la carte est bloquée, et l'écran le dit. [requestId] est gardé d'un
+  /// essai à l'autre, pour qu'une réponse perdue ne compte pas deux fois. Une carte déjà déclarée est une carte bloquée : c'est ce que
+  /// la personne voulait.
+  Future<void> declareLoss(TravelCard card, LossReason reason, String requestId) async {
+    try {
+      await _api.post('/api/traveller/loss-declarations', {
+        'cardUid': card.uid,
+        'reason': reason.code,
+        'requestId': requestId,
+      });
+    } on Refused catch (refusal) {
+      if (refusal.code != 'card_already_declared') {
+        rethrow;
+      }
+    }
+  }
 }

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/inspection.dart';
 import '../src/l10n/texts.dart';
 import 'advice.dart';
+import 'inspection_page.dart';
 import 'scope.dart';
 import 'verdict_view.dart';
 
@@ -25,6 +26,9 @@ class _DayScreenState extends State<DayScreen> {
   late final ControleScope _scope = ControleScope.of(context);
   late final Loader<Dated<DutyDay>> _day = Loader(_scope.inspections.day);
   int _sent = 0;
+  Timer? _reload;
+  bool _sending = false;
+  bool _stillOffline = false;
 
   @override
   void didUpdateWidget(DayScreen old) {
@@ -47,22 +51,41 @@ class _DayScreenState extends State<DayScreen> {
 
   @override
   void dispose() {
+    _reload?.cancel();
     _scope.duty.removeListener(_follow);
     _day.dispose();
     super.dispose();
   }
 
-  /// Un envoi vient d'arriver au serveur : la journée a changé.
+  /// Un envoi vient d'arriver au serveur : la journée a changé. Cent envois à la suite ne la relisent qu'une fois.
   void _follow() {
     final sent = _scope.inspections.outbox.mine.where((item) => item.state != SendState.waiting).length;
     if (sent != _sent) {
       _sent = sent;
       if (widget.active) {
-        unawaited(_day.load());
+        _reload?.cancel();
+        _reload = Timer(const Duration(milliseconds: 600), () => unawaited(_day.load()));
       }
     }
     if (mounted) {
-      setState(() {});
+      setState(() => _stillOffline = _stillOffline && !_scope.duty.online);
+    }
+  }
+
+  Future<void> _sendNow() async {
+    if (_sending) {
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _stillOffline = false;
+    });
+    await _scope.duty.refresh();
+    if (mounted) {
+      setState(() {
+        _sending = false;
+        _stillOffline = !_scope.duty.online;
+      });
     }
   }
 
@@ -116,13 +139,19 @@ class _DayScreenState extends State<DayScreen> {
           Semantics(header: true, child: Text(texts.dayWaiting, style: styles.headlineSmall)),
           if (waiting > 0) ...[
             const SizedBox(height: 8),
-            Notice(texts.dayWaitingHint, action: texts.daySendNow, onAction: () => unawaited(duty.refresh())),
+            Notice(
+              _stillOffline ? '${texts.dayStillOffline} ${texts.dayWaitingHint}' : texts.dayWaitingHint,
+              tone: _stillOffline ? Tone.warning : Tone.info,
+              action: _sending ? texts.daySending : texts.daySendNow,
+              onAction: _sending ? null : () => unawaited(_sendNow()),
+            ),
           ],
           const SizedBox(height: 12),
           PanelList(
             children: [
               for (final inspection in late)
                 _Row(
+                  onTap: () => unawaited(InspectionPage.open(context, inspection)),
                   line: duty.lineOf(inspection.place.line),
                   code: inspection.place.line,
                   verdict: inspection.verdict,
@@ -141,8 +170,8 @@ class _DayScreenState extends State<DayScreen> {
           ),
           const SizedBox(height: 26),
         ],
-        for (final MapEntry(key: login, value: count) in _scope.inspections.outbox.waitingForOthers.entries) ...[
-          Notice(texts.waitingForOther(count, login)),
+        if (_scope.inspections.outbox.waitingForOthers case final count when count > 0) ...[
+          Notice(texts.waitingForOther(count)),
           const SizedBox(height: 14),
         ],
         if (day != null) ...[
@@ -155,9 +184,12 @@ class _DayScreenState extends State<DayScreen> {
               children: [
                 for (final item in day.items)
                   _Row(
+                    onTap: () => unawaited(
+                      InspectionPage.open(context, _scope.inspections.ofDay(item), reported: item.reported),
+                    ),
                     line: duty.lineOf(item.place.line),
                     code: item.place.line,
-                    verdict: item.accepted ? Verdict.valid : Verdict.invalid,
+                    verdict: Inspection.ofDay(item).verdict,
                     title: item.accepted ? texts.verdictValid : reasonText(texts, item.reason),
                     detail: [
                       texts.checkTime(tunisTime(item.at), duty.stopName(item.place)),
@@ -247,6 +279,7 @@ class _Counts extends StatelessWidget {
 
 class _Row extends StatelessWidget {
   const _Row({
+    required this.onTap,
     required this.line,
     required this.code,
     required this.verdict,
@@ -254,6 +287,7 @@ class _Row extends StatelessWidget {
     required this.detail,
   });
 
+  final VoidCallback onTap;
   final ServiceLine? line;
   final String code;
   final Verdict verdict;
@@ -270,30 +304,37 @@ class _Row extends StatelessWidget {
       Verdict.invalid || Verdict.blocked => colors.bad,
       Verdict.unverified || Verdict.refused => colors.warn,
     };
-    return MergeSemantics(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            LineBadge(code: code, color: lineColor(line?.color ?? ''), size: 32),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: styles.titleMedium!.copyWith(color: verdict == Verdict.valid ? colors.ink : color),
+    return Semantics(
+      button: true,
+      hint: Texts.of(context).dayOpen,
+      child: MergeSemantics(
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LineBadge(code: code, color: lineColor(line?.color ?? ''), size: 32),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: styles.titleMedium!.copyWith(color: verdict == Verdict.valid ? colors.ink : color),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(detail, style: styles.bodySmall),
+                    ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(detail, style: styles.bodySmall),
-                ],
-              ),
+                ),
+                const SizedBox(width: 10),
+                Icon(icon, color: color, size: 22),
+              ],
             ),
-            const SizedBox(width: 10),
-            Icon(icon, color: color, size: 22),
-          ],
+          ),
         ),
       ),
     );

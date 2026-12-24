@@ -29,6 +29,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -47,7 +48,7 @@ class ScanActivity : ComponentActivity() {
         if (granted) {
             start()
         } else {
-            setResult(NO_CAMERA)
+            setResult(REFUSED)
             finish()
         }
     }
@@ -86,14 +87,20 @@ class ScanActivity : ComponentActivity() {
                     unbindAll()
                     bindToLifecycle(this@ScanActivity, CameraSelector.DEFAULT_BACK_CAMERA, shown, read)
                 }
+            } catch (_: ExecutionException) {
+                // L'appareil photo n'a pas pu s'ouvrir : pris par une autre application, ou coupé par Android.
+                noCamera()
             } catch (_: IllegalArgumentException) {
-                setResult(NO_CAMERA)
-                finish()
+                noCamera()
             } catch (_: IllegalStateException) {
-                setResult(NO_CAMERA)
-                finish()
+                noCamera()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun noCamera() {
+        setResult(NO_CAMERA)
+        finish()
     }
 
     private fun analyze(image: ImageProxy) = image.use {
@@ -173,6 +180,7 @@ class ScanActivity : ComponentActivity() {
     internal companion object {
         const val VALUE = "value"
         const val NO_CAMERA = 2
+        const val REFUSED = 3
         val TEXTS = listOf("prefix", "title", "hint", "wrong", "close")
         private const val BAR = 0xFF0E1F4D.toInt()
         private const val INK = 0xFF0E1A33.toInt()

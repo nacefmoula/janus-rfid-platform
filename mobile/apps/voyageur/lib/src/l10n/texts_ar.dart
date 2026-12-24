@@ -10,7 +10,7 @@ class TextsAr extends Texts {
   TextsAr([String locale = 'ar']) : super(locale);
 
   @override
-  String get appName => 'Janus Voyageur';
+  String get appName => 'Janus المسافر';
 
   @override
   String get tabCard => 'بطاقتي';
@@ -31,28 +31,19 @@ class TextsAr extends Texts {
   String get language => 'اللغة';
 
   @override
-  String get french => 'Français';
-
-  @override
-  String get arabic => 'العربية';
-
-  @override
   String get helloAnyone => 'مرحبا';
-
-  @override
-  String get cardFlip => 'اقلب البطاقة';
 
   @override
   String get cardNumber => 'الرقم';
 
   @override
-  String get cardPersonal => 'بطاقة شخصية: لا تُعار.';
+  String get cardPersonal => 'بطاقة اسمية: لا يمكن إعارتها.';
 
   @override
-  String get cardNone => 'لا توجد بطاقة باسمك. يمكن لأي شبّاك إصدار واحدة لك.';
+  String get cardNone => 'لا توجد بطاقة باسمك. يمكنك الحصول على بطاقة من أي شبّاك.';
 
   @override
-  String get cardLostTitle => 'البطاقة محظورة نهائيا';
+  String get cardLostTitle => 'البطاقة معطّلة نهائيا';
 
   @override
   String get cardLostText => 'توجّه إلى شبّاك ومعك وثيقة هوية: ستُنقل اشتراكاتك إلى بطاقة جديدة.';
@@ -61,76 +52,73 @@ class TextsAr extends Texts {
   String get cardReplaced => 'بطاقتك الجديدة جاهزة.';
 
   @override
-  String get cardStoppedTitle => 'بطاقتك موقوفة';
+  String get cardStoppedTitle => 'بطاقتك موقوفة مؤقتا';
 
   @override
-  String get cardStoppedText => 'اسأل عن السبب في أحد الشبابيك: يمكن إعادة تشغيلها.';
+  String get cardStoppedText => 'اسأل عن السبب في أحد الشبابيك: يمكن إعادة تفعيلها.';
 
   @override
   String get contractNoneTitle => 'لا يوجد اشتراك سارٍ';
 
   @override
-  String get contractNoneText => 'يُباع في الشبّاك، مع بطاقتك.';
+  String get contractNoneText => 'اشترِ اشتراكا من الشبّاك ومعك بطاقتك.';
 
   @override
   String get contracts => 'اشتراكاتي';
 
   @override
-  String get wholeNetwork => 'كل الشبكة';
+  String get wholeNetwork => 'كامل الشبكة';
 
   @override
   String get otherCards => 'بطاقاتي الأخرى';
 
   @override
-  String get stateUsable => 'قيد الاستعمال';
+  String get stateUsable => 'صالحة';
 
   @override
-  String get stateStopped => 'موقوفة';
+  String get stateStopped => 'موقوفة مؤقتا';
 
   @override
-  String get stateLost => 'محظورة نهائيا';
+  String get stateLost => 'معطّلة نهائيا';
 
   @override
   String get lossOpen => 'أضعت بطاقتي';
 
   @override
-  String get lossTitle => 'حظر بطاقتك؟';
+  String get lossTitle => 'تعطيل بطاقتك نهائيا؟';
 
   @override
   String get lossText => 'هذا نهائي: لن تعمل البطاقة حتى لو وجدتها. ستُنقل اشتراكاتك إلى بطاقة جديدة في الشبّاك.';
 
   @override
-  String get lossWhy => 'بطاقتك';
+  String get lossWhy => 'ماذا حدث لبطاقتك؟';
 
   @override
-  String get lossLost => 'ضائعة';
+  String get lossLost => 'ضاعت';
 
   @override
-  String get lossStolen => 'مسروقة';
+  String get lossStolen => 'سُرقت';
 
   @override
-  String get lossConfirm => 'احظر بطاقتي';
+  String get lossConfirm => 'عطّل بطاقتي';
 
   @override
-  String get lossBusy => 'جارٍ الحظر…';
+  String get lossBusy => 'جارٍ التعطيل…';
 
   @override
   String get cancel => 'إلغاء';
 
   @override
-  String get lossReason => 'أكّد أنك صاحب الهاتف قبل حظر البطاقة.';
+  String get lossReason => 'أكّد هويتك قبل تعطيل البطاقة.';
 
   @override
-  String get lossRefused => 'لم يتم التعرّف عليك: لم تُحظر البطاقة.';
+  String get lossRefused => 'لم يتم التعرّف عليك: لم تُعطَّل البطاقة.';
 
   @override
-  String get lossPassword => 'لا يوجد في هذا الهاتف بصمة ولا رمز. أدخل كلمة سر جانوس.';
+  String get lossPassword => 'لا يستطيع هذا الهاتف التأكد من هويتك. أدخل كلمة سر Janus.';
 
   @override
-  String get lossOffline => 'لا رد من الخادم: لم تُحظر بطاقتك بعد. أعد المحاولة أو اتصل بأحد الشبابيك.';
-
-  @override
-  String get lossDone => 'تم حظر بطاقتك. لا يمكن لأحد استعمالها.';
+  String get lossDone => 'تم تعطيل بطاقتك. لا يمكن لأحد استعمالها.';
 
   @override
   String get tripsTitle => 'رحلاتي';
@@ -151,7 +139,7 @@ class TextsAr extends Texts {
   String get modeBus => 'حافلة';
 
   @override
-  String get linesAll => 'عرض كل الشبكة';
+  String get linesAll => 'عرض كامل الشبكة';
 
   @override
   String get remindersTitle => 'التذكيرات';
@@ -164,7 +152,7 @@ class TextsAr extends Texts {
 
   @override
   String get notifyText =>
-      'قبل ثلاثة أيام من نهاية اشتراكك، ثم في اليوم الأخير. التذكير يُعدّ هنا ولا يُرسل شيء إلى الخارج.';
+      'قبل ثلاثة أيام من نهاية اشتراكك، ثم في اليوم الأخير. وقبل ثلاثين يوما من نهاية التعريفة المخفّضة. يبقى التذكير على هاتفك فقط.';
 
   @override
   String get notifyRefused => 'يمنع أندرويد إشعارات Janus. اسمح بها في إعدادات الهاتف.';
@@ -173,10 +161,10 @@ class TextsAr extends Texts {
   String get cardEndsTitle => 'بطاقتك تقترب من نهاية صلاحيتها';
 
   @override
-  String get accessScan => 'امسح رمز الدخول المسلّم في الشبّاك';
+  String get accessScan => 'صوّر الرمز الذي استلمته من الشبّاك';
 
   @override
-  String get accessHint => 'ضع الرمز المكتوب على ورقة الشبّاك داخل الإطار.';
+  String get accessHint => 'ضع الرمز المطبوع على ورقة الشبّاك داخل الإطار.';
 
   @override
   String get accessWrong => 'هذا الرمز ليس رمز دخول Janus.';
@@ -185,7 +173,7 @@ class TextsAr extends Texts {
   String get accessNoCamera => 'الكاميرا غير متاحة. انسخ المعرّف وكلمة السر من الورقة.';
 
   @override
-  String get accessHelp => 'ليس لديك دخول بعد؟ يسلّمك الشبّاك واحدا مع بطاقتك ووثيقة هوية.';
+  String get accessHelp => 'ليس لديك رمز بعد؟ اطلبه من الشبّاك ومعك بطاقتك ووثيقة هوية.';
 
   @override
   String get today => 'اليوم';
@@ -202,30 +190,23 @@ class TextsAr extends Texts {
 
   @override
   String cardUntil(String day) {
-    return 'صالحة إلى $day';
+    return 'صالحة إلى غاية $day';
   }
 
   @override
   String daysLeft(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'يوما متبقيا',
-      few: 'أيام متبقية',
-      two: 'يومان متبقيان',
-      one: 'اليوم الأخير',
-    );
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'الأيام المتبقية', one: 'اليوم الأخير');
     return '$_temp0';
   }
 
   @override
   String until(String day) {
-    return 'إلى $day بما فيه';
+    return 'إلى غاية $day';
   }
 
   @override
   String untilShort(String day) {
-    return 'إلى $day';
+    return 'إلى غاية $day';
   }
 
   @override
@@ -243,7 +224,8 @@ class TextsAr extends Texts {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'لديك $count تذكيرا',
+      other: 'لديك $count تذكير',
+      many: 'لديك $count تذكيرا',
       few: 'لديك $count تذكيرات',
       two: 'لديك تذكيران',
       one: 'لديك تذكير',
@@ -253,7 +235,7 @@ class TextsAr extends Texts {
 
   @override
   String tripsAsOf(String time) {
-    return 'محدّث على الساعة $time. ترسل الأجهزة المرور على دفعات: قد تنقص رحلة حديثة.';
+    return 'آخر تحديث على الساعة $time. قد تظهر رحلاتك الأخيرة لاحقا.';
   }
 
   @override
@@ -262,6 +244,7 @@ class TextsAr extends Texts {
       count,
       locale: localeName,
       other: '$count محطة',
+      many: '$count محطة',
       few: '$count محطات',
       two: 'محطتان',
       one: 'محطة واحدة',
@@ -276,17 +259,15 @@ class TextsAr extends Texts {
 
   @override
   String dataAt(String day, String time) {
-    return 'دون شبكة: بيانات يوم $day على الساعة $time.';
+    return 'لا يوجد اتصال. معلومات يوم $day على الساعة $time.';
   }
 
   @override
-  String contractEndsTitle(int left) {
+  String contractEndsTitle(int left, String day) {
     String _temp0 = intl.Intl.pluralLogic(
       left,
       locale: localeName,
-      other: 'اشتراكك ينتهي بعد $left يوما',
-      few: 'اشتراكك ينتهي بعد $left أيام',
-      two: 'اشتراكك ينتهي بعد يومين',
+      other: 'اشتراكك ينتهي يوم $day',
       one: 'اشتراكك ينتهي غدا',
       zero: 'اشتراكك ينتهي اليوم',
     );
@@ -295,17 +276,15 @@ class TextsAr extends Texts {
 
   @override
   String contractEndsText(String name, String day) {
-    return '$name، إلى $day بما فيه. يُباع الاشتراك التالي في الشبّاك.';
+    return 'اشتراك $name صالح إلى غاية $day. جدّده في الشبّاك.';
   }
 
   @override
-  String fareEndsTitle(int left) {
+  String fareEndsTitle(int left, String day) {
     String _temp0 = intl.Intl.pluralLogic(
       left,
       locale: localeName,
-      other: 'تعريفتك المخفّضة تنتهي بعد $left يوما',
-      few: 'تعريفتك المخفّضة تنتهي بعد $left أيام',
-      two: 'تعريفتك المخفّضة تنتهي بعد يومين',
+      other: 'تعريفتك المخفّضة تنتهي يوم $day',
       one: 'تعريفتك المخفّضة تنتهي غدا',
       zero: 'تعريفتك المخفّضة تنتهي اليوم',
     );
@@ -317,22 +296,20 @@ class TextsAr extends Texts {
 
   @override
   String fareEndsText(String name, String day) {
-    return 'تعريفة $name، إلى $day. أحضر وثيقة جديدة إلى الشبّاك.';
+    return 'تعريفة $name صالحة إلى غاية $day. أحضر وثيقة إثبات جديدة إلى الشبّاك.';
   }
 
   @override
   String cardEndsText(String day) {
-    return 'تعمل إلى $day. سيستبدلها الشبّاك.';
+    return 'صالحة إلى غاية $day. استبدلها في الشبّاك.';
   }
 
   @override
-  String holidayTitle(int left) {
+  String holidayTitle(int left, String day) {
     String _temp0 = intl.Intl.pluralLogic(
       left,
       locale: localeName,
-      other: 'عطلة رسمية بعد $left يوما',
-      few: 'عطلة رسمية بعد $left أيام',
-      two: 'عطلة رسمية بعد يومين',
+      other: 'عطلة رسمية يوم $day',
       one: 'عطلة رسمية غدا',
       zero: 'عطلة رسمية اليوم',
     );
@@ -340,17 +317,75 @@ class TextsAr extends Texts {
   }
 
   @override
-  String holidayText(String name, String day) {
-    return '$name، $day.';
+  String holidayText(String name) {
+    return '$name. اشتراكات يوم الأحد صالحة أيضا في هذا اليوم.';
   }
 
   @override
   String lostOn(String day, String time) {
-    return 'أُعلن عنها يوم $day على الساعة $time.';
+    return 'تم الإعلام بها يوم $day على الساعة $time.';
   }
 
   @override
   String modeAndStops(String mode, String stops) {
     return '$mode، $stops';
+  }
+
+  @override
+  String get cardShowNumber => 'إظهار الرقم';
+
+  @override
+  String get cardShowFront => 'إظهار البطاقة';
+
+  @override
+  String contractLater(String day) {
+    return 'يبدأ اشتراكك يوم $day.';
+  }
+
+  @override
+  String get lossPasswordWrong => 'كلمة السر غير صحيحة. أعد المحاولة.';
+
+  @override
+  String get lossUsePassword => 'استعمال كلمة السر';
+
+  @override
+  String get lossUnknown => 'لا نعرف بعد هل تم تعطيل بطاقتك: لم يصل الرد. أعد المحاولة حالما تتوفر الشبكة.';
+
+  @override
+  String call(String number) {
+    return 'اتصل بالرقم $number';
+  }
+
+  @override
+  String get accessRefused =>
+      'أندرويد لا يسمح لتطبيق Janus باستعمال الكاميرا. اسمح بها، أو انسخ المعرّف وكلمة السر من الورقة.';
+
+  @override
+  String get openSettings => 'فتح الإعدادات';
+
+  @override
+  String get forgotten => 'يسلّمك الشبّاك رمزا جديدا صالحا لمدة 72 ساعة.';
+
+  @override
+  String get suspended => 'الخدمة متوقفة حاليا. توجّه إلى أحد الشبابيك.';
+
+  @override
+  String get contractRenew => 'جدّده في الشبّاك.';
+
+  @override
+  String get fareRenew => 'أحضر وثيقة إثبات جديدة إلى الشبّاك.';
+
+  @override
+  String remindersCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count تذكير',
+      many: '$count تذكيرا',
+      few: '$count تذكيرات',
+      two: 'تذكيران',
+      one: 'تذكير واحد',
+    );
+    return '$_temp0';
   }
 }

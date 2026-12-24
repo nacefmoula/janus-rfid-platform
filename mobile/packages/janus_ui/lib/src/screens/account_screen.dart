@@ -18,7 +18,8 @@ class AccountScreen extends StatefulWidget {
     super.key,
     required this.sessions,
     required this.localTime,
-    this.beforeSignOut,
+    this.leaving,
+    this.notices = const [],
     this.extra = const [],
   });
 
@@ -27,8 +28,11 @@ class AccountScreen extends StatefulWidget {
   /// Heure du réseau de transport, quel que soit le réglage du téléphone.
   final DateTime Function(DateTime instant) localTime;
 
-  /// Dernière question avant de partir ; rend faux pour rester.
-  final Future<bool> Function(BuildContext context)? beforeSignOut;
+  /// Ce que la personne laisse derrière elle, dit avant de partir ; null s'il n'y a rien.
+  final String? Function(BuildContext context)? leaving;
+
+  /// Messages propres à l'application, en haut de l'écran.
+  final List<Widget> notices;
 
   /// Réglages propres à l'application.
   final List<Widget> extra;
@@ -88,8 +92,24 @@ class _AccountScreenState extends State<AccountScreen> {
     ),
   );
 
+  /// Une seule question avant de partir. L'écran se ferme ensuite tout seul, avec la session.
   Future<void> _signOut() async {
-    if (await widget.beforeSignOut?.call(context) ?? true) {
+    final texts = UiTexts.of(context);
+    final warning = widget.leaving?.call(context);
+    final leaves = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(texts.signOutTitle),
+        content: Text([?warning, texts.signOutText].join('\n\n')),
+        scrollable: true,
+        actionsOverflowButtonSpacing: 4,
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(texts.accountSignOut)),
+          FilledButton(onPressed: () => Navigator.of(context).pop(false), child: Text(texts.signOutStay)),
+        ],
+      ),
+    );
+    if (leaves ?? false) {
       await _task.run(widget.sessions.signOut);
     }
   }
@@ -107,6 +127,7 @@ class _AccountScreenState extends State<AccountScreen> {
         builder: (context, _) => ListView(
           padding: EdgeInsets.fromLTRB(Shape.page, 20, Shape.page, 28 + MediaQuery.paddingOf(context).bottom),
           children: [
+            for (final notice in widget.notices) ...[notice, const SizedBox(height: 12)],
             if (session != null)
               Panel(
                 child: Row(
@@ -138,6 +159,8 @@ class _AccountScreenState extends State<AccountScreen> {
                 ),
                 SettingRow(
                   icon: Icons.logout_rounded,
+                  mirrored: true,
+                  opens: false,
                   label: texts.accountSignOut,
                   onTap: _task.busy ? null : () => unawaited(_signOut()),
                 ),
@@ -163,37 +186,12 @@ class _AccountScreenState extends State<AccountScreen> {
               PanelList(
                 children: [
                   for (final device in devices)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 12),
-                      child: Row(
-                        children: [
-                          Icon(
-                            device.client == 'WEB' ? Icons.language_rounded : Icons.smartphone_rounded,
-                            color: colors.inkSoft,
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(_nameOf(device), style: styles.titleMedium),
-                                Text(device.current ? texts.devicesThis : _seen(device), style: styles.bodySmall),
-                              ],
-                            ),
-                          ),
-                          if (!device.current)
-                            Semantics(
-                              label: texts.devicesDisconnectName(_nameOf(device)),
-                              button: true,
-                              excludeSemantics: true,
-                              onTap: _task.busy ? null : () => unawaited(_disconnect(device)),
-                              child: TextButton(
-                                onPressed: _task.busy ? null : () => unawaited(_disconnect(device)),
-                                child: Text(texts.devicesDisconnect),
-                              ),
-                            ),
-                        ],
-                      ),
+                    _DeviceRow(
+                      icon: device.client == 'WEB' ? Icons.language_rounded : Icons.smartphone_rounded,
+                      name: _nameOf(device),
+                      detail: device.current ? texts.devicesThis : _seen(device),
+                      onDisconnect: device.current || _task.busy ? null : () => unawaited(_disconnect(device)),
+                      current: device.current,
                     ),
                 ],
               )
@@ -206,10 +204,75 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 }
 
+/// Un appareil connecté. Quand le texte est grand, son bouton passe dessous.
+class _DeviceRow extends StatelessWidget {
+  const _DeviceRow({
+    required this.icon,
+    required this.name,
+    required this.detail,
+    required this.onDisconnect,
+    required this.current,
+  });
+
+  final IconData icon;
+  final String name;
+  final String detail;
+  final VoidCallback? onDisconnect;
+  final bool current;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = UiTexts.of(context);
+    final styles = Theme.of(context).textTheme;
+    final large = largeText(context);
+    final button = Semantics(
+      label: texts.devicesDisconnectName(name),
+      button: true,
+      excludeSemantics: true,
+      onTap: onDisconnect,
+      child: TextButton(onPressed: onDisconnect, child: Text(texts.devicesDisconnect)),
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 12),
+      child: Row(
+        crossAxisAlignment: large ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+        children: [
+          Icon(icon, color: JanusColors.of(context).inkSoft),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, style: styles.titleMedium),
+                Text(detail, style: styles.bodySmall),
+                if (large && !current) button,
+              ],
+            ),
+          ),
+          if (!large && !current) button,
+        ],
+      ),
+    );
+  }
+}
+
 /// Une ligne de réglage, assez haute pour le doigt.
 class SettingRow extends StatelessWidget {
-  const SettingRow({super.key, required this.icon, required this.label, this.value, this.onTap});
+  const SettingRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.value,
+    this.onTap,
+    this.opens = true,
+    this.mirrored = false,
+  });
 
+  /// Le dessin suit le sens de lecture.
+  final bool mirrored;
+
+  /// La ligne mène à un autre écran, et le montre par une flèche.
+  final bool opens;
   final IconData icon;
   final String label;
   final String? value;
@@ -225,16 +288,47 @@ class SettingRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Row(
           children: [
-            Icon(icon, color: colors.inkSoft),
+            Transform.flip(
+              flipX: mirrored && Directionality.of(context) == TextDirection.rtl,
+              child: Icon(icon, color: colors.inkSoft),
+            ),
             const SizedBox(width: 14),
             Expanded(child: Text(label, style: styles.titleMedium)),
             if (value case final value?) Text(value, style: styles.bodySmall),
-            if (onTap != null) Icon(Icons.chevron_right_rounded, color: colors.inkSoft),
+            if (onTap != null && opens) Icon(Icons.chevron_right_rounded, color: colors.inkSoft),
           ],
         ),
       ),
     );
   }
+}
+
+/// Un réglage à deux positions.
+class SwitchRow extends StatelessWidget {
+  const SwitchRow({super.key, required this.icon, required this.label, required this.value, required this.onChanged});
+
+  final IconData icon;
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: InkWell(
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 6),
+        child: Row(
+          children: [
+            Icon(icon, color: JanusColors.of(context).inkSoft),
+            const SizedBox(width: 14),
+            Expanded(child: Text(label, style: Theme.of(context).textTheme.titleMedium)),
+            Switch(value: value, onChanged: onChanged),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// Initiales de la personne, dans un disque.

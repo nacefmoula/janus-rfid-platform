@@ -16,7 +16,18 @@ final Map<String, List<ui.PathMetric>> _metrics = {
 
 /// Le vrai plan des douze lignes du Grand Tunis. Une ligne peut être mise en avant, et une rame la parcourir.
 class NetworkPlan extends StatelessWidget {
-  const NetworkPlan({super.key, this.focus, this.drawn = 1, this.train, this.view, this.colors, required this.label});
+  const NetworkPlan({
+    super.key,
+    this.focus,
+    this.drawn = 1,
+    this.train,
+    this.view,
+    this.colors,
+    this.numbered = false,
+    required this.label,
+  });
+
+  /// Écrit le numéro de chaque ligne de métro à son bout, ou celui de la ligne en avant.
 
   /// Ligne en avant ; les autres pâlissent.
   final String? focus;
@@ -29,6 +40,8 @@ class NetworkPlan extends StatelessWidget {
 
   /// Partie du plan à montrer ; tout le centre par défaut.
   final Rect? view;
+
+  final bool numbered;
 
   /// Couleurs du fond ; celles du thème par défaut.
   final JanusColors? colors;
@@ -46,14 +59,44 @@ class NetworkPlan extends StatelessWidget {
     child: RepaintBoundary(
       child: CustomPaint(
         size: Size.infinite,
-        painter: _PlanPainter(colors ?? JanusColors.of(context), focus, drawn, train, view ?? center),
+        painter: _PlanPainter(
+          colors ?? JanusColors.of(context),
+          focus,
+          drawn,
+          train,
+          view ?? center,
+          numbered ? Theme.of(context).textTheme.labelSmall : null,
+        ),
       ),
     ),
   );
 }
 
+/// Mention due aux auteurs du plan, dans le coin bas du dessin.
+class PlanCredit extends StatelessWidget {
+  const PlanCredit({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = JanusColors.of(context);
+    return PositionedDirectional(
+      end: 0,
+      bottom: 0,
+      child: Container(
+        color: colors.surface,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        child: Text(
+          '© OpenStreetMap contributors',
+          textDirection: TextDirection.ltr,
+          style: Theme.of(context).textTheme.labelSmall!.copyWith(color: colors.inkSoft),
+        ),
+      ),
+    );
+  }
+}
+
 class _PlanPainter extends CustomPainter {
-  const _PlanPainter(this.colors, this.focus, this.drawn, this.train, this.view);
+  const _PlanPainter(this.colors, this.focus, this.drawn, this.train, this.view, this.numbers);
 
   final JanusColors colors;
   final String? focus;
@@ -61,10 +104,15 @@ class _PlanPainter extends CustomPainter {
   final double? train;
   final Rect view;
 
+  /// Style des numéros ; null pour ne pas les écrire.
+  final TextStyle? numbers;
+
   @override
   void paint(Canvas canvas, Size size) {
-    // Le plan remplit le cadre : ce qui dépasse est coupé, rien n'est déformé.
-    final scale = math.max(size.width / view.width, size.height / view.height);
+    // Le plan entier remplit le cadre, quitte à couper les bords. Une ligne en avant, elle, se voit d'un bout à l'autre.
+    final wide = size.width / view.width;
+    final high = size.height / view.height;
+    final scale = focus == null ? math.max(wide, high) : math.min(wide, high);
     canvas
       ..clipRect(Offset.zero & size)
       ..drawColor(colors.land, BlendMode.src)
@@ -79,7 +127,7 @@ class _PlanPainter extends CustomPainter {
       if (part == 0) {
         continue;
       }
-      final color = Color(line.color);
+      final color = _onMap(line.color);
       final stroke = Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
@@ -94,11 +142,17 @@ class _PlanPainter extends CustomPainter {
         }
       }
     }
+    if (numbers != null && focus == null && drawn == 1) {
+      final shown = Rect.fromCenter(center: view.center, width: size.width * unit, height: size.height * unit);
+      for (final line in planLines.where((line) => line.rail)) {
+        _number(canvas, line, unit, shown.deflate(16 * unit));
+      }
+    }
     final front = focus == null ? null : planLines.where((line) => line.code == focus).firstOrNull;
     if (front == null || drawn < 1) {
       return;
     }
-    final color = Color(front.color);
+    final color = _onMap(front.color);
     for (final (x, y) in front.stops) {
       final at = Offset(x.toDouble(), y.toDouble());
       canvas
@@ -125,7 +179,57 @@ class _PlanPainter extends CustomPainter {
     }
   }
 
+  /// Le numéro se pose sur le bout de la ligne le plus loin du centre : là, les lignes ne se croisent plus.
+  void _number(Canvas canvas, PlanLine line, double unit, Rect shown) {
+    final stops = [for (final (x, y) in line.stops) Offset(x.toDouble(), y.toDouble())];
+    // Si ce bout sort du cadre, le numéro recule jusqu'au premier arrêt visible.
+    final fromEnd = stops.first.distance > stops.last.distance ? stops : stops.reversed;
+    final at = fromEnd.where(shown.contains).firstOrNull;
+    if (at == null) {
+      return;
+    }
+    final color = Color(line.color);
+    final text = TextPainter(
+      text: TextSpan(
+        text: line.code,
+        style: numbers!.copyWith(color: JanusColors.inkOn(color), fontSize: 11, height: 1, fontWeight: FontWeight.w700),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final size = Size(math.max(18, text.width + 9), 18);
+    canvas
+      ..save()
+      ..translate(at.dx, at.dy)
+      ..scale(unit);
+    final box = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset.zero, width: size.width, height: size.height),
+      const Radius.circular(6),
+    );
+    canvas
+      ..drawRRect(box.inflate(1.5), Paint()..color = colors.land)
+      ..drawRRect(box, Paint()..color = color);
+    text.paint(canvas, Offset(-text.width / 2, -text.height / 2));
+    canvas.restore();
+    text.dispose();
+  }
+
+  /// Deux couleurs du réseau se perdent sur le fond du plan : l'orange de la ligne 3 le jour, le bleu des bus la nuit. Sur le plan
+  /// seulement, elles changent de force ; le numéro de la ligne garde la vraie.
+  Color _onMap(int color) {
+    final night = colors.land.computeLuminance() < 0.2;
+    return Color(switch (color) {
+      0xFFF59A00 when !night => 0xFFB86E00,
+      0xFF3346A8 when night => 0xFF6E80E0,
+      _ => color,
+    });
+  }
+
   @override
   bool shouldRepaint(_PlanPainter old) =>
-      old.colors != colors || old.focus != focus || old.drawn != drawn || old.train != train || old.view != view;
+      old.colors != colors ||
+      old.focus != focus ||
+      old.drawn != drawn ||
+      old.train != train ||
+      old.view != view ||
+      old.numbers != numbers;
 }

@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:janus_core/janus_core.dart';
+import 'package:janus_device/janus_device.dart';
 import 'package:janus_scanner/janus_scanner.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../src/l10n/texts.dart';
+import 'dates.dart';
 import 'home_shell.dart';
 import 'scope.dart';
 
@@ -25,29 +27,31 @@ class _VoyageurAppState extends State<VoyageurApp> {
   /// Langue choisie ; celle du téléphone tant que rien n'est choisi, et le français à défaut.
   String _language = PlatformDispatcher.instance.locale.languageCode == 'ar' ? 'ar' : 'fr';
 
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_open());
-  }
+  JanusServices get _services => widget.traveller.services;
 
   Future<void> _open() async {
-    final chosen = await widget.traveller.services.documents.read(SessionRepository.languageDocument);
+    final chosen = await _services.documents.read(SessionRepository.languageDocument);
     if (mounted && (chosen == 'fr' || chosen == 'ar')) {
       setState(() => _language = chosen!);
     }
-    await widget.traveller.services.sessions.restore();
+    await _services.sessions.restoreClock();
+    await _services.sessions.restore();
   }
 
-  void _choose(String language) {
+  Future<void> _choose(String language) async {
     setState(() => _language = language);
-    unawaited(widget.traveller.services.documents.write(SessionRepository.languageDocument, language));
+    try {
+      await _services.documents.write(SessionRepository.languageDocument, language);
+    } on PhoneFailure {
+      // La langue vaut jusqu'à la fermeture de l'application.
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final arabic = _language == 'ar';
-    final services = widget.traveller.services;
+    final texts = lookupTexts(Locale(_language));
+    widget.traveller.speak(texts);
     return VoyageurScope(
       traveller: widget.traveller,
       child: MaterialApp(
@@ -59,12 +63,17 @@ class _VoyageurAppState extends State<VoyageurApp> {
         locale: Locale(_language),
         supportedLocales: Texts.supportedLocales,
         localizationsDelegates: const [Texts.delegate, UiTexts.delegate, ...GlobalMaterialLocalizations.delegates],
+        builder: (context, child) =>
+            TrialBanner(enabled: _services.environment.trial, label: arabic ? 'تجربة' : 'ESSAI', child: child!),
         home: SessionGate(
-          appName: 'Janus Voyageur',
-          sessions: services.sessions,
-          deviceName: services.phone.name,
-          signInExtra: (context, fill) =>
-              _Access(traveller: widget.traveller, onFilled: fill, language: _language, onLanguage: _choose),
+          appName: texts.appName,
+          start: _open,
+          sessions: _services.sessions,
+          deviceName: _services.phone.name,
+          forgotten: texts.forgotten,
+          refusals: {'organization_suspended': texts.suspended},
+          signInTrailing: _OtherLanguage(language: _language, onChosen: _choose),
+          signInExtra: (context, fill) => _Access(traveller: widget.traveller, onFilled: fill),
           home: (context, session) => HomeShell(session: session, language: _language, onLanguage: _choose),
         ),
       ),
@@ -72,21 +81,44 @@ class _VoyageurAppState extends State<VoyageurApp> {
   }
 }
 
-/// Premier accès : le code remis au guichet, et le choix de la langue avant même de se connecter.
+/// L'autre langue, écrite dans cette langue : elle se trouve même quand on ne lit pas celle de l'écran.
+class _OtherLanguage extends StatelessWidget {
+  const _OtherLanguage({required this.language, required this.onChosen});
+
+  final String language;
+  final Future<void> Function(String language) onChosen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = JanusColors.of(context);
+    final other = language == 'ar' ? 'fr' : 'ar';
+    return TextButton.icon(
+      onPressed: () => unawaited(onChosen(other)),
+      style: TextButton.styleFrom(
+        backgroundColor: colors.bar,
+        foregroundColor: colors.onBar,
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+      ),
+      icon: const Icon(Icons.translate_rounded, size: 20),
+      label: Text(languageNames[other]!),
+    );
+  }
+}
+
+/// Premier accès : le code remis au guichet.
 class _Access extends StatefulWidget {
-  const _Access({required this.traveller, required this.onFilled, required this.language, required this.onLanguage});
+  const _Access({required this.traveller, required this.onFilled});
 
   final Traveller traveller;
   final void Function(Credentials) onFilled;
-  final String language;
-  final ValueChanged<String> onLanguage;
 
   @override
   State<_Access> createState() => _AccessState();
 }
 
 class _AccessState extends State<_Access> {
-  bool _noCamera = false;
+  ScanUnavailable? _noCamera;
 
   Future<void> _scan() async {
     final texts = Texts.of(context);
@@ -99,7 +131,7 @@ class _AccessState extends State<_Access> {
     if (!mounted) {
       return;
     }
-    setState(() => _noCamera = result is ScanUnavailable);
+    setState(() => _noCamera = result is ScanUnavailable ? result : null);
     if (result case Scanned(:final access)) {
       widget.onFilled((login: access.login, password: access.password));
     }
@@ -109,7 +141,6 @@ class _AccessState extends State<_Access> {
   Widget build(BuildContext context) {
     final texts = Texts.of(context);
     final colors = JanusColors.of(context);
-    final other = widget.language == 'ar' ? 'fr' : 'ar';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -119,16 +150,18 @@ class _AccessState extends State<_Access> {
           label: Text(texts.accessScan, textAlign: TextAlign.center),
         ),
         const SizedBox(height: 10),
-        if (_noCamera) ...[Notice(texts.accessNoCamera, tone: Tone.warning), const SizedBox(height: 10)],
-        Text(texts.accessHelp, style: Theme.of(context).textTheme.bodySmall!.copyWith(color: colors.inkSoft)),
-        const SizedBox(height: 8),
-        Center(
-          child: TextButton.icon(
-            onPressed: () => widget.onLanguage(other),
-            icon: const Icon(Icons.translate_rounded),
-            label: Text(other == 'ar' ? texts.arabic : texts.french),
+        if (_noCamera case final problem?) ...[
+          Notice(
+            problem.refused ? texts.accessRefused : texts.accessNoCamera,
+            tone: Tone.warning,
+            action: problem.refused ? texts.openSettings : null,
+            onAction: problem.refused
+                ? () => unawaited(widget.traveller.services.phone.openSettings(PhoneSettings.application))
+                : null,
           ),
-        ),
+          const SizedBox(height: 10),
+        ],
+        Text(texts.accessHelp, style: Theme.of(context).textTheme.bodySmall!.copyWith(color: colors.inkSoft)),
         if (widget.traveller.services.environment.simulation) ...[
           const SizedBox(height: 14),
           DemoAccounts(api: widget.traveller.services.api, role: 'TRAVELLER', onChosen: widget.onFilled),

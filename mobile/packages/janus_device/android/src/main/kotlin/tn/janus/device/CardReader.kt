@@ -3,6 +3,7 @@ package tn.janus.device
 import android.app.Activity
 import android.nfc.NfcAdapter
 import android.nfc.Tag
+import android.nfc.tech.NfcA
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -50,7 +51,9 @@ internal class CardReader : EventChannel.StreamHandler {
     }
 
     private fun onTag(tag: Tag) {
-        val number = CardNumber.of(tag.id)
+        // Une carte Janus est de type A. Le type B (passeports, cartes d'identité) tire son numéro au hasard : l'envoyer au serveur
+        // compterait une carte inconnue à chaque passage.
+        val number = if (NfcA::class.java.name in tag.techList) CardNumber.of(tag.id) else ""
         main.post { sink?.success(number) }
     }
 

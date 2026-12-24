@@ -41,29 +41,37 @@ class _CardPictureState extends State<CardPicture> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final texts = Texts.of(context);
-    return Semantics(
-      button: true,
-      label: texts.cardFlip,
-      child: GestureDetector(
-        onTap: _flip,
-        child: AnimatedBuilder(
-          animation: _turn,
-          builder: (context, _) {
-            final angle = Curves.easeInOutCubic.transform(_turn.value) * math.pi;
-            final back = angle > math.pi / 2;
-            return Transform(
-              alignment: Alignment.center,
-              transform: Matrix4.identity()
-                ..setEntry(3, 2, 0.0011)
-                ..rotateY(back ? angle - math.pi : angle),
-              child: AspectRatio(
-                aspectRatio: CardPicture.ratio,
-                child: back ? _Back(card: widget.card) : _Front(card: widget.card),
+    return AnimatedBuilder(
+      animation: _turn,
+      builder: (context, _) {
+        final angle = Curves.easeInOutCubic.transform(_turn.value) * math.pi;
+        final back = angle > math.pi / 2;
+        return Column(
+          children: [
+            GestureDetector(
+              onTap: _flip,
+              excludeFromSemantics: true,
+              child: Transform(
+                alignment: Alignment.center,
+                transform: Matrix4.identity()
+                  ..setEntry(3, 2, 0.0011)
+                  ..rotateY(back ? angle - math.pi : angle),
+                child: AspectRatio(
+                  aspectRatio: CardPicture.ratio,
+                  child: back ? _Back(card: widget.card) : _Front(card: widget.card),
+                ),
               ),
-            );
-          },
-        ),
-      ),
+            ),
+            const SizedBox(height: 2),
+            // Le geste sur la carte ne se devine pas : un bouton le dit.
+            TextButton.icon(
+              onPressed: _flip,
+              icon: const Icon(Icons.flip_camera_android_rounded, size: 20),
+              label: Text(back ? texts.cardShowFront : texts.cardShowNumber),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -130,7 +138,7 @@ class _Front extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        card.fareName ?? '',
+                        card.fareIn(texts.localeName) ?? '',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: size.maxWidth * 0.048),

@@ -31,6 +31,7 @@ class InspectionRepository {
   late final CachedReading<List<ServiceLine>> _network = CachedReading(
     store: _store,
     clock: _clock,
+    owner: _person,
     name: 'network',
     fetch: () => _api.get('/api/inspection/network'),
     read: (body) => Json.from(body).list('lines', ServiceLine.read),
@@ -38,6 +39,7 @@ class InspectionRepository {
   late final CachedReading<List<FieldMessage>> _messages = CachedReading(
     store: _store,
     clock: _clock,
+    owner: _person,
     name: 'messages',
     fetch: () => _api.get('/api/inspection/messages'),
     read: (body) => Json.listOf(body, FieldMessage.read),
@@ -45,10 +47,13 @@ class InspectionRepository {
   late final CachedReading<DutyDay> _day = CachedReading(
     store: _store,
     clock: _clock,
+    owner: _person,
     name: 'day',
     fetch: () => _api.get(_checks),
     read: DutyDay.read,
   );
+
+  String? _person() => _sessions.session?.login;
 
   Set<String> _blocked = const {};
   DateTime? _blockedAt;
@@ -57,15 +62,13 @@ class InspectionRepository {
   /// Heure de la liste des cartes bloquées ; null si elle n'est jamais arrivée.
   DateTime? get blockedAt => _blockedAt;
 
-  /// Relit ce que le téléphone sait, puis la file d'envoi. À appeler avant le premier écran.
-  Future<void> open() async {
-    await outbox.open();
-    await _follow(_sessions.state);
-  }
+  /// Relit la file d'envoi du téléphone. À appeler avant de reprendre la session.
+  Future<void> open() => outbox.open();
 
   Future<void> _follow(SessionState state) async {
     outbox.owner = switch (state) {
-      SignedIn(:final session) => session.login,
+      // Un mot de passe à changer d'abord : le serveur refuserait chaque envoi.
+      SignedIn(:final session) when !session.mustChangePassword => session.login,
       _ => null,
     };
     if (state is SignedIn) {
@@ -74,24 +77,42 @@ class InspectionRepository {
       _blocked = const {};
       _blockedAt = null;
       _blockedTag = null;
+      if (state is SignedOut) {
+        try {
+          await outbox.forgetEnded();
+        } on PhoneFailure {
+          // Ce qui reste est scellé, et s'effacera à la prochaine ouverture.
+        }
+      }
     }
   }
 
   // ---------------------------------------------------------------- contrôle
 
   /// Contrôle une carte. Le contrôle est sur le disque avant de partir ; la réponse est celle du serveur, ou celle qu'on peut donner
-  /// sans lui.
-  Future<Inspection> check(String cardUid, Place place) async {
+  /// sans lui. [written] reçoit cette dernière tout de suite : une carte bloquée connue n'attend pas le réseau pour être signalée.
+  Future<Inspection> check(
+    String cardUid,
+    Place place, {
+    CardSource source = CardSource.reader,
+    void Function(Inspection inspection)? written,
+  }) async {
     final item = OutboxItem(
       id: newRequestId(),
       owner: outbox.owner ?? '',
       kind: 'check',
       path: _checks,
-      body: {'requestId': '', 'cardUid': cardUid, 'lineCode': place.line, 'sectionCode': place.stop},
+      body: {
+        'requestId': '',
+        'cardUid': cardUid,
+        'lineCode': place.line,
+        'sectionCode': place.stop,
+        'source': source.code,
+      },
       occurredAt: _clock.now(),
     );
     item.body['requestId'] = item.id;
-    return _inspectionOf(await outbox.add(item));
+    return _inspectionOf(await outbox.add(item, written: () => written?.call(_inspectionOf(item))));
   }
 
   /// Vrai si la carte est sur la dernière liste reçue : on le dit tout de suite, sans attendre le réseau.
@@ -112,9 +133,21 @@ class InspectionRepository {
       if (item.kind == 'check') _inspectionOf(item),
   ];
 
-  /// Constat fait à partir d'un contrôle, envoyé même si le contrôle n'est pas encore parti.
-  Future<OutboxItem> reportOffence(Inspection inspection, ReportKind kind, String? note) =>
-      _report(kind: kind, line: null, stop: null, note: note, after: inspection.requestId);
+  /// Un contrôle de la journée : celui de ce téléphone s'il l'a encore, plus complet, sinon ce qu'en dit le serveur.
+  Inspection ofDay(DayItem item) =>
+      recent.where((inspection) => inspection.answer?.id == item.id).firstOrNull ?? Inspection.ofDay(item);
+
+  /// Constat fait à partir d'un contrôle, envoyé même si le contrôle n'est pas encore parti. Il appartient à la personne qui a fait le
+  /// contrôle, même si sa session se ferme pendant qu'elle l'écrit.
+  Future<OutboxItem> reportOffence(Inspection inspection, ReportKind kind, String? note) => _report(
+    kind: kind,
+    line: null,
+    stop: null,
+    note: note,
+    after: outbox.find(inspection.requestId)?.id,
+    checkId: inspection.answer?.id,
+    owner: inspection.owner,
+  );
 
   Future<OutboxItem> reportIncident(ReportKind kind, {required String line, String? stop, String? note}) =>
       _report(kind: kind, line: line, stop: stop, note: note);
@@ -125,17 +158,19 @@ class InspectionRepository {
     required String? stop,
     required String? note,
     String? after,
+    int? checkId,
+    String? owner,
   }) {
     final id = newRequestId();
     return outbox.add(
       OutboxItem(
         id: id,
-        owner: outbox.owner ?? '',
+        owner: owner ?? outbox.owner ?? '',
         kind: 'report',
         path: _reports,
         body: {
           'requestId': id,
-          'checkId': null,
+          'checkId': checkId,
           'kind': kind.code,
           'lineCode': line,
           'sectionCode': stop,
@@ -148,8 +183,13 @@ class InspectionRepository {
   }
 
   /// Vrai si ce contrôle a déjà son constat, envoyé ou en attente.
-  bool isReported(String requestId) =>
-      outbox.mine.any((item) => item.kind == 'report' && item.after == requestId && item.state != SendState.refused);
+  bool isReported(Inspection inspection) => outbox.mine.any(
+    (item) =>
+        item.kind == 'report' &&
+        item.state != SendState.refused &&
+        (inspection.answer != null && item.body['checkId'] == inspection.answer!.id ||
+            item.after != null && item.after == inspection.requestId),
+  );
 
   // ---------------------------------------------------------------- lectures
 
@@ -177,6 +217,9 @@ class InspectionRepository {
       'cards': [..._blocked],
     });
   }
+
+  /// Au-delà, une carte bloquée depuis peut manquer : l'écran le dit.
+  bool get isBlockedListOld => _blockedAt != null && _clock.now().difference(_blockedAt!) > const Duration(hours: 24);
 
   Future<void> _readBlocked() async {
     try {

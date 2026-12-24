@@ -17,7 +17,7 @@ void main() {
   );
 
   test('un abonnement prévient quatorze jours avant, une seule fois, et jamais s’il est renouvelé', () {
-    List<Reminder> of(String last, {String? then}) => remindersOf(mine([until(last, then: then)]), null);
+    List<Reminder> of(String last, {String? then}) => remindersOf(mine([until(last, then: then)]), null, today);
     expect(of('2027-01-06'), isEmpty, reason: 'il reste quinze jours, aujourd’hui compris');
     expect((of('2027-01-05').single as ContractEnds).left, 13);
     expect((of('2026-12-23').single as ContractEnds).left, 0);
@@ -33,54 +33,79 @@ void main() {
         ],
       ),
     ]);
-    expect(remindersOf(cards, null), isEmpty);
+    expect(remindersOf(cards, null, today), isEmpty);
     expect(
       plannedNotices(
         cards,
+        today,
         DateTime.utc(2026, 12, 23),
-      ).whereType<PlannedNotice>().where((notice) => notice.reminder is ContractEnds),
-      isEmpty,
+      ).map((notice) => notice.reminder).whereType<ContractEnds>().map((reminder) => reminder.day),
+      [const Day(2027, 1, 24), const Day(2027, 1, 24)],
+      reason: 'c’est la fin du renouvellement qui prévient',
     );
     final [current, next] = cards.current!.contracts;
     expect((current.runsOn(today), next.runsOn(today), cards.current!.best(today)), (true, false, current));
   });
 
+  test('un renouvellement qui commence avant la fin compte aussi ; un trou, non', () {
+    List<Object?> contracts(String first, String last) => [
+      VoyageurHarness.contract('A', '2026-11-26', '2026-12-25'),
+      VoyageurHarness.contract('B', first, last),
+    ];
+    MyCards of(String first, String last) => mine([VoyageurHarness.card(contracts: contracts(first, last))]);
+    expect(remindersOf(of('2026-12-20', '2027-01-18'), null, today), isEmpty);
+    final gap = of('2027-01-02', '2027-01-31');
+    expect((remindersOf(gap, null, today).single as ContractEnds).contract.productName, 'A');
+    expect(gap.current!.nextAfterGap(today)!.productName, 'B');
+  });
+
+  test('un abonnement acheté pour demain ne fait pas dire qu’il n’y en a pas', () {
+    final cards = mine([
+      VoyageurHarness.card(contracts: [VoyageurHarness.contract('A', '2026-12-24', '2027-01-22')]),
+    ]);
+    expect(remindersOf(cards, null, today), isEmpty);
+    expect(
+      plannedNotices(cards, today, DateTime.utc(2026, 12, 23, 9)).where((notice) => notice.reminder is ContractEnds),
+      hasLength(2),
+    );
+  });
+
   test('une carte perdue passe avant tout, et se tait une fois remplacée', () {
     final lost = VoyageurHarness.card(uid: '04AA', state: 'LOST');
-    final both = remindersOf(mine([until('2026-12-24'), lost]), null);
+    final both = remindersOf(mine([until('2026-12-24'), lost]), null, today);
     expect(both.map((reminder) => reminder.runtimeType), [CardLost, ContractEnds]);
-    expect(remindersOf(mine([VoyageurHarness.card(state: 'STOLEN', replacedBy: '04BB')]), null), isEmpty);
-    expect(remindersOf(mine([VoyageurHarness.card(state: 'BLOCKED')]), null).single, isA<CardStopped>());
+    expect(remindersOf(mine([VoyageurHarness.card(state: 'STOLEN', replacedBy: '04BB')]), null, today), isEmpty);
+    expect(remindersOf(mine([VoyageurHarness.card(state: 'BLOCKED')]), null, today).single, isA<CardStopped>());
   });
 
   test('tarif réduit, carte et jour férié ont chacun leur délai', () {
     MyCards ends({String? fare, String? card}) => mine([VoyageurHarness.card(fareEnd: fare, cardEnd: card)]);
-    expect(remindersOf(ends(fare: '2027-02-21'), null).single, isA<FareEnds>());
-    expect(remindersOf(ends(fare: '2027-02-22'), null), isEmpty);
-    expect((remindersOf(ends(fare: '2026-12-20'), null).single as FareEnds).left, -3);
-    expect(remindersOf(ends(card: '2027-03-23'), null).single, isA<CardEnds>());
-    expect(remindersOf(ends(card: '2027-03-24'), null), isEmpty);
+    expect(remindersOf(ends(fare: '2027-02-21'), null, today).single, isA<FareEnds>());
+    expect(remindersOf(ends(fare: '2027-02-22'), null, today), isEmpty);
+    expect((remindersOf(ends(fare: '2026-12-20'), null, today).single as FareEnds).left, -3);
+    expect(remindersOf(ends(card: '2027-03-23'), null, today).single, isA<CardEnds>());
+    expect(remindersOf(ends(card: '2027-03-24'), null, today), isEmpty);
     TravelNetwork holiday(String day) => TravelNetwork.read({
       'serviceDay': '2026-12-23',
       'lines': const <Object>[],
       'nextHoliday': {'day': day, 'name': 'Fête'},
     });
-    expect(remindersOf(null, holiday('2027-01-13')).single, isA<HolidayComes>());
-    expect(remindersOf(null, holiday('2027-01-14')), isEmpty);
+    expect(remindersOf(null, holiday('2027-01-13'), today).single, isA<HolidayComes>());
+    expect(remindersOf(null, holiday('2027-01-14'), today), isEmpty);
   });
 
   test('les notifications tombent à 9 h à Tunis, trois jours avant puis le dernier jour', () {
     final now = DateTime.utc(2026, 12, 23, 9);
     final cards = mine([VoyageurHarness.card(fareEnd: '2027-03-01')]);
-    final planned = plannedNotices(cards, now);
+    final planned = plannedNotices(cards, today, now);
     expect(
       [for (final notice in planned) notice.at],
       [DateTime.utc(2027, 1, 5, 8), DateTime.utc(2027, 1, 8, 8), DateTime.utc(2027, 1, 30, 8)],
     );
     // Une heure déjà passée ne se prépare plus.
-    expect(plannedNotices(mine([until('2026-12-23')]), now), hasLength(1), reason: 'seulement le tarif');
-    expect(plannedNotices(mine([VoyageurHarness.card(state: 'BLOCKED')]), now), isEmpty);
-    expect(plannedNotices(mine(const []), now), isEmpty);
+    expect(plannedNotices(mine([until('2026-12-23')]), today, now), hasLength(1), reason: 'seulement le tarif');
+    expect(plannedNotices(mine([VoyageurHarness.card(state: 'BLOCKED')]), today, now), isEmpty);
+    expect(plannedNotices(mine(const []), today, now), isEmpty);
   });
 
   test('la carte qui sert est la plus récente encore bonne', () {

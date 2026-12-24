@@ -29,6 +29,8 @@ class ReadingNotice<T> extends StatelessWidget {
       );
     } else if (value == null) {
       child = Text(ui.loading, style: Theme.of(context).textTheme.bodyMedium);
+    } else if (value.failure case final UntrustedServer failure) {
+      child = Notice(failureText(ui, failure), tone: Tone.problem);
     } else if (value.fromPhone && !reading.busy) {
       child = Notice(texts.dataAt(dates.short(dates.dayOf(value.at)), dates.time(value.at)), tone: Tone.warning);
     } else {

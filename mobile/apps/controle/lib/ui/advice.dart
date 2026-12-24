@@ -1,3 +1,6 @@
+import 'package:intl/intl.dart';
+import 'package:janus_core/janus_core.dart';
+
 import '../data/inspection.dart';
 import '../src/l10n/texts.dart';
 
@@ -5,13 +8,20 @@ import '../src/l10n/texts.dart';
 String adviceOf(Texts texts, Inspection inspection) => switch (inspection.verdict) {
   Verdict.valid => texts.adviceValid,
   Verdict.blocked => texts.adviceBlocked,
+  Verdict.unverified when inspection.error == OutboxItem.unreadable => texts.adviceUnreadable,
+  // Le premier envoi n'a pas encore échoué : le réseau est lent, il n'est pas absent.
+  Verdict.unverified when inspection.waiting && !inspection.late => texts.adviceSlow,
   Verdict.unverified => texts.adviceUnverified,
   Verdict.refused => inspection.error == 'too_old' ? texts.tooOld : texts.checkError(inspection.error ?? '?'),
-  Verdict.invalid => reasonText(texts, inspection.answer?.reason ?? ''),
+  Verdict.invalid => reasonText(texts, inspection.answer?.reason ?? '', inspection.answer),
 };
 
-String reasonText(Texts texts, String reason) => switch (reason) {
+String reasonText(Texts texts, String reason, [CheckAnswer? answer]) => switch (reason) {
   'OUTSIDE_PERIMETER' => texts.adviceOutside,
+  'SUBSCRIPTION_NOT_IN_PERIOD' when answer?.lastServiceDay != null =>
+    answer!.isOver
+        ? texts.adviceEnded(DateFormat.yMMMMd(texts.localeName).format(answer.lastServiceDay!.forDisplay))
+        : texts.adviceNotStarted,
   'SUBSCRIPTION_NOT_IN_PERIOD' => texts.advicePeriod,
   'CARD_OPPOSED' => texts.adviceBlocked,
   'PROFILE_EXPIRED' => texts.adviceProfile,

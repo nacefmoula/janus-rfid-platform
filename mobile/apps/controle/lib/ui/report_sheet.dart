@@ -6,9 +6,29 @@ import '../data/inspection.dart';
 import '../data/inspection_repository.dart';
 import '../src/l10n/texts.dart';
 import 'advice.dart';
+import 'scope.dart';
 
 /// Longueur maximale d'une note, comme sur le serveur.
 const int noteMaxLength = 300;
+
+/// Ouvre un constat ; rend ce qu'il faut dire ensuite, ou null si rien n'a été envoyé.
+Future<String?> askReport(BuildContext context, Inspection inspection) async {
+  final item = await showModalBottomSheet<OutboxItem>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => OffenceSheet(inspections: ControleScope.of(context).inspections, inspection: inspection),
+  );
+  if (item == null || !context.mounted) {
+    return null;
+  }
+  final texts = Texts.of(context);
+  return switch (item.state) {
+    SendState.sent => texts.reportSent,
+    SendState.waiting => texts.reportWaiting,
+    SendState.refused => texts.reportRefused,
+  };
+}
 
 /// Constat à partir d'un contrôle : un motif d'une liste fermée, et une note courte.
 class OffenceSheet extends StatefulWidget {
@@ -24,7 +44,10 @@ class OffenceSheet extends StatefulWidget {
 class _OffenceSheetState extends State<OffenceSheet> {
   final Task _task = Task();
   final TextEditingController _note = TextEditingController();
-  late ReportKind _kind = ReportKind.likelyFor(widget.inspection);
+  late final List<ReportKind> _possible = ReportKind.possibleFor(widget.inspection);
+
+  /// Le motif n'est proposé que si le serveur l'a montré : un constat engage la personne contrôlée.
+  late ReportKind? _kind = ReportKind.shownBy(widget.inspection);
 
   @override
   void dispose() {
@@ -34,11 +57,15 @@ class _OffenceSheetState extends State<OffenceSheet> {
   }
 
   Future<void> _send() async {
+    final kind = _kind;
+    if (kind == null) {
+      return;
+    }
     OutboxItem? item;
     final note = _note.text.trim();
     if (await _task.run(
           () async =>
-              item = await widget.inspections.reportOffence(widget.inspection, _kind, note.isEmpty ? null : note),
+              item = await widget.inspections.reportOffence(widget.inspection, kind, note.isEmpty ? null : note),
         ) &&
         mounted) {
       Navigator.of(context).pop(item);
@@ -57,17 +84,13 @@ class _OffenceSheetState extends State<OffenceSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(header: true, child: Text(texts.offenceTitle, style: styles.headlineSmall)),
-            Text(texts.cardEnd(widget.inspection.cardEnd), style: styles.bodySmall),
-            const SizedBox(height: 14),
-            KindChoice(
-              kinds: [
-                for (final kind in ReportKind.values)
-                  if (kind.offence) kind,
-              ],
-              chosen: _kind,
-              onChosen: (kind) => setState(() => _kind = kind),
+            Semantics(
+              header: true,
+              child: Text(texts.offenceTitleCard(widget.inspection.cardEnd), style: styles.headlineSmall),
             ),
+            if (_kind == null) Text(texts.offenceChoose, style: styles.bodyMedium),
+            const SizedBox(height: 14),
+            KindChoice(kinds: _possible, chosen: _kind, onChosen: (kind) => setState(() => _kind = kind)),
             const SizedBox(height: 16),
             NoteField(controller: _note, label: texts.noteLabel),
             if (_task.failure case final failure?) ...[
@@ -75,7 +98,14 @@ class _OffenceSheetState extends State<OffenceSheet> {
               Notice(failureText(UiTexts.of(context), failure), tone: Tone.problem),
             ],
             const SizedBox(height: 16),
-            BusyButton(label: texts.send, busyLabel: texts.sending, busy: _task.busy, onPressed: _send),
+            BusyButton(
+              label: texts.send,
+              busyLabel: texts.sending,
+              busy: _task.busy,
+              onPressed: _kind == null ? null : _send,
+            ),
+            const SizedBox(height: 4),
+            TextButton(onPressed: _task.busy ? null : () => Navigator.of(context).pop(), child: Text(texts.cancel)),
           ],
         ),
       ),

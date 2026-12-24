@@ -39,6 +39,9 @@ class FakeServer {
 
   DateTime now;
 
+  /// Faux : le certificat présenté n'est pas celui de Janus.
+  bool trusted = true;
+
   /// Faux : aucune réponse, comme dans un tunnel.
   bool online = true;
 
@@ -70,6 +73,9 @@ class FakeServer {
   Future<http.Response> _handle(http.Request request) async {
     if (!online) {
       throw const SocketException('Network is unreachable');
+    }
+    if (!trusted) {
+      throw const HandshakeException('CERTIFICATE_VERIFY_FAILED');
     }
     final path = request.url.hasQuery ? '${request.url.path}?${request.url.query}' : request.url.path;
     final item = Received(

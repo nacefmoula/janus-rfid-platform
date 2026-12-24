@@ -44,7 +44,10 @@ final class ScanCancelled extends ScanResult {
 
 /// L'appareil photo n'est pas permis, ou il n'y en a pas.
 final class ScanUnavailable extends ScanResult {
-  const ScanUnavailable();
+  const ScanUnavailable({this.refused = false});
+
+  /// La personne, ou un réglage d'Android, refuse l'appareil photo : les réglages peuvent le rendre.
+  final bool refused;
 }
 
 /// Textes de l'écran natif, dans la langue de l'application.
@@ -75,8 +78,8 @@ class CameraAccessScanner implements AccessScanner {
       }
       final access = AccessCode.parse(text);
       return access == null ? const ScanCancelled() : Scanned(access);
-    } on PlatformException {
-      return const ScanUnavailable();
+    } on PlatformException catch (error) {
+      return ScanUnavailable(refused: error.message == 'refused');
     } on MissingPluginException {
       return const ScanUnavailable();
     }

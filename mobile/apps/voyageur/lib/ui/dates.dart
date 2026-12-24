@@ -51,5 +51,8 @@ class Dates {
   static String _two(int number) => '$number'.padLeft(2, '0');
 }
 
+/// Chaque langue de l'application, écrite dans cette langue.
+const Map<String, String> languageNames = {'fr': 'Français', 'ar': 'العربية'};
+
 /// Garde un texte d'une autre écriture entier dans une phrase arabe : « Réseau 30 jours » ne se mélange pas au reste.
 String isolate(String text) => '\u2068$text\u2069';

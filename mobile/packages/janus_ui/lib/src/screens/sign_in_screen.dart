@@ -24,6 +24,9 @@ class SignInScreen extends StatefulWidget {
     required this.appName,
     required this.sessions,
     required this.deviceName,
+    required this.forgotten,
+    this.refusals = const {},
+    this.trailing,
     this.onPassword,
     this.extra,
   });
@@ -31,6 +34,15 @@ class SignInScreen extends StatefulWidget {
   final String appName;
   final SessionRepository sessions;
   final Future<String> Function() deviceName;
+
+  /// Que faire quand on a oublié son mot de passe.
+  final String forgotten;
+
+  /// Refus du serveur dits dans les mots de l'application, à la place des mots communs.
+  final Map<String, String> refusals;
+
+  /// Réglage en haut de l'écran, en face du nom de l'application.
+  final Widget? trailing;
 
   /// Reçoit le mot de passe envoyé : s'il est provisoire, l'écran suivant ne le redemande pas.
   final ValueChanged<String>? onPassword;
@@ -55,6 +67,7 @@ class _SignInScreenState extends State<SignInScreen> with TickerProviderStateMix
   bool _asksCode = false;
   bool _hidden = true;
   bool _tried = false;
+  bool _forgotten = false;
 
   @override
   void initState() {
@@ -173,20 +186,28 @@ class _SignInScreenState extends State<SignInScreen> with TickerProviderStateMix
     final texts = UiTexts.of(context);
     final colors = JanusColors.of(context);
     final styles = Theme.of(context).textTheme;
-    final ended = switch (widget.sessions.state) {
-      SignedOut(:final ended) => ended,
-      _ => false,
+    final left = switch (widget.sessions.state) {
+      SignedOut() && final state => state,
+      _ => const SignedOut(),
+    };
+    // Lu ici, et non sous le Scaffold : il retire la hauteur du clavier à ce qu'il contient.
+    final media = MediaQuery.of(context);
+    final keyboard = media.viewInsets.bottom > 0;
+    final room = media.size.height - media.viewInsets.bottom;
+    // Un écran couché, ou un petit écran avec son clavier : la place va aux champs.
+    final low = room < 430;
+    final planHeight = switch ((low, keyboard)) {
+      (true, true) => media.padding.top,
+      (true, false) => media.padding.top + 66,
+      (false, true) => media.padding.top + 96,
+      _ => (room * 0.4).clamp(170.0, 380.0),
     };
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: colors.surface,
-        body: LayoutBuilder(
-          builder: (context, size) {
-            final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
-            final planHeight = keyboard
-                ? 96.0 + MediaQuery.paddingOf(context).top
-                : (size.maxHeight * 0.4).clamp(170.0, 380.0);
+        body: Builder(
+          builder: (context) {
             return Column(
               children: [
                 AnimatedContainer(
@@ -209,36 +230,41 @@ class _SignInScreenState extends State<SignInScreen> with TickerProviderStateMix
                       ),
                       PositionedDirectional(
                         start: Shape.page,
-                        top: MediaQuery.paddingOf(context).top + 14,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(color: colors.bar, borderRadius: BorderRadius.circular(24)),
-                          child: Padding(
-                            padding: const EdgeInsetsDirectional.fromSTEB(12, 9, 18, 9),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const JanusMark(size: 27),
-                                const SizedBox(width: 9),
-                                Text(widget.appName, style: styles.titleLarge!.copyWith(color: colors.onBar)),
-                              ],
+                        end: Shape.page,
+                        top: media.padding.top + (low ? 9 : 14),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          spacing: 8,
+                          children: [
+                            Flexible(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(color: colors.bar, borderRadius: BorderRadius.circular(24)),
+                                child: Padding(
+                                  padding: const EdgeInsetsDirectional.fromSTEB(12, 9, 18, 9),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const JanusMark(size: 27),
+                                      const SizedBox(width: 9),
+                                      Flexible(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            widget.appName,
+                                            style: styles.titleLarge!.copyWith(color: colors.onBar),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
+                            ?widget.trailing,
+                          ],
                         ),
                       ),
-                      if (!keyboard)
-                        PositionedDirectional(
-                          end: 0,
-                          bottom: 0,
-                          child: Container(
-                            color: colors.surface,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            child: Text(
-                              '© OpenStreetMap contributors',
-                              textDirection: TextDirection.ltr,
-                              style: styles.labelSmall!.copyWith(color: colors.inkSoft),
-                            ),
-                          ),
-                        ),
+                      if (!keyboard && !low) const PlanCredit(),
                     ],
                   ),
                 ),
@@ -257,10 +283,17 @@ class _SignInScreenState extends State<SignInScreen> with TickerProviderStateMix
                               Semantics(header: true, child: Text(texts.signInTitle, style: styles.displaySmall)),
                               const SizedBox(height: 16),
                               if (_task.failure case final failure?) ...[
-                                Notice(failureText(texts, failure), tone: Tone.problem),
+                                Notice(failureText(texts, failure, widget.refusals), tone: Tone.problem),
                                 const SizedBox(height: 16),
-                              ] else if (ended) ...[
-                                Notice(texts.sessionEnded, tone: Tone.warning),
+                              ] else if (left.ended) ...[
+                                Notice(
+                                  left.givenAgain ? texts.accessGivenAgain : texts.sessionEnded,
+                                  tone: Tone.warning,
+                                ),
+                                const SizedBox(height: 16),
+                              ],
+                              if (left.incomplete) ...[
+                                Notice(texts.eraseIncomplete, tone: Tone.problem),
                                 const SizedBox(height: 16),
                               ],
                               AutofillGroup(child: _line(texts, colors)),
@@ -271,8 +304,17 @@ class _SignInScreenState extends State<SignInScreen> with TickerProviderStateMix
                                 busy: _task.busy,
                                 onPressed: _submit,
                               ),
+                              const SizedBox(height: 6),
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: TextButton(
+                                  onPressed: () => setState(() => _forgotten = !_forgotten),
+                                  child: Text(texts.signInForgotten),
+                                ),
+                              ),
+                              if (_forgotten) Notice(widget.forgotten),
                               if (widget.extra case final extra?) ...[
-                                const SizedBox(height: 26),
+                                const SizedBox(height: 18),
                                 extra(context, _fill),
                               ],
                             ],

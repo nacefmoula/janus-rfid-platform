@@ -25,19 +25,20 @@ final class NoContract extends Reminder {
 }
 
 final class ContractEnds extends Reminder {
-  const ContractEnds(this.productName, this.day, this.left);
+  const ContractEnds(this.contract, this.left);
 
-  final String productName;
-  final Day day;
+  final Contract contract;
 
   /// Jours jusqu'au dernier jour ; zéro le jour même.
   final int left;
+
+  Day get day => contract.lastDay;
 }
 
 final class FareEnds extends Reminder {
-  const FareEnds(this.fareName, this.day, this.left);
+  const FareEnds(this.card, this.day, this.left);
 
-  final String fareName;
+  final TravelCard card;
   final Day day;
   final int left;
 }
@@ -49,10 +50,9 @@ final class CardEnds extends Reminder {
 }
 
 final class HolidayComes extends Reminder {
-  const HolidayComes(this.name, this.day, this.left);
+  const HolidayComes(this.holiday, this.left);
 
-  final String name;
-  final Day day;
+  final Holiday holiday;
   final int left;
 }
 
@@ -62,45 +62,42 @@ const int fareNotice = 60;
 const int cardNotice = 90;
 const int holidayNotice = 21;
 
-/// Rappels du moment, le plus pressé d'abord.
-List<Reminder> remindersOf(MyCards? cards, TravelNetwork? network) {
+/// Rappels d'une journée, le plus pressé d'abord. [today] peut suivre la dernière lecture : sans réseau, les jours passent quand même.
+List<Reminder> remindersOf(MyCards? cards, TravelNetwork? network, Day today) {
   final urgent = <Reminder>[];
   final soon = <Reminder>[];
-  final today = cards?.today;
-  if (today != null) {
-    for (final card in cards!.cards) {
-      if (card.lost) {
-        if (card.replacedBy == null) {
-          urgent.add(CardLost(card.declaredAt));
-        }
-        continue;
+  for (final card in cards?.cards ?? const <TravelCard>[]) {
+    if (card.lost) {
+      if (card.replacedBy == null) {
+        urgent.add(CardLost(card.declaredAt));
       }
-      if (!card.usable) {
-        urgent.add(const CardStopped());
-        continue;
+      continue;
+    }
+    if (!card.usable) {
+      urgent.add(const CardStopped());
+      continue;
+    }
+    final last = card.lastInRow(today);
+    if (last == null) {
+      if (card.nextAfterGap(today) == null) {
+        soon.add(const NoContract());
       }
-      final best = card.best(today);
-      if (!card.hasNext(today)) {
-        if (best == null) {
-          soon.add(const NoContract());
-        } else if (best.lastDay.since(today) < contractNotice) {
-          soon.add(ContractEnds(best.productName, best.lastDay, best.lastDay.since(today)));
-        }
-      }
-      if (card.fareLastDay case final day? when day.since(today) <= fareNotice) {
-        soon.add(FareEnds(card.fareName ?? '', day, day.since(today)));
-      }
-      if (card.lastDay case final day? when day.since(today) <= cardNotice) {
-        soon.add(CardEnds(day));
-      }
+    } else if (last.lastDay.since(today) < contractNotice) {
+      soon.add(ContractEnds(last, last.lastDay.since(today)));
+    }
+    if (card.fareLastDay case final day? when day.since(today) <= fareNotice) {
+      soon.add(FareEnds(card, day, day.since(today)));
+    }
+    if (card.lastDay case final day? when day.since(today) <= cardNotice) {
+      soon.add(CardEnds(day));
     }
   }
-  final holiday = network?.holiday;
   return [
     ...urgent,
     ...soon,
-    if (holiday != null && holiday.day.since(network!.today) <= holidayNotice)
-      HolidayComes(holiday.name, holiday.day, holiday.day.since(network.today)),
+    if (network?.holiday case final holiday?
+        when holiday.day.since(today) >= 0 && holiday.day.since(today) <= holidayNotice)
+      HolidayComes(holiday, holiday.day.since(today)),
   ];
 }
 
@@ -108,8 +105,8 @@ List<Reminder> remindersOf(MyCards? cards, TravelNetwork? network) {
 typedef PlannedNotice = ({DateTime at, Reminder reminder});
 
 /// Notifications à préparer d'après les cartes : trois jours avant la fin d'un abonnement, puis le dernier jour ; trente jours avant la
-/// fin d'un tarif réduit. Un abonnement déjà renouvelé ne prévient pas.
-List<PlannedNotice> plannedNotices(MyCards cards, DateTime now) {
+/// fin d'un tarif réduit. Quand l'abonnement est déjà renouvelé, c'est la fin du renouvellement qui prévient.
+List<PlannedNotice> plannedNotices(MyCards cards, Day today, DateTime now) {
   final planned = <PlannedNotice>[];
   void add(Day day, int before, Reminder Function(int left) reminder) {
     final date = day.addDays(-before);
@@ -124,14 +121,13 @@ List<PlannedNotice> plannedNotices(MyCards cards, DateTime now) {
   if (card == null || !card.usable) {
     return const [];
   }
-  final best = card.best(cards.today);
-  if (best != null && !card.hasNext(cards.today)) {
+  if (card.lastInRow(today) case final last?) {
     for (final before in const [3, 0]) {
-      add(best.lastDay, before, (left) => ContractEnds(best.productName, best.lastDay, left));
+      add(last.lastDay, before, (left) => ContractEnds(last, left));
     }
   }
   if (card.fareLastDay case final day?) {
-    add(day, 30, (left) => FareEnds(card.fareName ?? '', day, left));
+    add(day, 30, (left) => FareEnds(card, day, left));
   }
   return planned;
 }

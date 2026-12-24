@@ -31,30 +31,37 @@ class JanusApi {
   final ProofSigner _signer;
   final ServerClock _clock;
   final Duration _timeout;
-  final StreamController<void> _ended = StreamController.broadcast(sync: true);
+  final StreamController<SessionEnded> _ended = StreamController.broadcast(sync: true);
 
   /// Jeton de la session ouverte ; il n'est écrit dans aucun journal.
   String? token;
 
   /// Le serveur ne reconnaît plus la session.
-  Stream<void> get sessionEnded => _ended.stream;
+  Stream<SessionEnded> get sessionEnded => _ended.stream;
 
   Future<Object?> get(String path) async => (await send('GET', path)).body;
 
   Future<Object?> post(String path, [Map<String, Object?> body = const {}, Duration? timeout]) async =>
       (await send('POST', path, body: body, timeout: timeout)).body;
 
-  /// Envoie une demande. [knownTag] évite de recevoir un contenu déjà connu ; la réponse est alors `unchanged`.
+  /// Envoie une demande. [knownTag] évite de recevoir un contenu déjà connu ; la réponse est alors `unchanged`. [anonymous] ne présente
+  /// aucune session : la connexion ne dépend pas de celle qui est ouverte, et ne l'abîme pas si elle échoue.
+  ///
+  /// Une réponse arrivée après la fin de la session qui l'a demandée est jetée : elle ne peut pas parvenir à la personne suivante.
   Future<ApiAnswer> send(
     String method,
     String path, {
     Map<String, Object?>? body,
     String? knownTag,
     Duration? timeout,
+    bool anonymous = false,
   }) async {
-    final used = token;
+    final used = anonymous ? null : token;
     for (var attempt = 0; ; attempt++) {
       final response = await _exchange(method, path, body, knownTag, used, timeout ?? _timeout);
+      if (used != null && token != used) {
+        throw const SessionEnded();
+      }
       if (response.statusCode == HttpStatus.notModified) {
         return (body: null, tag: knownTag, unchanged: true);
       }
@@ -69,11 +76,9 @@ class JanusApi {
         continue;
       }
       if (response.statusCode == HttpStatus.unauthorized && used != null) {
-        // Une demande lente peut échouer après une nouvelle connexion : elle ne ferme pas la session suivante.
-        if (token == used) {
-          _ended.add(null);
-        }
-        throw const SessionEnded();
+        final ended = SessionEnded(givenAgain: code == 'access_reset');
+        _ended.add(ended);
+        throw ended;
       }
       throw Refused(response.statusCode, code, retryAfter: _retryAfter(response));
     }

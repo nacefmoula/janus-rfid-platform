@@ -37,6 +37,13 @@ internal class Vault(private val file: File, private val wrapper: KeyWrapper, pr
         null
     }
 
+    /** Oublie la clé : tout ce qu'elle a scellé devient illisible, même retrouvé dans la mémoire effacée du téléphone. */
+    @Synchronized
+    fun renew() {
+        check(!file.exists() || file.delete()) { "vault not erased" }
+        dataKey = null
+    }
+
     private fun key(): SecretKey = dataKey ?: (unwrap() ?: create()).also { dataKey = it }
 
     /**
