@@ -29,7 +29,7 @@ internal static class TerminalProgram
         Terminal__Code, Terminal__Platform…
         """;
 
-    private static async Task<int> Main(string[] args)
+    internal static async Task<int> Main(string[] args)
     {
         var command = args.Length > 0 ? args[0] : "run";
         try

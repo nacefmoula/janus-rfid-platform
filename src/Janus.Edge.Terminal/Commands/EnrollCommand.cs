@@ -1,6 +1,7 @@
 using System.Text;
 using Janus.Edge.Upload;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Janus.Edge.Terminal.Commands;
@@ -8,9 +9,9 @@ namespace Janus.Edge.Terminal.Commands;
 /// <summary>Mise en service : la clé d'enrôlement devient une identité que la borne garde et renouvelle seule.</summary>
 internal static class EnrollCommand
 {
-    public static async Task<int> RunAsync(bool replace)
+    public static async Task<int> RunAsync(bool replace, Action<HostApplicationBuilder>? configure = null)
     {
-        using var host = TerminalHost.Build([]);
+        using var host = TerminalHost.Build([], configure);
         var options = host.Services.GetRequiredService<IOptions<TerminalOptions>>().Value;
         var files = host.Services.GetRequiredService<TerminalFiles>();
         if (File.Exists(files.Identity) && !replace)
