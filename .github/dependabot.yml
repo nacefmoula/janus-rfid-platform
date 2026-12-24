@@ -20,6 +20,8 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "Npgsql*"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet-ef"
+        update-types: ["version-update:semver-major"]
     groups:
       dotnet: { update-types: [minor, patch] }
 
@@ -27,7 +29,15 @@ updates:
     directory: /src/Janus.Web
     schedule: { interval: weekly, day: monday, timezone: Africa/Tunis }
     cooldown: { default-days: 7 }
+    ignore:
+      # Jasmine 7 interdit à zone.js de remplacer ses fonctions : les essais du site ne démarrent plus. À retirer quand Angular le permettra.
+      - dependency-name: "jasmine-core"
+        versions: [">=7"]
+      - dependency-name: "@types/jasmine"
+        versions: [">=7"]
     groups:
+      # Ces paquets exigent des versions assorties : séparés, chacun échoue.
+      jasmine: { patterns: ["jasmine-core", "@types/jasmine", "karma-jasmine*"] }
       web: { update-types: [minor, patch] }
 
   - package-ecosystem: pub
@@ -52,6 +62,15 @@ updates:
     directories: [/src/Janus.Api, /src/Janus.Web]
     schedule: { interval: weekly, day: monday, timezone: Africa/Tunis }
     cooldown: { default-days: 7 }
+    # Changer de génération se décide : .NET 10 et Node 24 sont suivis longtemps, et les nginx à numéro pair sont les stables. Les
+    # corrections de ces versions continuent d'arriver.
+    ignore:
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "nginx"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       images: { patterns: ["*"], update-types: [minor, patch] }
 
