@@ -21,7 +21,7 @@
                 <td class="free arabic">
                   @if (editing() === name.name) {
                     <input id="arabicInput" type="text" class="form-input" lang="ar" dir="rtl" maxlength="120" [attr.aria-label]="'Nom arabe de ' + name.name"
-                      [attr.aria-invalid]="formError() ? true : null" [attr.aria-describedby]="formError() ? 'arabicError' : null"
+                      [attr.aria-invalid]="formError() && refused() ? true : null" [attr.aria-describedby]="formError() ? 'arabicError' : null"
                       [ngModel]="typed()" (ngModelChange)="typed.set($event)" (keydown.enter)="save(name)" (keydown.escape)="cancel(name)" />
                     @if (formError()) { <p class="form-error" role="alert" id="arabicError" lang="fr" dir="ltr">{{ formError() }}</p> }
                   } @else if (name.arabicName) {

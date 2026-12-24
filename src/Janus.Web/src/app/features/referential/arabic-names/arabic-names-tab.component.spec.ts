@@ -37,6 +37,7 @@ describe('ArabicNamesTabComponent', () => {
     h.type('#arabicInput', 'Bab Saadoun');
     h.click('#saveArabic');
     expect(h.one('[role=alert]').textContent).toContain('en arabe');
+    expect(h.one('#arabicInput').getAttribute('aria-invalid')).toBe('true');
     h.type('#arabicInput', ' باب سعدون ');
     h.click('#saveArabic');
     const request = h.reply('PUT', url, { kind: 'STOP', name: 'Bab Saadoun', arabicName: 'باب سعدون' });
@@ -55,7 +56,7 @@ describe('ArabicNamesTabComponent', () => {
     await h.settle();
     expect(h.one('#arabicError').textContent).toContain('d\'abord « Bab Saadoun »');
     expect(h.one('#arabicInput').getAttribute('aria-describedby')).toBe('arabicError');
-    expect(h.one('#arabicInput').getAttribute('aria-invalid')).toBe('true');
+    expect(h.one('#arabicInput').hasAttribute('aria-invalid')).toBe(false);
     expect(h.one<HTMLInputElement>('#arabicInput').value).toBe('باب سعدون');
     h.click('#arabicNames tbody tr:nth-child(2) .btn');
     await h.settle();
@@ -68,6 +69,32 @@ describe('ArabicNamesTabComponent', () => {
     await h.settle();
     expect(document.activeElement?.getAttribute('data-name')).toBe('Jour de l’An');
     expect(TestBed.inject(NotificationService).toasts().at(-1)?.title).toBe('Nom arabe enregistré');
+  });
+
+  it('devrait passer au nom suivant quand le filtre retire la ligne enregistrée', async () => {
+    h.click('#missingOnly');
+    for (const [name, arabicName, next] of [['Bab Saadoun', 'باب سعدون', 'Jour de l’An'], ['Jour de l’An', 'رأس السنة', undefined]] as const) {
+      h.click('#arabicNames tbody tr:nth-child(1) .edit-arabic');
+      await h.settle();
+      h.type('#arabicInput', arabicName);
+      h.click('#saveArabic');
+      h.reply('PUT', url, { kind: 'STOP', name, arabicName });
+      await h.settle();
+      if (next) expect(document.activeElement?.getAttribute('data-name')).toBe(next);
+      else expect(document.activeElement?.id).toBe('missingOnly');
+    }
+  });
+
+  it('devrait garder à l\'écran le nom en cours, quoi que dise la recherche', async () => {
+    h.click('#arabicNames tbody tr:nth-child(2) .edit-arabic');
+    await h.settle();
+    h.type('#arabicInput', 'باب');
+    h.type('#searchNames', 'bardo');
+    expect(rows().length).toBe(2);
+    h.click('#arabicNames tbody tr:nth-child(1) .edit-arabic');
+    await h.settle();
+    expect(h.one('#arabicError').textContent).toContain('Bab Saadoun');
+    expect(document.activeElement).toBe(h.one('#arabicInput'));
   });
 
   it('devrait garder la saisie quand le serveur refuse', async () => {

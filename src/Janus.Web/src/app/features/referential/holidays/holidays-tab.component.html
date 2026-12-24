@@ -2,13 +2,13 @@
   @if (draft(); as d) {
     <div class="card-panel" id="holidayForm">
       <div class="card-panel-header">
-        <h3>
+        <h2 class="panel-title">
           @switch (d.mode) {
             @case ('add') { Nouveau jour férié }
             @case ('move') { Déplacer « {{ d.target?.name }} » du {{ formatDay(d.target!.day) }} }
             @case ('remove') { Retirer « {{ d.target?.name }} » du {{ formatDay(d.target!.day) }} }
           }
-        </h3>
+        </h2>
       </div>
       <div class="card-panel-body">
         @if (d.mode === 'add') {

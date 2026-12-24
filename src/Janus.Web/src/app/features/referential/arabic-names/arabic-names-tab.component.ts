@@ -31,11 +31,14 @@ export class ArabicNamesTabComponent extends ReferentialTab<ArabicName[]> {
   readonly typed = signal('');
 
   readonly missing = computed(() => (this.data() ?? []).filter(name => !name.arabicName).length);
+  /** Le nom en cours de modification reste visible, quoi que dise la recherche. */
   readonly shown = computed(() => {
     const search = this.search().trim().toLocaleLowerCase('fr');
-    return (this.data() ?? []).filter(name => (!this.missingOnly() || !name.arabicName || name.name === this.editing())
-      && (!search || name.name.toLocaleLowerCase('fr').includes(search) || (name.arabicName ?? '').includes(search)));
+    return (this.data() ?? []).filter(name => name.name === this.editing() || ((!this.missingOnly() || !name.arabicName)
+      && (!search || name.name.toLocaleLowerCase('fr').includes(search) || (name.arabicName ?? '').includes(search))));
   });
+  /** Le texte saisi a été refusé ; un simple rappel n'en fait pas une erreur. */
+  readonly refused = signal(false);
 
   kindLabel(kind: ArabicNameKind): string {
     return KINDS[kind];
@@ -51,6 +54,7 @@ export class ArabicNamesTabComponent extends ReferentialTab<ArabicName[]> {
 
   edit(name: ArabicName): void {
     if (this.unsaved()) {
+      this.refused.set(false);
       this.formError.set(`Enregistrez ou annulez d'abord « ${this.editing()!} ».`);
       this.focus('#arabicInput');
       return;
@@ -62,8 +66,9 @@ export class ArabicNamesTabComponent extends ReferentialTab<ArabicName[]> {
   }
 
   cancel(name: ArabicName): void {
+    const row = this.rowOf(name);
     this.closeForm();
-    this.backTo(name);
+    this.backTo(row);
   }
 
   // Le nom en cours a changé et n'est pas enregistré.
@@ -77,14 +82,23 @@ export class ArabicNamesTabComponent extends ReferentialTab<ArabicName[]> {
     afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), { injector: this.injector });
   }
 
-  private backTo(name: ArabicName): void {
-    this.focus(`.edit-arabic[data-name="${CSS.escape(name.name)}"]`);
+  private rowOf(name: ArabicName): number {
+    return this.shown().findIndex(known => known.name === name.name);
+  }
+
+  // La même ligne ; si le filtre vient de la retirer, celle qui a pris sa place, puis la dernière, puis le filtre.
+  private backTo(row: number): void {
+    afterNextRender(() => {
+      const buttons = this.host.nativeElement.querySelectorAll<HTMLElement>('.edit-arabic');
+      (buttons.item(Math.min(row, buttons.length - 1)) ?? this.host.nativeElement.querySelector<HTMLElement>('#missingOnly'))?.focus();
+    }, { injector: this.injector });
   }
 
   save(name: ArabicName): void {
     if (this.saving()) return;
     const typed = this.typed().trim();
     if (typed && !ARABIC.test(typed)) {
+      this.refused.set(true);
       this.formError.set('Écrivez ce nom en arabe, ou laissez vide pour le retirer.');
       this.focus('#arabicInput');
       return;
@@ -94,14 +108,16 @@ export class ArabicNamesTabComponent extends ReferentialTab<ArabicName[]> {
     this.api.saveArabicName(this.organization(), name.name, typed).subscribe({
       next: saved => {
         this.saving.set(false);
+        const row = this.rowOf(name);
         // La liste garde sa place : on corrige souvent plusieurs noms à la suite.
         this.data.update(names => (names ?? []).map(known => (known.name === saved.name ? { ...known, arabicName: saved.arabicName } : known)));
         this.editing.set(null);
         this.notification.success(saved.arabicName ? 'Nom arabe enregistré' : 'Nom arabe retiré', name.name);
-        this.backTo(name);
+        this.backTo(row);
       },
       error: (error: HttpErrorResponse) => {
         this.saving.set(false);
+        this.refused.set(true);
         this.formError.set(referentialErrorMessage(error));
         this.focus('#arabicInput');
       }
