@@ -1,6 +1,6 @@
 # Contexte de build : racine du dépôt (le projet API référence src/Janus.Domain et Directory.Build.props).
 #   docker build -f src/Janus.Api/Dockerfile .
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:5545bf4f5f5188257bfb050ddc66001bb2307f92d198d637108ffd9e397ec644 AS build
 WORKDIR /src
 # Restauration verrouillée : un paquet qui s'écarte des packages.lock.json arrête la construction.
 ENV CI=true DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
