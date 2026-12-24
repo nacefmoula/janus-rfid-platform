@@ -1,7 +1,7 @@
 <div class="tab-stack">
   @if (draft(); as d) {
     <div class="card-panel" id="gridForm">
-      <div class="card-panel-header"><h3>Nouvelle grille de prix</h3></div>
+      <div class="card-panel-header"><h2 class="panel-title">Nouvelle grille de prix</h2></div>
       <div class="card-panel-body">
         <p class="form-hint">La grille est complète : elle remplace la précédente. Montants en DT, avec au plus 3 décimales (3,500). Une case vide veut dire « non vendu ».</p>
         <div class="form-grid">
@@ -59,7 +59,7 @@
 
   <div class="card-panel">
     <div class="card-panel-header">
-      <h3>Grille en vigueur le {{ formatDay(day()) }}</h3>
+      <h2 class="panel-title">Grille en vigueur le {{ formatDay(day()) }}</h2>
       <button type="button" class="btn btn-primary btn-sm" id="newGrid" [disabled]="!data() || saving()" (click)="startGrid()">Nouvelle grille</button>
     </div>
     <app-tab-state [loading]="isLoading()" [error]="loadError()" [empty]="!!data() && !data()!.grid"

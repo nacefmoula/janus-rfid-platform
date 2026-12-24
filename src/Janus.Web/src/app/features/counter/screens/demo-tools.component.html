@@ -14,23 +14,25 @@
   </div>
   <form class="tools" id="realCard" (ngSubmit)="useRealCard()">
     <label for="realCardUid">Numéro d'une vraie carte sans contact, pour la prochaine carte émise
-      <input id="realCardUid" class="form-input" name="realCardUid" autocomplete="off" maxlength="40" placeholder="04 A1 B2 C3 D4 E5 F6" [(ngModel)]="realCard" [disabled]="store.locked()">
+      <input id="realCardUid" class="form-input" name="realCardUid" autocomplete="off" maxlength="40" placeholder="04 A1 B2 C3 D4 E5 F6" [(ngModel)]="realCard" [disabled]="store.locked()"
+        [attr.aria-invalid]="refused() ? true : null" [attr.aria-describedby]="refused() ? 'realCardError' : null">
     </label>
     <button type="submit" class="btn" id="useRealCard" [disabled]="!realCard.trim() || store.locked()">Utiliser ce numéro</button>
   </form>
+  @if (refused()) { <p class="form-error" role="alert" id="realCardError">Ce numéro ne convient pas : il faut 8 à 20 caractères, chiffres et lettres de A à F, et une carte pas encore émise.</p> }
   @if (flow.chosenUid(); as uid) { <p class="form-hint" role="status" id="chosenCard">La prochaine carte émise portera le numéro {{ uid }}.</p> }
   @if (error()) { <p class="form-error" role="alert" id="toolsError">{{ error() }}</p> }
   @if (lines().length) {
     <div class="table-container">
       <table class="data-table" id="journalTable">
-        <caption class="form-hint">Journal signé : {{ lines().length }} dernières lignes sur {{ journal.entries.length }}</caption>
+        <caption class="form-hint">Journal signé : {{ lines().length < journal.entries.length ? 'les ' + lines().length + ' lignes les plus récentes sur ' + journal.entries.length : journal.entries.length === 1 ? 'une ligne' : journal.entries.length + ' lignes' }}</caption>
         <thead><tr><th>N°</th><th>Opération</th><th>Carte</th><th class="text-right">Montant</th><th>État</th><th>Plateforme</th><th>Preuve</th></tr></thead>
         <tbody>
           @for (e of lines(); track e.lineHash) {
             <tr>
               <td>{{ e.saleNumber }}</td><td>{{ writeLabel(e.type) }}</td><td><span class="code-tag">{{ e.cardUid }}</span></td>
               <td class="text-right">{{ e.amountMillimes | millimes }}</td><td>{{ statusLabel(e.status) }}</td>
-              <td>{{ e.status === 'Confirmed' ? uploadLabel(e.upload) : '' }}{{ e.uploadResult ? ' (' + e.uploadResult + ')' : '' }}</td>
+              <td>{{ e.status === 'Confirmed' ? uploadLabel(e.upload, e.uploadResult) : '' }}</td>
               <td><details><summary>Ligne signée</summary><pre class="canonical">{{ e.canonical }}</pre><p class="canonical">Signature : {{ e.signature }}</p></details></td>
             </tr>
           }

@@ -109,3 +109,9 @@
     grid-column: auto;
   }
 }
+/* Titre d'un panneau : un niveau sous celui de la page, à la taille d'un titre de panneau. */
+.panel-title {
+  font-family: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}

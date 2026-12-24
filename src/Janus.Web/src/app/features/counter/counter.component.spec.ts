@@ -190,11 +190,11 @@ describe('CounterComponent', () => {
       const use = async (number: string) => { h.type('#realCardUid', number); await h.settle(); h.click('#useRealCard'); await h.settle(); };
       for (const wrong of ['04A1B2', '04A1B2C3D', 'bonjour!', '04'.repeat(11), CARD]) {
         await use(wrong);
-        expect(h.one('#toolsError').textContent).withContext(wrong).toContain('ne convient pas');
+        expect(h.one('#realCardError').textContent).withContext(wrong).toContain('ne convient pas');
         expect(h.component.flow.chosenUid()).toBeNull();
       }
       await use('04 a1:b2-c3 d4 e5 f6');
-      expect(h.all('#toolsError').length).toBe(0);
+      expect(h.all('#realCardError').length).toBe(0);
       expect(h.one('#chosenCard').textContent).toContain('04A1B2C3D4E5F6');
       await anonymousCard();
       expect((await createCard(issued)).request.body.cardUid).toBe('04A1B2C3D4E5F6');
@@ -1117,8 +1117,8 @@ describe('CounterComponent', () => {
     expect(rows.length).toBe(50);
     expect(rows[0].textContent).toContain('Abandonnée');
     expect(rows[0].textContent).not.toContain('À envoyer');
-    expect(rows[1].textContent).toContain('Reçue (RECORDED)');
+    expect(rows[1].textContent).not.toContain('RECORDED');
     expect(rows[1].textContent).toContain('sig-51');
-    expect(h.one('#journalTable caption').textContent).toContain('50 dernières lignes sur 52');
+    expect(h.one('#journalTable caption').textContent).toContain('les 50 lignes les plus récentes sur 52');
   });
 });
