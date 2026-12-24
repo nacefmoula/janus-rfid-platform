@@ -76,6 +76,21 @@ internal sealed class AccountSessionConfiguration : IEntityTypeConfiguration<Acc
     }
 }
 
+internal sealed class AccountDeviceConfiguration : IEntityTypeConfiguration<AccountDevice>
+{
+    public void Configure(EntityTypeBuilder<AccountDevice> e)
+    {
+        e.ToTable("AccountDevices", t =>
+        {
+            t.HasCheckConstraint("CK_AccountDevices_DeviceHash", "\"DeviceHash\" ~ '^[0-9A-F]{64}$'");
+            t.HasCheckConstraint("CK_AccountDevices_FailedAttempts", "\"FailedAttempts\" >= 0");
+        });
+        e.HasKey(x => new { x.AccountId, x.DeviceHash });
+        e.Property(x => x.DeviceHash).HasMaxLength(JanusSchemaLimits.Sha256HexLength).IsRequired();
+        e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 internal sealed class AccountAuditLogConfiguration : IEntityTypeConfiguration<AccountAuditLog>
 {
     public void Configure(EntityTypeBuilder<AccountAuditLog> e)

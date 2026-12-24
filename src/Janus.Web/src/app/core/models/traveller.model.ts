@@ -40,6 +40,8 @@ export interface TravellerTrip {
 
 export interface TravellerTrips {
   readonly asOf: string;
+  /** Début de ce qui est montré, après une remise d'accès au guichet. */
+  readonly since: string | null;
   readonly trips: readonly TravellerTrip[];
 }
 

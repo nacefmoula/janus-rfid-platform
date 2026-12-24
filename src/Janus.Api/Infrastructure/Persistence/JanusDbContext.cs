@@ -89,6 +89,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<Account> Accounts => Set<Account>();
     /// <summary>Sessions des comptes (ADR-011) : empreinte du jeton uniquement.</summary>
     public DbSet<AccountSession> AccountSessions => Set<AccountSession>();
+    /// <summary>Appareils qui se sont déjà connectés, avec leur propre compteur d'échecs (ADR-011).</summary>
+    public DbSet<AccountDevice> AccountDevices => Set<AccountDevice>();
     /// <summary>Journal des comptes (ADR-011, ajout seul).</summary>
     public DbSet<AccountAuditLog> AccountAuditLogs => Set<AccountAuditLog>();
     /// <summary>Contrôles à bord, en ajout seul.</summary>

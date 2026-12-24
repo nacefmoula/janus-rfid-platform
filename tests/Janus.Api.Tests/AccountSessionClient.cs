@@ -69,6 +69,10 @@ internal static class AccountSessionClient
         return browser;
     }
 
+    /// <summary>Cookie de session posé par une réponse, sans ses attributs ; le cookie de l'appareil, posé avec lui, n'ouvre rien.</summary>
+    public static string SessionCookieOf(HttpResponseMessage response) =>
+        response.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("__Host-janus=", StringComparison.Ordinal)).Split(';')[0];
+
     /// <summary>Retient le jeton anti-CSRF rendu par la connexion ou un changement de mot de passe.</summary>
     public static async Task<JsonElement> UseCsrfTokenAsync(HttpClient browser, HttpResponseMessage response)
     {

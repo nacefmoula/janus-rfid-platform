@@ -40,6 +40,9 @@ public sealed partial class BackOfficeTests
         // Le téléphone renvoie tant qu'il n'a pas reçu la réponse : une seule ligne.
         Assert.Equal(late.GetProperty("id").GetInt64(), (await PostAsync("/api/inspection/checks", Deferred(uid, at, id), HttpStatusCode.OK, role: Inspector)).GetProperty("id").GetInt64());
 
+        // Même reçu trop tard ou d'un arrêt disparu, un renvoi retrouve sa ligne ; un autre lieu sous la même clé est une erreur.
+        Assert.Equal(late.GetProperty("id").GetInt64(), (await PostAsync("/api/inspection/checks", Deferred(uid, at.AddDays(-9), id), HttpStatusCode.OK, role: Inspector)).GetProperty("id").GetInt64());
+
         await using var db = demo.Factory.CreateDbContext();
         var rows = await db.InspectionChecks.AsNoTracking().Where(c => c.CardUid == uid && c.OrganizationId == demo.Id).ToListAsync();
         var deferred = Assert.Single(rows, r => r.RequestId == id);
@@ -108,6 +111,12 @@ public sealed partial class BackOfficeTests
             request.Headers.IfNoneMatch.Add(first.Headers.ETag!);
             return await phone.Http.SendAsync(request);
         }
+        // nginx compresse la liste : l'étiquette revient « faible », et désigne toujours la même.
+        using (var weak = new HttpRequestMessage(HttpMethod.Get, "/api/inspection/blocked-cards"))
+        {
+            weak.Headers.IfNoneMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue(first.Headers.ETag!.Tag, isWeak: true));
+            Assert.Equal(HttpStatusCode.NotModified, (await phone.Http.SendAsync(weak)).StatusCode);
+        }
         using (var same = await AgainAsync())
             Assert.Equal((HttpStatusCode.NotModified, 0), (same.StatusCode, (await same.Content.ReadAsByteArrayAsync()).Length));
 
@@ -121,6 +130,77 @@ public sealed partial class BackOfficeTests
         using var traveller = await TestPhone.OfAsync(demo.Factory, AccountRoles.Traveller, demo.Id);
         await ReadAsync(await traveller.Http.GetAsync("/api/inspection/blocked-cards"), HttpStatusCode.Forbidden, "forbidden");
         Assert.Equal(JsonValueKind.Array, (await GetAsync("/api/inspection/blocked-cards", Inspector)).GetProperty("cards").ValueKind);
+    }
+
+    [Fact]
+    public async Task Off45_ACheckSaidOffline_IsNeverMistakenForALiveOne()
+    {
+        var uid = await DemoCardAsync("RUNNING");
+        var id = Guid.NewGuid();
+        // L'heure est celle d'à présent, à une seconde près : seule l'application sait que le réseau manquait.
+        await PostAsync("/api/inspection/checks", new { requestId = id, cardUid = uid, lineCode = "4", sectionCode = "BARDO", occurredAt = Now, deferred = true, source = InspectionSources.Typed }, HttpStatusCode.OK, role: Inspector);
+        await PostAsync("/api/inspection/checks", new { requestId = Guid.NewGuid(), cardUid = uid, lineCode = "4", sectionCode = "BARDO", source = "DEVINE" }, HttpStatusCode.BadRequest, "invalid_source", Inspector);
+        await using var db = demo.Factory.CreateDbContext();
+        var row = await db.InspectionChecks.AsNoTracking().SingleAsync(c => c.RequestId == id);
+        Assert.Equal((Now, (DateTimeOffset?)Now, InspectionSources.Typed), (row.CheckedAt, row.ReceivedAt, row.Source));
+
+        var journal = (await GetAsync(demo.Base + "/journal/inspections?limit=5", AccountRoles.Manager)).GetProperty("items").EnumerateArray().First(e => e.GetProperty("id").GetInt64() == row.Id);
+        Assert.Equal((uid[^4..] + " 4 BARDO", JsonValueKind.String), (journal.GetProperty("subject").GetString(), journal.GetProperty("receivedAt").ValueKind));
+        Assert.DoesNotContain(uid, journal.ToString());
+    }
+
+    [Fact]
+    public async Task Off46_AnOffence_CannotContradictTheServer_NorComeBeforeItsCheck()
+    {
+        var good = (await PostAsync("/api/inspection/checks", Deferred(await NetworkCardAsync(), null), HttpStatusCode.OK, role: Inspector)).GetProperty("id").GetInt64();
+        object Report(long check, string kind, DateTimeOffset? at = null) => new { requestId = Guid.NewGuid(), checkId = check, kind, occurredAt = at, deferred = at is not null };
+        foreach (var kind in new[] { FieldReportKinds.NoValidTicket, FieldReportKinds.WrongLine })
+            await PostAsync("/api/inspection/reports", Report(good, kind), HttpStatusCode.Conflict, "check_was_accepted", Inspector);
+
+        // La carte est bonne, mais ce n'est pas la sienne : seul le contrôleur peut le voir.
+        await PostAsync("/api/inspection/reports", Report(good, FieldReportKinds.OtherPerson), HttpStatusCode.Created, role: Inspector);
+
+        var (uid, at) = await EndedLatelyAsync();
+        var bad = (await PostAsync("/api/inspection/checks", Deferred(uid, null), HttpStatusCode.OK, role: Inspector)).GetProperty("id").GetInt64();
+        await PostAsync("/api/inspection/reports", Report(bad, FieldReportKinds.NoValidTicket, Now.AddHours(-1)), HttpStatusCode.BadRequest, "invalid_occurred_at", Inspector);
+        await PostAsync("/api/inspection/reports", Report(bad, FieldReportKinds.NoValidTicket), HttpStatusCode.Created, role: Inspector);
+
+        var seen = (await GetAsync(demo.Base + "/field/reports?limit=5", AccountRoles.Manager)).GetProperty("items").EnumerateArray().First();
+        var check = seen.GetProperty("check");
+        Assert.Equal((uid[^4..], false, JsonValueKind.Null, false),
+            (check.GetProperty("cardEnd").GetString(), check.GetProperty("accepted").GetBoolean(), check.GetProperty("receivedAt").ValueKind, check.GetProperty("contradicted").GetBoolean()));
+
+        // Le même jour de service, la même carte jugée bonne par un contrôle antidaté : le responsable le voit.
+        Assert.NotEqual(Clock.ServiceDayOf(at), Today);
+        await using var db = demo.Factory.CreateDbContext();
+        var accepted = await db.InspectionChecks.AsNoTracking().SingleAsync(c => c.Id == good);
+        db.InspectionChecks.Add(new InspectionCheck
+        {
+            OrganizationId = demo.Id, RequestId = Guid.NewGuid(), AccountId = accepted.AccountId, CheckedAt = Now.AddMinutes(-5), ReceivedAt = Now, ServiceDay = Today,
+            LineCode = "4", SectionCode = "BARDO", CardUid = uid, Accepted = true, Reason = accepted.Reason
+        });
+        await db.SaveChangesAsync();
+        seen = (await GetAsync(demo.Base + "/field/reports?limit=5", AccountRoles.Manager)).GetProperty("items").EnumerateArray().First();
+        Assert.True(seen.GetProperty("check").GetProperty("contradicted").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Off47_ACardNumber_IsNotEnoughToFollowAPerson()
+    {
+        // Un passage récent sur la ligne 4, un autre plus vieux de cinq heures.
+        await using var db = demo.Factory.CreateDbContext();
+        var passage = await db.EdgePassages.AsNoTracking().Where(p => p.OrganizationId == demo.Id && p.LineId == "4" && p.CardId != null).OrderByDescending(p => p.OccurredAt).FirstAsync();
+        var at = passage.CorrectedOccurredAt ?? passage.OccurredAt;
+        var uid = await db.Cards.Where(c => c.Id == passage.CardId).Select(c => c.Uid).SingleAsync();
+
+        var late = await PostAsync("/api/inspection/checks", Deferred(uid, at.AddMinutes(10) > Now ? Now : at.AddMinutes(10)) , HttpStatusCode.OK, role: Inspector);
+        if (at.AddMinutes(10) < Now)
+            Assert.Equal(JsonValueKind.Null, late.GetProperty("lastPassage").ValueKind);
+        var answers = new List<JsonElement>();
+        for (var i = 0; i < 5; i++)
+            answers.Add((await PostAsync("/api/inspection/checks", Deferred(uid, null), HttpStatusCode.OK, role: Inspector)).GetProperty("lastPassage"));
+        Assert.All(answers.Where(a => a.ValueKind == JsonValueKind.Object), a => Assert.InRange(Now - a.GetProperty("at").GetDateTimeOffset(), TimeSpan.Zero, TimeSpan.FromHours(2)));
+        Assert.Equal(JsonValueKind.Null, answers[^1].ValueKind);
     }
 
     [Fact]

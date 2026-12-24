@@ -5,8 +5,8 @@ namespace Janus.Api.Security;
 
 /// <summary>
 /// Vérifie la preuve d'un téléphone (<see cref="DeviceProof"/>) et refuse celle qui a déjà servi (ADR-014). Les preuves vues sont en
-/// mémoire, le temps de leur validité : avec plusieurs instances, une même preuve pourrait servir une fois sur chacune, dans les
-/// deux minutes. Toutes les écritures mobiles portent leur propre identifiant : les rejouer ne les refait pas.
+/// mémoire, le temps de leur validité : avec plusieurs instances, ou juste après un redémarrage, une même preuve pourrait servir une
+/// seconde fois dans les deux minutes. Toutes les écritures mobiles portent leur propre identifiant : les rejouer ne les refait pas.
 /// </summary>
 public sealed class DeviceProofGuard(TimeProvider timeProvider)
 {
@@ -24,7 +24,7 @@ public sealed class DeviceProofGuard(TimeProvider timeProvider)
         // Deux en-têtes : on ne saurait pas lequel croire.
         var headers = request.Headers[DeviceProof.Header];
         return headers.Count == 1
-            ? DeviceProof.Verify(headers[0], request.Method, request.Host.Host, request.Path.Value ?? "/", token, timeProvider.GetUtcNow())
+            ? DeviceProof.Verify(headers[0], request.Method, request.Scheme, request.Host.Host, request.Path.Value ?? "/", token, timeProvider.GetUtcNow())
             : (null, DeviceProof.Invalid);
     }
 

@@ -15,7 +15,10 @@ import { TravellerStore } from './traveller.store';
     @if (store.trips.error()) {
       <p class="notice bad" role="alert">{{ store.trips.error() }} <button type="button" class="btn-link" (click)="store.readTrips()">Réessayer</button></p>
     } @else if (store.trips.value(); as trips) {
-      <p>À jour à {{ time(trips.asOf) }}. Les bornes envoient les passages par groupes : un trajet récent peut manquer.</p>
+      <p>À jour à {{ time(trips.asOf) }}. Vos derniers trajets peuvent apparaître plus tard.</p>
+      @if (trips.since) {
+        <p class="notice">Votre accès a été refait le {{ longDay(trips.since.slice(0, 10)).toLowerCase() }}. Pour vous protéger, vos trajets d'avant ne sont plus montrés.</p>
+      }
       @for (day of days(); track day.day) {
         <section>
           <h2>{{ day.day === store.today() ? "Aujourd'hui" : longDay(day.day) }}</h2>

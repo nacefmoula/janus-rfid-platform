@@ -248,6 +248,9 @@ public class AccountRulesTests
         Assert.Null(AccountAccessPolicy.Refusal(session, AccountStatus.Active, null, Now));
         Assert.Equal("session_ended", AccountAccessPolicy.Refusal(session, AccountStatus.Active, null, Now.AddHours(2)));
         Assert.Equal("session_ended", AccountAccessPolicy.Refusal(session, AccountStatus.Disabled, OrganizationStatus.Active, Now));
+        // Une remise d'accès se dit : la personne sait alors si elle l'a demandée.
+        Assert.Equal("access_reset", AccountAccessPolicy.Refusal(
+            new AccountSession { TokenHash = "x", CreatedAt = Now, LastSeenAt = Now, ExpiresAt = Now.AddHours(1), RevokedAt = Now, EndReason = SessionEndReasons.AccessReset }, AccountStatus.Active, null, Now));
         Assert.Equal("organization_suspended", AccountAccessPolicy.Refusal(session, AccountStatus.Active, OrganizationStatus.Suspended, Now));
     }
 

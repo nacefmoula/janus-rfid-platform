@@ -14,6 +14,11 @@ public static class PasswordRules
     public const int MinLength = 15;
     /// <summary>Longueur maximale : assez pour une phrase, trop courte pour servir à saturer le serveur.</summary>
     public const int MaxLength = 128;
+    /// <summary>
+    /// Durée de vie d'un mot de passe provisoire : un papier oublié ou une photo du code ne servent plus ensuite. Trois jours laissent
+    /// passer une fin de semaine.
+    /// </summary>
+    public static readonly TimeSpan TemporaryLifetime = TimeSpan.FromHours(72);
 
     /// <summary>Mots de passe courants d'au moins 15 caractères et phrases d'exemple : refusés en entier, comme le demande le NIST.</summary>
     private static readonly HashSet<string> Refused = new(StringComparer.Ordinal)

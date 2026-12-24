@@ -32,7 +32,7 @@ export const MY_CARD: TravellerCard = {
 export const LOST: TravellerCard = { ...MY_CARD, cardUid: LOST_CARD, state: 'LOST', declaredAt: '2026-12-09T10:00:00Z', replacedBy: CARD, contracts: [] };
 export const MY_CARDS: TravellerCards = { serviceDay: TODAY, firstName: 'Sana', cards: [LOST, MY_CARD] };
 const TRIPS: TravellerTrips = {
-  asOf: `${TODAY}T09:00:00Z`,
+  asOf: `${TODAY}T09:00:00Z`, since: null,
   trips: [
     { at: `${TODAY}T07:10:00Z`, serviceDay: TODAY, lineCode: '4', sectionCode: 'S02', cardEnd: 'EE FF' }, { at: '2026-12-21T16:10:00Z', serviceDay: '2026-12-21', lineCode: 'TGM', sectionCode: 'S03', cardEnd: 'EE FF' },
     { at: '2026-12-21T07:05:00Z', serviceDay: '2026-12-21', lineCode: '4', sectionCode: 'S01', cardEnd: 'EE FF' }

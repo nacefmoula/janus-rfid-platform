@@ -27,7 +27,30 @@ public sealed record TravellerLossRequest(string? CardUid, string? Reason, Guid 
 public sealed record TravellerTrip(DateTimeOffset At, DateOnly ServiceDay, string LineCode, string SectionCode, string CardEnd);
 
 /// <summary>Derniers trajets reçus.</summary>
-public sealed record TravellerTripsResponse(DateTimeOffset AsOf, IReadOnlyList<TravellerTrip> Trips);
+/// <param name="AsOf">Heure de la réponse.</param>
+/// <param name="Since">Début de ce qui est montré, après une remise d'accès au guichet ; null si rien n'est caché.</param>
+/// <param name="Trips">Trajets, le plus récent d'abord.</param>
+public sealed record TravellerTripsResponse(DateTimeOffset AsOf, DateTimeOffset? Since, IReadOnlyList<TravellerTrip> Trips);
+
+/// <summary>Perte enregistrée. Le plan de remplacement, avec ses numéros internes, reste au guichet.</summary>
+public sealed record TravellerLossResult(string Reason, DateTimeOffset DeclaredAt, DateOnly ServiceDay);
+
+/// <summary>Demande d'un accès pour un client.</summary>
+/// <param name="Reason">Motif (<see cref="AccessReasons"/>).</param>
+public sealed record TravellerAccessRequest(string? Reason);
+
+/// <summary>Motifs d'une remise d'accès.</summary>
+public static class AccessReasons
+{
+    /// <summary>Premier accès de ce client.</summary>
+    public const string FirstAccess = "FIRST_ACCESS";
+    /// <summary>Mot de passe oublié.</summary>
+    public const string ForgottenPassword = "FORGOTTEN_PASSWORD";
+    /// <summary>Téléphone perdu, volé ou changé.</summary>
+    public const string PhoneChanged = "PHONE_CHANGED";
+    /// <summary>Toutes les valeurs.</summary>
+    public static IReadOnlyList<string> All { get; } = [FirstAccess, ForgottenPassword, PhoneChanged];
+}
 
 /// <summary>Accès du voyageur, remis une seule fois.</summary>
 /// <param name="Login">Identifiant, sans donnée personnelle.</param>

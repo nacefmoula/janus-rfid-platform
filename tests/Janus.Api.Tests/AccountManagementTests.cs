@@ -85,6 +85,8 @@ public sealed partial class AccountManagementTests(AccountManagementTests.Factor
     [InlineData(null, "Nom", "INSPECTOR", null, "invalid_login")]
     [InlineData("ab", "Nom", "INSPECTOR", null, "invalid_login")]
     [InlineData("leïla", "Nom", "INSPECTOR", null, "invalid_login")]
+    [InlineData("voyageur-505", "Nom", "INSPECTOR", null, "reserved_login")]
+    [InlineData("SYSTEM", "Nom", "INSPECTOR", null, "reserved_login")]
     [InlineData("agent.ok", " ", "INSPECTOR", null, "invalid_display_name")]
     [InlineData("agent.ok", "Nom\u202Ecaché", "INSPECTOR", null, "invalid_display_name")]
     [InlineData("agent.ok", "Nom", "TRAVELLER", null, "invalid_role")]

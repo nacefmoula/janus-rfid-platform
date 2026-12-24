@@ -132,6 +132,14 @@ describe('Connexion', () => {
     expect(s.loaded).withContext('la page repart de zéro : rien de la session d\'avant ne reste en mémoire').toEqual([`${location.origin}/exploitation/frequentation`]);
   });
 
+  it('devrait prévenir la personne dont l\'accès vient d\'être refait', async () => {
+    const s = await Screen.open('MANAGER', '/exploitation/direct', ANSWERS);
+    await s.go('/exploitation/frequentation');
+    s.server.refuse('GET passages/statistics', 401, 'access_reset');
+    await s.write('select[aria-label="Période"]', 'month');
+    expect(s.one('form [role=status]').textContent).toContain('Vous n\'avez rien demandé ?');
+  });
+
   it('devrait entrer d\'un geste avec un compte de démonstration', async () => {
     const s = await open();
     s.server.use({ 'POST /api/session': sessionOf('MANAGER') });

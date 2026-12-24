@@ -13,6 +13,7 @@ import { apiErrorCode } from '../../core/utils/api-errors';
 
 const MESSAGES: Readonly<Record<string, string>> = {
   invalid_credentials: 'Identifiant ou mot de passe incorrect. Après plusieurs essais, patientez quelques minutes.',
+  temporary_password_expired: 'Ce mot de passe provisoire a plus de trois jours : il ne sert plus. Demandez-en un nouveau, au guichet ou à votre responsable.',
   organization_suspended: 'Votre société est suspendue. Contactez l’administrateur de la plateforme.',
   invalid_second_factor_code: 'Ce code n’est pas valable. Attendez le suivant dans votre application.'
 };
@@ -64,6 +65,7 @@ export class SignInComponent {
   readonly notice = computed(() => {
     if (this.error()) return '';
     if (this.session.unreachable()) return 'Le serveur ne répond pas. Vérifiez le réseau, puis rechargez la page.';
+    if (this.session.givenAgain()) return "Votre accès vient d'être refait : utilisez le nouveau mot de passe. Vous n'avez rien demandé ? Signalez-le au guichet ou à votre responsable.";
     return this.session.expired() ? 'Votre session est terminée. Connectez-vous de nouveau.' : '';
   });
 

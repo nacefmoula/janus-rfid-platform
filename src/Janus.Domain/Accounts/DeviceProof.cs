@@ -34,11 +34,12 @@ public static class DeviceProof
     /// <summary>Vérifie une preuve. Rend un résultat, ou la raison bornée du refus.</summary>
     /// <param name="proof">Valeur de l'en-tête.</param>
     /// <param name="method">Méthode de la demande.</param>
+    /// <param name="scheme">Protocole de la demande : une preuve faite pour HTTP n'est acceptée qu'en HTTP, sur un poste de développement.</param>
     /// <param name="host">Hôte de la demande, sans port.</param>
     /// <param name="path">Chemin de la demande, sans paramètres.</param>
     /// <param name="token">Jeton de session présenté avec elle ; null à la connexion.</param>
     /// <param name="now">Heure du serveur.</param>
-    public static (DeviceProofResult? Result, string? Refusal) Verify(string? proof, string method, string host, string path, string? token, DateTimeOffset now)
+    public static (DeviceProofResult? Result, string? Refusal) Verify(string? proof, string method, string scheme, string host, string path, string? token, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(host);
@@ -56,13 +57,14 @@ public static class DeviceProof
             using var key = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = x, Y = y } });
             if (!key.VerifyData(Encoding.ASCII.GetBytes($"{header}.{payload}"), Base64Url.DecodeFromChars(signature), HashAlgorithmName.SHA256))
                 return (null, Invalid);
-            if (Text(body, "htm") != method || !SameTarget(Text(body, "htu"), host, path) || Text(body, "jti") is not { Length: >= 16 and <= 64 } id)
+            if (Text(body, "htm") != method || !SameTarget(Text(body, "htu"), scheme, host, path) || Text(body, "jti") is not { Length: >= 16 and <= 64 } id)
                 return (null, Invalid);
             if (Text(body, "ath") != (token is null ? null : TokenHash(token)))
                 return (null, Invalid);
             if (!body.RootElement.TryGetProperty("iat", out var issued) || !issued.TryGetInt64(out var seconds))
                 return (null, Invalid);
-            if (Math.Abs(now.ToUnixTimeSeconds() - seconds) > ClockTolerance.TotalSeconds)
+            // Des bornes, pas une soustraction : une heure extrême ne doit pas déborder.
+            if (seconds < (now - ClockTolerance).ToUnixTimeSeconds() || seconds > (now + ClockTolerance).ToUnixTimeSeconds())
                 return (null, WrongTime);
             return (new DeviceProofResult(Thumbprint(x, y), id), null);
         }
@@ -90,8 +92,9 @@ public static class DeviceProof
         return x.Length == 32 && y.Length == 32 ? (x, y) : null;
     }
 
-    private static bool SameTarget(string? address, string host, string path) =>
+    private static bool SameTarget(string? address, string scheme, string host, string path) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && scheme == Uri.UriSchemeHttp))
         && string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase)
         && string.Equals(Uri.UnescapeDataString(uri.AbsolutePath), path, StringComparison.Ordinal);
 

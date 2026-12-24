@@ -46,13 +46,13 @@ public sealed class DeviceProofTests : IDisposable
     }
 
     private static (DeviceProofResult? Result, string? Refusal) Verify(string? proof, string? token = Token, DateTimeOffset? now = null) =>
-        DeviceProof.Verify(proof, "POST", Host, Path, token, now ?? Now);
+        DeviceProof.Verify(proof, "POST", "https", Host, Path, token, now ?? Now);
 
     [Fact]
     public void DPR01_TheExamplesOfTheStandard_AreAccepted()
     {
         var login = RfcKey + ".eyJqdGkiOiItQndDM0VTYzZhY2MybFRjIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vc2VydmVyLmV4YW1wbGUuY29tL3Rva2VuIiwiaWF0IjoxNTYyMjYyNjE2fQ.2-GxA6T8lP4vfrg8v-FdWP0A0zdrj8igiMLvqRMUvwnQg4PtFLbdLXiOSsX0x7NVY-FNyJK70nfbV37xRZT3Lg";
-        var (result, refusal) = DeviceProof.Verify(login, "POST", "server.example.com", "/token", null, DateTimeOffset.FromUnixTimeSeconds(1562262616));
+        var (result, refusal) = DeviceProof.Verify(login, "POST", "https", "server.example.com", "/token", null, DateTimeOffset.FromUnixTimeSeconds(1562262616));
         Assert.Null(refusal);
         Assert.Equal(new DeviceProofResult(RfcThumbprint, "-BwC3ESc6acc2lTc"), result);
         Assert.Equal("fUHyO2r2Z3DZ53EsNrWBb0xWXoaNy59IiKCAqksmQEo", DeviceProof.TokenHash("Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU"));
@@ -63,9 +63,14 @@ public sealed class DeviceProofTests : IDisposable
     {
         var proof = Proof();
         Assert.Equal(DeviceProof.ThumbprintLength, Verify(proof).Result!.KeyThumbprint.Length);
-        Assert.Equal(DeviceProof.Invalid, DeviceProof.Verify(proof, "GET", Host, Path, Token, Now).Refusal);
-        Assert.Equal(DeviceProof.Invalid, DeviceProof.Verify(proof, "POST", "autre.example", Path, Token, Now).Refusal);
-        Assert.Equal(DeviceProof.Invalid, DeviceProof.Verify(proof, "POST", Host, "/api/inspection/reports", Token, Now).Refusal);
+        Assert.Equal(DeviceProof.Invalid, DeviceProof.Verify(proof, "GET", "https", Host, Path, Token, Now).Refusal);
+        Assert.Equal(DeviceProof.Invalid, DeviceProof.Verify(proof, "POST", "https", "autre.example", Path, Token, Now).Refusal);
+        Assert.Equal(DeviceProof.Invalid, DeviceProof.Verify(proof, "POST", "https", Host, "/api/inspection/reports", Token, Now).Refusal);
+        // Une adresse en clair n'est acceptée que d'une demande en clair, sur un poste de développement.
+        var clear = Proof(body: b => b["htu"] = $"http://{Host}{Path}");
+        Assert.Equal(DeviceProof.Invalid, Verify(clear).Refusal);
+        Assert.NotNull(DeviceProof.Verify(clear, "POST", "http", Host, Path, Token, Now).Result);
+        Assert.Equal(DeviceProof.Invalid, DeviceProof.Verify(Proof(body: b => b["htu"] = $"ftp://{Host}{Path}"), "POST", "http", Host, Path, Token, Now).Refusal);
         Assert.Equal(DeviceProof.Invalid, Verify(proof, token: "jm_un-autre-jeton").Refusal);
         // Une preuve faite avec un jeton ne sert pas à se connecter, et l'inverse non plus.
         Assert.Equal(DeviceProof.Invalid, Verify(proof, token: null).Refusal);
@@ -81,6 +86,13 @@ public sealed class DeviceProofTests : IDisposable
     [InlineData(121, DeviceProof.WrongTime)]
     public void DPR03_TheClock_IsToleratedForTwoMinutes(int seconds, string? refusal) =>
         Assert.Equal(refusal, Verify(Proof(), now: Now.AddSeconds(seconds)).Refusal);
+
+    [Theory]
+    [InlineData(long.MinValue)]
+    [InlineData(long.MaxValue)]
+    [InlineData(0)]
+    public void DPR03b_AnExtremeTime_IsRefused_NotAnError(long issuedAt) =>
+        Assert.Equal(DeviceProof.WrongTime, Verify(Proof(body: b => b["iat"] = issuedAt)).Refusal);
 
     [Fact]
     public void DPR04_AChangedOrUnsignedProof_IsRefused()

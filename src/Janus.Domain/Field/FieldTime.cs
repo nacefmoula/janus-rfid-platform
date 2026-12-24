@@ -11,6 +11,13 @@ public static class FieldTime
     /// <summary>Avance d'horloge acceptée ; l'heure du serveur est alors retenue.</summary>
     public static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(2);
 
+    /// <summary>Délai le plus long entre un contrôle et son constat : une journée de travail.</summary>
+    public static readonly TimeSpan MaxReportDelay = TimeSpan.FromHours(12);
+
+    /// <summary>Un constat suit son contrôle : jamais avant, et dans la journée de travail.</summary>
+    public static bool CanFollow(DateTimeOffset checkedAt, DateTimeOffset reportedAt) =>
+        reportedAt >= checkedAt - ClockTolerance && reportedAt <= checkedAt + MaxReportDelay;
+
     /// <summary>Heure retenue ; null si l'heure donnée est future ou trop ancienne.</summary>
     /// <param name="occurredAt">Heure donnée par le téléphone ; null pour un acte envoyé tout de suite.</param>
     /// <param name="now">Heure du serveur.</param>

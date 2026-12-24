@@ -15,6 +15,7 @@ using Janus.Domain.Network;
 using Janus.Domain.Sales;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Net.Http.Headers;
 
 namespace Janus.Api.Features.Field;
 
@@ -28,6 +29,12 @@ public static class InspectionEndpoints
     public const int MaxItems = 200;
     private const string Device = "CONTROLE";
     private static readonly TimeSpan MessageAge = TimeSpan.FromDays(30);
+    /// <summary>
+    /// Le dernier passage aide à reconnaître une carte prêtée. Montré au-delà, il permettrait de suivre une personne avec son seul
+    /// numéro : il reste limité à la ligne contrôlée, à deux heures, et aux premiers contrôles de cette carte dans la journée.
+    /// </summary>
+    private static readonly TimeSpan PassageAge = TimeSpan.FromHours(2);
+    private const int PassageChecksPerCard = 3;
 
     /// <summary>Enregistre les routes.</summary>
     public static IEndpointRouteBuilder MapInspectionEndpoints(this IEndpointRouteBuilder endpoints)
@@ -52,32 +59,40 @@ public static class InspectionEndpoints
         var uid = CardLossEndpoints.NormalizeUid(request.CardUid);
         if (uid is null || !SaleJournalFormat.IsValidCardUid(uid))
             return Invalid("invalid_card_uid", "cardUid is required.");
+        if (request.Source is not null && !InspectionSources.All.Contains(request.Source))
+            return Invalid("invalid_source", $"source must be one of: {string.Join(", ", InspectionSources.All)}.");
+        // Un renvoi d'abord : le contrôle déjà reçu garde son heure et son lieu, même si la ligne a changé entre-temps.
+        var check = await db.InspectionChecks.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == accountId && c.RequestId == request.RequestId, cancellationToken);
+        if (check is not null && (check.CardUid != uid || check.LineCode != NetworkCodes.Normalize(request.LineCode) || check.SectionCode != NetworkCodes.Normalize(request.SectionCode)))
+            return RequestConflict();
         var received = timeProvider.GetUtcNow();
-        if (FieldTime.Resolve(request.OccurredAt, received) is not { } now)
+        if ((check is null ? FieldTime.Resolve(request.OccurredAt, received) : check.CheckedAt) is not { } now)
             return InvalidTime();
         var today = clock.ServiceDayOf(now);
-        var (place, placeError) = await FindPlaceAsync(db, organizationId, request.LineCode, request.SectionCode, today, cancellationToken);
-        if (placeError is not null)
-            return placeError;
-        var (line, section) = place!.Value;
+        var (line, section) = (check?.LineCode ?? "", check?.SectionCode ?? "");
+        if (check is null)
+        {
+            var (place, placeError) = await FindPlaceAsync(db, organizationId, request.LineCode, request.SectionCode, today, cancellationToken);
+            if (placeError is not null)
+                return placeError;
+            (line, section) = place!.Value;
+        }
 
-        var existing = await db.InspectionChecks.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == accountId && c.RequestId == request.RequestId, cancellationToken);
-        if (existing is not null && (existing.CardUid != uid || existing.LineCode != line || existing.SectionCode != section))
-            return RequestConflict();
-
-        var decision = await DecideAsync(db, organizationId, uid, line, section, now, deferred: now != received, cancellationToken);
-        var check = existing;
+        var deferred = check is null ? request.Deferred || now != received : check.ReceivedAt is not null;
+        var decision = await DecideAsync(db, organizationId, uid, line, section, now, deferred, cancellationToken);
         if (check is null)
         {
             (check, _) = await db.InsertOrFindAsync(new InspectionCheck
             {
                 OrganizationId = organizationId, RequestId = request.RequestId, AccountId = accountId, CheckedAt = now, ServiceDay = today,
                 LineCode = line, SectionCode = section, CardUid = uid, Accepted = decision.Accepted, Reason = decision.Reason,
-                ReceivedAt = now == received ? null : received
+                ReceivedAt = deferred ? received : null, Source = request.Source
             }, () => db.InspectionChecks.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == accountId && c.RequestId == request.RequestId, CancellationToken.None));
         }
+        var passage = deferred || await db.InspectionChecks.CountAsync(c => c.AccountId == accountId && c.ServiceDay == today && c.CardUid == uid, cancellationToken) > PassageChecksPerCard
+            ? null : decision.LastPassage;
         return Results.Ok(new InspectionCheckResponse(check.Id, check.CheckedAt, uid, line, section, check.Accepted, check.Reason,
-            decision.ProductName, decision.LastServiceDay, decision.ProfileName, decision.ProfileNature, decision.LastPassage));
+            decision.ProductName, decision.LastServiceDay, decision.ProfileName, decision.ProfileNature, passage));
     }
 
     private sealed record Decision(bool Accepted, string Reason, string? ProductName = null, DateOnly? LastServiceDay = null, string? ProfileName = null, string? ProfileNature = null, InspectionPassage? LastPassage = null);
@@ -105,8 +120,9 @@ public static class InspectionEndpoints
             .Where(v => v.OrganizationId == organizationId && v.EffectiveFrom <= today)
             .Join(db.Profiles.Where(p => p.Code == contents.ProfileCode), v => v.ProfileId, p => p.Id, (v, p) => new { v.Version, v.Name, p.Nature })
             .OrderByDescending(v => v.Version).FirstOrDefaultAsync(cancellationToken);
-        var passage = await db.EdgePassages.AsNoTracking().Accepted()
-            .Where(p => p.OrganizationId == organizationId && p.CardId == id && p.ServiceDay == today && (!deferred || (p.CorrectedOccurredAt ?? p.OccurredAt) <= now))
+        var recent = now - PassageAge;
+        var passage = deferred ? null : await db.EdgePassages.AsNoTracking().Accepted()
+            .Where(p => p.OrganizationId == organizationId && p.CardId == id && p.ServiceDay == today && p.LineId == line && (p.CorrectedOccurredAt ?? p.OccurredAt) >= recent)
             .OrderByDescending(p => p.CorrectedOccurredAt ?? p.OccurredAt)
             .Select(p => new InspectionPassage(p.CorrectedOccurredAt ?? p.OccurredAt, p.LineId, p.SectionId!))
             .FirstOrDefaultAsync(cancellationToken);
@@ -153,6 +169,10 @@ public static class InspectionEndpoints
             var check = await db.InspectionChecks.AsNoTracking().SingleOrDefaultAsync(c => c.Id == request.CheckId && c.AccountId == accountId, cancellationToken);
             if (check is null)
                 return Results.NotFound(new { error = "check_not_found", message = "An offence is reported from one of your own checks." });
+            if (check.Accepted && FieldReportKinds.DeniesTheCard(request.Kind!))
+                return Results.Conflict(new { error = "check_was_accepted", message = "The server found this card valid: this report would be wrong." });
+            if (!FieldTime.CanFollow(check.CheckedAt, now))
+                return InvalidTime();
             (line, section) = (check.LineCode, check.SectionCode);
         }
         else
@@ -170,11 +190,11 @@ public static class InspectionEndpoints
         var (report, created) = await db.InsertOrFindAsync(new FieldReport
         {
             OrganizationId = organizationId, RequestId = request.RequestId, AccountId = accountId, CheckId = request.CheckId, Category = category, Kind = request.Kind!,
-            LineCode = line, SectionCode = section, Note = note, ServiceDay = today, ReportedAt = now, ReceivedAt = now == received ? null : received, CreatedBy = ReferentialTransaction.ActorOf(user)
+            LineCode = line, SectionCode = section, Note = note, ServiceDay = today, ReportedAt = now, ReceivedAt = request.Deferred || now != received ? received : null, CreatedBy = ReferentialTransaction.ActorOf(user)
         }, () => db.FieldReports.AsNoTracking().SingleOrDefaultAsync(r => r.AccountId == accountId && r.RequestId == request.RequestId, CancellationToken.None));
         if (!created && (report.Kind != request.Kind || report.CheckId != request.CheckId || report.Note != note))
             return RequestConflict();
-        var view = new FieldReportView(report.Id, report.Category, report.Kind, report.LineCode, report.SectionCode, report.Note, report.ReportedAt, report.CreatedBy, null);
+        var view = new FieldReportView(report.Id, report.Category, report.Kind, report.LineCode, report.SectionCode, report.Note, report.ReportedAt, report.ReceivedAt, report.CreatedBy, null);
         return created ? Results.Json(view, statusCode: StatusCodes.Status201Created) : Results.Ok(view);
     }
 
@@ -226,7 +246,8 @@ public static class InspectionEndpoints
         var tag = $"\"{Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(string.Join('\n', cards))))}\"";
         http.Response.Headers.ETag = tag;
         http.Response.Headers.CacheControl = "private, no-cache";
-        return http.Request.Headers.IfNoneMatch == tag
+        // nginx compresse la liste et rend l'étiquette « faible » (W/) : la comparaison ignore ce préfixe (RFC 9110, §13.1.2).
+        return http.Request.GetTypedHeaders().IfNoneMatch.Any(known => known.Compare(new EntityTagHeaderValue(tag), useStrongComparison: false))
             ? Results.StatusCode(StatusCodes.Status304NotModified)
             : Results.Ok(new BlockedCardsResponse(timeProvider.GetUtcNow(), cards));
     }

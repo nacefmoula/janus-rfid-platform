@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { InspectionCheck, OFFENCES } from '../../core/models/field.model';
+import { InspectionCheck, offencesFor } from '../../core/models/field.model';
 import { FieldApiService, InspectionDemoCard } from '../../core/services/field-api.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { cardNumber, parseCardNumber } from '../../core/utils/card-number';
@@ -116,7 +116,7 @@ export class FieldCheckComponent {
       title: 'Dresser un constat',
       text: `Carte ${cardNumber(check.cardUid)}. Le constat part au responsable. Aucune amende ne se paie ici.`,
       fields: [
-        { id: 'kind', label: 'Motif', type: 'select', options: OFFENCES, value: likelyOffence(check) },
+        { id: 'kind', label: 'Motif', type: 'select', options: offencesFor(check.accepted), value: likelyOffence(check) },
         { id: 'note', label: 'Précision, sans nom de personne', type: 'textarea', maxLength: 240, optional: true }
       ],
       action: 'Envoyer le constat',

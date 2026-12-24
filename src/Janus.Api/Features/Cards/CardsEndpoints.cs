@@ -42,7 +42,9 @@ public static class CardsEndpoints
 
             if (http.Query.TryGetValue("q", out var qStr) && !string.IsNullOrWhiteSpace(qStr))
             {
-                var q = qStr.ToString().Trim().ToUpperInvariant();
+                if (!ShortText.TryRead(qStr.ToString(), JanusSchemaLimits.CardLabelMaxLength, out var text) || text is null)
+                    return Results.BadRequest(new { error = "invalid_search", message = $"q must be 1 to {JanusSchemaLimits.CardLabelMaxLength} visible characters." });
+                var q = text.ToUpperInvariant();
                 query = query.Where(c => c.Uid.ToUpper().Contains(q) || c.Label.ToUpper().Contains(q));
             }
 
@@ -187,8 +189,8 @@ public static class CardsEndpoints
 
         // LOT-3A / INP-01 : bornes alignées sur le schéma (Cards.Label varchar(120), CardAuditLogs.Reason varchar(256)).
         // Sans ce contrôle, PostgreSQL lève 22001 (string_data_right_truncation) et l'API répond 500 au lieu de 400.
-        if (request.Label is not null && request.Label.Length > JanusSchemaLimits.CardLabelMaxLength)
-            return Results.BadRequest(new { error = "invalid_label", message = $"Label must not exceed {JanusSchemaLimits.CardLabelMaxLength} characters." });
+        if (!ShortText.TryRead(request.Label, JanusSchemaLimits.CardLabelMaxLength, out _))
+            return Results.BadRequest(new { error = "invalid_label", message = $"Label must not exceed {JanusSchemaLimits.CardLabelMaxLength} visible characters." });
 
         if (request.Reason is not null && request.Reason.Trim().Length > JanusSchemaLimits.AuditReasonMaxLength)
             return Results.BadRequest(new { error = "invalid_reason", message = $"Reason must not exceed {JanusSchemaLimits.AuditReasonMaxLength} characters." });

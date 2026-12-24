@@ -9,6 +9,9 @@ namespace Janus.Api.Features.Accounts;
 public sealed class PasswordVerifier : IDisposable
 {
     private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(5);
+    /// <summary>Calculs en attente au plus. Au-delà, la réponse est immédiate : une file longue ferait attendre tout le monde pour rien.</summary>
+    private const int MaxWaiting = 16;
+    private int _waiting;
     private readonly SemaphoreSlim _slots = new(Math.Max(1, Environment.ProcessorCount / 2));
 
     /// <summary>Vérifie un mot de passe ; null si le serveur est trop occupé.</summary>
@@ -21,8 +24,15 @@ public sealed class PasswordVerifier : IDisposable
 
     private async Task<T?> RunAsync<T>(Func<T> compute, CancellationToken cancellationToken)
     {
-        if (!await _slots.WaitAsync(MaxWait, cancellationToken))
-            return default;
+        try
+        {
+            if (Interlocked.Increment(ref _waiting) > MaxWaiting || !await _slots.WaitAsync(MaxWait, cancellationToken))
+                return default;
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
         try
         {
             return await Task.Run(compute, cancellationToken);

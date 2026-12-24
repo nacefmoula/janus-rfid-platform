@@ -31,6 +31,10 @@ public static class JanusRateLimitPolicies
     public const string CardsRead = "CardsReadPolicy";
     /// <summary>Connexion : fenêtre d'une minute par adresse d'origine.</summary>
     public const string Login = "LoginPolicy";
+    /// <summary>Connexion d'un téléphone : même fenêtre, plus large, car un opérateur mobile met beaucoup d'abonnés derrière une adresse.</summary>
+    public const string MobileLogin = "MobileLoginPolicy";
+    /// <summary>Mot de passe redemandé à une personne connectée : quelques essais par minute, car chacun coûte un calcul lent.</summary>
+    public const string Password = "PasswordPolicy";
 }
 
 /// <summary>Rôles des principaux authentifiés par jeton (les rôles des comptes sont dans <see cref="AccountRoles"/>).</summary>

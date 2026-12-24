@@ -27,6 +27,22 @@ public sealed class InspectionCheck
     public required string Reason { get; set; }
     /// <summary>Heure de réception d'un contrôle fait sans réseau ; null s'il a été reçu au moment même.</summary>
     public DateTimeOffset? ReceivedAt { get; set; }
+    /// <summary>
+    /// Comment le numéro a été obtenu (<see cref="InspectionSources"/>), d'après l'application ; null si elle ne le dit pas. Le serveur
+    /// ne peut pas le vérifier : c'est un indice pour le responsable, pas une preuve.
+    /// </summary>
+    public string? Source { get; set; }
+}
+
+/// <summary>Façons d'obtenir le numéro d'une carte.</summary>
+public static class InspectionSources
+{
+    /// <summary>Lu sans contact par le téléphone.</summary>
+    public const string Reader = "READER";
+    /// <summary>Tapé par le contrôleur.</summary>
+    public const string Typed = "TYPED";
+    /// <summary>Toutes les valeurs.</summary>
+    public static IReadOnlyList<string> All { get; } = [Reader, Typed];
 }
 
 /// <summary>Nature d'un signalement du terrain.</summary>
@@ -65,6 +81,12 @@ public static class FieldReportKinds
 
     /// <summary>Tous les motifs.</summary>
     public static IReadOnlyList<string> All { get; } = [.. Offences, .. Incidents];
+
+    /// <summary>
+    /// Motifs qui disent que la carte n'était pas en règle. Quand le serveur l'a jugée en règle, ils seraient faux ; les deux autres
+    /// parlent de la personne et de son document, que lui ne voit pas.
+    /// </summary>
+    public static bool DeniesTheCard(string kind) => kind is NoValidTicket or WrongLine;
 
     /// <summary>Nature d'un motif ; null s'il est inconnu.</summary>
     public static string? CategoryOf(string? kind) =>

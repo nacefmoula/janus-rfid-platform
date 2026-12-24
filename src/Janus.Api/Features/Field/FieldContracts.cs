@@ -6,7 +6,10 @@ namespace Janus.Api.Features.Field;
 /// <param name="LineCode">Ligne du véhicule.</param>
 /// <param name="SectionCode">Section de montée.</param>
 /// <param name="OccurredAt">Heure du contrôle, s'il a été fait sans réseau et part maintenant ; sinon absent.</param>
-public sealed record InspectionCheckRequest(Guid RequestId, string? CardUid, string? LineCode, string? SectionCode, DateTimeOffset? OccurredAt = null);
+/// <param name="Deferred">L'application dit que le contrôle a été fait sans réseau, même si son heure est toute proche.</param>
+/// <param name="Source">Numéro lu ou tapé (<see cref="Janus.Domain.Field.InspectionSources"/>).</param>
+public sealed record InspectionCheckRequest(
+    Guid RequestId, string? CardUid, string? LineCode, string? SectionCode, DateTimeOffset? OccurredAt = null, bool Deferred = false, string? Source = null);
 
 /// <summary>Cartes bloquées de la société.</summary>
 /// <param name="IssuedAt">Heure de la liste.</param>
@@ -35,10 +38,33 @@ public sealed record InspectionDayResponse(DateOnly ServiceDay, int Checked, int
 /// <param name="SectionCode">Section, si elle est connue.</param>
 /// <param name="Note">Note courte, sans nom.</param>
 /// <param name="OccurredAt">Heure du signalement, s'il a été fait sans réseau et part maintenant ; sinon absent.</param>
-public sealed record FieldReportRequest(Guid RequestId, long? CheckId, string? Kind, string? LineCode, string? SectionCode, string? Note, DateTimeOffset? OccurredAt = null);
+/// <param name="Deferred">L'application dit que le signalement a été fait sans réseau.</param>
+public sealed record FieldReportRequest(
+    Guid RequestId, long? CheckId, string? Kind, string? LineCode, string? SectionCode, string? Note, DateTimeOffset? OccurredAt = null, bool Deferred = false);
+
+/// <summary>Contrôle à l'origine d'un constat, tel que le responsable doit le voir avant de décider.</summary>
+/// <param name="CardEnd">Fin du numéro de la carte.</param>
+/// <param name="CheckedAt">Heure du contrôle, d'après le téléphone s'il a été envoyé plus tard.</param>
+/// <param name="ReceivedAt">Heure de réception, s'il a été envoyé plus tard.</param>
+/// <param name="Accepted">Réponse du serveur.</param>
+/// <param name="Reason">Motif de cette réponse.</param>
+/// <param name="Source">Numéro lu ou tapé, d'après l'application.</param>
+/// <param name="Contradicted">Un autre contrôle de la même carte, le même jour, a reçu la réponse contraire.</param>
+public sealed record ReportedCheckView(string CardEnd, DateTimeOffset CheckedAt, DateTimeOffset? ReceivedAt, bool Accepted, string Reason, string? Source, bool Contradicted);
 
 /// <summary>Signalement vu par le responsable.</summary>
-public sealed record FieldReportView(long Id, string Category, string Kind, string LineCode, string? SectionCode, string? Note, DateTimeOffset ReportedAt, string CreatedBy, string? CardEnd);
+/// <param name="Id">Numéro.</param>
+/// <param name="Category">Constat ou incident.</param>
+/// <param name="Kind">Motif.</param>
+/// <param name="LineCode">Ligne.</param>
+/// <param name="SectionCode">Section, si elle est connue.</param>
+/// <param name="Note">Note courte.</param>
+/// <param name="ReportedAt">Heure du signalement, d'après le téléphone s'il a été envoyé plus tard.</param>
+/// <param name="ReceivedAt">Heure de réception, s'il a été envoyé plus tard.</param>
+/// <param name="CreatedBy">Contrôleur.</param>
+/// <param name="Check">Contrôle d'un constat ; absent pour un incident.</param>
+public sealed record FieldReportView(
+    long Id, string Category, string Kind, string LineCode, string? SectionCode, string? Note, DateTimeOffset ReportedAt, DateTimeOffset? ReceivedAt, string CreatedBy, ReportedCheckView? Check);
 
 /// <summary>Message à envoyer aux contrôleurs.</summary>
 public sealed record FieldMessageRequest(string? Text);

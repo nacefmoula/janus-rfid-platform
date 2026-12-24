@@ -37,7 +37,8 @@ export class FieldApiService {
   }
 
   check(request: { requestId: string; cardUid: string; lineCode: string; sectionCode: string }): Observable<InspectionCheck> {
-    return this.http.post<InspectionCheck>('/api/inspection/checks', request, this.options);
+    // Un navigateur ne lit pas de carte : le numéro est toujours tapé.
+    return this.http.post<InspectionCheck>('/api/inspection/checks', { ...request, source: 'TYPED' }, this.options);
   }
 
   day(): Observable<InspectionDay> {

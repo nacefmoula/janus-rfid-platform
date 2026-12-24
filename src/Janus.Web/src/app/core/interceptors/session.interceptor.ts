@@ -23,7 +23,7 @@ export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
   return next(outgoing).pipe(
     catchError((error: HttpErrorResponse) => {
       const lost = error.status === 401 || apiErrorCode(error) === 'csrf_rejected';
-      if (lost && token && session.expire()) {
+      if (lost && token && session.expire(apiErrorCode(error) === 'access_reset')) {
         void router.navigate(['/connexion'], { queryParams: { retour: router.url } });
       }
       return throwError(() => error);

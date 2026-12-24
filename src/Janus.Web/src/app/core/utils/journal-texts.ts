@@ -15,6 +15,9 @@ const ACTIONS: Readonly<Record<string, string>> = {
   ACCOUNT_CREATED: 'Compte créé',
   LOGIN_SUCCEEDED: 'Connexion',
   LOGIN_LOCKED: 'Bloqué après trop d’essais',
+  LOGIN_REFUSED: 'Bon mot de passe, mauvaise application',
+  CHECK_ACCEPTED: 'Contrôle : en règle',
+  CHECK_REFUSED: 'Contrôle : pas en règle',
   PASSWORD_CHANGED: 'Mot de passe changé',
   ACCESS_RESET: 'Accès refait',
   SECOND_FACTOR_ENABLED: 'Double vérification activée',
@@ -35,6 +38,9 @@ const REASONS: Readonly<Record<string, string>> = {
   DOCUMENT_INVALID: 'Document non valable',
   FRAUD_SUSPECTED: 'Fraude possible',
   PURPOSE_ENDED: 'Fin de la durée de conservation',
+  FIRST_ACCESS: 'Premier accès',
+  FORGOTTEN_PASSWORD: 'Mot de passe oublié',
+  PHONE_CHANGED: 'Téléphone perdu ou changé',
   LOST: 'Perdue',
   STOLEN: 'Volée'
 };

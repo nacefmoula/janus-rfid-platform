@@ -64,6 +64,8 @@ public class JanusApiFactory : WebApplicationFactory<Program>
                 // donc tous les tests d'une classe partagent la même fenêtre d'essais de connexion.
                 ["Accounts:SecretKey"] = AccountsSecretKey,
                 ["RateLimiting:LoginPermitLimit"] = "100000",
+                ["RateLimiting:MobileLoginPermitLimit"] = "100000",
+                ["RateLimiting:PasswordPermitLimit"] = "100000",
                 // ADR-012 : les équipements de test travaillent avec leur seul jeton ; EquipmentIdentityTests exige les certificats.
                 ["EquipmentTls:Required"] = "false"
             };

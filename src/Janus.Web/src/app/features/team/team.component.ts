@@ -56,6 +56,16 @@ export class TeamComponent {
     this.open('accounts');
   }
 
+  /** Ce que le responsable doit savoir avant de croire un signalement : envoyé plus tard, numéro tapé, réponses contraires. */
+  doubts(report: FieldReport): string {
+    const { check } = report;
+    return [
+      report.receivedAt && `Heure donnée par le téléphone, reçu le ${formatMoment(report.receivedAt)}.`,
+      check?.source === 'TYPED' && 'Numéro tapé, pas lu.',
+      check?.contradicted && "Un autre contrôle de cette carte, le même jour, a donné la réponse contraire."
+    ].filter(Boolean).join(' ');
+  }
+
   open(tab: Tab): void {
     this.tab.set(tab);
     if (tab === 'accounts') void this.accounts.load(this.api.list());

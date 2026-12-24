@@ -11,7 +11,8 @@ describe('Journal', () => {
     'GET journal/cards?afterId=5': { items: [entry(4, 'ADMIN_CARD_UPDATED', CARD, 'Carte retrouvée')], nextAfterId: null },
     'GET journal/holders': { items: [entry(1, 'RECTIFIED', '7', 'DATA_ENTRY_ERROR')], nextAfterId: null },
     'GET journal/equipment': { items: [], nextAfterId: null },
-    'GET journal/accounts': { items: [entry(1, 'COUNTER_ASSIGNED', 'leila.hamdi')], nextAfterId: null }
+    'GET journal/accounts': { items: [entry(1, 'COUNTER_ASSIGNED', 'leila.hamdi')], nextAfterId: null },
+    'GET journal/inspections': { items: [{ ...entry(9, 'CHECK_REFUSED', '8B7A 4 BARDO', 'CARD_OPPOSED'), receivedAt: `${TODAY}T10:30:00Z` }], nextAfterId: null }
   });
 
   it('devrait traduire les actions et les motifs, et remonter dans le temps', async () => {
@@ -41,6 +42,13 @@ describe('Journal', () => {
     expect(s.has('.panel [role=alert]')).toBeTrue();
     await s.pressText('Comptes', '.segmented button');
     expect(s.one('tbody').textContent).toContain('leila.hamdi');
+  });
+
+  it('devrait montrer chaque contrôle, et quand il a été reçu s\'il vient d\'un téléphone sans réseau', async () => {
+    const s = await open();
+    await s.pressText('Contrôles', '.segmented button');
+    expect(s.texts('tbody td').slice(1)).toEqual(['Contrôle : pas en règle', '8B7A 4 BARDO', 'nour.ayari', 'Carte bloquée']);
+    expect(s.one('tbody small').textContent).toContain('reçu le');
   });
 
   it('devrait garder telle quelle une action inconnue', () => {

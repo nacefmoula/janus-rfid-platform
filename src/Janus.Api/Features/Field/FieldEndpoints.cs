@@ -40,8 +40,11 @@ public static class FieldEndpoints
         var items = await db.FieldReports.AsNoTracking()
             .Where(r => r.OrganizationId == organization.Id && (afterId == null || r.Id < afterId))
             .OrderByDescending(r => r.Id).Take(size + 1)
-            .Select(r => new FieldReportView(r.Id, r.Category, r.Kind, r.LineCode, r.SectionCode, r.Note, r.ReportedAt, r.CreatedBy,
-                db.InspectionChecks.Where(c => c.Id == r.CheckId).Select(c => c.CardUid.Substring(c.CardUid.Length > 4 ? c.CardUid.Length - 4 : 0)).SingleOrDefault()))
+            .Select(r => new FieldReportView(r.Id, r.Category, r.Kind, r.LineCode, r.SectionCode, r.Note, r.ReportedAt, r.ReceivedAt, r.CreatedBy,
+                db.InspectionChecks.Where(c => c.Id == r.CheckId).Select(c => new ReportedCheckView(
+                    c.CardUid.Substring(c.CardUid.Length > 4 ? c.CardUid.Length - 4 : 0), c.CheckedAt, c.ReceivedAt, c.Accepted, c.Reason, c.Source,
+                    db.InspectionChecks.Any(o => o.OrganizationId == c.OrganizationId && o.ServiceDay == c.ServiceDay && o.CardUid == c.CardUid && o.Accepted != c.Accepted)))
+                    .SingleOrDefault()))
             .ToListAsync(cancellationToken);
         var hasMore = items.Count > size;
         if (hasMore)

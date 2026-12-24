@@ -6,8 +6,21 @@ export interface FieldReport {
   readonly sectionCode: string | null;
   readonly note: string | null;
   readonly reportedAt: string;
+  /** Heure de réception d'un signalement fait sans réseau et envoyé plus tard. */
+  readonly receivedAt: string | null;
   readonly createdBy: string;
-  readonly cardEnd: string | null;
+  readonly check: ReportedCheck | null;
+}
+
+/** Contrôle à l'origine d'un constat : ce que le serveur a répondu, et ce qui doit faire réfléchir avant de décider. */
+export interface ReportedCheck {
+  readonly cardEnd: string;
+  readonly checkedAt: string;
+  readonly receivedAt: string | null;
+  readonly accepted: boolean;
+  readonly reason: string;
+  readonly source: 'READER' | 'TYPED' | null;
+  readonly contradicted: boolean;
 }
 
 export interface FieldMessage {
@@ -54,6 +67,10 @@ export const OFFENCES: readonly (readonly [string, string])[] = [
 export const INCIDENTS: readonly (readonly [string, string])[] = [
   ['EQUIPMENT_DOWN', 'La borne ne répond pas'], ['EQUIPMENT_DAMAGED', 'La borne est abîmée'], ['SCREEN_UNREADABLE', "L'écran est illisible"], ['OTHER', 'Autre incident']
 ];
+
+/** Motifs possibles après un contrôle : sur une carte en règle, seuls la personne et son document restent à reprocher. */
+export const offencesFor = (accepted: boolean): typeof OFFENCES =>
+  accepted ? OFFENCES.filter(([kind]) => kind === 'OTHER_PERSON' || kind === 'MISSING_DOCUMENT') : OFFENCES;
 
 const NAMES = new Map([...OFFENCES, ...INCIDENTS]);
 

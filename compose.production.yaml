@@ -34,6 +34,8 @@ services:
       AdminAuth__Enabled: ${ADMIN_TOKEN_ENABLED:-false}
       AdminAuth__DemoToken: ${ADMIN_DEMO_TOKEN:-}
       EquipmentTls__Required: "true"
+      # Les noms du site, et ceux que la supervision et la sonde du conteneur utilisent.
+      ReverseProxy__PublicHosts: ${WEB_NAMES:?},api,localhost,127.0.0.1
       # Rien de la démonstration.
       Accounts__DemoPassword: ""
       CardSecurity__Mode: ""

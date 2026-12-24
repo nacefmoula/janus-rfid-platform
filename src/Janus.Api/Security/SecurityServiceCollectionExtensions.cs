@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Threading.RateLimiting;
@@ -6,6 +7,7 @@ using Janus.Api.Features.Accounts;
 using Janus.Domain.Accounts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HostFiltering;
 using Microsoft.AspNetCore.HttpOverrides;
 
 namespace Janus.Api.Security;
@@ -17,6 +19,7 @@ public static class SecurityServiceCollectionExtensions
     public static IServiceCollection AddJanusSecurity(this IServiceCollection services)
     {
         services.AddTrustedForwardedHeaders();
+        services.AddPublicHosts();
         services.AddJanusRateLimiting();
 
         // SEC-02: Authentification et Autorisation centralisées ASP.NET Core
@@ -42,6 +45,7 @@ public static class SecurityServiceCollectionExtensions
         services.AddSingleton<ListSigner>();
         services.AddSingleton<DeviceProofGuard>();
         services.AddSingleton<PasswordVerifier>();
+        services.AddSingleton<StrangerThrottle>();
         services.AddScoped<AccountSessionAuthenticator>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, JanusAuthorizationMiddlewareResultHandler>();
         return services;
@@ -62,6 +66,18 @@ public static class SecurityServiceCollectionExtensions
 
         return app;
     }
+
+    /// <summary>
+    /// Noms publics du serveur (<c>ReverseProxy:PublicHosts</c>, séparés par des virgules). Une demande pour un autre nom est refusée avant
+    /// tout traitement : l'adresse signée par un téléphone est alors toujours celle d'ici. Vide en développement : tous les noms.
+    /// </summary>
+    private static void AddPublicHosts(this IServiceCollection services) =>
+        services.AddOptions<HostFilteringOptions>().Configure<IConfiguration>((options, configuration) =>
+        {
+            var hosts = (configuration["ReverseProxy:PublicHosts"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (hosts.Length > 0)
+                options.AllowedHosts = [.. hosts.Distinct(StringComparer.OrdinalIgnoreCase)];
+        });
 
     // REV-03: Configuration stricte de ForwardedHeaders (uniquement proxies et réseaux explicitement approuvés)
     private static void AddTrustedForwardedHeaders(this IServiceCollection services)
@@ -108,6 +124,8 @@ public static class SecurityServiceCollectionExtensions
             options.OnRejected = async (context, token) =>
             {
                 context.HttpContext.Response.ContentType = "application/json";
+                var delay = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter) ? retryAfter : TimeSpan.FromSeconds(1);
+                context.HttpContext.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
                 await context.HttpContext.Response.WriteAsync(
                     JsonSerializer.Serialize(new { error = "rate_limit_exceeded", message = "Too many requests. Please retry later." }),
                     token);
@@ -135,18 +153,25 @@ public static class SecurityServiceCollectionExtensions
                 PerIdentitySlidingWindow(httpContext, "read", "unknown_reader", "RateLimiting:CardsReadPermitLimit", "CARDS_READ_PERMIT_LIMIT", 60));
 
             // ADR-011 : essais de connexion par adresse d'origine, en plus de l'attente propre à chaque compte.
+            // Le site et les téléphones ont chacun leur compte : une rafale de l'un ne ferme pas la porte à l'autre.
             options.AddPolicy(JanusRateLimitPolicies.Login, httpContext =>
-                RateLimitPartition.GetSlidingWindowLimiter($"login:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown_ip"}", _ => new SlidingWindowRateLimiterOptions
-                {
-                    PermitLimit = ConfigurationReader.GetPositiveInt(
-                        httpContext.RequestServices.GetRequiredService<IConfiguration>(), "RateLimiting:LoginPermitLimit", "LOGIN_PERMIT_LIMIT", 30),
-                    Window = TimeSpan.FromMinutes(1),
-                    SegmentsPerWindow = 6,
-                    QueueLimit = 0,
-                    AutoReplenishment = true
-                }));
+                PerMinute(httpContext, $"login:{SignInOrigin.NetworkOf(httpContext)}", "RateLimiting:LoginPermitLimit", "LOGIN_PERMIT_LIMIT", 60));
+            options.AddPolicy(JanusRateLimitPolicies.MobileLogin, httpContext =>
+                PerMinute(httpContext, $"mobile-login:{SignInOrigin.NetworkOf(httpContext)}", "RateLimiting:MobileLoginPermitLimit", "MOBILE_LOGIN_PERMIT_LIMIT", 120));
+            options.AddPolicy(JanusRateLimitPolicies.Password, httpContext =>
+                PerMinute(httpContext, $"password:{httpContext.User.Identity?.Name ?? SignInOrigin.NetworkOf(httpContext)}", "RateLimiting:PasswordPermitLimit", "PASSWORD_PERMIT_LIMIT", 10));
         });
     }
+
+    private static RateLimitPartition<string> PerMinute(HttpContext httpContext, string partition, string configKey, string envKey, int defaultLimit) =>
+        RateLimitPartition.GetSlidingWindowLimiter(partition, _ => new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = ConfigurationReader.GetPositiveInt(httpContext.RequestServices.GetRequiredService<IConfiguration>(), configKey, envKey, defaultLimit),
+            Window = TimeSpan.FromMinutes(1),
+            SegmentsPerWindow = 6,
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
 
     private static RateLimitPartition<string> PerIdentitySlidingWindow(HttpContext httpContext, string prefix, string unknownName, string configKey, string envKey, int defaultLimit)
     {

@@ -261,6 +261,7 @@ DECLARE
         ['Accounts', 'Status'], ['Accounts', 'CounterId'], ['Accounts', 'PasswordHash'], ['Accounts', 'PasswordChangedAt'],
         ['Accounts', 'MustChangePassword'], ['Accounts', 'SecondFactorSecret'], ['Accounts', 'SecondFactorEnabledAt'],
         ['Accounts', 'SecondFactorLastStep'], ['Accounts', 'FailedAttempts'], ['Accounts', 'LockedUntil'],
+        ['Accounts', 'AccessGivenAt'], ['AccountDevices', 'FailedAttempts'], ['AccountDevices', 'LockedUntil'],
         ['AccountSessions', 'LastSeenAt'], ['AccountSessions', 'RevokedAt'], ['AccountSessions', 'EndReason'],
         ['BankMatches', 'CancelledAt'], ['BankMatches', 'CancelledBy'], ['BankMatches', 'CancelReason']
     ];

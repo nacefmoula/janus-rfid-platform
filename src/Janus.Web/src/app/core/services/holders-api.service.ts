@@ -52,8 +52,8 @@ export class HoldersApiService {
   }
 
   /** Compte du voyageur. Redemandé, il efface l'accès précédent et en donne un nouveau. */
-  giveAccess(id: number): Observable<TravellerAccess> {
-    return this.http.post(`holders/${id}/account`);
+  giveAccess(id: number, reason: string): Observable<TravellerAccess> {
+    return this.http.post(`holders/${id}/account`, { reason });
   }
 
   purgePreview(): Observable<HolderPurgePreview> {

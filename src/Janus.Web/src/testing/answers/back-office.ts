@@ -82,7 +82,8 @@ export const TEAM: readonly TeamAccount[] = [
 ];
 
 const report = (id: number, change: Partial<FieldReport>): FieldReport => ({
-  id, category: 'OFFENCE', kind: 'NO_VALID_TICKET', lineCode: '4', sectionCode: 'S03', note: null, reportedAt: AT, createdBy: 'sami.ouni', cardEnd: 'EE FF', ...change
+  id, category: 'OFFENCE', kind: 'NO_VALID_TICKET', lineCode: '4', sectionCode: 'S03', note: null, reportedAt: AT, receivedAt: null, createdBy: 'sami.ouni',
+  check: { cardEnd: 'EE FF', checkedAt: AT, receivedAt: null, accepted: false, reason: 'NO_SUBSCRIPTION', source: 'READER', contradicted: false }, ...change
 });
 const ACTIVITY: FieldActivity = {
   serviceDay: TODAY,
@@ -93,7 +94,7 @@ export const TEAMWORK: Answers = {
   'GET accounts': { items: TEAM },
   'GET terminals': EQUIPMENT,
   'GET field/activity': ACTIVITY,
-  'GET field/reports': { items: [report(2, {}), report(1, { category: 'INCIDENT', kind: 'EQUIPMENT_DOWN', lineCode: '20B', sectionCode: null, note: 'Écran noir', cardEnd: null })], nextAfterId: 1 },
+  'GET field/reports': { items: [report(2, {}), report(1, { category: 'INCIDENT', kind: 'EQUIPMENT_DOWN', lineCode: '20B', sectionCode: null, note: 'Écran noir', check: null })], nextAfterId: 1 },
   'GET field/reports?afterId=1': { items: [], nextAfterId: null },
   'GET field/messages': [{ id: 1, text: 'Contrôle renforcé au Bardo', createdBy: 'nour.ayari', createdAt: AT }]
 };

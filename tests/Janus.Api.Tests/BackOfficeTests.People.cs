@@ -1,3 +1,4 @@
+using Janus.Api.Features.Travellers;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -25,14 +26,20 @@ public sealed partial class BackOfficeTests
 
     private static object Check(string? uid, Guid? id = null, string line = "4", string section = "BARDO") => new { requestId = id ?? Guid.NewGuid(), cardUid = uid, lineCode = line, sectionCode = section };
 
+    /// <summary>Carte dont le titre court sur tout le réseau : en règle sur n'importe quelle ligne.</summary>
+    private async Task<string> NetworkCardAsync()
+    {
+        await using var db = demo.Factory.CreateDbContext();
+        return await db.Sales.Where(s => s.OrganizationId == demo.Id && s.LastServiceDay >= Today && s.FirstServiceDay <= Today && s.ProductCode!.StartsWith("RES") && db.Cards.Any(c => c.Id == s.CardId && c.Status == CardStatus.Active))
+            .Select(s => s.CardUid).FirstAsync();
+    }
+
     [Fact]
     public async Task Off20_AnInspector_GetsTheDecisionOfAReader_WithoutWritingTheCard()
     {
         var before = await PassageCountAsync();
         // Une carte dont le titre court sur le réseau : acceptée, et le contrôle rejoué rend la même ligne.
-        await using var db = demo.Factory.CreateDbContext();
-        var uid = await db.Sales.Where(s => s.OrganizationId == demo.Id && s.LastServiceDay >= Today && s.FirstServiceDay <= Today && s.ProductCode!.StartsWith("RES") && db.Cards.Any(c => c.Id == s.CardId && c.Status == CardStatus.Active))
-            .Select(s => s.CardUid).FirstOrDefaultAsync() ?? await DemoCardAsync("RUNNING");
+        var uid = await NetworkCardAsync();
         var id = Guid.NewGuid();
         var first = await PostAsync("/api/inspection/checks", Check(uid, id), HttpStatusCode.OK, role: Inspector);
         var again = await PostAsync("/api/inspection/checks", Check(uid, id), HttpStatusCode.OK, role: Inspector);
@@ -163,7 +170,7 @@ public sealed partial class BackOfficeTests
         await ReadAsync(await traveller.PostAsJsonAsync("/api/traveller/loss-declarations", new { cardUid = stranger, reason = CardLossReasons.Lost, requestId = Guid.NewGuid() }), HttpStatusCode.NotFound, "card_not_found");
         await ReadAsync(await traveller.PostAsJsonAsync("/api/traveller/loss-declarations", new { cardUid = (string?)null, reason = CardLossReasons.Lost, requestId = Guid.NewGuid() }), HttpStatusCode.NotFound, "card_not_found");
         using var declared = await traveller.PostAsJsonAsync("/api/traveller/loss-declarations", new { cardUid = uid, reason = CardLossReasons.Lost, requestId = Guid.NewGuid() });
-        Assert.True(declared.IsSuccessStatusCode, await declared.Content.ReadAsStringAsync());
+        Assert.Equal(["declaredAt", "reason", "serviceDay"], (await ReadAsync(declared, HttpStatusCode.Created)).EnumerateObject().Select(p => p.Name).Order());
         Assert.NotEqual(CardBlockStates.Usable, (await ReadAsync(await traveller.GetAsync("/api/traveller/cards"))).GetProperty("cards")[0].GetProperty("state").GetString());
         // Le contrôleur la voit bloquée à l'instant même.
         Assert.False((await PostAsync("/api/inspection/checks", Check(uid), HttpStatusCode.OK, role: Inspector)).GetProperty("accepted").GetBoolean());
@@ -181,20 +188,58 @@ public sealed partial class BackOfficeTests
         db.Holders.Add(holder);
         await db.SaveChangesAsync();
         var path = $"{demo.Base}/holders/{holder.Id}/account";
-        var access = await PostAsync(path, null, HttpStatusCode.Created, role: AccountRoles.CounterClerk);
+        await PostAsync(path, null, HttpStatusCode.BadRequest, "invalid_reason", AccountRoles.CounterClerk);
+        var access = await PostAsync(path, new { reason = AccessReasons.FirstAccess }, HttpStatusCode.Created, role: AccountRoles.CounterClerk);
         Assert.Equal($"voyageur-{holder.Id}", access.GetProperty("login").GetString());
-        // Une seconde remise remplace la première : l'ancien mot de passe ne vaut plus rien.
-        var renewed = await PostAsync(path, null, HttpStatusCode.Created, role: AccountRoles.CounterClerk);
+        // Une seconde remise remplace la première : l'ancien mot de passe ne vaut plus rien, et le motif reste au journal.
+        await PostAsync(path, new { reason = AccessReasons.FirstAccess }, HttpStatusCode.Conflict, "access_already_given", AccountRoles.CounterClerk);
+        var renewed = await PostAsync(path, new { reason = AccessReasons.ForgottenPassword }, HttpStatusCode.Created, role: AccountRoles.CounterClerk);
+        Assert.Equal((string?[])[null, AccessReasons.ForgottenPassword], await db.AccountAuditLogs.Where(a => db.Accounts.Any(x => x.Id == a.AccountId && x.HolderId == holder.Id)).OrderBy(a => a.Id).Select(a => a.Reason).ToArrayAsync());
         using var browser = AccountSessionClient.NewBrowser(demo.Factory);
         using var old = await browser.PostAsJsonAsync("/api/session", new { login = $"voyageur-{holder.Id}", password = access.GetProperty("temporaryPassword").GetString() });
         Assert.Equal(HttpStatusCode.Unauthorized, old.StatusCode);
         using var fresh = await browser.PostAsJsonAsync("/api/session", new { login = $"voyageur-{holder.Id}", password = renewed.GetProperty("temporaryPassword").GetString() });
         Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
-        await PostAsync($"{demo.Base}/holders/{long.MaxValue}/account", null, HttpStatusCode.NotFound, "holder_not_found", AccountRoles.CounterClerk);
+        await PostAsync($"{demo.Base}/holders/{long.MaxValue}/account", new { reason = AccessReasons.FirstAccess }, HttpStatusCode.NotFound, "holder_not_found", AccountRoles.CounterClerk);
         // Une autre société ne peut pas remettre l'accès de ce client.
         using var elsewhere = await AccountSessionClient.SignInAsAsync(demo.Factory, AccountRoles.Manager);
-        using var refused = await elsewhere.PostAsync($"{demo.Base}/holders/{account.HolderId}/account", null);
+        using var refused = await elsewhere.PostAsJsonAsync($"{demo.Base}/holders/{account.HolderId}/account", new { reason = AccessReasons.PhoneChanged });
         Assert.Contains(refused.StatusCode, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+    }
+
+    [Fact]
+    public async Task Off29_AnAccessGivenAgain_TellsTheOldPhone_AndHidesThePast()
+    {
+        var uid = await DemoCardAsync("RUNNING");
+        var account = await AccountSessionClient.CreateAccountAsync(demo.Factory, AccountRoles.Traveller, demo.Id);
+        await using var db = demo.Factory.CreateDbContext();
+        var sale = await db.Sales.Where(s => s.CardUid == uid).OrderBy(s => s.Id).FirstAsync();
+        db.CardHolders.Add(new CardHolder { OrganizationId = demo.Id, HolderId = account.HolderId!.Value, CardId = sale.CardId!.Value, SaleId = sale.Id, LinkedAt = Now });
+        await db.SaveChangesAsync();
+        using var phone = new TestPhone(demo.Factory);
+        (await phone.SignInAsync(account.Login, SessionClients.Traveller)).EnsureSuccessStatusCode();
+        var before = await ReadAsync(await phone.Http.GetAsync("/api/traveller/trips"));
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("since").ValueKind);
+        Assert.NotEqual(0, before.GetProperty("trips").GetArrayLength());
+
+        var path = $"{demo.Base}/holders/{account.HolderId}/account";
+        var access = await PostAsync(path, new { reason = AccessReasons.ForgottenPassword }, HttpStatusCode.Created, role: AccountRoles.CounterClerk);
+        // Si la demande ne venait pas d'elle, la personne l'apprend de son propre téléphone.
+        await ReadAsync(await phone.Http.GetAsync("/api/traveller/trips"), HttpStatusCode.Unauthorized, "access_reset");
+
+        using var browser = AccountSessionClient.NewBrowser(demo.Factory);
+        using (var opened = await browser.PostAsJsonAsync("/api/session", new { login = account.Login, password = access.GetProperty("temporaryPassword").GetString() }))
+            await AccountSessionClient.UseCsrfTokenAsync(browser, opened);
+        using (var changed = await browser.PostAsJsonAsync("/api/session/password", new { currentPassword = access.GetProperty("temporaryPassword").GetString(), newPassword = "le dernier métro quitte la gare" }))
+            await AccountSessionClient.UseCsrfTokenAsync(browser, changed);
+        var after = await ReadAsync(await browser.GetAsync("/api/traveller/trips"));
+        Assert.Equal((Now, 0), (after.GetProperty("since").GetDateTimeOffset(), after.GetProperty("trips").GetArrayLength()));
+
+        // Une double vérification ne se retire pas au guichet : le responsable décide, et l'accès repart sans elle.
+        await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.SecondFactorSecret, "v1.x").SetProperty(a => a.SecondFactorEnabledAt, Now));
+        await PostAsync(path, new { reason = AccessReasons.PhoneChanged }, HttpStatusCode.Conflict, "manager_required", AccountRoles.CounterClerk);
+        await PostAsync(path, new { reason = AccessReasons.PhoneChanged }, HttpStatusCode.Created, role: AccountRoles.Manager);
+        Assert.Null(await db.Accounts.Where(a => a.Id == account.Id).Select(a => a.SecondFactorSecret).SingleAsync());
     }
 
     // ------------------------------------------------------------------ plateforme
