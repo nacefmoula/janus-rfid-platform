@@ -379,7 +379,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends pcscd vsmartcard-vpcd > /dev/null
-          archive=$(scripts/ci/package-terminal.sh 0.0.0 linux-x64 "$RUNNER_TEMP/terminal" | tail -1)
+          archive=$(scripts/ci/package-terminal.sh 0.0.0 linux-x64 "$RUNNER_TEMP/terminal")
           tar xzf "$archive" -C "$RUNNER_TEMP/terminal"
           sudo "$RUNNER_TEMP"/terminal/janus-terminal-0.0.0-linux-x64/install.sh
       - name: Test the terminal, from its first day to a power cut
