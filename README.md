@@ -115,11 +115,11 @@ python3 tests/test_deploy.py
 
 | Suite | Tests |
 |---|---:|
-| Règles métier | 670 |
+| Règles métier | 714 |
 | Borne, guichet et lecteur | 337 |
-| API sur PostgreSQL | 514 |
-| Site | 443 |
-| Applications mobiles | 197 |
+| API sur PostgreSQL | 546 |
+| Site | 462 |
+| Applications mobiles | 232 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |
 | Borne livrée, de la mise en service au programme tué net | 2 |

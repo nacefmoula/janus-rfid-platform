@@ -5,8 +5,8 @@ using Janus.Api.Security;
 using Janus.Domain;
 using Janus.Domain.Accounts;
 using Janus.Domain.Field;
-using Janus.Domain.Passes;
 using Janus.Domain.Organizations;
+using Janus.Domain.Passes;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 

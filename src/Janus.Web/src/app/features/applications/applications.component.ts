@@ -35,7 +35,7 @@ export class ApplicationsComponent implements OnInit {
   /** Dossier ouvert, dans l'adresse. */
   readonly dossier = input<string>();
 
-  readonly filters: readonly (readonly [ApplicationStatus | 'TO_REFUND' | '', string])[] = [['SUBMITTED', 'À étudier'], ['APPROVED', 'À payer'], ['ISSUED', 'Délivrés'], ['TO_REFUND', 'À rembourser'], ['', 'Tous']];
+  readonly filters: readonly (readonly [ApplicationStatus | 'TO_REFUND' | '', string])[] = [['SUBMITTED', 'À étudier'], ['APPROVED', 'À payer'], ['ISSUED', 'Délivrés'], ['', 'Tous']];
   readonly filter = signal<ApplicationStatus | 'TO_REFUND' | ''>('SUBMITTED');
   readonly list = new Reading<ApplicationList>();
   readonly review = new Reading<ApplicationReview>();
