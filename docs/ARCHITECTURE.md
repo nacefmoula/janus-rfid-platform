@@ -349,6 +349,32 @@ Ouverture avec fond → ventes et moyens de paiement → fermeture comptée à l
 
 `POST /api/inspection/checks` applique la règle de la borne à une carte lue, sans l'écrire et sans rendre de nom. L'espace du voyageur (`/api/traveller/*`) déduit la personne du compte, jamais de la demande ; le numéro d'une carte déclarée perdue est dans le corps, pas dans l'adresse.
 
+### 8.13 Abonnement en ligne et titre numérique (prototype)
+```mermaid
+sequenceDiagram
+    participant V as Voyageur
+    participant S as Site et API
+    participant A as Agent
+    participant P as Prestataire de paiement
+    participant C as Contrôleur
+    V->>S: Choix, photo, document
+    S->>S: Réécrit l'image, cherche un visage, refuse ou accepte
+    S->>A: Dossier à étudier (tarif réduit ou doute)
+    A->>S: Accorde, le document est effacé
+    V->>P: Paie sur la page du prestataire
+    P-->>S: Notification
+    S->>P: Est-ce payé, et combien ?
+    S->>V: Titre signé pour la clé de son téléphone
+    V->>C: QR : titre, heure, signature du téléphone
+    C->>C: Vérifie les deux signatures, sans réseau
+    C-->>S: Contrôle envoyé quand le réseau revient
+```
+- `Features/OnlineSales` : catalogue public, inscription, dossier, images, paiement, tâche de fond (paiements sans réponse, dossiers fermés, images à effacer).
+- `Features/Passes` : signature, remise au téléphone ou au papier, contrôle, bus et montées.
+- `Janus.Domain/Passes` et `janus_core/src/passes` contiennent **la même règle**, vérifiée par `tests/data/pass-cases.json`.
+- Les modèles tournent dans l'API (ONNX Runtime) : YuNet est embarqué ; OpenNSFW est ajouté à l'image Docker, reconnu à son empreinte. Sans lui, aucune photo n'est acceptée sans agent.
+- Trois secrets : la clé des comptes (chiffre les images), `passes.key` (signe les titres) et les clés du prestataire.
+
 ## 9. Observabilité
 
 Métriques OpenTelemetry sur `/metrics` (jeton dédié), collectées par Prometheus :

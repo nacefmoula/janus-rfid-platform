@@ -16,7 +16,7 @@ cp .env.example .env
 docker compose up --build -d && docker compose run --rm api --seed-demo-activity
 ```
 
-La première construction télécharge environ 140 Mo de paquets, en plus des images de base. Si la connexion coupe, relancez la dernière commande : les paquets déjà reçus sont gardés. Pour mettre à jour une copie existante, faites `git pull` puis la même commande.
+La première construction télécharge environ 520 Mo de paquets (dont 380 pour l'analyse des photos), en plus des images de base. Si la connexion coupe, relancez la dernière commande : les paquets déjà reçus sont gardés. Pour mettre à jour une copie existante, faites `git pull` puis la même commande.
 
 Ouvrez **http://localhost:4280**. Les comptes de démonstration sont proposés sur la page de connexion ; leur mot de passe est `ACCOUNTS_DEMO_PASSWORD` dans `.env`.
 
@@ -26,7 +26,7 @@ Ouvrez **http://localhost:4280**. Les comptes de démonstration sont proposés s
 | `leila.hamdi` | Agent de guichet | Vend, renouvelle, remplace une carte perdue, ouvre et ferme sa caisse |
 | `rania.sassi` | Comptable | Valide les caisses, rapproche la banque, suit l'étalement et la compensation, ferme le mois |
 | `sami.ouni` | Contrôleur | Contrôle une carte, dresse un constat, signale une panne (sur téléphone) |
-| `voyageur.demo` | Voyageur | Voit sa carte, ses trajets et les lignes ; déclare une perte (sur téléphone) |
+| `voyageur.demo` | Voyageur | Voit sa carte, ses trajets et les lignes ; déclare une perte ; s'abonne en ligne |
 | `plateforme` | Plateforme | Crée et suspend les sociétés clientes, sans voir leurs données |
 
 | Adresse locale | Service |
@@ -45,6 +45,7 @@ Pour une mise en production : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md).
 - **Ventes signées.** Chaque vente est une ligne signée par le guichet et chaînée à la précédente : une ligne changée ou retirée se voit, et l'API n'a pas le droit d'en modifier ou d'en effacer une. Limite : le guichet d'aujourd'hui est simulé par le serveur, avec une clé de test publique, et l'administrateur de la machine garde la main sur la base.
 - **Caisse comptée à l'aveugle.** L'agent compte avant de voir le montant attendu. Un écart ne peut pas être masqué.
 - **Comptabilité calculée.** Étalement des abonnements, part de chaque ligne, compensation des tarifs réduits et écritures équilibrées, à partir des seules ventes signées. Un mois fermé ne change plus.
+- **Abonnement en ligne et titre sur téléphone (prototype).** Le voyageur envoie sa photo, analysée avant d'être acceptée, et son document ; un agent décide ; il paie, puis montre un code qui change toutes les quinze secondes. Le contrôleur le vérifie sans réseau, et le bus n'a besoin que d'un autocollant. Le paiement est simulé : aucun argent ne bouge. Pour essayer : « S'inscrire » sur la page de connexion. Décisions et limites : [ADR-017](docs/adr/ADR-017-titre-numerique-et-bus-sans-machine.md), [018](docs/adr/ADR-018-abonnement-en-ligne-et-paiement.md) et [019](docs/adr/ADR-019-photo-et-justificatifs.md).
 - **Une ville en 3D, facultative.** Les écrans En direct, Fréquentation et Lignes montrent le réseau sur le relief et les bâtiments du Grand Tunis. Tout reste lisible et utilisable sans carte graphique.
 - **Un métier par écran.** Six rôles, chacun avec sa propre interface ; chaque société ne voit que ses données.
 
@@ -77,6 +78,7 @@ docs                     Architecture, règles, décisions, déploiement, rappor
 | Équipements | TLS mutuel : certificat **et** jeton, liés l'un à l'autre, renouvelés seuls ; listes signées pour les bornes |
 | Base | TLS vérifié, trois rôles séparés, ventes et journaux en ajout seul, droits de modification colonne par colonne |
 | Conteneurs | Lecture seule, sans privilège ni capacité inutile, images analysées par la CI |
+| Photos et documents en ligne | Images réécrites puis chiffrées, documents effacés dès la décision, chaque consultation notée ; aucun numéro de carte bancaire ne passe par Janus |
 | Sauvegardes | Chiffrées pour une clé gardée ailleurs, restauration vérifiée table par table |
 
 Décisions et limites : [ADR-011](docs/adr/ADR-011-comptes-nominatifs-et-sessions.md), [ADR-012](docs/adr/ADR-012-transport-et-identite-des-equipements.md), [ADR-014](docs/adr/ADR-014-applications-mobiles.md). Contrôles et défauts trouvés : [rapport de vérification](docs/RAPPORT_VERIFICATION.md).
@@ -158,7 +160,7 @@ Toutes les variables sont décrites dans [`.env.example`](.env.example). Hors `D
 | [MISE_EN_SERVICE_BORNE](docs/MISE_EN_SERVICE_BORNE.md) | Essayer une borne sans matériel, l'installer dans un bus, passer aux vraies cartes |
 | [RAPPORT_VERIFICATION](docs/RAPPORT_VERIFICATION.md) | Contrôles de la refonte, défauts et corrections |
 | [ANALYSE_PROJET](docs/ANALYSE_PROJET.md) | État, risques et suite |
-| [Décisions (ADR)](docs/adr/README.md) | Seize décisions structurantes |
+| [Décisions (ADR)](docs/adr/README.md) | Dix-neuf décisions structurantes |
 | [PLAN_REFONTE](docs/PLAN_REFONTE.md) | Plan suivi et écarts |
 | [HISTORIQUE_TECHNIQUE](docs/HISTORIQUE_TECHNIQUE.md) | Détail des lots précédents |
 
@@ -167,3 +169,4 @@ Toutes les variables sont décrites dans [`.env.example`](.env.example). Hors `D
 - Lignes, arrêts, rues et voies : © les contributeurs d'OpenStreetMap, licence [ODbL](https://opendatacommons.org/licenses/odbl/). Bâtiments complétés par Microsoft et Google Open Buildings, assemblés par Overture Maps.
 - Sol : données Copernicus Sentinel modifiées, 2026. Relief : Terrain Tiles, Mapzen. La hauteur de la plupart des bâtiments est estimée.
 - Polices : Bricolage Grotesque, Hanken Grotesk et IBM Plex Sans Arabic, licence SIL Open Font.
+- Analyse des photos : YuNet (OpenCV Zoo, licence MIT) et OpenNSFW (Yahoo, licence BSD, par le paquet `opennsfw-standalone`, licence MIT).
