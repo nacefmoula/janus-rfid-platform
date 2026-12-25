@@ -2,6 +2,7 @@ using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Api.Security;
 using Janus.Domain.Accounts;
+using Janus.Domain.Passes;
 using Microsoft.EntityFrameworkCore;
 
 namespace Janus.Api.Features.Journal;
@@ -59,6 +60,9 @@ public static class JournalEndpoints
                 .OrderByDescending(c => c.Id).Select(c => new JournalEntry(c.Id, c.CheckedAt, c.Accepted ? "CHECK_ACCEPTED" : "CHECK_REFUSED",
                     c.CardUid.Substring(c.CardUid.Length > 4 ? c.CardUid.Length - 4 : 0) + " " + c.LineCode + " " + c.SectionCode,
                     db.Accounts.Where(a => a.Id == c.AccountId).Select(a => a.Login).Single(), c.Reason, c.ReceivedAt)),
+            "pass-inspections" => db.PassChecks.AsNoTracking().Where(c => c.OrganizationId == organization.Id && c.Id < before)
+                .OrderByDescending(c => c.Id).Select(c => new JournalEntry(c.Id, c.CheckedAt, c.Reason == PassReasons.Valid ? "CHECK_ACCEPTED" : "CHECK_REFUSED",
+                    (c.PassId == null ? "?" : c.PassId.ToString()) + " " + c.LineCode + " " + c.SectionCode, db.Accounts.Where(a => a.Id == c.AccountId).Select(a => a.Login).Single(), c.Reason, c.ReceivedAt)),
             "referential" => Referential(db, organization.Id),
             _ => null
         };

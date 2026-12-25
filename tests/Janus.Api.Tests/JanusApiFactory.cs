@@ -15,6 +15,9 @@ public class JanusApiFactory : WebApplicationFactory<Program>
     /// <summary>Réglages propres à un test (écrasent les valeurs par défaut ci-dessous ; une valeur null retire le réglage).</summary>
     public Dictionary<string, string?> ExtraSettings { get; } = [];
 
+    /// <summary>Services remplacés par un test.</summary>
+    public Action<IServiceCollection>? ExtraServices { get; set; }
+
     public static string TerminalToken => Environment.GetEnvironmentVariable("TERMINAL_DEMO_TOKEN") ?? "dev-terminal-token-change-me";
     public static string Terminal02Token => Environment.GetEnvironmentVariable("TERMINAL_02_TOKEN") ?? "dev-terminal-02-token-change-me";
     public static string AdminToken => Environment.GetEnvironmentVariable("ADMIN_DEMO_TOKEN") ?? "dev-admin-token-change-me";
@@ -85,6 +88,7 @@ public class JanusApiFactory : WebApplicationFactory<Program>
                 services.Remove(descriptor);
             }
             services.AddSingleton<TimeProvider>(SimulatedTime);
+            ExtraServices?.Invoke(services);
         });
     }
 

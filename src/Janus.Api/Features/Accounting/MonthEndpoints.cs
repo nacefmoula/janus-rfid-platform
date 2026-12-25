@@ -80,6 +80,14 @@ public static class MonthEndpoints
                 .Where(d => d.OrganizationId == window.OrganizationId && db.BankMatches.Any(m => m.DepositId == d.Id && m.CancelledAt == null))
                 .Select(d => d.Reference).ToListAsync(cancellationToken);
 
+            // Vente en ligne : ni caisse ni comptage. Son argent attend les virements du prestataire, qui ne se rapprochent pas encore.
+            var online = groups.Where(g => g.CounterCode == AccountingStore.OnlineCounter).ToList();
+            var onlineAmount = online.Sum(g => g.Amount * g.Count);
+            if (online.Count > 0)
+                counters.Add(new MonthCounter(AccountingStore.OnlineCounter, "Vente en ligne", onlineAmount));
+            saleCount += online.Sum(g => g.Count);
+            cardNotCounted += onlineAmount;
+
             var collected = groups.Sum(g => g.Amount * g.Count);
             var card = groups.Where(g => g.ByCard).Sum(g => g.Amount * g.Count);
             var net = groups.Sum(g => g.Net);
@@ -158,6 +166,20 @@ public static class MonthEndpoints
                             where p.Code == s.ProductCode && f.Nature == ProfileNatures.Civil
                             select (int?)e.PriceMillimes).Max()
                 })
+                // Vente en ligne : le justificatif est celui que l'agent a vu en accordant le dossier.
+                .Concat(db.DigitalPasses.AsNoTracking().Where(p => p.OrganizationId == window.OrganizationId && p.SoldOn >= window.Month && p.SoldOn <= window.End)
+                    .Select(p => new
+                    {
+                        ProfileCode = (string?)p.ProfileCode, p.AmountMillimes,
+                        HasProof = db.SubscriptionApplications.Any(a => a.Id == p.ApplicationId && a.ProofId != null),
+                        Full = (from g in db.PriceGrids
+                                where g.OrganizationId == p.OrganizationId && g.Version == p.GridVersion
+                                join e in db.PriceGridEntries on g.Id equals e.PriceGridId
+                                join q in db.Products on e.ProductId equals q.Id
+                                join f in db.Profiles on e.ProfileId equals f.Id
+                                where q.Code == p.ProductCode && f.Nature == ProfileNatures.Civil
+                                select (int?)e.PriceMillimes).Max()
+                    }))
                 .GroupBy(s => s).Select(g => new { g.Key, Count = g.LongCount() }).ToListAsync(cancellationToken);
             var profiles = await db.Profiles.AsNoTracking().Where(p => p.OrganizationId == window.OrganizationId && p.Nature != ProfileNatures.Civil)
                 .Select(p => new { p.Code, Name = db.ProfileVersions.Where(v => v.ProfileId == p.Id).OrderByDescending(v => v.Version).Select(v => v.Name).First() })

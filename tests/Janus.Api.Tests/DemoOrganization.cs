@@ -39,6 +39,7 @@ public sealed class DemoOrganization : IAsyncLifetime
     {
         foreach (var (key, value) in Limits)
             Factory.ExtraSettings[key] = value;
+        Factory.ExtraSettings["OnlineSales:OrganizationCode"] = Code;
         Factory.SimulatedTime.SetUtcNow(Clock.StartOf(FirstDay.AddDays(-2)).AddHours(6).ToUniversalTime());
         using var admin = Factory.CreateClient();
         admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", JanusApiFactory.AdminToken);

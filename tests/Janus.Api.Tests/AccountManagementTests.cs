@@ -307,7 +307,8 @@ public sealed partial class AccountManagementTests(AccountManagementTests.Factor
 
     /// <summary>Routes ouvertes sans identité : la liste est fermée, une route ajoutée sans droit fait échouer le test.</summary>
     private static readonly string[] AnonymousRoutes =
-        ["GET /health", "GET /health/live", "GET /health/ready", "GET /api/session", "POST /api/session", "GET /api/session/demo-accounts", "POST /api/mobile/session"];
+        ["GET /health", "GET /health/live", "GET /health/ready", "GET /api/session", "POST /api/session", "GET /api/session/demo-accounts", "POST /api/mobile/session",
+         "GET /api/online/catalog", "POST /api/online/accounts", "GET /api/simulated-payments/{paymentId}", "POST /api/simulated-payments/{paymentId}"];
 
     private static readonly string[] EquipmentPolicies = [JanusPolicies.TerminalOnly, JanusPolicies.CounterOnly, JanusPolicies.CardsRead, JanusPolicies.ListsRead, JanusPolicies.EquipmentSelf, JanusPolicies.MetricsScrape];
 

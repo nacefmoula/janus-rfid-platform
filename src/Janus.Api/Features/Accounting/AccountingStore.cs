@@ -3,6 +3,7 @@ using Janus.Api.Features.Tills;
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Domain.Accounting;
 using Janus.Domain.Organizations;
+using Janus.Domain.Passes;
 using Janus.Domain.Sales;
 using Janus.Domain.Tills;
 using Microsoft.EntityFrameworkCore;
@@ -56,9 +57,21 @@ internal static class AccountingStore
         await db.AccountingSettings.AsNoTracking().Where(s => s.OrganizationId == organizationId).OrderByDescending(s => s.Version).FirstOrDefaultAsync(cancellationToken)
         ?? AccountingRules.Defaults(organizationId);
 
+    /// <summary>Nom de la vente en ligne dans les totaux par guichet (ADR-018).</summary>
+    public const string OnlineCounter = "EN-LIGNE";
+
     /// <summary>Premier mois qui a une vente, ou null si la société n'a rien vendu.</summary>
-    public static async Task<DateOnly?> FirstMonthAsync(JanusDbContext db, int organizationId, CancellationToken cancellationToken) =>
-        await db.Sales.Where(s => s.OrganizationId == organizationId).MinAsync(s => (DateOnly?)s.ServiceDay, cancellationToken) is { } day ? MonthOf(day) : null;
+    public static async Task<DateOnly?> FirstMonthAsync(JanusDbContext db, int organizationId, CancellationToken cancellationToken)
+    {
+        var counter = await db.Sales.Where(s => s.OrganizationId == organizationId).MinAsync(s => (DateOnly?)s.ServiceDay, cancellationToken);
+        var online = await db.DigitalPasses.Where(p => p.OrganizationId == organizationId && p.AmountMillimes > 0).MinAsync(p => (DateOnly?)p.SoldOn, cancellationToken);
+        return (counter, online) switch
+        {
+            (null, null) => null,
+            ({ } a, { } b) => MonthOf(a < b ? a : b),
+            _ => MonthOf((counter ?? online)!.Value)
+        };
+    }
 
     /// <summary>Fenêtre d'un mois.</summary>
     public static async Task<MonthWindow> WindowAsync(JanusDbContext db, int organizationId, DateOnly month, CancellationToken cancellationToken)
@@ -112,13 +125,38 @@ internal static class AccountingStore
             r.Key.CounterCode, r.Key.ProductCode, r.Key.ServiceDay, r.Key.Type, r.Key.AmountMillimes, r.Key.FirstServiceDay, r.Key.LastServiceDay, r.Key.ByCard, r.Key.Vat, r.Count))];
     }
 
-    /// <summary>Ventes du mois regroupées.</summary>
-    public static Task<List<SaleGroup>> MonthGroupsAsync(JanusDbContext db, MonthWindow window, CancellationToken cancellationToken) =>
-        GroupsAsync(db, SalesOf(db, window), window.Settings.VatPermille, cancellationToken);
+    /// <summary>
+    /// Abonnements vendus en ligne, regroupés comme ceux d'un guichet et payés par carte. Leur date est celle du serveur : aucun
+    /// n'arrive en retard, donc aucun ne change un mois fermé.
+    /// </summary>
+    private static async Task<List<SaleGroup>> OnlineGroupsAsync(JanusDbContext db, IQueryable<DigitalPass> passes, int openVat, CancellationToken cancellationToken)
+    {
+        var rows = await passes.Where(p => p.AmountMillimes > 0)
+            .Select(p => new
+            {
+                p.ProductCode, p.SoldOn, p.AmountMillimes, p.FirstServiceDay, p.LastServiceDay,
+                Vat = db.AccountingMonths.Where(m => m.OrganizationId == p.OrganizationId && p.SoldOn >= m.Month && p.SoldOn < m.Month.AddMonths(1)).Select(m => (int?)m.VatPermille).FirstOrDefault() ?? openVat
+            })
+            .GroupBy(p => p).Select(g => new { g.Key, Count = g.LongCount() }).ToListAsync(cancellationToken);
+        return [.. rows.Select(r => new SaleGroup(
+            OnlineCounter, r.Key.ProductCode, r.Key.SoldOn, SaleTypes.Subscription, r.Key.AmountMillimes, r.Key.FirstServiceDay, r.Key.LastServiceDay, true, r.Key.Vat, r.Count))];
+    }
+
+    /// <summary>Ventes du mois regroupées, au guichet et en ligne.</summary>
+    public static async Task<List<SaleGroup>> MonthGroupsAsync(JanusDbContext db, MonthWindow window, CancellationToken cancellationToken) =>
+    [
+        .. await GroupsAsync(db, SalesOf(db, window), window.Settings.VatPermille, cancellationToken),
+        .. await OnlineGroupsAsync(db, db.DigitalPasses.AsNoTracking().Where(p => p.OrganizationId == window.OrganizationId && p.SoldOn >= window.Month && p.SoldOn <= window.End),
+            window.Settings.VatPermille, cancellationToken)
+    ];
 
     /// <summary>Abonnements des mois précédents qui servent encore dans le mois ou après.</summary>
-    public static Task<List<SaleGroup>> RunningGroupsAsync(JanusDbContext db, MonthWindow window, CancellationToken cancellationToken) =>
-        GroupsAsync(db, SalesBefore(db, window).Where(s => s.LastServiceDay >= window.Month), window.Settings.VatPermille, cancellationToken);
+    public static async Task<List<SaleGroup>> RunningGroupsAsync(JanusDbContext db, MonthWindow window, CancellationToken cancellationToken) =>
+    [
+        .. await GroupsAsync(db, SalesBefore(db, window).Where(s => s.LastServiceDay >= window.Month), window.Settings.VatPermille, cancellationToken),
+        .. await OnlineGroupsAsync(db, db.DigitalPasses.AsNoTracking().Where(p => p.OrganizationId == window.OrganizationId && p.SoldOn < window.Month && p.LastServiceDay >= window.Month),
+            window.Settings.VatPermille, cancellationToken)
+    ];
 
     /// <summary>Part des abonnements gagnée dans le mois, hors taxe et hors frais de carte.</summary>
     public static long SubscriptionsEarned(MonthWindow window, IEnumerable<SaleGroup> month, IEnumerable<SaleGroup> running) =>

@@ -12,6 +12,7 @@ using Janus.Domain.Accounts;
 using Janus.Domain.Cards;
 using Janus.Domain.Field;
 using Janus.Domain.Network;
+using Janus.Domain.Passes;
 using Janus.Domain.Sales;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
@@ -141,8 +142,14 @@ public static class InspectionEndpoints
             .Select(c => new InspectionCheckView(c.Id, c.CheckedAt, c.CardUid.Substring(c.CardUid.Length > 4 ? c.CardUid.Length - 4 : 0), c.LineCode, c.SectionCode, c.Accepted, c.Reason,
                 db.FieldReports.Any(r => r.CheckId == c.Id)))
             .ToListAsync(cancellationToken);
+        var passes = db.PassChecks.AsNoTracking().Where(c => c.OrganizationId == organizationId && c.AccountId == accountId && c.ServiceDay == today);
+        items.AddRange(await passes.OrderByDescending(c => c.Id).Take(MaxItems)
+            .Select(c => new InspectionCheckView(c.Id, c.CheckedAt, "", c.LineCode, c.SectionCode, c.Reason == PassReasons.Valid, c.Reason, db.FieldReports.Any(r => r.PassCheckId == c.Id), c.PassId ?? 0))
+            .ToListAsync(cancellationToken));
         var reports = await db.FieldReports.CountAsync(r => r.AccountId == accountId && r.ServiceDay == today, cancellationToken);
-        return Results.Ok(new InspectionDayResponse(today, await checks.CountAsync(cancellationToken), await checks.CountAsync(c => c.Accepted, cancellationToken), reports, items));
+        return Results.Ok(new InspectionDayResponse(today, await checks.CountAsync(cancellationToken) + await passes.CountAsync(cancellationToken),
+            await checks.CountAsync(c => c.Accepted, cancellationToken) + await passes.CountAsync(c => c.Reason == PassReasons.Valid, cancellationToken),
+            reports, [.. items.OrderByDescending(i => i.CheckedAt).Take(MaxItems)]));
     }
 
     private static async Task<IResult> ReportAsync(
@@ -166,7 +173,7 @@ public static class InspectionEndpoints
         if (category == FieldReportCategories.Offence)
         {
             // Un constat reprend la ligne et la section de son contrôle, qui doit être celui du même contrôleur.
-            var check = await db.InspectionChecks.AsNoTracking().SingleOrDefaultAsync(c => c.Id == request.CheckId && c.AccountId == accountId, cancellationToken);
+            var check = await ReportedCheckAsync(db, request, accountId, cancellationToken);
             if (check is null)
                 return Results.NotFound(new { error = "check_not_found", message = "An offence is reported from one of your own checks." });
             if (check.Accepted && FieldReportKinds.DeniesTheCard(request.Kind!))
@@ -177,7 +184,7 @@ public static class InspectionEndpoints
         }
         else
         {
-            if (request.CheckId is not null)
+            if (request.CheckId is not null || request.PassCheckId is not null)
                 return Invalid("invalid_kind", "An incident has no check.");
             var (place, error) = await FindPlaceAsync(db, organizationId, request.LineCode, request.SectionCode, today, cancellationToken, sectionRequired: false);
             if (error is not null)
@@ -185,18 +192,30 @@ public static class InspectionEndpoints
             (line, section) = (place!.Value.Line, place.Value.Section.Length == 0 ? null : place.Value.Section);
         }
 
-        if (request.CheckId is { } checkId && await db.FieldReports.AnyAsync(r => r.CheckId == checkId && r.RequestId != request.RequestId, cancellationToken))
+        if (category == FieldReportCategories.Offence && await db.FieldReports.AnyAsync(r => r.CheckId == request.CheckId && r.PassCheckId == request.PassCheckId && r.RequestId != request.RequestId, cancellationToken))
             return Results.Conflict(new { error = "check_already_reported", message = "This check already has its report." });
         var (report, created) = await db.InsertOrFindAsync(new FieldReport
         {
-            OrganizationId = organizationId, RequestId = request.RequestId, AccountId = accountId, CheckId = request.CheckId, Category = category, Kind = request.Kind!,
+            OrganizationId = organizationId, RequestId = request.RequestId, AccountId = accountId, CheckId = request.CheckId, PassCheckId = request.PassCheckId, Category = category, Kind = request.Kind!,
             LineCode = line, SectionCode = section, Note = note, ServiceDay = today, ReportedAt = now, ReceivedAt = request.Deferred || now != received ? received : null, CreatedBy = ReferentialTransaction.ActorOf(user)
         }, () => db.FieldReports.AsNoTracking().SingleOrDefaultAsync(r => r.AccountId == accountId && r.RequestId == request.RequestId, CancellationToken.None));
-        if (!created && (report.Kind != request.Kind || report.CheckId != request.CheckId || report.Note != note))
+        if (!created && (report.Kind != request.Kind || report.CheckId != request.CheckId || report.PassCheckId != request.PassCheckId || report.Note != note))
             return RequestConflict();
         var view = new FieldReportView(report.Id, report.Category, report.Kind, report.LineCode, report.SectionCode, report.Note, report.ReportedAt, report.ReceivedAt, report.CreatedBy, null);
         return created ? Results.Json(view, statusCode: StatusCodes.Status201Created) : Results.Ok(view);
     }
+
+    private sealed record ReportedCheck(string LineCode, string SectionCode, DateTimeOffset CheckedAt, bool Accepted);
+
+    /// <summary>Contrôle dont part un constat : celui d'une carte ou celui d'un titre, jamais les deux.</summary>
+    private static async Task<ReportedCheck?> ReportedCheckAsync(JanusDbContext db, FieldReportRequest request, long accountId, CancellationToken cancellationToken) => request switch
+    {
+        { CheckId: { } card, PassCheckId: null } => await db.InspectionChecks.AsNoTracking().Where(c => c.Id == card && c.AccountId == accountId)
+            .Select(c => new ReportedCheck(c.LineCode, c.SectionCode, c.CheckedAt, c.Accepted)).SingleOrDefaultAsync(cancellationToken),
+        { CheckId: null, PassCheckId: { } pass } => await db.PassChecks.AsNoTracking().Where(c => c.Id == pass && c.AccountId == accountId)
+            .Select(c => new ReportedCheck(c.LineCode, c.SectionCode, c.CheckedAt, c.Reason == PassReasons.Valid)).SingleOrDefaultAsync(cancellationToken),
+        _ => null
+    };
 
     private static async Task<IResult> MessagesAsync(ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
@@ -209,7 +228,7 @@ public static class InspectionEndpoints
     }
 
     /// <summary>Ligne et section du réseau en vigueur ; section vide si elle est facultative et absente.</summary>
-    private static async Task<((string Line, string Section)? Place, IResult? Error)> FindPlaceAsync(
+    internal static async Task<((string Line, string Section)? Place, IResult? Error)> FindPlaceAsync(
         JanusDbContext db, int organizationId, string? lineCode, string? sectionCode, DateOnly today, CancellationToken cancellationToken, bool sectionRequired = true)
     {
         var line = NetworkCodes.Normalize(lineCode);
@@ -256,7 +275,7 @@ public static class InspectionEndpoints
             ? Results.Ok(await ServiceNetwork.ReadAsync(db, organizationId, clock.ServiceDayOf(timeProvider.GetUtcNow()), cancellationToken))
             : Forbidden();
 
-    private static IResult InvalidTime() =>
+    internal static IResult InvalidTime() =>
         Invalid("invalid_occurred_at", $"occurredAt must be within the last {FieldTime.MaxAge.TotalHours:0} hours, and not in the future.");
 
     private static IResult Invalid(string error, string message) => Results.BadRequest(new { error, message });

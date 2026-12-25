@@ -1,6 +1,7 @@
 using Janus.Api.Infrastructure.Persistence;
 using Janus.Domain.Accounts;
 using Janus.Domain.Holders;
+using Janus.Domain.OnlineSales;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 
@@ -56,14 +57,25 @@ internal static class HolderRetentionStore
                 select new HolderProofRetentionFact(p.LastValidDay, w == null ? null : w.WithdrawnOn))
             .ToListAsync(cancellationToken);
 
+        // Vente en ligne (ADR-018) : un dossier vaut sa date, un titre numérique vaut un contrat.
+        var passes = await db.DigitalPasses.AsNoTracking().Where(p => p.HolderId == holder.Id && p.OrganizationId == organizationId)
+            .Select(p => new { p.SoldOn, p.LastServiceDay, Blocked = p.BlockedAt != null }).ToListAsync(cancellationToken);
+        var applications = await db.SubscriptionApplications.AsNoTracking().Where(a => a.HolderId == holder.Id && a.OrganizationId == organizationId)
+            .Select(a => a.CreatedAt).ToListAsync(cancellationToken);
+
         var endOfPurpose = HolderRetention.EndOfPurpose(
             clock.ServiceDayOf(holder.CreatedAt),
-            sales.Select(s => new HolderSaleFact(s.ServiceDay, s.LastServiceDay, s.ProfileLastServiceDay)),
+            [
+                .. sales.Select(s => new HolderSaleFact(s.ServiceDay, s.LastServiceDay, s.ProfileLastServiceDay)),
+                .. passes.Select(p => new HolderSaleFact(p.SoldOn, p.LastServiceDay, null)),
+                .. applications.Select(at => new HolderSaleFact(clock.ServiceDayOf(at), null, null))
+            ],
             proofs);
         // Contrats des cartes liées seulement : une vente qui cite le porteur sur une carte d'un autre porteur ne lui donne pas de contrat.
         var contracts = sales
             .Where(s => s.CardId is { } cardId && cardIds.Contains(cardId) && s.ContractIndex is not null && s.LastServiceDay is not null)
-            .Select(s => new HolderContractFact(declared.Contains(s.CardId!.Value), s.LastServiceDay!.Value));
+            .Select(s => new HolderContractFact(declared.Contains(s.CardId!.Value), s.LastServiceDay!.Value))
+            .Concat(passes.Select(p => new HolderContractFact(p.Blocked, p.LastServiceDay)));
         return new HolderRetentionState(endOfPurpose, HolderRetention.RunningContracts(contracts, today));
     }
 
@@ -89,6 +101,15 @@ internal static class HolderRetentionStore
             proof.DocumentReference = null;
             proof.Issuer = null;
         }
+        // Ses dossiers en ligne se ferment, sans image ni nom de tuteur ; ses titres ne se présentent plus.
+        await db.ApplicationFiles.Where(f => f.Content != null && db.SubscriptionApplications.Any(a => a.Id == f.ApplicationId && a.HolderId == holder.Id))
+            .ExecuteUpdateAsync(f => f.SetProperty(x => x.Content, (byte[]?)null).SetProperty(x => x.ErasedAt, now), cancellationToken);
+        await db.SubscriptionApplications.Where(a => a.HolderId == holder.Id && a.GuardianName != null)
+            .ExecuteUpdateAsync(a => a.SetProperty(x => x.GuardianName, (string?)null), cancellationToken);
+        await db.SubscriptionApplications.Where(a => a.HolderId == holder.Id && ApplicationStatuses.Open.Contains(a.Status))
+            .ExecuteUpdateAsync(a => a.SetProperty(x => x.Status, ApplicationStatuses.Cancelled), cancellationToken);
+        await db.PassCredentials.Where(c => c.RevokedAt == null && db.DigitalPasses.Any(p => p.Id == c.PassId && p.HolderId == holder.Id))
+            .ExecuteUpdateAsync(c => c.SetProperty(x => x.RevokedAt, now), cancellationToken);
         // Son accès voyageur se ferme avec son dossier : le compte reste, désactivé, sans session ouverte.
         await db.Accounts.Where(a => a.HolderId == holder.Id && a.Status == AccountStatus.Active)
             .ExecuteUpdateAsync(a => a.SetProperty(x => x.Status, AccountStatus.Disabled), cancellationToken);
@@ -133,5 +154,11 @@ internal static class HolderRetentionStore
                     AND (s."HolderId" = h."Id"
                          OR s."CardId" IN (SELECT l."CardId" FROM "CardHolders" l WHERE l."HolderId" = h."Id" AND l."OrganizationId" = h."OrganizationId"))
                     AND GREATEST(s."ServiceDay", s."LastServiceDay", s."ProfileLastServiceDay") >= {cutoff})
+              AND NOT EXISTS (
+                  SELECT 1 FROM "DigitalPasses" d
+                  WHERE d."HolderId" = h."Id" AND d."OrganizationId" = h."OrganizationId" AND GREATEST(d."SoldOn", d."LastServiceDay") >= {cutoff})
+              AND NOT EXISTS (
+                  SELECT 1 FROM "SubscriptionApplications" a
+                  WHERE a."HolderId" = h."Id" AND a."OrganizationId" = h."OrganizationId" AND a."CreatedAt" >= {cutoffStart})
             """);
 }

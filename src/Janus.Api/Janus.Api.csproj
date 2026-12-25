@@ -9,11 +9,20 @@
     <ProjectReference Include="..\Janus.Edge.Storage\Janus.Edge.Storage.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Janus.Api.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Lot 7.1a : lignes de démonstration du Grand Tunis (Development uniquement ; arrêts réels, sections fictives). -->
     <EmbeddedResource Include="..\..\docs\data\lignes-demo-grand-tunis.json" LogicalName="Janus.Api.DemoData.lignes-demo-grand-tunis.json" />
     <EmbeddedResource Include="..\..\docs\data\noms-arabes-demo.json" LogicalName="Janus.Api.DemoData.noms-arabes-demo.json" />
+    <!-- ADR-019 : modèle YuNet (OpenCV Zoo, licence MIT) qui cherche un visage, sans jamais dire à qui il est. -->
+    <EmbeddedResource Include="Features\OnlineSales\Photos\yunet.onnx" LogicalName="Janus.Api.Photos.yunet.onnx" />
   </ItemGroup>
   <ItemGroup>
+    <!-- ADR-019 : lecture, réécriture et analyse des images sur ce serveur, sans service extérieur. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <!-- Outil de création des migrations. « PrivateAssets=all » le laisse hors de l'image. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
@@ -28,4 +37,10 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
     <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" />
   </ItemGroup>
+  <!-- Modèle de contenu explicite : tiré du paquet donné à la publication, posé à côté du programme avec sa licence. -->
+  <Target Name="UnpackExplicitModel" AfterTargets="Publish" Condition="'$(ExplicitModelPackage)' != ''">
+    <Unzip SourceFiles="$(ExplicitModelPackage)" DestinationFolder="$(IntermediateOutputPath)explicit-model" Include="opennsfw_standalone/open-nsfw.onnx;opennsfw_standalone-0.0.6.dist-info/LICENSE" />
+    <Copy SourceFiles="$(IntermediateOutputPath)explicit-model/opennsfw_standalone/open-nsfw.onnx" DestinationFolder="$(PublishDir)models" />
+    <Copy SourceFiles="$(IntermediateOutputPath)explicit-model/opennsfw_standalone-0.0.6.dist-info/LICENSE" DestinationFiles="$(PublishDir)models/open-nsfw.LICENSE" />
+  </Target>
 </Project>

@@ -263,7 +263,15 @@ DECLARE
         ['Accounts', 'SecondFactorLastStep'], ['Accounts', 'FailedAttempts'], ['Accounts', 'LockedUntil'],
         ['Accounts', 'AccessGivenAt'], ['AccountDevices', 'FailedAttempts'], ['AccountDevices', 'LockedUntil'],
         ['AccountSessions', 'LastSeenAt'], ['AccountSessions', 'RevokedAt'], ['AccountSessions', 'EndReason'],
-        ['BankMatches', 'CancelledAt'], ['BankMatches', 'CancelledBy'], ['BankMatches', 'CancelReason']
+        ['BankMatches', 'CancelledAt'], ['BankMatches', 'CancelledBy'], ['BankMatches', 'CancelReason'],
+        ['SubscriptionApplications', 'ProductId'], ['SubscriptionApplications', 'ProfileId'], ['SubscriptionApplications', 'RequestedFirstDay'],
+        ['SubscriptionApplications', 'GuardianName'], ['SubscriptionApplications', 'Status'], ['SubscriptionApplications', 'PriceMillimes'],
+        ['SubscriptionApplications', 'GridVersion'], ['SubscriptionApplications', 'SubmittedAt'], ['SubscriptionApplications', 'DecidedAt'],
+        ['SubscriptionApplications', 'DecidedBy'], ['SubscriptionApplications', 'DecisionReason'], ['SubscriptionApplications', 'ProofId'],
+        ['ApplicationFiles', 'Content'], ['ApplicationFiles', 'ErasedAt'],
+        ['OnlinePayments', 'Status'], ['OnlinePayments', 'Method'], ['OnlinePayments', 'SettledAt'],
+        ['DigitalPasses', 'BlockedAt'], ['DigitalPasses', 'BlockedBy'], ['DigitalPasses', 'BlockReason'],
+        ['PassCredentials', 'ExpiresAt'], ['PassCredentials', 'RevokedAt'], ['Vehicles', 'LineCode']
     ];
     -- Lot 7.3b (ADR-010, R4) : tables figées du porte-monnaie retiré, en lecture seule pour le runtime (SELECT seul,
     -- ni INSERT ni colonne modifiable). Exception unique à la règle append-only ci-dessus ; mêmes listes dans l'autre fichier.

@@ -5,6 +5,7 @@ using Janus.Api.Security;
 using Janus.Domain;
 using Janus.Domain.Accounts;
 using Janus.Domain.Field;
+using Janus.Domain.Passes;
 using Janus.Domain.Organizations;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
@@ -41,9 +42,11 @@ public static class FieldEndpoints
             .Where(r => r.OrganizationId == organization.Id && (afterId == null || r.Id < afterId))
             .OrderByDescending(r => r.Id).Take(size + 1)
             .Select(r => new FieldReportView(r.Id, r.Category, r.Kind, r.LineCode, r.SectionCode, r.Note, r.ReportedAt, r.ReceivedAt, r.CreatedBy,
-                db.InspectionChecks.Where(c => c.Id == r.CheckId).Select(c => new ReportedCheckView(
+                r.PassCheckId != null
+                    ? db.PassChecks.Where(c => c.Id == r.PassCheckId).Select(c => new ReportedCheckView("", c.CheckedAt, c.ReceivedAt, c.Reason == PassReasons.Valid, c.Reason, null, false, c.PassId ?? 0)).SingleOrDefault()
+                    : db.InspectionChecks.Where(c => c.Id == r.CheckId).Select(c => new ReportedCheckView(
                     c.CardUid.Substring(c.CardUid.Length > 4 ? c.CardUid.Length - 4 : 0), c.CheckedAt, c.ReceivedAt, c.Accepted, c.Reason, c.Source,
-                    db.InspectionChecks.Any(o => o.OrganizationId == c.OrganizationId && o.ServiceDay == c.ServiceDay && o.CardUid == c.CardUid && o.Accepted != c.Accepted)))
+                    db.InspectionChecks.Any(o => o.OrganizationId == c.OrganizationId && o.ServiceDay == c.ServiceDay && o.CardUid == c.CardUid && o.Accepted != c.Accepted), null))
                     .SingleOrDefault()))
             .ToListAsync(cancellationToken);
         var hasMore = items.Count > size;
@@ -62,8 +65,9 @@ public static class FieldEndpoints
             .Where(a => a.OrganizationId == organization.Id && a.Role == AccountRoles.Inspector)
             .OrderBy(a => a.Login)
             .Select(a => new FieldActivityLine(a.Login, a.DisplayName,
-                db.InspectionChecks.Count(c => c.AccountId == a.Id && c.ServiceDay == today),
-                db.InspectionChecks.Count(c => c.AccountId == a.Id && c.ServiceDay == today && c.Accepted),
+                db.InspectionChecks.Count(c => c.AccountId == a.Id && c.ServiceDay == today) + db.PassChecks.Count(c => c.AccountId == a.Id && c.ServiceDay == today),
+                db.InspectionChecks.Count(c => c.AccountId == a.Id && c.ServiceDay == today && c.Accepted)
+                    + db.PassChecks.Count(c => c.AccountId == a.Id && c.ServiceDay == today && c.Reason == PassReasons.Valid),
                 db.FieldReports.Count(r => r.AccountId == a.Id && r.ServiceDay == today)))
             .ToListAsync(cancellationToken);
         return Results.Ok(new FieldActivityResponse(today, inspectors));
