@@ -359,7 +359,7 @@ class InspectionRepository {
       : _store.writeJson(_placeDocument, {'line': place.line, 'stop': place.stop});
 
   Future<void> dispose() async {
-    await _sessionChanges.cancel();
-    await outbox.close();
+    // Les deux tout de suite : attendre le premier laisserait la file envoyer encore après la fermeture.
+    await (_sessionChanges.cancel(), outbox.close()).wait;
   }
 }

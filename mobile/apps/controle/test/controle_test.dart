@@ -305,6 +305,7 @@ void main() {
     expect(find.text('Carte bloquée'), findsOneWidget);
     expect(app.felt, [PhoneSignal.no]);
     await app.close();
+    expect(app.server.asked(ControleHarness.checks), hasLength(1), reason: 'fermée, la file n’envoie plus rien');
   });
 
   testWidgets('au bout d’une seconde et demie l’écran dit « à vérifier », puis la réponse le corrige', (tester) async {
