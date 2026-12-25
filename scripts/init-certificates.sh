@@ -104,6 +104,12 @@ if [[ ! -s "${TLS_ROOT}/api/lists.key" ]]; then
     publish "${WORK}/lists.key" "${TLS_ROOT}/api/lists.key" "${API_UID}" 0400
 fi
 
+if [[ ! -s "${TLS_ROOT}/api/passes.key" ]]; then
+    echo "==> Clé des titres numériques"
+    new_key "${WORK}/passes.key"
+    publish "${WORK}/passes.key" "${TLS_ROOT}/api/passes.key" "${API_UID}" 0400
+fi
+
 if [[ ! -s "${TLS_ROOT}/backup/recipient.crt" ]]; then
     echo "==> Clé des sauvegardes"
     new_key "${WORK}/backup.key"

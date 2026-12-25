@@ -200,6 +200,14 @@ services:
       EquipmentTls__AuthorityKeyPath: /etc/janus/tls/equipment-ca.key
       EquipmentTls__ListSigningKeyPath: /etc/janus/tls/lists.key
       EquipmentTls__CertificateLifetimeDays: ${EQUIPMENT_CERTIFICATE_LIFETIME_DAYS:-90}
+      # ADR-017 à ADR-019 : vente en ligne et titres numériques. Vide : fermée. Le paiement SIMULATED n'est admis qu'en Development.
+      OnlineSales__OrganizationCode: ${ONLINE_SALES_ORGANIZATION-DEMO-TRANSIT}
+      OnlineSales__PublicUrl: ${ONLINE_SALES_PUBLIC_URL:-http://localhost:4280}
+      OnlineSales__PassSigningKeyPath: /etc/janus/tls/passes.key
+      OnlineSales__PassHours: ${ONLINE_SALES_PASS_HOURS:-48}
+      OnlineSales__PaymentProvider: ${PAYMENT_PROVIDER:-SIMULATED}
+      OnlineSales__Flouci__PublicKey: ${FLOUCI_PUBLIC_KEY:-}
+      OnlineSales__Flouci__PrivateKey: ${FLOUCI_PRIVATE_KEY:-}
       Terminals__TokenLifetimeDays: ${TERMINAL_TOKEN_LIFETIME_DAYS:-365}
       RateLimiting__AdminPermitLimit: ${ADMIN_PERMIT_LIMIT:-15}
       RateLimiting__CardsReadPermitLimit: ${CARDS_READ_PERMIT_LIMIT:-60}
@@ -236,7 +244,7 @@ services:
       resources:
         limits:
           cpus: '1.5'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.25'
           memory: 128M

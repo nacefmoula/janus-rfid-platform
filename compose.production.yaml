@@ -36,6 +36,10 @@ services:
       EquipmentTls__Required: "true"
       # Les noms du site, et ceux que la supervision et la sonde du conteneur utilisent.
       ReverseProxy__PublicHosts: ${WEB_NAMES:?},api,localhost,127.0.0.1
+      # Vente en ligne : fermée tant que la société et un vrai prestataire ne sont pas donnés.
+      OnlineSales__OrganizationCode: ${ONLINE_SALES_ORGANIZATION:-}
+      OnlineSales__PublicUrl: ${ONLINE_SALES_PUBLIC_URL:-https://localhost}
+      OnlineSales__PaymentProvider: ${PAYMENT_PROVIDER:-FLOUCI}
       # Rien de la démonstration.
       Accounts__DemoPassword: ""
       CardSecurity__Mode: ""
