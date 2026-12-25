@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:janus_core/janus_core.dart';
 
@@ -12,19 +13,23 @@ class InspectionRepository {
     required this._clock,
     required this.outbox,
     required this._sessions,
-  }) {
+    required SignatureVerifier verifier,
+  }) : _inspector = PassInspector(verifier) {
     _sessionChanges = _sessions.changes.listen((state) => unawaited(_follow(state)));
   }
 
   static const String _checks = '/api/inspection/checks';
+  static const String _passChecks = '/api/inspection/pass-checks';
   static const String _reports = '/api/inspection/reports';
   static const String _blockedDocument = 'blocked-cards';
+  static const String _passDocument = 'pass-material';
   static const String _placeDocument = 'place';
 
   final JanusApi _api;
   final DocumentStore _store;
   final ServerClock _clock;
   final SessionRepository _sessions;
+  final PassInspector _inspector;
   final Outbox outbox;
   late final StreamSubscription<SessionState> _sessionChanges;
 
@@ -59,6 +64,15 @@ class InspectionRepository {
   DateTime? _blockedAt;
   String? _blockedTag;
 
+  PassMaterial? _passes;
+
+  /// Dernière fois où le serveur a confirmé cette liste, changée ou non.
+  DateTime? _passesAt;
+  String? _passesTag;
+
+  /// Réponses données par ce téléphone aux titres contrôlés depuis l'ouverture de l'application.
+  final Map<String, ({PassDecision decision, DateTime? seenAt, bool unsure})> _decided = {};
+
   /// Heure de la liste des cartes bloquées ; null si elle n'est jamais arrivée.
   DateTime? get blockedAt => _blockedAt;
 
@@ -73,10 +87,15 @@ class InspectionRepository {
     };
     if (state is SignedIn) {
       await _readBlocked();
+      await _readPasses();
     } else {
       _blocked = const {};
       _blockedAt = null;
       _blockedTag = null;
+      _passes = null;
+      _passesAt = null;
+      _passesTag = null;
+      _decided.clear();
       if (state is SignedOut) {
         try {
           await outbox.forgetEnded();
@@ -115,11 +134,98 @@ class InspectionRepository {
     return _inspectionOf(await outbox.add(item, written: () => written?.call(_inspectionOf(item))));
   }
 
+  // ---------------------------------------------------------------- titre numérique
+
+  /// Délai pendant lequel le même titre vu deux fois se signale.
+  static const Duration _again = Duration(minutes: 10);
+
+  /// Au-delà, un titre imprimé bloqué pourrait encore passer : sa date de fin est celle de l'abonnement. Un titre sur téléphone, lui, se
+  /// périme seul en deux jours.
+  static const Duration _paperTrust = Duration(hours: 48);
+
+  bool _tooOldFor(PassDecision decision, DateTime now) =>
+      decision.reason == PassReason.valid &&
+      decision.ticket!.paper &&
+      (_passesAt == null || now.difference(_passesAt!) > _paperTrust);
+
+  /// De quoi vérifier un titre est arrivé au moins une fois.
+  bool get canCheckPasses => _passes != null;
+
+  /// Contrôle un titre lu par l'appareil photo. La réponse est celle de ce téléphone, tout de suite et sans réseau ; celle du serveur
+  /// la remplace quand elle arrive. [written] reçoit la première.
+  Future<Inspection> checkPass(
+    String code,
+    Place place, {
+    required void Function(Inspection inspection) written,
+  }) async {
+    final now = _clock.now();
+    final material = _passes;
+    final id = newRequestId();
+    if (material != null) {
+      final decision = await _inspector.decide(code, material, line: place.line, section: place.stop, now: now);
+      _decided[id] = (decision: decision, seenAt: _seenAt(decision, now), unsure: _tooOldFor(decision, now));
+    }
+    final item = OutboxItem(
+      id: id,
+      owner: outbox.owner ?? '',
+      kind: 'pass-check',
+      path: _passChecks,
+      body: {'requestId': id, 'code': code, 'lineCode': place.line, 'sectionCode': place.stop},
+      occurredAt: now,
+    );
+    return _inspectionOf(await outbox.add(item, written: () => written(_inspectionOf(item))));
+  }
+
+  /// Dernier contrôle de ce titre par ce contrôleur, s'il est tout récent.
+  DateTime? _seenAt(PassDecision decision, DateTime now) => decision.ticket == null
+      ? null
+      : recent
+            .where((one) => one.holder?.passId == decision.ticket!.passId && now.difference(one.at) < _again)
+            .firstOrNull
+            ?.at;
+
+  /// Photo du titulaire, donnée par le serveur pour ce contrôle et pendant quelques minutes. Jamais gardée.
+  Future<Uint8List> photoOf(Inspection inspection) => _api.image('$_passChecks/${inspection.answer!.id}/photo');
+
+  /// Met à jour les clés du serveur et les titres bloqués ; rien ne voyage si rien n'a changé.
+  Future<void> refreshPasses() async {
+    final answer = await _api.send('GET', '/api/inspection/pass-material', knownTag: _passesTag);
+    if (!answer.unchanged) {
+      _passes = PassMaterial.read(Json.from(answer.body));
+      _passesTag = answer.tag;
+    }
+    _passesAt = _clock.now();
+    await _store.writeJson(_passDocument, {
+      'at': _passesAt!.toIso8601String(),
+      'tag': _passesTag,
+      'material': _passes!.toJson(),
+    });
+  }
+
+  Future<void> _readPasses() async {
+    try {
+      if (await _store.readJson(_passDocument) case final Object saved?) {
+        final json = Json.from(saved);
+        _passes = PassMaterial.read(json.object('material'));
+        _passesTag = json.textOrNull('tag');
+        _passesAt = json.instant('at');
+      }
+    } on Unreadable {
+      await _store.delete(_passDocument);
+    }
+  }
+
   /// Vrai si la carte est sur la dernière liste reçue : on le dit tout de suite, sans attendre le réseau.
   bool isKnownBlocked(String cardUid) => _blocked.contains(cardUid);
 
-  Inspection _inspectionOf(OutboxItem item) =>
-      Inspection.of(item, knownBlocked: isKnownBlocked(item.body['cardUid'] as String? ?? ''));
+  Inspection _inspectionOf(OutboxItem item) => item.kind == 'pass-check'
+      ? Inspection.ofPass(
+          item,
+          _decided[item.id]?.decision,
+          seenAt: _decided[item.id]?.seenAt,
+          unsure: _decided[item.id]?.unsure ?? false,
+        )
+      : Inspection.of(item, knownBlocked: isKnownBlocked(item.body['cardUid'] as String? ?? ''));
 
   /// Dernier état d'un contrôle : il peut recevoir sa réponse pendant qu'on le regarde.
   Inspection? find(String requestId) => switch (outbox.find(requestId)) {
@@ -130,12 +236,15 @@ class InspectionRepository {
   /// Contrôles de ce téléphone, du plus récent au plus ancien.
   List<Inspection> get recent => [
     for (final item in outbox.mine.reversed)
-      if (item.kind == 'check') _inspectionOf(item),
+      if (item.kind != 'report') _inspectionOf(item),
   ];
 
   /// Un contrôle de la journée : celui de ce téléphone s'il l'a encore, plus complet, sinon ce qu'en dit le serveur.
   Inspection ofDay(DayItem item) =>
-      recent.where((inspection) => inspection.answer?.id == item.id).firstOrNull ?? Inspection.ofDay(item);
+      recent
+          .where((inspection) => inspection.isPass == (item.passId != null) && inspection.answer?.id == item.id)
+          .firstOrNull ??
+      Inspection.ofDay(item);
 
   /// Constat fait à partir d'un contrôle, envoyé même si le contrôle n'est pas encore parti. Il appartient à la personne qui a fait le
   /// contrôle, même si sa session se ferme pendant qu'elle l'écrit.
@@ -146,6 +255,7 @@ class InspectionRepository {
     note: note,
     after: outbox.find(inspection.requestId)?.id,
     checkId: inspection.answer?.id,
+    checkField: inspection.isPass ? 'passCheckId' : 'checkId',
     owner: inspection.owner,
   );
 
@@ -159,6 +269,7 @@ class InspectionRepository {
     required String? note,
     String? after,
     int? checkId,
+    String checkField = 'checkId',
     String? owner,
   }) {
     final id = newRequestId();
@@ -170,7 +281,7 @@ class InspectionRepository {
         path: _reports,
         body: {
           'requestId': id,
-          'checkId': checkId,
+          checkField: checkId,
           'kind': kind.code,
           'lineCode': line,
           'sectionCode': stop,
@@ -178,6 +289,7 @@ class InspectionRepository {
         },
         occurredAt: _clock.now(),
         after: after,
+        afterField: checkField,
       ),
     );
   }
@@ -187,7 +299,8 @@ class InspectionRepository {
     (item) =>
         item.kind == 'report' &&
         item.state != SendState.refused &&
-        (inspection.answer != null && item.body['checkId'] == inspection.answer!.id ||
+        (inspection.answer != null &&
+                item.body[inspection.isPass ? 'passCheckId' : 'checkId'] == inspection.answer!.id ||
             item.after != null && item.after == inspection.requestId),
   );
 

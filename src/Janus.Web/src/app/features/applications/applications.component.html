@@ -1,0 +1,142 @@
+<div class="page" [class.printing]="sheet()">
+  <header class="page-head no-print">
+    <h1>Demandes en ligne</h1>
+    <span class="spacer"></span>
+    @if (list.value(); as all) {
+      @if (all.toRefund) {
+        <button type="button" class="btn btn-danger" id="toRefund" (click)="read('TO_REFUND')">{{ plural(all.toRefund, 'paiement') }} à rembourser</button>
+      }
+    }
+  </header>
+
+  <div class="split no-print" [class.open]="dossier()">
+    <section class="panel" aria-label="Liste des demandes">
+      <div class="segmented" role="group" aria-label="État des demandes">
+        @for (entry of filters; track entry[0]) {
+          <button type="button" [attr.aria-pressed]="filter() === entry[0]" (click)="read(entry[0])">{{ entry[1] }}@if (entry[0] === 'SUBMITTED' && list.value()?.waiting) { ({{ list.value()?.waiting }})}</button>
+        }
+      </div>
+      @if (list.error()) {
+        <p class="notice bad" role="alert">{{ list.error() }}</p>
+      }
+      <ul class="rows" id="applicationList">
+        @for (item of list.value()?.items ?? []; track item.id) {
+          <li>
+            <button type="button" [attr.aria-current]="dossier() === '' + item.id" (click)="choose(item.id)">
+              <span class="main"><b>{{ item.lastName }} {{ item.firstName }}</b><small>{{ item.profileName }}, {{ item.productName }}</small></span>
+              <span class="status" [class]="stateOf(item.status)[1]">{{ stateOf(item.status)[0] }}</span>
+            </button>
+          </li>
+        } @empty {
+          <li class="empty">{{ list.busy() ? 'Lecture…' : filter() === 'SUBMITTED' ? 'Aucune demande à étudier.' : 'Aucune demande.' }}</li>
+        }
+      </ul>
+    </section>
+
+    @if (dossier()) {
+      <section class="panel sheet" aria-labelledby="applicationTitle">
+        @if (review.value(); as open) {
+          <header class="sheet-head">
+            <div>
+              <h2 id="applicationTitle">{{ open.firstName }} {{ open.lastName }}</h2>
+              <p>Date de naissance : {{ day(open.birthDate) }}</p>
+            </div>
+            <button type="button" class="btn btn-sm close" (click)="choose(null)" aria-label="Fermer le dossier"><app-icon name="close" [size]="16" /></button>
+          </header>
+          @if (open.sameIdentity) {
+            <p class="notice warn" id="sameIdentity"><span><b>{{ plural(open.sameIdentity, 'autre client', 'autres clients') }}</b> avec le même nom et la même date de naissance. Vérifiez dans Clients.</span></p>
+          }
+          @for (payment of refunds(); track payment.id) {
+            <p class="notice bad"><span><b>À rembourser : {{ money(payment.amountMillimes) }}.</b> Référence du prestataire : {{ payment.providerPaymentId }} <button type="button" class="btn-link" id="refund" (click)="refund(open, payment)">C'est fait</button></span></p>
+          }
+
+          <dl class="facts">
+            <div><dt>État</dt><dd><span class="status" [class]="stateOf(open.application.status)[1]">{{ stateOf(open.application.status)[0] }}</span></dd></div>
+            <div><dt>Abonnement</dt><dd>{{ open.application.productName }}</dd></div>
+            <div><dt>Tarif</dt><dd>{{ open.application.profileName }}, {{ open.application.priceMillimes ? money(open.application.priceMillimes) : 'gratuit' }}</dd></div>
+            @if (open.application.firstServiceDay && open.application.lastServiceDay) {
+              <div><dt>Période</dt><dd>Du {{ day(open.application.firstServiceDay) }} au {{ day(open.application.lastServiceDay) }}</dd></div>
+            }
+            @if (open.application.guardianName) {
+              <div><dt>Parent ou tuteur</dt><dd>{{ open.application.guardianName }}</dd></div>
+            }
+          </dl>
+
+          @if (pictureError()) {
+            <p class="notice bad" role="alert">{{ pictureError() }}</p>
+          }
+          <div class="pictures">
+            @if (open.application.photo; as photo) {
+              <figure class="face">
+                @if (pictureOf(photo.id); as url) { <img [src]="url" [class.blurred]="blurred()" alt="Photo du voyageur" /> }
+                @if (blurred()) { <button type="button" class="btn btn-sm" id="showPhoto" (click)="blurred.set(false)">Voir quand même</button> }
+                <figcaption>{{ photo.verdict === 'ACCEPTED' ? 'Photo acceptée par le contrôle automatique' : 'Photo à vérifier' }}</figcaption>
+              </figure>
+            }
+            @for (proof of open.application.proofs; track proof.id) {
+              <figure>
+                @if (pictureOf(proof.id); as url) { <a [href]="url" target="_blank" rel="noopener"><img [src]="url" [alt]="documentName(proof.documentType)" /></a> }
+                <figcaption>{{ documentName(proof.documentType) }}{{ proof.erased ? ', effacé après la décision' : '' }}</figcaption>
+              </figure>
+            }
+          </div>
+          @for (doubt of doubts(); track doubt) {
+            <p class="notice warn">{{ doubt }}</p>
+          }
+
+          @if (open.application.status === 'SUBMITTED') {
+            <footer class="actions">
+              <button type="button" class="btn btn-primary" id="approve" (click)="approve(open)">Accorder</button>
+              <button type="button" class="btn" id="askFix" (click)="askFix(open)">Demander une correction</button>
+              <button type="button" class="btn btn-danger" id="reject" (click)="reject(open)">Refuser</button>
+            </footer>
+          } @else if (open.application.status === 'APPROVED') {
+            <footer class="actions">
+              <button type="button" class="btn btn-danger" id="reject" (click)="reject(open)">Retirer l'accord</button>
+            </footer>
+          } @else if (open.application.passId) {
+            <footer class="actions">
+              <button type="button" class="btn btn-primary" id="printPass" (click)="print(open)">Imprimer le titre</button>
+              <button type="button" class="btn btn-danger" id="blockPass" (click)="block(open)">Bloquer le titre</button>
+            </footer>
+          }
+
+          <details class="history">
+            <summary>Historique</summary>
+            <ol>
+              @for (event of open.events; track $index) {
+                <li><span>{{ eventText(event) }}</span><small>{{ moment(event.at) }}, {{ event.actor === 'SYSTEM' ? 'automatique' : event.actor }}</small></li>
+              }
+            </ol>
+          </details>
+        } @else if (review.error()) {
+          <p class="notice bad" role="alert">{{ review.error() }}</p>
+          <button type="button" class="btn" (click)="choose(null)">Fermer</button>
+        } @else {
+          <p class="empty" role="status">Lecture du dossier…</p>
+        }
+      </section>
+    }
+  </div>
+
+  @if (sheet(); as paper) {
+    @if (review.value(); as open) {
+      <section class="panel paper" aria-label="Titre à imprimer">
+        <div class="paper-actions no-print">
+          <button type="button" class="btn btn-primary" id="sendToPrinter" (click)="sendToPrinter()">Imprimer</button>
+          <button type="button" class="btn" (click)="sheet.set(null)">Fermer la feuille</button>
+        </div>
+        <div class="paper-title">
+          <img [src]="paper.photo" alt="Photo du voyageur" />
+          <div>
+            <h2>{{ open.firstName }} {{ open.lastName }}</h2>
+            <p>{{ open.application.productName }}</p>
+            <p><b>Du {{ day(open.application.firstServiceDay!) }} au {{ day(open.application.lastServiceDay!) }}</b></p>
+            <p>Titre personnel, valable avec la photo. Une copie ne sert à personne d'autre.</p>
+          </div>
+          <app-qr [text]="paper.ticket" label="Code du titre, à montrer au contrôleur" />
+        </div>
+      </section>
+    }
+  }
+</div>

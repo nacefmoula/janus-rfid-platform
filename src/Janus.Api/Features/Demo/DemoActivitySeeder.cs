@@ -8,6 +8,7 @@ using Janus.Domain.Cards;
 using Janus.Domain.EdgeSync;
 using Janus.Domain.Network;
 using Janus.Domain.Organizations;
+using Janus.Domain.Passes;
 using Janus.Domain.Sales;
 using Janus.Domain.Subscriptions;
 using Janus.Domain.Terminals;
@@ -51,11 +52,22 @@ public static partial class DemoActivitySeeder
             app.Configuration.GetValue("Demo:Cards", DefaultSize.Cards));
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<JanusDbContext>();
+        await AddVehiclesAsync(db, app.Services.GetRequiredService<TimeProvider>().GetUtcNow(), OrganizationDefaults.DemoOrganizationId);
         var written = await WriteAsync(db, app.Services.GetRequiredService<ServiceDayClock>(), app.Services.GetRequiredService<TimeProvider>().GetUtcNow(), size, OrganizationDefaults.DemoOrganizationId);
         LogWritten(app.Logger, written.Sales, written.Passages);
         // Le voyageur de démonstration a besoin d'une carte et de trajets : son compte ne peut être créé qu'ici.
         await DemoAccounts.SeedAsync(app);
         return 0;
+    }
+
+    /// <summary>Trois bus à autocollant, pour essayer le scan à la montée.</summary>
+    private static async Task AddVehiclesAsync(JanusDbContext db, DateTimeOffset now, int organizationId)
+    {
+        if (await db.Vehicles.AnyAsync(v => v.OrganizationId == organizationId))
+            return;
+        var lines = DemoNetworkSeeder.ReadDemoLines();
+        db.Vehicles.AddRange(lines.Take(3).Select((line, i) => new Vehicle { OrganizationId = organizationId, Code = $"DEMO-{101 + i}", LineCode = line.Code, CreatedAt = now, CreatedBy = Actor }));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>Écrit l'activité dans une société. Sans effet si ses guichets de démonstration existent déjà.</summary>

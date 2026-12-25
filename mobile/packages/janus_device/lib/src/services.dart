@@ -17,6 +17,8 @@ class JanusServices {
     required this.documents,
     required this.outbox,
     required this.sessions,
+    required this.key,
+    this.verifier = const PhoneVerifier(),
   });
 
   /// Assemble les vraies pièces : coffre matériel, mémoire scellée et serveur.
@@ -40,6 +42,7 @@ class JanusServices {
       documents: store,
       outbox: store,
       sessions: SessionRepository(app: app, api: api, store: store, key: key, clock: clock),
+      key: key,
     );
   }
 
@@ -50,4 +53,8 @@ class JanusServices {
   final DocumentStore documents;
   final OutboxStore outbox;
   final SessionRepository sessions;
+
+  /// Clé du téléphone : elle signe aussi le code d'un titre numérique.
+  final DeviceKey key;
+  final SignatureVerifier verifier;
 }

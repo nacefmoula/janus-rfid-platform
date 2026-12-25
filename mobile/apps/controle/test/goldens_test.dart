@@ -113,6 +113,21 @@ void main() {
     await app.close();
   });
 
+  testWidgets('titres numériques, sans réseau', (tester) async {
+    for (final screen in [TestScreen.usual, TestScreen.small, TestScreen.hugeText, TestScreen.lying]) {
+      final app = ControleHarness(tester, simulation: false)..useDefaults();
+      await app.open(screen: screen);
+      app.server.online = false;
+      app.scanner.text = await app.mint.ticket(name: 'Amira T.');
+      await app.tapText('Scanner un titre');
+      await shot(tester, 'titre_${screen.name}_valable');
+      app.scanner.text = await app.mint.ticket(name: 'Amira T.', perimeter: 'TGM:LA-GOULETTE');
+      await app.tapText('Titre suivant');
+      await shot(tester, 'titre_${screen.name}_autre_ligne');
+      await app.close();
+    }
+  });
+
   testWidgets('sans verrouillage du téléphone', (tester) async {
     final app = ControleHarness(tester)
       ..useDefaults()

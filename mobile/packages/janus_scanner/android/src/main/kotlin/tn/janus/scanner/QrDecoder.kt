@@ -30,6 +30,11 @@ internal class QrDecoder {
     }
 
     private companion object {
-        val HINTS = mapOf(DecodeHintType.TRY_HARDER to true, DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))
+        val HINTS = mapOf(
+            DecodeHintType.TRY_HARDER to true,
+            DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+            // Un titre porte un prénom, parfois en arabe : son alphabet ne se devine pas.
+            DecodeHintType.CHARACTER_SET to "UTF-8",
+        )
     }
 }

@@ -92,6 +92,23 @@ janus run --rm --entrypoint rm certificates /tls/authorities/backup.key
 
 L'essai de restauration demande alors la clé. Sur un support monté dans `/media/cle` : `janus run --rm -v /media/cle:/cle:ro -e BACKUP_PRIVATE_KEY=/cle/backup.key restore-check`. Copiez aussi le volume `janus_backups` sur une autre machine : une sauvegarde qui brûle avec le serveur ne sert à rien. Les fichiers de plus de 35 jours sont effacés (`BACKUP_KEEP_DAYS`).
 
+## 5 bis. Vente en ligne et titres numériques (prototype)
+
+La vente en ligne est **fermée par défaut** en production. Ne l'ouvrez pas avant l'accord de l'encadrant, l'avis d'un juriste (ADR-019 §4) et un contrat avec un prestataire de paiement.
+
+| Variable | Rôle |
+|---|---|
+| `ONLINE_SALES_ORGANIZATION` | Société qui vend en ligne ; vide, tout est fermé |
+| `ONLINE_SALES_PUBLIC_URL` | Adresse du site en HTTPS, où le prestataire renvoie le voyageur |
+| `PAYMENT_PROVIDER` | `FLOUCI` ; `SIMULATED` est refusé hors `Development` |
+| `FLOUCI_PUBLIC_KEY`, `FLOUCI_PRIVATE_KEY` | Clés du compte marchand |
+| `ONLINE_SALES_PASS_HOURS` | Durée d'un titre sans réseau, 48 heures par défaut |
+
+`/tls/api/passes.key` signe tous les titres. Qui la copie peut en fabriquer. Elle ne quitte pas le serveur.
+
+- **Remplacement prévu :** renommez-la `passes.key.previous`, relancez `init-certificates.sh` puis l'API. Les deux clés sont acceptées. Les téléphones renouvellent leur titre à la prochaine ouverture avec du réseau. Après deux jours, réimprimez les titres papier encore en cours, puis effacez l'ancienne.
+- **Clé volée :** effacez-la sans la garder, puis faites de même. Tous les anciens titres sont refusés aussitôt, ceux des voyageurs honnêtes aussi : prévenez les contrôleurs, le temps que les téléphones voient le réseau.
+
 ## 6. Supervision
 
 Prometheus et Grafana n'écoutent que sur la machine (`127.0.0.1:9090` et `127.0.0.1:3000`) : passez par un tunnel SSH.

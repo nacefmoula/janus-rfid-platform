@@ -58,7 +58,7 @@
   "reportDone": "Constat fait",
   "offenceNone": "Pas d’abonnement valable",
   "offenceLine": "Abonnement valable, mais pas sur cette ligne",
-  "offenceOther": "Carte d’une autre personne",
+  "offenceOther": "Carte ou titre d’une autre personne",
   "offenceDocument": "Document absent pour un tarif réduit",
   "noteLabel": "Note (facultative)",
   "noteRequired": "Décrivez l’incident",
@@ -340,5 +340,43 @@
     }
   },
   "sound": "Son à chaque contrôle",
-  "forgotten": "Votre responsable vous en donne un autre, valable 72 heures."
+  "forgotten": "Votre responsable vous en donne un autre, valable 72 heures.",
+  "scanPass": "Scanner un titre",
+  "scanHint": "Placez le code de la personne dans le cadre.",
+  "scanWrong": "Ce n’est pas un titre Janus.",
+  "cameraMissing": "L’appareil photo de ce téléphone ne répond pas.",
+  "cameraRefused": "Permettez l’appareil photo à Janus Contrôle pour lire un titre.",
+  "openSettings": "Ouvrir les réglages",
+  "nextPass": "Titre suivant",
+  "verdictPassBlocked": "Titre bloqué",
+  "advicePass": "Comparez la personne avec la photo.",
+  "advicePassWaiting": "Ce téléphone n’a pas encore reçu de quoi vérifier un titre. La réponse arrivera avec le réseau.",
+  "advicePassUnreadable": "Ce code est abîmé ou incomplet. Scannez-le encore.",
+  "advicePassOrganization": "Ce titre est celui d’une autre société de transport.",
+  "advicePassForged": "Ce titre n’a pas été délivré par la société : il a été fabriqué ou modifié.",
+  "advicePassBlocked": "Ce titre a été bloqué, ou installé sur un autre téléphone.",
+  "advicePassRenew": "Le titre n’a pas été renouvelé depuis deux jours. La personne ouvre son application avec du réseau, puis montre le nouveau code.",
+  "advicePassDevice": "Ce code ne vient pas du téléphone de la personne : c’est une copie.",
+  "advicePassStale": "Ce code date de plus d’une minute, comme une capture d’écran. Demandez à la personne d’ouvrir son application devant vous.",
+  "advicePassEnded": "L’abonnement est fini.",
+  "passShort": "Titre numérique",
+  "offenceTitlePass": "Constat, titre numérique",
+  "passBirthYear": "Année de naissance",
+  "passPhone": "Titre sur téléphone",
+  "passPaper": "Titre imprimé",
+  "passNoPhoto": "Sans réseau, la photo ne s’affiche pas.",
+  "passPhoto": "Photo du titulaire",
+  "passShared": "Le même titre vient d’être contrôlé sur une autre ligne. Comparez bien la photo.",
+  "passSeen": "Vous avez déjà contrôlé ce titre à {time}. Comparez bien la photo.",
+  "@passSeen": {
+    "placeholders": {
+      "time": {
+        "type": "DateTime",
+        "format": "Hm"
+      }
+    }
+  },
+  "advicePassOffline": "Vérifiez son nom sur une pièce d’identité.",
+  "passPlace": "Contrôlé à",
+  "advicePassOldList": "Le titre imprimé est bien signé, mais ce téléphone n’a pas reçu la liste des titres bloqués depuis deux jours. Vérifiez une pièce d’identité."
 }

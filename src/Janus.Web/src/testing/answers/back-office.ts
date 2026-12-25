@@ -83,7 +83,7 @@ export const TEAM: readonly TeamAccount[] = [
 
 const report = (id: number, change: Partial<FieldReport>): FieldReport => ({
   id, category: 'OFFENCE', kind: 'NO_VALID_TICKET', lineCode: '4', sectionCode: 'S03', note: null, reportedAt: AT, receivedAt: null, createdBy: 'sami.ouni',
-  check: { cardEnd: 'EE FF', checkedAt: AT, receivedAt: null, accepted: false, reason: 'NO_SUBSCRIPTION', source: 'READER', contradicted: false }, ...change
+  check: { cardEnd: 'EE FF', checkedAt: AT, receivedAt: null, accepted: false, reason: 'NO_SUBSCRIPTION', source: 'READER', contradicted: false, passId: null }, ...change
 });
 const ACTIVITY: FieldActivity = {
   serviceDay: TODAY,

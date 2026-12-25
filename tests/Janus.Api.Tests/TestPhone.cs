@@ -68,6 +68,9 @@ internal sealed class TestPhone : IDisposable
         return $"{text}.{Base64Url.EncodeToString(_key.SignData(Encoding.ASCII.GetBytes(text), HashAlgorithmName.SHA256))}";
     }
 
+    /// <summary>Code que l'application affiche pour un titre numérique (ADR-017).</summary>
+    public string PresentPass(string ticket, DateTimeOffset at) => Janus.Domain.Passes.PassInspection.Present(ticket, at, _key);
+
     public void Dispose()
     {
         Http.Dispose();

@@ -86,6 +86,7 @@ class Duty extends ChangeNotifier {
       _online = !network.fromPhone;
       if (_online) {
         await _inspections.refreshBlocked();
+        await _inspections.refreshPasses();
       }
     } on SessionEnded {
       return;

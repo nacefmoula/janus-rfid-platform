@@ -28,6 +28,7 @@ final class OutboxItem {
     required this.body,
     required this.occurredAt,
     this.after,
+    this.afterField = 'checkId',
     this.state = SendState.waiting,
     this.result,
     this.error,
@@ -43,6 +44,7 @@ final class OutboxItem {
     body: json.object('body') as Map<String, Object?>,
     occurredAt: json.instant('occurredAt'),
     after: json.textOrNull('after'),
+    afterField: json.textOrNull('afterField') ?? 'checkId',
     state: SendState.values.asNameMap()[json.text('state')] ?? (throw const Unreadable('state')),
     result: json.objectOrNull('result') as Map<String, Object?>?,
     error: json.textOrNull('error'),
@@ -66,6 +68,9 @@ final class OutboxItem {
 
   /// Envoi dont celui-ci dépend (un constat attend son contrôle).
   final String? after;
+
+  /// Champ du contenu qui reçoit le numéro donné par le serveur à cet autre envoi.
+  final String afterField;
   final SendState state;
   final Map<String, Object?>? result;
   final String? error;
@@ -84,6 +89,7 @@ final class OutboxItem {
     'body': body,
     'occurredAt': occurredAt.toIso8601String(),
     'after': after,
+    'afterField': afterField,
     'state': state.name,
     'result': result,
     'error': error,
@@ -106,6 +112,7 @@ final class OutboxItem {
     body: body ?? this.body,
     occurredAt: occurredAt,
     after: after,
+    afterField: afterField,
     state: state ?? this.state,
     result: result ?? this.result,
     error: error ?? this.error,
@@ -245,7 +252,7 @@ class Outbox {
       throw const PhoneFailure('owner');
     }
     final item = switch (_numberOf(find(act.after ?? ''))) {
-      final number? => act._with(body: {...act.body, 'checkId': number}),
+      final number? => act._with(body: {...act.body, act.afterField: number}),
       null => act,
     };
     await _store.add(item);
@@ -383,7 +390,7 @@ class Outbox {
     if (now.difference(item.occurredAt) > maxAge) {
       return _ended(item, SendState.refused, error: 'too_old');
     }
-    if (item.after case final after? when item.body['checkId'] == null) {
+    if (item.after case final after? when item.body[item.afterField] == null) {
       final first = find(after);
       if (first?.state == SendState.waiting) {
         throw const _Blocked();
@@ -415,7 +422,7 @@ class Outbox {
       // Le numéro d'un contrôle reçu passe tout de suite à son constat : il ne dépend plus d'une ligne qui sera oubliée.
       if (_numberOf(item) case final number?) {
         for (final next in _items.where((next) => next.after == item.id && next.state == SendState.waiting)) {
-          await _replace(next._with(body: {...next.body, 'checkId': number}));
+          await _replace(next._with(body: {...next.body, next.afterField: number}));
         }
       }
       await _replace(item);

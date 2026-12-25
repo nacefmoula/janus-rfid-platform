@@ -2,6 +2,7 @@ using Janus.Domain;
 using Janus.Domain.Accounts;
 using Janus.Domain.Field;
 using Janus.Domain.Organizations;
+using Janus.Domain.Passes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -40,12 +41,13 @@ internal sealed class FieldReportConfiguration : IEntityTypeConfiguration<FieldR
         {
             t.HasCheckConstraint("CK_FieldReports_Category", $"\"Category\" IN ({AccountConfiguration.SqlList(FieldReportCategories.All)})");
             t.HasCheckConstraint("CK_FieldReports_Kind", $"\"Kind\" IN ({AccountConfiguration.SqlList(FieldReportKinds.All)})");
-            // Un constat vient toujours d'un contrôle.
-            t.HasCheckConstraint("CK_FieldReports_Check", "(\"Category\" = 'OFFENCE') = (\"CheckId\" IS NOT NULL)");
+            // Un constat vient toujours d'un seul contrôle : celui d'une carte, ou celui d'un titre numérique.
+            t.HasCheckConstraint("CK_FieldReports_Check", "num_nonnulls(\"CheckId\", \"PassCheckId\") = CASE WHEN \"Category\" = 'OFFENCE' THEN 1 ELSE 0 END");
         });
         e.HasKey(x => x.Id);
         e.HasIndex(x => new { x.AccountId, x.RequestId }).IsUnique();
         e.HasIndex(x => x.CheckId).IsUnique();
+        e.HasIndex(x => x.PassCheckId).IsUnique();
         e.HasIndex(x => new { x.OrganizationId, x.Id });
         e.Property(x => x.Category).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength).IsRequired();
         e.Property(x => x.Kind).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength).IsRequired();
@@ -56,6 +58,8 @@ internal sealed class FieldReportConfiguration : IEntityTypeConfiguration<FieldR
         e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne<InspectionCheck>().WithMany().HasForeignKey(x => new { x.CheckId, x.OrganizationId })
+            .HasPrincipalKey(c => new { c.Id, c.OrganizationId }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne<PassCheck>().WithMany().HasForeignKey(x => new { x.PassCheckId, x.OrganizationId })
             .HasPrincipalKey(c => new { c.Id, c.OrganizationId }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
     }
 }

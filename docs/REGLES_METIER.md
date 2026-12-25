@@ -475,6 +475,27 @@ L'accès est remis au guichet, après contrôle de l'identité ; l'identifiant e
 
 Cartes bloquées, équipements révoqués, jours fériés et fin de la journée de service, en une seule liste signée. Une borne refuse une liste falsifiée, d'une autre société, ou plus ancienne que la sienne. Au-delà de 24 heures sans liste neuve, elle passe en mode dégradé et ses passages le disent.
 
+### 8.20 Abonnement en ligne (prototype)
+Le voyageur s'inscrit avec son nom, sa date de naissance et un mot de passe, puis reçoit un identifiant. Il choisit un tarif, un abonnement et un premier jour (dans les trente jours), donne son accord et envoie sa photo.
+
+1. **La photo est analysée avant d'être acceptée** : un seul visage, entier, droit, net et bien éclairé, sans contenu explicite. Refusée, elle est effacée et la raison est dite. Douteuse, un agent la regarde. Dix essais par jour.
+2. **Un tarif réduit demande un document**, photographié : certificat scolaire, attestation ou carte d'étudiant, carte militaire ou carte de handicap. Trois images au plus.
+3. **Plein tarif et photo claire : accord automatique.** Sinon un agent (guichet ou responsable) accorde, demande une correction ou refuse, toujours avec un motif. En accordant, il saisit la référence du document, qui est aussitôt effacé.
+4. **On paie après l'accord**, chez le prestataire. Un tarif gratuit ne paie rien. Sans suite pendant trente jours, le dossier se ferme.
+5. Un paiement reçu deux fois, ou pour un dossier annulé, est marqué « à rembourser » et ne délivre rien.
+6. L'agent rend l'argent chez le prestataire puis le note : la liste « À rembourser » se vide.
+
+Une personne de moins de 18 ans indique le nom d'un parent ou du tuteur, et son dossier passe toujours par un agent. Raisons : [ADR-018](adr/ADR-018-abonnement-en-ligne-et-paiement.md) et [ADR-019](adr/ADR-019-photo-et-justificatifs.md).
+
+### 8.21 Titre numérique et bus à autocollant (prototype)
+Le titre s'installe sur **un seul téléphone** ; il peut en changer trois fois en trente jours. Son code change toutes les quinze secondes et vaut 45 secondes. Il se renouvelle seul avec du réseau, et vaut 48 heures sans.
+
+Le contrôleur le scanne avec ou sans réseau. L'application dit oui ou non, montre la photo si le réseau est là, et prévient si elle vient de voir le même titre. Le serveur refait la décision à l'heure du contrôle. Un constat se fait comme pour une carte.
+
+Sans téléphone Android, le guichet imprime le titre avec la photo ; la feuille précédente ne vaut plus rien. Un titre bloqué l'est définitivement ; un contrôleur sans réseau peut encore l'accepter pendant 48 heures au plus.
+
+Chaque bus porte un autocollant avec son numéro. Le voyageur le scanne en montant : cela compte les montées, sans rien payer ni autoriser. Raisons : [ADR-017](adr/ADR-017-titre-numerique-et-bus-sans-machine.md).
+
 ## 9. Hors périmètre actuel
 
 - Paiement par le voyageur, carnets de trajets, tarif selon la distance ou l'heure.

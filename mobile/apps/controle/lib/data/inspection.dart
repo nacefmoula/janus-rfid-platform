@@ -15,6 +15,55 @@ enum CardSource {
   static CardSource of(Object? code) => values.firstWhere((source) => source.code == code, orElse: () => reader);
 }
 
+/// Personne à qui un titre numérique est délivré, d'après le code signé. Le contrôleur compare avec la photo.
+final class PassHolder {
+  const PassHolder({
+    required this.passId,
+    required this.name,
+    required this.birthYear,
+    required this.paper,
+    required this.lastDay,
+    this.shared = false,
+    this.hasPhoto = false,
+  });
+
+  factory PassHolder.of(PassTicket ticket) => PassHolder(
+    passId: ticket.passId,
+    name: ticket.displayName,
+    birthYear: ticket.birthYear,
+    paper: ticket.paper,
+    lastDay: ticket.lastDay,
+  );
+
+  static PassHolder? read(Json json) => json.textOrNull('displayName') == null
+      ? null
+      : PassHolder(
+          passId: json.integerOrNull('passId') ?? 0,
+          name: json.text('displayName'),
+          birthYear: json.integer('birthYear'),
+          paper: json.text('kind') == 'PAPER',
+          lastDay: json.day('lastServiceDay'),
+          shared: json.flag('shared'),
+          hasPhoto: json.flag('hasPhoto'),
+        );
+
+  final int passId;
+
+  /// Prénom et initiale.
+  final String name;
+  final int birthYear;
+
+  /// Imprimé : une copie est possible, seule la photo la trahit.
+  final bool paper;
+  final Day lastDay;
+
+  /// Le même titre vient d'être contrôlé sur une autre ligne.
+  final bool shared;
+
+  /// Le serveur peut montrer sa photo.
+  final bool hasPhoto;
+}
+
 /// Réponse du serveur à un contrôle.
 final class CheckAnswer {
   const CheckAnswer({
@@ -96,7 +145,48 @@ final class Inspection {
     this.waiting = false,
     this.source = CardSource.reader,
     this.owner,
+    this.isPass = false,
+    this.holder,
+    this.reason,
+    this.seenAt,
   });
+
+  /// Contrôle d'un titre numérique. Contrairement à une carte, le téléphone peut répondre sans réseau : la signature du serveur est
+  /// dans le code. [known] est sa réponse ; null après un redémarrage, où seul le serveur la redira.
+  factory Inspection.ofPass(OutboxItem item, PassDecision? known, {DateTime? seenAt, bool unsure = false}) {
+    final answer = _passAnswerOf(item);
+    final reason = answer?.reason ?? known?.reason.code;
+    return Inspection(
+      requestId: item.id,
+      cardUid: '',
+      place: (line: item.body['lineCode'] as String? ?? '', stop: item.body['sectionCode'] as String? ?? ''),
+      at: item.occurredAt,
+      verdict: item.state == SendState.refused && known == null
+          ? Verdict.refused
+          : switch (reason) {
+              null => Verdict.unverified,
+              // Bien signé, mais la liste des titres bloqués est trop ancienne pour une feuille imprimée.
+              'VALID' when unsure && answer == null => Verdict.unverified,
+              'VALID' => Verdict.valid,
+              'BLOCKED' => Verdict.blocked,
+              _ => Verdict.invalid,
+            },
+      answer: answer,
+      error: item.state == SendState.sent && answer == null ? OutboxItem.unreadable : item.error,
+      late: item.late,
+      waiting: item.state == SendState.waiting,
+      owner: item.owner,
+      isPass: true,
+      holder:
+          _holderOf(item) ??
+          switch (known?.ticket) {
+            final ticket? => PassHolder.of(ticket),
+            null => null,
+          },
+      reason: reason,
+      seenAt: seenAt,
+    );
+  }
 
   factory Inspection.of(OutboxItem item, {required bool knownBlocked}) {
     final answer = _answerOf(item);
@@ -127,11 +217,38 @@ final class Inspection {
     at: item.at,
     verdict: item.accepted
         ? Verdict.valid
-        : item.reason == _blockedReason
+        : item.reason == _blockedReason || item.reason == 'BLOCKED'
         ? Verdict.blocked
         : Verdict.invalid,
     answer: CheckAnswer(id: item.id, checkedAt: item.at, accepted: item.accepted, reason: item.reason, brief: true),
+    isPass: item.passId != null,
+    reason: item.reason,
   );
+
+  static CheckAnswer? _passAnswerOf(OutboxItem item) {
+    try {
+      return switch (item.result) {
+        final Map<String, Object?> result => CheckAnswer(
+          id: Json(result).integer('id'),
+          checkedAt: Json(result).instant('checkedAt'),
+          accepted: Json(result).flag('accepted'),
+          reason: Json(result).text('reason'),
+          lastServiceDay: Json(result).dayOrNull('lastServiceDay'),
+        ),
+        null => null,
+      };
+    } on Unreadable {
+      return null;
+    }
+  }
+
+  static PassHolder? _holderOf(OutboxItem item) {
+    try {
+      return item.result == null ? null : PassHolder.read(Json(item.result!));
+    } on Unreadable {
+      return null;
+    }
+  }
 
   static const String _blockedReason = 'CARD_OPPOSED';
 
@@ -168,6 +285,18 @@ final class Inspection {
   /// Qui a fait ce contrôle sur ce téléphone ; null s'il vient de la journée du serveur.
   final String? owner;
 
+  /// Titre numérique, et non une carte.
+  final bool isPass;
+
+  /// Null si le code est faux ou illisible : rien de ce qu'il dit ne se montre.
+  final PassHolder? holder;
+
+  /// Raison de la réponse, du serveur ou de ce téléphone.
+  final String? reason;
+
+  /// Ce contrôleur a déjà vu ce titre il y a quelques minutes : une copie circule peut-être dans le véhicule.
+  final DateTime? seenAt;
+
   /// Fin du numéro : assez pour reconnaître la carte, trop peu pour la copier.
   String get cardEnd => cardUid.length > 4 ? cardUid.substring(cardUid.length - 4) : cardUid;
 }
@@ -182,6 +311,7 @@ final class DayItem {
     required this.accepted,
     required this.reason,
     required this.reported,
+    this.passId,
   });
 
   factory DayItem.read(Json json) => DayItem(
@@ -192,6 +322,7 @@ final class DayItem {
     accepted: json.flag('accepted'),
     reason: json.text('reason'),
     reported: json.flag('reported'),
+    passId: json.integerOrNull('passId'),
   );
 
   final int id;
@@ -201,6 +332,9 @@ final class DayItem {
   final bool accepted;
   final String reason;
   final bool reported;
+
+  /// Titre numérique à la place d'une carte ; 0 si son code était faux ou illisible.
+  final int? passId;
 }
 
 /// Journée du contrôleur, comptée par le serveur.
@@ -272,9 +406,15 @@ enum ReportKind {
 
   /// Constat que la réponse du serveur montre ; null si le contrôleur doit choisir. Il engage la personne contrôlée : l'application ne
   /// le devine jamais.
-  static ReportKind? shownBy(Inspection inspection) => switch (inspection.answer?.reason) {
-    'OUTSIDE_PERIMETER' => wrongLine,
-    'NO_SUBSCRIPTION' || 'SUBSCRIPTION_NOT_IN_PERIOD' || 'DAY_NOT_COVERED' || 'CARD_EXPIRED' => noValidTicket,
+  static ReportKind? shownBy(Inspection inspection) => switch (inspection.reason ?? inspection.answer?.reason) {
+    'OUTSIDE_PERIMETER' || 'PLACE_NOT_COVERED' => wrongLine,
+    'NO_SUBSCRIPTION' ||
+    'SUBSCRIPTION_NOT_IN_PERIOD' ||
+    'DAY_NOT_COVERED' ||
+    'CARD_EXPIRED' ||
+    'NOT_STARTED' ||
+    'EXPIRED' ||
+    'FORGED' => noValidTicket,
     'PROFILE_EXPIRED' => missingDocument,
     _ => null,
   };

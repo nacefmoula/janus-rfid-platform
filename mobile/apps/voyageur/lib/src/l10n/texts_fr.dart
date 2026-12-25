@@ -40,7 +40,8 @@ class TextsFr extends Texts {
   String get cardPersonal => 'Carte personnelle : elle ne se prête pas.';
 
   @override
-  String get cardNone => 'Aucune carte n’est à votre nom. Un guichet peut vous en faire une.';
+  String get cardNone =>
+      'Aucune carte n’est à votre nom. Un guichet peut vous en faire une. Sur le site Janus, vous pouvez aussi vous abonner en ligne et voyager avec ce téléphone.';
 
   @override
   String get cardLostTitle => 'Carte bloquée définitivement';
@@ -374,4 +375,87 @@ class TextsFr extends Texts {
     String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count rappels', one: '1 rappel');
     return '$_temp0';
   }
+
+  @override
+  String get passTitle => 'Mon titre';
+
+  @override
+  String get passShow => 'Montrer mon titre';
+
+  @override
+  String get passCode => 'Code de votre titre, à montrer au contrôleur';
+
+  @override
+  String get passCodeHint => 'Montrez ce code au contrôleur. Il change tout seul : une capture d’écran ne marche pas.';
+
+  @override
+  String get passBlocked => 'Ce titre est bloqué. Demandez la raison à un guichet.';
+
+  @override
+  String get passElsewhere => 'Ce titre est sur un autre téléphone, ou a été retiré de celui-ci.';
+
+  @override
+  String get passTake => 'Utiliser ce téléphone';
+
+  @override
+  String get passTakeTitle => 'Installer le titre ici ?';
+
+  @override
+  String get passTakeText =>
+      'Il ne marchera plus sur l’autre téléphone. Vous pouvez changer trois fois en trente jours.';
+
+  @override
+  String get passTooMany => 'Ce titre a changé de téléphone trop souvent. Un guichet peut vous l’imprimer.';
+
+  @override
+  String get passRenew =>
+      'Votre titre doit être renouvelé. Reliez le téléphone au réseau : cela prend une seconde, et vaut deux jours.';
+
+  @override
+  String get passRenewNow => 'Renouveler';
+
+  @override
+  String passEndsText(String name, String day) {
+    return '$name vaut jusqu’au $day. Renouvelez-le sur le site Janus.';
+  }
+
+  @override
+  String get passBuyAgain => 'Renouvelez-le sur le site Janus.';
+
+  @override
+  String get boardOpen => 'Je monte dans un bus';
+
+  @override
+  String get boardScan => 'Scanner l’autocollant du bus';
+
+  @override
+  String get boardHint => 'L’autocollant est près de la porte.';
+
+  @override
+  String get boardWrong => 'Ce n’est pas l’autocollant d’un bus Janus.';
+
+  @override
+  String get boardWhy => 'Votre passage aide à mieux répartir les bus. Il ne coûte rien.';
+
+  @override
+  String boardDone(String bus, String time) {
+    return 'Montée notée à $time, bus $bus.';
+  }
+
+  @override
+  String boardWaiting(String bus, String time) {
+    return 'Montée notée à $time, bus $bus. Elle partira avec le réseau.';
+  }
+
+  @override
+  String get boardUnknown => 'Ce bus n’est pas connu du réseau. Votre titre reste valable.';
+
+  @override
+  String get boardRefused => 'La montée n’a pas pu être notée. Votre titre reste valable.';
+
+  @override
+  String get cameraRefused => 'Permettez l’appareil photo à Janus dans les réglages d’Android.';
+
+  @override
+  String get cameraMissing => 'L’appareil photo de ce téléphone ne répond pas.';
 }

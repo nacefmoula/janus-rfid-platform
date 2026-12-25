@@ -1,0 +1,181 @@
+<h1>Abonnement</h1>
+
+@for (pass of passes.value() ?? []; track pass.id) {
+  <section class="pass" [class.off]="pass.blocked" aria-label="Titre numérique">
+    <p class="pass-name"><b>{{ pass.productName }}</b><span>{{ pass.profileName }}</span></p>
+    <p>Du {{ day(pass.firstServiceDay) }} au {{ day(pass.lastServiceDay) }}</p>
+    @if (pass.blocked) {
+      <p class="notice bad">Ce titre est bloqué. Demandez la raison à un guichet.</p>
+    } @else if (pass.phoneSince) {
+      <p class="on-phone"><app-icon name="phone" [size]="18" />Installé sur votre téléphone</p>
+      <button type="button" class="btn-link" (click)="release(pass)">Téléphone perdu ou changé</button>
+    } @else {
+      <p class="notice ok"><span><b>Dernière étape.</b> Ouvrez l'application Janus Voyageur sur votre téléphone Android avec le même identifiant : votre code s'y installe. Sans téléphone Android, un guichet imprime votre titre.</span></p>
+    }
+  </section>
+}
+
+@if (file.error()) {
+  <p class="notice bad" role="alert">{{ file.error() }} <button type="button" class="btn-link" (click)="open()">Réessayer</button></p>
+} @else if (shop.error()) {
+  <p class="notice warn" role="alert">{{ shop.error() }}</p>
+}
+@if (error()) {
+  <p class="notice bad" role="alert" id="applicationError">{{ error() }}</p>
+}
+
+@if (choosing()) {
+  <form class="block" [formGroup]="form" (ngSubmit)="saveChoice()">
+    <h2>Votre abonnement</h2>
+    <fieldset>
+      <legend>Vous êtes</legend>
+      @for (profile of shop.value()?.catalog?.profiles ?? []; track profile.code) {
+        <label class="choice"><input type="radio" formControlName="profileCode" [value]="profile.code" /><span>{{ profile.name }}@if (profile.documentTypes.length) {<small>Sur document</small>}</span></label>
+      }
+    </fieldset>
+    @if (profile()) {
+      <fieldset>
+        <legend>Abonnement</legend>
+        @for (product of products(); track product.code) {
+          <label class="choice">
+            <input type="radio" formControlName="productCode" [value]="product.code" />
+            <span>{{ product.name }}@if (product.variant === 'SUNDAYS_AND_HOLIDAYS') {<small>Dimanches et jours fériés</small>}</span>
+            <b>{{ product.price === 0 ? 'Gratuit' : money(product.price) }}</b>
+          </label>
+        }
+      </fieldset>
+    }
+    <label class="field"><span>Premier jour</span><input type="date" id="firstDay" formControlName="firstServiceDay" [min]="today" [max]="latest" /></label>
+    @if (application()?.minor && editable()) {
+      <label class="field"><span>Nom du parent ou du tuteur</span><input id="guardian" formControlName="guardianName" maxlength="128" autocomplete="off" /><small>Vous avez moins de 18 ans : il donne son accord avec vous.</small></label>
+    }
+    <label class="consent">
+      <input type="checkbox" id="consent" formControlName="consent" />
+      <span>J'accepte que ma photo et mes documents servent à vérifier mon abonnement. Les documents sont effacés dès la décision. La photo est gardée jusqu'à trente jours après la fin de l'abonnement. Je peux annuler à tout moment.</span>
+    </label>
+    <div class="actions">
+      <button type="submit" class="btn btn-primary" id="saveChoice" [disabled]="!!busy()">Continuer</button>
+      <button type="button" class="btn" (click)="choosing.set(false)">Retour</button>
+    </div>
+  </form>
+} @else if (application(); as mine) {
+  @if (mine.status !== 'ISSUED') {
+    <section class="block" aria-labelledby="choiceTitle">
+      <h2 id="choiceTitle">{{ mine.productName }}</h2>
+      <p>{{ mine.profileName }}, {{ mine.priceMillimes === 0 ? 'gratuit' : money(mine.priceMillimes) }}</p>
+      @if (mine.firstServiceDay && mine.lastServiceDay) {
+        <p>Du {{ day(mine.firstServiceDay) }} au {{ day(mine.lastServiceDay) }}@if (mine.shortenedByProfile) {<b>, fin de votre tarif réduit</b>}</p>
+      }
+      @if (editable()) {
+        <button type="button" class="btn-link" id="changeChoice" (click)="choose()">Modifier</button>
+      }
+    </section>
+  }
+
+  @if (editable()) {
+    @if (mine.status === 'TO_FIX') {
+      <p class="notice warn" id="toFix"><span><b>À corriger.</b> {{ reason() }}</span></p>
+    }
+    <section class="block" aria-labelledby="photoTitle">
+      <h2 id="photoTitle">Votre photo</h2>
+      <div class="portrait">
+        @if (picture()) {
+          <img [src]="picture()" alt="Votre photo, telle qu'un contrôleur la verra" />
+        } @else {
+          <span class="empty-portrait" aria-hidden="true"><app-icon name="person" [size]="44" /></span>
+        }
+        <div>
+          @if (mine.photo?.verdict === 'ACCEPTED') {
+            <p class="text-success"><b>Photo acceptée</b></p>
+          } @else if (mine.photo) {
+            <p><b>Un agent la vérifiera.</b></p>
+          } @else {
+            <p>De face, visage découvert, seul et bien éclairé.</p>
+          }
+          <label class="btn" [class.waiting]="busy() === 'photo'">
+            {{ busy() === 'photo' ? 'Vérification…' : mine.photo ? 'Changer de photo' : 'Ajouter ma photo' }}
+            <input #photoField type="file" id="photoField" class="hidden-field" accept="image/jpeg,image/png" capture="user" [disabled]="!!busy() || mine.photosLeft === 0" (change)="sendPhoto(photoField)" />
+          </label>
+          @if (mine.photosLeft <= 3) {
+            <p class="text-muted">Encore {{ plural(mine.photosLeft, 'essai') }} aujourd'hui.</p>
+          }
+        </div>
+      </div>
+      @if (photoIssues().length) {
+        <div class="notice bad" role="alert" id="photoIssues"><span><b>Photo refusée.</b>@for (issue of photoIssues(); track issue) { {{ issue }}}</span></div>
+      }
+    </section>
+
+    @if (mine.documentTypes.length) {
+      <section class="block" aria-labelledby="proofTitle">
+        <h2 id="proofTitle">Votre document</h2>
+        <ul class="proofs">
+          @for (proof of mine.proofs; track proof.id) {
+            <li><app-icon name="document" [size]="20" /><span>{{ documentName(proof.documentType) }}</span><button type="button" class="btn btn-sm" [disabled]="!!busy()" (click)="removeProof(proof)">Retirer</button></li>
+          }
+        </ul>
+        @if (mine.proofs.length < 3) {
+          @if (mine.documentTypes.length > 1) {
+            <label class="field"><span>Type de document</span>
+              <select class="form-select" id="documentType" [value]="documentType() || mine.documentTypes[0]" (change)="documentType.set($any($event.target).value)">
+                @for (type of mine.documentTypes; track type) { <option [value]="type">{{ documentName(type) }}</option> }
+              </select>
+            </label>
+          } @else {
+            <p>{{ documentName(mine.documentTypes[0]) }}, avec votre nom et le cachet.</p>
+          }
+          <label class="btn">
+            {{ busy() === 'proof' ? 'Envoi…' : 'Photographier le document' }}
+            <input #proofField type="file" id="proofField" class="hidden-field" accept="image/jpeg,image/png" capture="environment" [disabled]="!!busy()" (change)="sendProof(proofField)" />
+          </label>
+          <p class="text-muted">Un document PDF ? Envoyez-en une capture d'écran.</p>
+        }
+      </section>
+    }
+
+    <div class="actions">
+      <button type="button" class="btn btn-primary btn-lg" id="submitApplication" [disabled]="!!busy() || mine.missing !== null" (click)="submit()">{{ busy() === 'submit' ? 'Envoi…' : 'Envoyer mon dossier' }}</button>
+      <button type="button" class="btn-link" id="cancelApplication" (click)="cancel()">Annuler le dossier</button>
+    </div>
+    @if (mine.missing === 'guardian_required') {
+      <p class="notice warn"><span>Vous avez moins de 18 ans : ajoutez le nom d'un parent ou du tuteur. <button type="button" class="btn-link" (click)="choose()">L'ajouter</button></span></p>
+    }
+  } @else {
+    @switch (mine.status) {
+      @case ('SUBMITTED') {
+        <p class="notice" id="waiting"><span><b>Dossier envoyé.</b> Un agent vérifie votre photo et votre document. Revenez ici pour voir sa réponse : vous ne payez qu'après son accord.</span></p>
+        <button type="button" class="btn-link" id="cancelApplication" (click)="cancel()">Annuler le dossier</button>
+      }
+      @case ('APPROVED') {
+        <section class="block" aria-labelledby="payTitle">
+          <h2 id="payTitle">Il reste à payer</h2>
+          @if (mine.paymentStatus === 'FAILED') {
+            <p class="notice warn">Le dernier paiement n'a pas abouti. Rien n'a été débité par Janus.</p>
+          } @else if (mine.paymentStatus === 'PENDING') {
+            <p class="notice"><span>Un paiement est en cours. <button type="button" class="btn-link" id="checkPayment" (click)="checkPayment()">J'ai payé, vérifier</button></span></p>
+          }
+          <button type="button" class="btn btn-primary btn-lg" id="pay" [disabled]="!!busy()" (click)="pay()">{{ busy() === 'pay' ? 'Un instant…' : 'Payer ' + money(mine.priceMillimes) }}</button>
+          <p class="text-muted">{{ shop.value()?.simulatedPayment ? "Paiement d'essai : aucun argent n'est débité." : 'Paiement mobile ou carte bancaire, sur la page sécurisée du prestataire. Janus ne voit jamais votre numéro de carte.' }}</p>
+          <button type="button" class="btn-link" id="cancelApplication" (click)="cancel()">Annuler le dossier</button>
+        </section>
+      }
+      @case ('ISSUED') {
+        <button type="button" class="btn btn-primary after-pass" id="newApplication" (click)="choose()">Prendre un autre abonnement</button>
+      }
+      @default {
+        @if (mine.status === 'REJECTED') {
+          <p class="notice bad" id="rejected"><span><b>Dossier refusé.</b> {{ reason() }}</span></p>
+        } @else {
+          <p class="notice">{{ mine.status === 'CANCELLED' ? 'Dossier annulé.' : 'Dossier fermé : il est resté trente jours sans suite.' }}</p>
+        }
+        <button type="button" class="btn btn-primary" id="newApplication" (click)="choose()">Ouvrir un nouveau dossier</button>
+      }
+    }
+  }
+} @else if (!file.busy() && !file.error() && shop.value()) {
+  <section class="block">
+    <p>Choisissez votre abonnement, envoyez votre photo, payez : votre titre arrive sur votre téléphone.</p>
+    <button type="button" class="btn btn-primary btn-lg" id="newApplication" (click)="choose()">Commencer</button>
+    <p class="text-muted">Vous préférez une carte ? <a class="btn-link" routerLink="/voyageur/carte">Elle se demande au guichet.</a></p>
+  </section>
+}

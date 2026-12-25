@@ -9,8 +9,11 @@ using Janus.Api.Features.Health;
 using Janus.Api.Features.Holders;
 using Janus.Api.Features.Journal;
 using Janus.Api.Features.Network;
+using Janus.Api.Features.OnlineSales;
+using Janus.Api.Features.OnlineSales.Payments;
 using Janus.Api.Features.Organizations;
 using Janus.Api.Features.Passages;
+using Janus.Api.Features.Passes;
 using Janus.Api.Features.Sales;
 using Janus.Api.Features.Simulator;
 using Janus.Api.Features.Terminals;
@@ -70,6 +73,13 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapBankEndpoints();
         endpoints.MapAccountingSettingsEndpoints();
         endpoints.MapJournalVerificationEndpoints();
+        endpoints.MapSignUpEndpoints();
+        endpoints.MapTravellerApplicationEndpoints();
+        endpoints.MapApplicationReviewEndpoints();
+        endpoints.MapPaymentEndpoints(environment);
+        endpoints.MapTravellerPassEndpoints();
+        endpoints.MapPassInspectionEndpoints();
+        endpoints.MapPassAdministrationEndpoints();
         return endpoints;
     }
 }

@@ -38,6 +38,7 @@ export const OPERATIONS_MENU: readonly NavigationGroup[] = [
     items: [
       { path: '/exploitation/cartes', label: 'Cartes', icon: 'cards' },
       { path: '/exploitation/clients', label: 'Clients', icon: 'clients' },
+      { path: '/exploitation/demandes', label: 'Demandes en ligne', icon: 'online' },
       { path: '/guichet', label: 'Guichet', icon: 'till' }
     ]
   },
@@ -46,6 +47,7 @@ export const OPERATIONS_MENU: readonly NavigationGroup[] = [
     items: [
       { path: '/exploitation/lignes', label: 'Lignes', icon: 'network' },
       { path: '/exploitation/tarifs', label: 'Tarifs et calendrier', icon: 'tag' },
+      { path: '/exploitation/bus', label: 'Autocollants', icon: 'bus' },
       { path: '/exploitation/equipements', label: 'Équipements', icon: 'reader' },
       { path: '/exploitation/borne', label: 'Borne', icon: 'contactless' }
     ]
@@ -82,11 +84,17 @@ export const ACCOUNTING_MENU: readonly NavigationGroup[] = [
   }
 ];
 
+/** Menu de l'agent de guichet hors de son guichet. */
+const COUNTER_MENU: readonly NavigationGroup[] = [
+  { label: 'Guichet', items: [{ path: '/guichet', label: 'Vendre', icon: 'till' }, { path: '/demandes', label: 'Demandes en ligne', icon: 'online' }] }
+];
+
 const BACK_TO_OPERATIONS: NavigationGroup = { label: 'Exploitation', items: [{ path: '/exploitation/direct', label: "Retour à l'exploitation", icon: 'previous' }] };
 
 /** Menu de bureau d'un rôle. Le responsable lit aussi les comptes : il y trouve le même menu que le comptable, et le chemin du retour. */
 export function menuOf(role: AccountRole | undefined, section: string | undefined): readonly NavigationGroup[] {
   if (role === 'ACCOUNTANT') return ACCOUNTING_MENU;
+  if (role === 'COUNTER_CLERK') return COUNTER_MENU;
   if (role !== 'MANAGER') return [];
   return section === 'finance' ? [BACK_TO_OPERATIONS, ...ACCOUNTING_MENU] : OPERATIONS_MENU;
 }
@@ -112,6 +120,7 @@ export const POCKET_MENUS: Readonly<Record<string, PocketMenu>> = {
     name: 'Janus Voyageur',
     items: [
       { path: '/voyageur/carte', label: 'Ma carte', icon: 'card' },
+      { path: '/voyageur/abonnement', label: 'Abonnement', icon: 'phone' },
       { path: '/voyageur/trajets', label: 'Trajets', icon: 'tram' },
       { path: '/voyageur/lignes', label: 'Lignes', icon: 'network' },
       { path: '/voyageur/rappels', label: 'Rappels', icon: 'bell' }

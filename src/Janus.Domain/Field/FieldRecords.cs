@@ -111,6 +111,8 @@ public sealed class FieldReport
     public long AccountId { get; set; }
     /// <summary>Contrôle à l'origine d'un constat ; null pour un incident.</summary>
     public long? CheckId { get; set; }
+    /// <summary>Contrôle d'un titre numérique à l'origine d'un constat, à la place de celui d'une carte.</summary>
+    public long? PassCheckId { get; set; }
     /// <summary>Nature (<see cref="FieldReportCategories"/>).</summary>
     public required string Category { get; set; }
     /// <summary>Motif (<see cref="FieldReportKinds"/>).</summary>

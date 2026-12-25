@@ -1,0 +1,35 @@
+<main class="sheet-page">
+  <a class="brand" routerLink="/connexion"><app-mark [size]="30" /><b>Janus</b></a>
+
+  @if (login()) {
+    <h1>Votre identifiant</h1>
+    <p class="login" id="newLogin">{{ login() }}</p>
+    <p>Notez-le maintenant, avec votre mot de passe. Ils ouvrent ce site et l'application Janus Voyageur.</p>
+    @if (error()) {
+      <p class="notice bad" role="alert">{{ error() }}</p>
+    }
+    <button type="button" class="btn btn-primary btn-lg" id="startApplication" [disabled]="busy()" (click)="start()">C'est noté, choisir mon abonnement</button>
+  } @else if (shop.error()) {
+    <h1>Inscription</h1>
+    <p class="notice warn" role="alert">{{ shop.error() }}</p>
+    <a class="btn" routerLink="/connexion">Retour à la connexion</a>
+  } @else {
+    <h1>S'inscrire</h1>
+    <p class="lead">{{ shop.value()?.organizationName }}. Votre abonnement arrive sur votre téléphone, sans passer au guichet.</p>
+    <form [formGroup]="form" (ngSubmit)="signUp()" [attr.aria-busy]="busy()">
+      <label class="field"><span>Prénom</span><input formControlName="firstName" id="firstName" autocomplete="given-name" maxlength="64" /></label>
+      <label class="field"><span>Nom</span><input formControlName="lastName" id="lastName" autocomplete="family-name" maxlength="64" /></label>
+      <label class="field"><span>Date de naissance</span><input formControlName="birthDate" id="birthDate" type="date" autocomplete="bday" min="1900-01-01" [max]="today" /></label>
+      <label class="field">
+        <span>Mot de passe</span><input formControlName="password" id="password" type="password" autocomplete="new-password" maxlength="128" aria-describedby="passwordHint" />
+        <small id="passwordHint">15 caractères au moins. Une phrase courte se retient mieux qu'un mot compliqué.</small>
+      </label>
+      <p class="text-muted">Écrivez votre nom comme sur votre carte d'identité : un agent le compare à votre document pour un tarif réduit.</p>
+      @if (error()) {
+        <p class="notice bad" role="alert">{{ error() }}</p>
+      }
+      <button type="submit" class="btn btn-primary btn-lg" id="signUp" [disabled]="busy()">{{ busy() ? 'Un instant…' : 'Continuer' }}</button>
+    </form>
+    <p>Déjà inscrit ? <a class="btn-link" routerLink="/connexion">Se connecter</a></p>
+  }
+</main>

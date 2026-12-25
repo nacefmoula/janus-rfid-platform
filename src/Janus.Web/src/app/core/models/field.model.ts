@@ -15,6 +15,8 @@ export interface FieldReport {
 /** Contrôle à l'origine d'un constat : ce que le serveur a répondu, et ce qui doit faire réfléchir avant de décider. */
 export interface ReportedCheck {
   readonly cardEnd: string;
+  /** Titre numérique, à la place d'une carte ; 0 si le code était faux ou illisible. */
+  readonly passId: number | null;
   readonly checkedAt: string;
   readonly receivedAt: string | null;
   readonly accepted: boolean;
@@ -55,7 +57,7 @@ export interface InspectionDay {
   readonly accepted: number;
   readonly reports: number;
   readonly items: readonly {
-    readonly id: number; readonly checkedAt: string; readonly cardEnd: string; readonly lineCode: string; readonly sectionCode: string; readonly accepted: boolean; readonly reason: string;
+    readonly id: number; readonly checkedAt: string; readonly cardEnd: string; readonly passId: number | null; readonly lineCode: string; readonly sectionCode: string; readonly accepted: boolean; readonly reason: string;
     readonly reported: boolean;
   }[];
 }

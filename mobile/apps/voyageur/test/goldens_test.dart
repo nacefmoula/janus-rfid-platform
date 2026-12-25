@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:janus_testing/janus_testing.dart';
 import 'package:janus_voyageur/data/phone_services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -62,6 +63,35 @@ void main() {
     });
     await app.tapText('Bloquer ma carte');
     await shot(tester, 'perte_3_bloquee');
+  });
+
+  // Le code lui-même change à chaque essai : seul l'accueil a une image de référence.
+  testWidgets('titres numériques', (tester) async {
+    Map<String, Object?> pass(int id, {bool elsewhere = false, bool blocked = false, String first = '2026-12-22'}) => {
+      'id': id,
+      'productName': 'Réseau 30 jours',
+      'productArabicName': 'كل الشبكة 30 يوما',
+      'firstServiceDay': first,
+      'lastServiceDay': '2027-01-20',
+      'blocked': blocked,
+      'mustTake': elsewhere,
+      'keyId': 'K1',
+    };
+    final app = VoyageurHarness(tester)..useDefaults();
+    app.server.use({
+      VoyageurHarness.cards: VoyageurHarness.myCards(cards: []),
+      VoyageurHarness.passes: [pass(1), pass(2, elsewhere: true), pass(3, blocked: true), pass(4, first: '2026-12-29')],
+      for (final id in [1, 4])
+        'POST /api/traveller/passes/$id/phone': (Received _) async => {
+          'ticket': await app.mint.ticket(phone: app.key),
+          'expiresAt': '2026-12-25T09:12:00Z',
+          'keyId': 'K1',
+        },
+    });
+    await app.open();
+    await shot(tester, 'titres_fr');
+    await app.open(language: 'ar', theme: ThemeMode.dark);
+    await shot(tester, 'titres_ar_nuit');
   });
 
   testWidgets('le clavier ouvert', (tester) async {

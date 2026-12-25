@@ -20,6 +20,9 @@ Un ADR (*Architecture Decision Record*) consigne **une décision structurante, s
 | [014](ADR-014-applications-mobiles.md) | Applications mobiles : session liée au téléphone, contrôle sans réseau | Accepté (23 décembre 2026), implémenté ; précisé le 24 décembre après audits |
 | [015](ADR-015-noms-en-arabe.md) | Noms en arabe : un glossaire à côté du référentiel | Accepté (24 décembre 2026), implémenté |
 | [016](ADR-016-programme-de-la-borne.md) | Programme de la borne et matériel interchangeable | Accepté (24 décembre 2026), implémenté ; pilote des vraies cartes à écrire avec le matériel |
+| [017](ADR-017-titre-numerique-et-bus-sans-machine.md) | Titre numérique : QR dynamique, contrôle hors ligne et bus sans machine | Proposé (25 décembre 2026) ; prototype en simulation, à valider par l'encadrant |
+| [018](ADR-018-abonnement-en-ligne-et-paiement.md) | Abonnement en ligne : dossier, décision et paiement | Proposé (25 décembre 2026) ; prototype, paiement simulé |
+| [019](ADR-019-photo-et-justificatifs.md) | Photo analysée et justificatifs | Proposé (25 décembre 2026) ; prototype, à relire par un juriste |
 
 Les ADR 001 à 005 et 007 ont été rédigés **a posteriori** (décembre 2026) à partir du code, de l'historique des lots et des décisions du propriétaire ; ils documentent des choix réellement appliqués. L'ADR 006 a été écrit avant tout code. Le numéro 007 vient de l'ordre de rédaction, pas de l'ordre des décisions.
 

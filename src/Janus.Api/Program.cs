@@ -5,6 +5,7 @@ using Janus.Api.Features.Demo;
 using Janus.Api.Features.EdgeSync;
 using Janus.Api.Features.Holders;
 using Janus.Api.Features.Network;
+using Janus.Api.Features.OnlineSales;
 using Janus.Api.Features.Simulator;
 using Janus.Api.Infrastructure.ErrorHandling;
 using Janus.Api.Infrastructure.Persistence;
@@ -27,6 +28,7 @@ builder.Services
     .AddJanusEdgeSync()
     .AddJanusNetwork()
     .AddJanusHolders()
+    .AddJanusOnlineSales()
     .AddJanusCounterSimulator()
     .AddJanusTerminalSimulator()
     .AddJanusObservability();

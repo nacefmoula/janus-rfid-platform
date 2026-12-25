@@ -18,6 +18,11 @@ RUN --mount=type=cache,target=/root/.local/share/NuGet/http-cache \
       n=$((n + 1)); [ "$n" -lt 10 ] || exit 1; echo "Téléchargement interrompu, nouvel essai ($n)."; sleep 5; \
     done
 
+# Modèle qui repère une photo explicite (ADR-019), trop lourd pour le dépôt : un paquet publié, reconnu à son empreinte.
+ADD --checksum=sha256:e3357078a9f18c40d5c254f1396f47dcd46a2fbc819138b81f72087e17bec259 \
+    https://files.pythonhosted.org/packages/fb/9e/a9b10a114931f52afff1e4b6af162b4f7cad59b01e02e54bd3e9ac67e6be/opennsfw_standalone-0.0.6-py3-none-any.whl \
+    /models/opennsfw.zip
+
 # 2. Sources et publication.
 COPY src/Janus.Domain/ src/Janus.Domain/
 COPY src/Janus.CardSecurity/ src/Janus.CardSecurity/
@@ -26,8 +31,8 @@ COPY src/Janus.Edge.Storage/ src/Janus.Edge.Storage/
 COPY src/Janus.Api/ src/Janus.Api/
 # Réseau de démonstration et ses noms en arabe, embarqués dans l'assemblage (chargés en Development uniquement).
 COPY docs/data/lignes-demo-grand-tunis.json docs/data/noms-arabes-demo.json docs/data/
-RUN dotnet publish src/Janus.Api/Janus.Api.csproj -c Release -o /out --no-restore \
-    # SQLite (mémoire de la borne) est livré pour une vingtaine de systèmes : l'image garde les deux qui peuvent la faire tourner.
+RUN dotnet publish src/Janus.Api/Janus.Api.csproj -c Release -o /out --no-restore -p:ExplicitModelPackage=/models/opennsfw.zip \
+    # SQLite et l'analyse des photos sont livrés pour une vingtaine de systèmes : l'image garde les deux qui peuvent les faire tourner.
     && find /out/runtimes -mindepth 1 -maxdepth 1 ! -name linux-x64 ! -name linux-arm64 -exec rm -rf {} +
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:e83845da0084bbd5e7ec2caf16a003804bfe8758096e83bb6490e3b4081f432b AS runtime

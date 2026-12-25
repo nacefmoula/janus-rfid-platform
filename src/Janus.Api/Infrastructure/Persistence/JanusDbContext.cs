@@ -6,7 +6,9 @@ using Janus.Domain.EdgeSync;
 using Janus.Domain.Field;
 using Janus.Domain.Holders;
 using Janus.Domain.Network;
+using Janus.Domain.OnlineSales;
 using Janus.Domain.Organizations;
+using Janus.Domain.Passes;
 using Janus.Domain.Sales;
 using Janus.Domain.Terminals;
 using Janus.Domain.Tills;
@@ -123,6 +125,25 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<AccountingMonth> AccountingMonths => Set<AccountingMonth>();
     /// <summary>Écritures des mois fermés, en ajout seul.</summary>
     public DbSet<AccountingEntry> AccountingEntries => Set<AccountingEntry>();
+
+    /// <summary>Dossiers d'abonnement en ligne (ADR-018).</summary>
+    public DbSet<SubscriptionApplication> SubscriptionApplications => Set<SubscriptionApplication>();
+    /// <summary>Images des dossiers, chiffrées et effacées dès qu'elles ne servent plus (ADR-019).</summary>
+    public DbSet<ApplicationFile> ApplicationFiles => Set<ApplicationFile>();
+    /// <summary>Journal des dossiers, en ajout seul.</summary>
+    public DbSet<ApplicationEvent> ApplicationEvents => Set<ApplicationEvent>();
+    /// <summary>Paiements en ligne.</summary>
+    public DbSet<OnlinePayment> OnlinePayments => Set<OnlinePayment>();
+    /// <summary>Titres numériques (ADR-017).</summary>
+    public DbSet<DigitalPass> DigitalPasses => Set<DigitalPass>();
+    /// <summary>Supports remis pour les titres : téléphones et feuilles.</summary>
+    public DbSet<PassCredential> PassCredentials => Set<PassCredential>();
+    /// <summary>Bus qui portent un autocollant.</summary>
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+    /// <summary>Montées notées par les téléphones, en ajout seul.</summary>
+    public DbSet<Boarding> Boardings => Set<Boarding>();
+    /// <summary>Contrôles de titres numériques, en ajout seul.</summary>
+    public DbSet<PassCheck> PassChecks => Set<PassCheck>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

@@ -31,6 +31,8 @@ public sealed class DemoOrganization : IAsyncLifetime
     private static DemoActivitySize Size => new(Days: 75, PassagesPerDay: 45, Cards: 90);
 
     public JanusApiFactory Factory { get; } = new();
+    /// <summary>Ventes et passages d'une saison. Une seule société par base peut les avoir : les numéros des cartes d'essai sont toujours les mêmes.</summary>
+    public bool WithActivity { get; init; } = true;
     public string Code { get; } = "OFFICE-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
     public int Id { get; private set; }
     public string Base => $"/api/organizations/{Code}";
@@ -39,6 +41,7 @@ public sealed class DemoOrganization : IAsyncLifetime
     {
         foreach (var (key, value) in Limits)
             Factory.ExtraSettings[key] = value;
+        Factory.ExtraSettings["OnlineSales:OrganizationCode"] = Code;
         Factory.SimulatedTime.SetUtcNow(Clock.StartOf(FirstDay.AddDays(-2)).AddHours(6).ToUniversalTime());
         using var admin = Factory.CreateClient();
         admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", JanusApiFactory.AdminToken);
@@ -72,6 +75,8 @@ public sealed class DemoOrganization : IAsyncLifetime
         await using var db = Factory.CreateDbContext();
         Id = await db.Organizations.Where(o => o.Code == Code).Select(o => o.Id).SingleAsync();
         Factory.SimulatedTime.SetUtcNow(Now);
+        if (!WithActivity)
+            return;
         var (sales, passages) = await DemoActivitySeeder.WriteAsync(db, Clock, Now, Size, Id);
         Assert.True(sales > 200 && passages > 1500, $"{sales} ventes, {passages} passages");
         Assert.Equal((0, 0), await DemoActivitySeeder.WriteAsync(db, Clock, Now, Size, Id));

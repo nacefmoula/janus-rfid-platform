@@ -1,6 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import qrcode from 'qrcode-generator';
 
+// Sans ce réglage, la bibliothèque coupe chaque lettre arabe ou accentuée à un octet : le code se lirait, mais avec un autre texte.
+qrcode.stringToBytes = text => [...new TextEncoder().encode(text)];
+
 /** Dessin du code QR, calculé dans la page : le texte, souvent secret, ne part vers aucun service. */
 export function qrPath(text: string): { path: string; size: number } {
   const code = qrcode(0, 'M');

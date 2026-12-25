@@ -25,7 +25,7 @@ public sealed record InspectionCheckResponse(
     string? ProductName, DateOnly? LastServiceDay, string? ProfileName, string? ProfileNature, InspectionPassage? LastPassage);
 
 /// <summary>Contrôle dans la journée du contrôleur.</summary>
-public sealed record InspectionCheckView(long Id, DateTimeOffset CheckedAt, string CardEnd, string LineCode, string SectionCode, bool Accepted, string Reason, bool Reported);
+public sealed record InspectionCheckView(long Id, DateTimeOffset CheckedAt, string CardEnd, string LineCode, string SectionCode, bool Accepted, string Reason, bool Reported, long? PassId = null);
 
 /// <summary>Journée d'un contrôleur.</summary>
 public sealed record InspectionDayResponse(DateOnly ServiceDay, int Checked, int Accepted, int Reports, IReadOnlyList<InspectionCheckView> Items);
@@ -39,8 +39,9 @@ public sealed record InspectionDayResponse(DateOnly ServiceDay, int Checked, int
 /// <param name="Note">Note courte, sans nom.</param>
 /// <param name="OccurredAt">Heure du signalement, s'il a été fait sans réseau et part maintenant ; sinon absent.</param>
 /// <param name="Deferred">L'application dit que le signalement a été fait sans réseau.</param>
+/// <param name="PassCheckId">Contrôle d'un titre numérique, à la place de celui d'une carte.</param>
 public sealed record FieldReportRequest(
-    Guid RequestId, long? CheckId, string? Kind, string? LineCode, string? SectionCode, string? Note, DateTimeOffset? OccurredAt = null, bool Deferred = false);
+    Guid RequestId, long? CheckId, string? Kind, string? LineCode, string? SectionCode, string? Note, DateTimeOffset? OccurredAt = null, bool Deferred = false, long? PassCheckId = null);
 
 /// <summary>Contrôle à l'origine d'un constat, tel que le responsable doit le voir avant de décider.</summary>
 /// <param name="CardEnd">Fin du numéro de la carte.</param>
@@ -50,7 +51,8 @@ public sealed record FieldReportRequest(
 /// <param name="Reason">Motif de cette réponse.</param>
 /// <param name="Source">Numéro lu ou tapé, d'après l'application.</param>
 /// <param name="Contradicted">Un autre contrôle de la même carte, le même jour, a reçu la réponse contraire.</param>
-public sealed record ReportedCheckView(string CardEnd, DateTimeOffset CheckedAt, DateTimeOffset? ReceivedAt, bool Accepted, string Reason, string? Source, bool Contradicted);
+/// <param name="PassId">Titre numérique contrôlé, à la place d'une carte ; 0 si le code était faux ou illisible.</param>
+public sealed record ReportedCheckView(string CardEnd, DateTimeOffset CheckedAt, DateTimeOffset? ReceivedAt, bool Accepted, string Reason, string? Source, bool Contradicted, long? PassId = null);
 
 /// <summary>Signalement vu par le responsable.</summary>
 /// <param name="Id">Numéro.</param>

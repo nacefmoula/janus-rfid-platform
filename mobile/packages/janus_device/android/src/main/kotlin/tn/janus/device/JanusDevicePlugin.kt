@@ -12,6 +12,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Window
 import android.view.WindowManager
+import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -34,6 +36,7 @@ class JanusDevicePlugin : FlutterPlugin, ActivityAware {
     private var activity: Activity? = null
     private var protectedScreen = false
     private var litScreen = false
+    private var shinyScreen = false
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -59,6 +62,7 @@ class JanusDevicePlugin : FlutterPlugin, ActivityAware {
     private fun onCrypto(call: MethodCall): Any? = when (call.method) {
         "publicPoint" -> key.publicPoint()
         "sign" -> key.sign(requireNotNull(call.arguments<ByteArray>()))
+        "verify" -> SignatureCheck.verify(call.bytes("point"), call.bytes("message"), call.bytes("signature"))
         "destroyKey" -> key.destroy().let { null }
         "seal" -> vault.seal(call.bytes("data"), call.bytes("context"))
         "open" -> vault.open(call.bytes("data"), call.bytes("context"))
@@ -76,6 +80,7 @@ class JanusDevicePlugin : FlutterPlugin, ActivityAware {
         "signal" -> Signals.play(context, requireNotNull(call.argument<List<Int>>("pattern")), call.argument<String>("tone"))
         "protectScreen" -> protectScreen(requireNotNull(call.arguments<Boolean>()))
         "keepScreenOn" -> keepScreenOn(requireNotNull(call.arguments<Boolean>()))
+        "showCode" -> showCode(requireNotNull(call.arguments<Boolean>()))
         else -> throw NotImplementedError()
     }
 
@@ -116,10 +121,19 @@ class JanusDevicePlugin : FlutterPlugin, ActivityAware {
         applyToWindow()
     }
 
+    /** Pleine lumière et écran allumé, le temps de montrer un code ; ensuite, le réglage de la personne revient. */
+    private fun showCode(enabled: Boolean) {
+        shinyScreen = enabled
+        keepScreenOn(enabled)
+    }
+
     private fun applyToWindow() {
         val window = activity?.window ?: return
         window.flag(WindowManager.LayoutParams.FLAG_SECURE, protectedScreen)
         window.flag(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON, litScreen)
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (shinyScreen) BRIGHTNESS_OVERRIDE_FULL else BRIGHTNESS_OVERRIDE_NONE
+        }
         // Une autre application ne peut ni recouvrir un bouton, ni faire toucher à travers son image.
         window.decorView.filterTouchesWhenObscured = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

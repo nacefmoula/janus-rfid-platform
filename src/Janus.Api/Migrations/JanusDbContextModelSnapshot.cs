@@ -1654,6 +1654,9 @@ namespace Janus.Api.Migrations
                     b.Property<int>("OrganizationId")
                         .HasColumnType("integer");
 
+                    b.Property<long?>("PassCheckId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset?>("ReceivedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1675,6 +1678,9 @@ namespace Janus.Api.Migrations
                     b.HasIndex("CheckId")
                         .IsUnique();
 
+                    b.HasIndex("PassCheckId")
+                        .IsUnique();
+
                     b.HasIndex("AccountId", "RequestId")
                         .IsUnique();
 
@@ -1682,11 +1688,13 @@ namespace Janus.Api.Migrations
 
                     b.HasIndex("OrganizationId", "Id");
 
+                    b.HasIndex("PassCheckId", "OrganizationId");
+
                     b.ToTable("FieldReports", null, t =>
                         {
                             t.HasCheckConstraint("CK_FieldReports_Category", "\"Category\" IN ('OFFENCE', 'INCIDENT')");
 
-                            t.HasCheckConstraint("CK_FieldReports_Check", "(\"Category\" = 'OFFENCE') = (\"CheckId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_FieldReports_Check", "num_nonnulls(\"CheckId\", \"PassCheckId\") = CASE WHEN \"Category\" = 'OFFENCE' THEN 1 ELSE 0 END");
 
                             t.HasCheckConstraint("CK_FieldReports_Kind", "\"Kind\" IN ('NO_VALID_TICKET', 'WRONG_LINE', 'OTHER_PERSON', 'MISSING_DOCUMENT', 'EQUIPMENT_DOWN', 'EQUIPMENT_DAMAGED', 'SCREEN_UNREADABLE', 'OTHER')");
                         });
@@ -2246,6 +2254,294 @@ namespace Janus.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Janus.Domain.OnlineSales.ApplicationEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<long>("ApplicationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationId", "Id");
+
+                    b.HasIndex("ApplicationId", "OrganizationId");
+
+                    b.ToTable("ApplicationEvents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ApplicationEvents_Type", "\"Type\" IN ('CREATED', 'CHANGED', 'PHOTO_CHECKED', 'PROOF_ADDED', 'PROOF_REMOVED', 'SUBMITTED', 'FILE_VIEWED', 'APPROVED', 'FIX_REQUESTED', 'REJECTED', 'CANCELLED', 'PAID', 'REFUND_NEEDED', 'REFUNDED', 'ISSUED', 'EXPIRED', 'PASS_BLOCKED', 'PAPER_PRINTED')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.OnlineSales.ApplicationFile", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ApplicationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("Content")
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DocumentType")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("ErasedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Issues")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Verdict")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationId", "Id");
+
+                    b.HasIndex("ApplicationId", "OrganizationId");
+
+                    b.ToTable("ApplicationFiles", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ApplicationFiles_DocumentType", "(\"Kind\" = 'PROOF') = (\"DocumentType\" IS NOT NULL) AND (\"DocumentType\" IS NULL OR \"DocumentType\" IN ('SCHOOL_CERTIFICATE', 'UNIVERSITY_CERTIFICATE', 'STUDENT_CARD', 'MILITARY_CARD', 'DISABILITY_CARD'))");
+
+                            t.HasCheckConstraint("CK_ApplicationFiles_Erasure", "(\"Content\" IS NULL) = (\"ErasedAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ApplicationFiles_Kind", "\"Kind\" IN ('PHOTO', 'PROOF')");
+
+                            t.HasCheckConstraint("CK_ApplicationFiles_Verdict", "\"Verdict\" IS NULL OR \"Verdict\" IN ('ACCEPTED', 'TO_REVIEW', 'REFUSED')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.OnlineSales.OnlinePayment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AmountMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ApplicationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Method")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PaymentUrl")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ProviderPaymentId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("Reference")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("RefundedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RefundedBy")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset?>("SettledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_OnlinePayments_OnePaid")
+                        .HasFilter("\"Status\" = 'PAID'");
+
+                    b.HasIndex("Reference")
+                        .IsUnique();
+
+                    b.HasIndex("ApplicationId", "OrganizationId");
+
+                    b.HasIndex("Provider", "ProviderPaymentId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("OnlinePayments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OnlinePayments_Amount", "\"AmountMillimes\" > 0");
+
+                            t.HasCheckConstraint("CK_OnlinePayments_Method", "\"Method\" IS NULL OR \"Method\" IN ('CARD', 'MOBILE', 'WALLET', 'UNKNOWN')");
+
+                            t.HasCheckConstraint("CK_OnlinePayments_Provider", "\"Provider\" IN ('SIMULATED', 'FLOUCI')");
+
+                            t.HasCheckConstraint("CK_OnlinePayments_Refund", "(\"Status\" = 'REFUNDED') = (\"RefundedAt\" IS NOT NULL) AND (\"RefundedAt\" IS NULL) = (\"RefundedBy\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_OnlinePayments_Status", "\"Status\" IN ('PENDING', 'PAID', 'FAILED', 'TO_REFUND', 'REFUNDED')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.OnlineSales.SubscriptionApplication", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int?>("GridVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GuardianName")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<long>("HolderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("PriceMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProfileId")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("ProofId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("RequestedFirstDay")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_SubscriptionApplications_Id_OrganizationId");
+
+                    b.HasIndex("HolderId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SubscriptionApplications_OneOpen")
+                        .HasFilter("\"Status\" IN ('DRAFT', 'SUBMITTED', 'TO_FIX', 'APPROVED')");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("ProofId");
+
+                    b.HasIndex("HolderId", "Id");
+
+                    b.HasIndex("HolderId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "Status", "Id");
+
+                    b.ToTable("SubscriptionApplications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SubscriptionApplications_Price", "(\"PriceMillimes\" IS NOT NULL AND \"PriceMillimes\" >= 0 AND \"GridVersion\" IS NOT NULL) OR \"Status\" NOT IN ('APPROVED', 'ISSUED')");
+
+                            t.HasCheckConstraint("CK_SubscriptionApplications_Reason", "\"DecisionReason\" IS NULL OR \"DecisionReason\" IN ('PHOTO_UNUSABLE', 'DOCUMENT_UNREADABLE', 'DOCUMENT_EXPIRED', 'WRONG_DOCUMENT', 'IDENTITY_MISMATCH', 'DUPLICATE', 'SUSPECTED_FORGERY')");
+
+                            t.HasCheckConstraint("CK_SubscriptionApplications_Status", "\"Status\" IN ('DRAFT', 'SUBMITTED', 'TO_FIX', 'APPROVED', 'ISSUED', 'REJECTED', 'CANCELLED', 'EXPIRED')");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.Organizations.Organization", b =>
                 {
                     b.Property<int>("Id")
@@ -2321,6 +2617,319 @@ namespace Janus.Api.Migrations
                         {
                             t.HasCheckConstraint("CK_OrganizationStatusChanges_Status", "\"NewStatus\" IN (0, 1) AND \"PreviousStatus\" IN (0, 1) AND \"NewStatus\" <> \"PreviousStatus\"");
                         });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.Boarding", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("BoardedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LineCode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("PassId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("ServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<int>("VehicleId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VehicleId");
+
+                    b.HasIndex("PassId", "OrganizationId");
+
+                    b.HasIndex("PassId", "RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "ServiceDay", "VehicleId");
+
+                    b.ToTable("Boardings", (string)null);
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.DigitalPass", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AmountMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ApplicationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("BlockReason")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset?>("BlockedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("BlockedBy")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("FirstServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<int>("GridVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("HolderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("LastServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Perimeter")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<string>("ProductCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("ProfileCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("ProfileNature")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateOnly>("SoldOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Variant")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "OrganizationId")
+                        .HasName("AK_DigitalPasses_Id_OrganizationId");
+
+                    b.HasIndex("ApplicationId")
+                        .IsUnique();
+
+                    b.HasIndex("ApplicationId", "OrganizationId");
+
+                    b.HasIndex("HolderId", "LastServiceDay");
+
+                    b.HasIndex("HolderId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "SoldOn");
+
+                    b.ToTable("DigitalPasses", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DigitalPasses_Amount", "\"AmountMillimes\" >= 0");
+
+                            t.HasCheckConstraint("CK_DigitalPasses_Block", "(\"BlockedAt\" IS NULL) = (\"BlockedBy\" IS NULL) AND (\"BlockedAt\" IS NULL) = (\"BlockReason\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_DigitalPasses_Days", "\"FirstServiceDay\" <= \"LastServiceDay\"");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.PassCheck", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CredentialCode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("LineCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("PassId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SectionCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateOnly>("ServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId", "RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "ServiceDay");
+
+                    b.HasIndex("PassId", "CheckedAt");
+
+                    b.HasIndex("PassId", "OrganizationId");
+
+                    b.ToTable("PassChecks", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PassChecks_Reason", "\"Reason\" IN ('VALID', 'UNREADABLE', 'OTHER_ORGANIZATION', 'FORGED', 'BLOCKED', 'CREDENTIAL_EXPIRED', 'WRONG_DEVICE', 'STALE', 'NOT_STARTED', 'EXPIRED', 'DAY_NOT_COVERED', 'PLACE_NOT_COVERED')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.PassCredential", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("DeviceKey")
+                        .HasMaxLength(86)
+                        .HasColumnType("character varying(86)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IssuedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("PassId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "ExpiresAt")
+                        .HasFilter("\"RevokedAt\" IS NOT NULL");
+
+                    b.HasIndex("PassId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("IX_PassCredentials_OneInUse")
+                        .HasFilter("\"RevokedAt\" IS NULL");
+
+                    b.HasIndex("PassId", "OrganizationId");
+
+                    b.ToTable("PassCredentials", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PassCredentials_DeviceKey", "(\"Kind\" = 'MOBILE') = (\"DeviceKey\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_PassCredentials_Kind", "\"Kind\" IN ('MOBILE', 'PAPER')");
+                        });
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.Vehicle", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("LineCode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("Vehicles", (string)null);
                 });
 
             modelBuilder.Entity("Janus.Domain.Sales.CardHolder", b =>
@@ -3619,6 +4228,12 @@ namespace Janus.Api.Migrations
                         .HasForeignKey("CheckId", "OrganizationId")
                         .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Janus.Domain.Passes.PassCheck", null)
+                        .WithMany()
+                        .HasForeignKey("PassCheckId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Janus.Domain.Field.InspectionCheck", b =>
@@ -3765,7 +4380,137 @@ namespace Janus.Api.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Janus.Domain.OnlineSales.ApplicationEvent", b =>
+                {
+                    b.HasOne("Janus.Domain.OnlineSales.SubscriptionApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.OnlineSales.ApplicationFile", b =>
+                {
+                    b.HasOne("Janus.Domain.OnlineSales.SubscriptionApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.OnlineSales.OnlinePayment", b =>
+                {
+                    b.HasOne("Janus.Domain.OnlineSales.SubscriptionApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.OnlineSales.SubscriptionApplication", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Catalog.Profile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Holders.HolderProof", null)
+                        .WithMany()
+                        .HasForeignKey("ProofId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Janus.Domain.Holders.Holder", null)
+                        .WithMany()
+                        .HasForeignKey("HolderId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Janus.Domain.Organizations.OrganizationStatusChange", b =>
+                {
+                    b.HasOne("Janus.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.Boarding", b =>
+                {
+                    b.HasOne("Janus.Domain.Passes.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Passes.DigitalPass", null)
+                        .WithMany()
+                        .HasForeignKey("PassId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.DigitalPass", b =>
+                {
+                    b.HasOne("Janus.Domain.OnlineSales.SubscriptionApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Holders.Holder", null)
+                        .WithMany()
+                        .HasForeignKey("HolderId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.PassCheck", b =>
+                {
+                    b.HasOne("Janus.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Passes.DigitalPass", null)
+                        .WithMany()
+                        .HasForeignKey("PassId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.PassCredential", b =>
+                {
+                    b.HasOne("Janus.Domain.Passes.DigitalPass", null)
+                        .WithMany()
+                        .HasForeignKey("PassId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.Vehicle", b =>
                 {
                     b.HasOne("Janus.Domain.Organizations.Organization", null)
                         .WithMany()

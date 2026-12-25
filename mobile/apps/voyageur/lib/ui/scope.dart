@@ -6,6 +6,7 @@ import 'package:janus_scanner/janus_scanner.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/pass.dart';
 import '../data/phone_services.dart';
 import '../data/reminders.dart';
 import '../data/traveller.dart';
@@ -22,11 +23,12 @@ class Traveller extends ChangeNotifier {
     required this.presence,
     required this.notifier,
   }) {
-    for (final reading in [cards, trips, network]) {
+    for (final reading in [cards, trips, network, passes]) {
       reading.addListener(notifyListeners);
     }
     cards.addListener(_followCards);
     _sessions = services.sessions.changes.listen((state) {
+      outbox.owner = state is SignedIn ? state.session.login : null;
       if (state is SignedOut) {
         _forget();
       }
@@ -38,13 +40,25 @@ class Traveller extends ChangeNotifier {
 
   final TravellerRepository repository;
   final JanusServices services;
-  final AccessScanner scanner;
+  final CodeScanner scanner;
   final Presence presence;
   final Notifier notifier;
 
   late final Loader<Dated<MyCards>> cards = Loader(repository.cards);
   late final Loader<Dated<List<Trip>>> trips = Loader(repository.trips);
   late final Loader<Dated<TravelNetwork>> network = Loader(repository.network);
+
+  late final Loader<Dated<List<DigitalPass>>> passes = Loader(repository.passes);
+
+  late final PassWallet wallet = PassWallet(
+    api: services.api,
+    store: services.documents,
+    clock: services.clock,
+    key: services.key,
+  );
+
+  /// Montées notées, gardées jusqu'à la réponse du serveur.
+  late final Outbox outbox = Outbox(store: services.outbox, api: services.api, clock: services.clock);
 
   late final StreamSubscription<SessionState> _sessions;
   final Map<String, String> _lossRequests = {};
@@ -71,7 +85,15 @@ class Traveller extends ChangeNotifier {
     return said > here || now.difference(read.at) < _fresh ? said : here;
   }
 
-  List<Reminder> get reminders => remindersOf(cards.value?.value, network.value?.value, today);
+  List<Reminder> get reminders => remindersOf(cards.value?.value, network.value?.value, today, passes: _passes);
+
+  List<DigitalPass> get _passes => passes.value?.value ?? const [];
+
+  /// Titres à montrer à l'accueil : en cours, ou à venir.
+  List<DigitalPass> get currentPasses => [
+    for (final pass in _passes)
+      if (!pass.isOver(today)) pass,
+  ];
 
   /// Montre d'abord ce que le téléphone sait, puis relit le serveur.
   Future<void> start() async {
@@ -85,6 +107,9 @@ class Traveller extends ChangeNotifier {
       if (await repository.savedTrips() case final saved? when trips.value == null) {
         trips.show(saved);
       }
+      if (await repository.savedPasses() case final saved? when passes.value == null) {
+        passes.show(saved);
+      }
       _wanted = await _readWish();
     } on PhoneFailure {
       // Rien à montrer d'avance : le serveur va répondre.
@@ -93,7 +118,51 @@ class Traveller extends ChangeNotifier {
     await refresh();
   }
 
-  Future<void> refresh() => Future.wait([cards.load(), trips.load(), network.load()]);
+  Future<void> refresh() async {
+    await Future.wait([cards.load(), trips.load(), network.load(), _refreshPasses()]);
+    unawaited(outbox.flush());
+  }
+
+  // ---------------------------------------------------------------- titre numérique
+
+  Future<void> _refreshPasses() async {
+    await passes.load();
+    if (passes.value case Dated(:final value, fromPhone: false) when passes.failure == null) {
+      try {
+        await wallet.keepReady(value, today);
+      } on Failure {
+        // Le titre déjà gardé reste bon jusqu'à sa fin ; l'écran du code dit quand il manque.
+      }
+    }
+  }
+
+  /// Installe ici un titre qui était sur un autre téléphone.
+  Future<void> takePass(DigitalPass pass) async {
+    await wallet.install(pass.id, take: true);
+    await passes.load();
+  }
+
+  /// Note une montée, avec ou sans réseau.
+  Future<BoardingOutcome> board(DigitalPass pass, VehicleSticker sticker) async {
+    final id = newRequestId();
+    final now = services.clock.now();
+    return BoardingOutcome.of(
+      await outbox.add(
+        OutboxItem(
+          id: id,
+          owner: outbox.owner ?? '',
+          kind: 'boarding',
+          path: '/api/traveller/boardings',
+          body: {
+            'items': [
+              {'requestId': id, 'passId': pass.id, 'vehicleCode': sticker.vehicle, 'boardedAt': now.toIso8601String()},
+            ],
+          },
+          occurredAt: now,
+        ),
+      ),
+    );
+  }
 
   // ---------------------------------------------------------------- rappels
 
@@ -138,7 +207,7 @@ class Traveller extends ChangeNotifier {
     }
     _planned = mine;
     await notifier.plan([
-      for (final notice in plannedNotices(mine.value, today, services.clock.now()))
+      for (final notice in plannedNotices(mine.value, today, services.clock.now(), passes: _passes))
         (at: notice.at, title: reminderTitle(texts, notice.reminder), body: noticeText(texts, notice.reminder)),
     ], channelName: texts.remindersTitle);
   }
@@ -172,7 +241,9 @@ class Traveller extends ChangeNotifier {
     _allowed = false;
     _planned = null;
     _lossRequests.clear();
-    for (final reading in [cards, trips, network]) {
+    wallet.forget();
+    unawaited(outbox.forgetEnded().onError<PhoneFailure>((_, _) {}));
+    for (final reading in [cards, trips, network, passes]) {
       reading.reset();
     }
     unawaited(notifier.clear());
@@ -184,6 +255,8 @@ class Traveller extends ChangeNotifier {
     cards.dispose();
     trips.dispose();
     network.dispose();
+    passes.dispose();
+    unawaited(outbox.close());
     super.dispose();
   }
 }
@@ -200,7 +273,8 @@ String reminderTitle(Texts texts, Reminder reminder) {
     CardLost() => texts.cardLostTitle,
     CardStopped() => texts.cardStoppedTitle,
     NoContract() => texts.contractNoneTitle,
-    ContractEnds(:final left, :final day) => texts.contractEndsTitle(left, dates.long(day)),
+    ContractEnds(:final left, :final day) ||
+    PassEnds(:final left, :final day) => texts.contractEndsTitle(left, dates.long(day)),
     FareEnds(:final left) when left < 0 => texts.fareEndedTitle,
     FareEnds(:final left, :final day) => texts.fareEndsTitle(left, dates.long(day)),
     CardEnds() => texts.cardEndsTitle,
@@ -220,6 +294,7 @@ String reminderText(Texts texts, Reminder reminder) {
       isolate(contract.nameIn(texts.localeName)),
       dates.short(day),
     ),
+    PassEnds(:final pass, :final day) => texts.passEndsText(isolate(pass.nameIn(texts.localeName)), dates.short(day)),
     FareEnds(:final card, :final day) => texts.fareEndsText(
       isolate(card.fareIn(texts.localeName) ?? ''),
       dates.short(day),
@@ -230,4 +305,8 @@ String reminderText(Texts texts, Reminder reminder) {
 }
 
 /// Texte d'une notification. Android la garde en clair jusqu'à son heure : elle ne dit ni l'abonnement, ni le tarif, ni la carte.
-String noticeText(Texts texts, Reminder reminder) => reminder is FareEnds ? texts.fareRenew : texts.contractRenew;
+String noticeText(Texts texts, Reminder reminder) => switch (reminder) {
+  FareEnds() => texts.fareRenew,
+  PassEnds() => texts.passBuyAgain,
+  _ => texts.contractRenew,
+};

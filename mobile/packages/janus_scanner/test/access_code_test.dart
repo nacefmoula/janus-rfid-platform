@@ -25,13 +25,13 @@ void main() {
   test('l’appareil photo peut lire, être fermé ou manquer', () async {
     final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
     const channel = MethodChannel('janus/scanner');
-    Future<ScanResult> scan(Future<Object?> Function(MethodCall) answer) {
+    Future<ScanResult<AccessCode>> scan(Future<Object?> Function(MethodCall) answer) {
       messenger.setMockMethodCallHandler(channel, answer);
-      return const CameraAccessScanner().scan(texts);
+      return const CameraScanner().scan(AccessCode.shape, texts);
     }
 
-    expect(await scan((call) async => 'JANUS1:a\nb'), isA<Scanned>());
-    expect(await scan((call) async => null), isA<ScanCancelled>());
-    expect(await scan((call) async => throw PlatformException(code: 'camera')), isA<ScanUnavailable>());
+    expect(await scan((call) async => 'JANUS1:a\nb'), isA<Scanned<AccessCode>>());
+    expect(await scan((call) async => null), isA<ScanCancelled<AccessCode>>());
+    expect(await scan((call) async => throw PlatformException(code: 'camera')), isA<ScanUnavailable<AccessCode>>());
   });
 }

@@ -1,0 +1,221 @@
+{
+  "organizationCode": "DEMO",
+  "serverKey": "cXjDBCmCPGTraEIbOyfO25Ol8PapEVbwEzbaB-hqiqfTKsvDJKalJ95dWZDwih1w-8ggy96p2PzKdzu8IOVKJA",
+  "blocked": [
+    "BBBBBBBBBBBBBBBB"
+  ],
+  "holidays": [
+    "2026-12-28"
+  ],
+  "serviceDayEnd": 180,
+  "cases": [
+    {
+      "name": "bon titre",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|E2ev3J546iRK3kM0qvj75noCZ3wCT7nSvla9X7xidZg_KtU_ZqO-EbslH6RifQ4I7k19M97NKmYyUtVP1nYu0g|1798189200|EPp1hTs9mQDckXq-y2x43jn4y9IJu7qtGTwuwUrLCBbKUJNTgtr-HO3lKAzMC_eQEm950LB60jcHqjfdA8Bmjw",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "VALID"
+    },
+    {
+      "name": "limite des 45 secondes",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|maC6Q1F4Nzn-qLQIL0QqsY-x-7tuDElpEeskOQFWItEFL-xKAa-1USIDnOAD8GkExuv1f_-453TujZ0tqpu7Vw|1798189155|8sEZ-H0ccyz_U2pZApPKWGKlo898Nn1UOssQ8ZCT11jaCLv6I2kiPSl9IART38jbBVJF3nmhr7fdMvIyYxLDkQ",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "VALID"
+    },
+    {
+      "name": "capture d'écran",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|OTtCupnqa-Hc9eJRTiuvR9ok0oT_DnNy75b8h6n-lm-M7RUKiWTxQYex2r_VoGBqm451-p5oY0K5RAyujhU8cQ|1798189154|GGG8yQr4hpd3oYh8Dz9N4OLRYz4katut8Htq2-vnd1Y0HHrDvnmRjP_DhLbYUvYZFqOwWFAOGGammh_TyFKIyw",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "STALE"
+    },
+    {
+      "name": "heure future",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|rzt73yhxzXX0qdQAf_dkH-U97WgchTpHKELTGLwXDRrNmuYwOsfjSCoYLSNKD-Rosaq7_DfIV5z8OfAo8KgWig|1798189246|sRY_UeDHJMt2KHY1nF6y0OJ30XP1TVLOnnWICUDPtsvfdZD1ixURBT1vOVcipGx4w-6eJjN-RmE37yK31CEAvw",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "STALE"
+    },
+    {
+      "name": "autre téléphone",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|hZd9p6GfL3EmumDe25skwZCxrvQMVCHSYF7xeAhkwtX4iW4lyke2a22WfeIVxNL_rtaCj9HYa3XRwcCsyiB9cg|1798189200|u4nzD3vlpdg_QI2Cx28Dl1pB-WRkBQJiYzypaBKWKqol26HYYuf4WQZ8jGOsxPQdBVZLsn2SBCjkk4JBqnFD2Q",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "WRONG_DEVICE"
+    },
+    {
+      "name": "sans heure",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|abfEGPfFBSJqsvUKTRk1k2bMrE7rBIqIai-XcbLAqUwySySSxRESStTHwOI-E4ImrGjU6dKfrMJpCeD79YvxrQ",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "WRONG_DEVICE"
+    },
+    {
+      "name": "signé par un autre serveur",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|eV_6ga7GAoIzHSH8w09etTNzmS5ibpBaDy-ptWneGzqztsRmqltVBLQy9Drujck6j6oA7ay_0PhHtdy9kXAXxw|1798189200|ow6CdRo0OmWAhcrUXKFt8dMU1LEMaP26GQ76GB5N2mt5xhwvqA83348EaO2VZaR_aFgJ7UNLhevwdHtVKhKnIg",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "FORGED"
+    },
+    {
+      "name": "nom changé",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|1990|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|N2MsDvqmp7LLGLOWpADRmdj_TU3T-hNYuPa-V0QyJabPy4Kw9q6Aq41U97szsvxyWRBbUgG6eSgPlvVIMEwZ0g|1798189200|WQkHPtXKnz6jxAOea9MGnlmM0egbxA_nCewKciul5AshMCqapoS3ktaedOw2ZFIGM3RCsynrzO1ygW9PkcM0iw",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "FORGED"
+    },
+    {
+      "name": "autre société",
+      "code": "JP1|AUTRE|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|pPZXiV_WZaJ7FhKwlzbCxnBlZe04YLNFF5STuFJ6ZTZZ-MutZii-LUru59FK4aJT7T1CIWK9-Vwm7U2VIKW7Xw|1798189200|tuxmThe7QLKNKaTNhoEFOSAyrhArjJL3916cjruEqhlt_L44gsEg7Ojw-n7GI16l3_0zYUrtiWjT6H-ghPxEZA",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "OTHER_ORGANIZATION"
+    },
+    {
+      "name": "support bloqué",
+      "code": "JP1|DEMO|BBBBBBBBBBBBBBBB|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|tr89TYdrp2raOGuZBk0oD1ZgUGEUkywrOPImQpufk13RtqH9eePfCR19L24mxEmoq_0euwC4Qp7-P8anMwuIMA|1798189200|IV8Q4BtjNRX_7ewZzQmu9_jwzUoFMXq7KZMmDNcrgYjcMc3OKflDfEF8m7SOTeD2XYDishuYeE3NKfuDMCaAhQ",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "BLOCKED"
+    },
+    {
+      "name": "support périmé",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798189200|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|7qBfKwfUM8Omm6zz3ds13vzIoKLqbF-LVQ8wC38MGxf5kdDH1ywq-pxk7n3vhM9ilgKJM_iur0o-1bGGjBlgvg|1798189200|eMSLrdIYiymDjMs2bklVdB_pCZqB62stY6k9-F8oDj67pt83qjMeZQ5YN3a9vpPpZnvELZ8KETRnFL2NXE0BEA",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "CREDENTIAL_EXPIRED"
+    },
+    {
+      "name": "pas commencé",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261226|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|qFgnAwQ6PBCdCGcIziJycg_dU90RXbkbggl1ZcI8Vr6qfrj0IYH9BBEzyR0z16epj6ytijvP6ekWAIo12yEWiw|1798189200|mUPL1gnlf5wvP2e3YBJ2pdH493Rmp4Hfd3EoHmT0u2BoF7KINZ7U5LbN1W1e_7ZNj63njqdMHMtQbCIlEjOq9g",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "NOT_STARTED"
+    },
+    {
+      "name": "fini",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261224|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|G8nufGyt1cxdC7u4RpAMRY9DoPSJ_u7qb6ZKEuyvpp1nGqVHUjHzSN5TMgPI70_filvljGrm2NgpVw5e1p5QVQ|1798189200|uOQdcrScgrVhqdv7jxGnBfgbIV_gp1RYs11fuEHDGC8hIbxRSYfHy02gF8u1gEuPpSPB4qxuQWBimc1Gm-JKdg",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "EXPIRED"
+    },
+    {
+      "name": "dernière nuit",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261225|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|5_UslNy3_8XdgDlK2edvJXFcfivIGC2pWXAQqeretQooLuWfyBYItpzfQ8QDEI6W71TAUO8RlQkuJgZ1unkGhQ|1798250399|Rj8VaMd4ZSX_Iuh1HBbTkPfaUrbk41cexEI1It9xn_6BqRq6WjYIY3L0NZrrHloqt12TC97RL0O26pugJ_3pZg",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-26T01:59:59Z",
+      "reason": "VALID"
+    },
+    {
+      "name": "après la dernière nuit",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261225|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|6mH94hkhKCfqneaCCAFkrE-kMIXqCGMv8Ts58NfmACtGGEH2noe9US4AK5MTSkEjc4E6HkNHZay87Bkibr9FeA|1798250400|wXjUO5EjJrJxpzHjnBhwyMwcMhz3jrgbWwsYin8gJjNkpdGET6GiQZLZjspSar5Q38B_TGDKEIK-zwaD0IYFlA",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-26T02:00:00Z",
+      "reason": "EXPIRED"
+    },
+    {
+      "name": "jour ordinaire",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|H|20261222|20261228|1798362000|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|iQlGokkWKqLXh_7hJn1paaqIUXRX_diaKBXijjlZER6woiAtqPqNutAFSztKBBfP_vTPvS9AqvCD6tX0Y7xDpA|1798189200|CbkENo0yiR4hH4L_SQdsN4MmIZ2-gRy0Ditl2Gfb8md7lZjy5XTpXTuixRKLQPLNF7vJH53glzZmxab5aS8DMQ",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "DAY_NOT_COVERED"
+    },
+    {
+      "name": "dimanche",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|H|20261222|20261228|1798621200|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|Qh6bdhAJiSiYNvzWk6c84Sf29iFEAp_84M6rMH02-6d-IUUCOskok6CYA3_2s7YAj7uiA34ASUsMHHJvd1pp0A|1798362000|iQkHb6cRkwQvb0nIbasRgsVqI90a5Oubi76bO5cCPk5B4uztNCiGRyVj0tqimc2seXooymtnbvJDgHgu6DYcWg",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-27T09:00:00Z",
+      "reason": "VALID"
+    },
+    {
+      "name": "jour férié",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|H|20261222|20261228|1798621200|أميرة ط.|2004|*|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|KxP3yAuIKf5eru6ojv6nq5nqai0XMa0dZHwYzMXRtNxqes5Kis-ATsE5lqEMmZ-XhrNF72lEO5EL5q0HKND5qA|1798448400|7LI6YuoYg42V_y5dAb4lcJNzwvSBgywTSDu2hwAVOskyFP-FVj8VmXIE_RV7iEpr9R5qVWQ5znMRIX6PJ1h8hg",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-28T09:00:00Z",
+      "reason": "VALID"
+    },
+    {
+      "name": "ligne comprise",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|3:A,B;4:BARCELONE,BARDO|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|EtTl_lYvW1HE_HT4TuYbdLxZnO4TjgKfMneYegDNQTeWBY2MNTXiUH6mA_BaFduYQJSORKCdlPPGabECNskcAg|1798189200|mjeI1lnmRwPqMXikqJxSvKN49IY8CZCB3fDwUX6qsEbrPDSshvDJA1WJCnfq-mGm1CyFLd3qbjFa8tWnGgh87g",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "VALID"
+    },
+    {
+      "name": "autre section",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|3:A,B;4:BARCELONE,BARDO|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|ifokgcdXPjPpfd39bkf5y1p3a4uD2q6YtwnRc3zndJUQ_z_r9c4EHrOZJ3Uaa_5GwY_C7B5kdQsQXU9NtsAghA|1798189200|5ogC967sx7x_W9OaV-eRXT29CaY_KytKsV9_YMGELFCnS5hO0rmyJ_wQqXLSeLb5mIWQwTLbp6DIOFrNDQ-V_w",
+      "line": "4",
+      "section": "MANOUBA",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "PLACE_NOT_COVERED"
+    },
+    {
+      "name": "autre ligne",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|M|U|A|20261222|20261228|1798362000|أميرة ط.|2004|3:A,B;4:BARCELONE,BARDO|CnElOiJq9xV9-TgNCSEGM981qOZPjvF4ISHD_oKM8RuNYtrNaXCwVYP4-747bG_oA97rfNN63GyvrfH-SWbj1Q|zFnmd1TZckMdAVaK4cR_WqKJ2oXh7I3zNfX3F5LD53WolM2cnIJz0_l43KhbgbjJTWYQVhoWXenXiJUxRKRv5w|1798189200|JPC4qyuJ_cIkNokPiGGE4M8E_5Jd0AowYPhIB2g2tjJVjkBemB-ChYAx4GZQhAwsx0-tVmOLNNQhbavSkYiWug",
+      "line": "5",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "PLACE_NOT_COVERED"
+    },
+    {
+      "name": "papier",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|P|U|A|20261222|20261228|1798534800|أميرة ط.|2004|*||kYTdy1m-22hjn-9VcBRcI7A99GDJTMtBh-7OiQDHDjeq6ekDzR2iRGbmVlaKcmPTGlU46qWMXwkodgWUeicphw",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "VALID"
+    },
+    {
+      "name": "papier avec une heure",
+      "code": "JP1|DEMO|AAAAAAAAAAAAAAAA|42|P|U|A|20261222|20261228|1798534800|أميرة ط.|2004|*||TQhp48qRJix0a_bKrJsHKivzqRmkr7GlP6kyAA8XYm1SJ3_0lO1EAEuuEfin3YspzXah-zaJAHUSGbBcO_jKfg|1798189200|6_ntyz7ZuSLacN-IKYvhpj6Z_x5UWKjPnoWEWbxDqp43g8yLCC_0S9Pz68aS5PF8EX4wRg85BdWxpmAgYCxsqA",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "WRONG_DEVICE"
+    },
+    {
+      "name": "autocollant",
+      "code": "JV1|DEMO|BUS-1",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "UNREADABLE"
+    },
+    {
+      "name": "adresse",
+      "code": "https://example.com/",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "UNREADABLE"
+    },
+    {
+      "name": "vide",
+      "code": "",
+      "line": "4",
+      "section": "BARDO",
+      "at": "2026-12-25T09:00:00Z",
+      "reason": "UNREADABLE"
+    }
+  ]
+}

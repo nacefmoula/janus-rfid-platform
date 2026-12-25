@@ -1,5 +1,6 @@
 import 'package:janus_core/janus_core.dart';
 import 'package:janus_device/janus_device.dart';
+import 'package:janus_scanner/janus_scanner.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,12 +21,14 @@ Future<void> main() async {
     clock: services.clock,
     outbox: Outbox(store: services.outbox, api: services.api, clock: services.clock),
     sessions: services.sessions,
+    verifier: services.verifier,
   );
   runApp(
     ControleApp(
       services: services,
       inspections: inspections,
       reader: environment.simulation ? SimulatedCardReader() : const PhoneCardReader(),
+      scanner: const CameraScanner(),
     ),
   );
 }

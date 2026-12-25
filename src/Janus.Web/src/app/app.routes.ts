@@ -1,11 +1,13 @@
 import { Routes } from '@angular/router';
-import { goHome, requireRole, requireSession, signOut } from './core/guards/session.guards';
+import { goHome, requireNobody, requireRole, requireSession, signOut } from './core/guards/session.guards';
 import type { CounterComponent } from './features/counter/counter.component';
 
 /** Une adresse par écran, rangée par métier. Les gardes guident ; le serveur vérifie chaque droit (ADR-011). */
 export const routes: Routes = [
   { path: 'connexion', title: 'Connexion', loadComponent: () => import('./features/sign-in/sign-in.component').then(m => m.SignInComponent) },
   { path: 'deconnexion', canActivate: [signOut], children: [] },
+  { path: 'inscription', title: "S'inscrire", canActivate: [requireNobody], loadComponent: () => import('./features/online/sign-up.component').then(m => m.SignUpComponent) },
+  { path: 'paiement-essai/:id', title: "Paiement d'essai", canActivate: [requireRole('TRAVELLER')], loadComponent: () => import('./features/online/trial-payment.component').then(m => m.TrialPaymentComponent) },
   {
     path: 'compte',
     canActivate: [requireSession],
@@ -25,6 +27,8 @@ export const routes: Routes = [
       { path: 'lignes', title: 'Lignes', loadComponent: () => import('./features/lines/lines.component').then(m => m.LinesComponent) },
       { path: 'cartes', title: 'Cartes', loadComponent: () => import('./features/cards/cards.component').then(m => m.CardsComponent) },
       { path: 'clients', title: 'Clients', loadComponent: () => import('./features/clients/clients.component').then(m => m.ClientsComponent) },
+      { path: 'demandes', title: 'Demandes en ligne', loadComponent: () => import('./features/applications/applications.component').then(m => m.ApplicationsComponent) },
+      { path: 'bus', title: 'Autocollants des bus', loadComponent: () => import('./features/vehicles/vehicles.component').then(m => m.VehiclesComponent) },
       { path: 'tarifs', title: 'Tarifs et calendrier', loadComponent: () => import('./features/referential/referential.component').then(m => m.ReferentialComponent) },
       { path: 'recette', title: 'Recette', loadComponent: () => import('./features/revenue/revenue.component').then(m => m.RevenueComponent) },
       { path: 'anomalies', title: 'Anomalies', loadComponent: () => import('./features/anomalies/anomalies.component').then(m => m.AnomaliesComponent) },
@@ -57,6 +61,12 @@ export const routes: Routes = [
     canActivate: [requireRole('COUNTER_CLERK', 'MANAGER')],
     canDeactivate: [(counter: CounterComponent) => counter.canLeave()],
     loadComponent: () => import('./features/counter/counter.component').then(m => m.CounterComponent)
+  },
+  {
+    path: 'demandes',
+    canActivate: [requireRole('COUNTER_CLERK')],
+    loadComponent: () => import('./shell/office-shell.component').then(m => m.OfficeShellComponent),
+    children: [{ path: '', title: 'Demandes en ligne', loadComponent: () => import('./features/applications/applications.component').then(m => m.ApplicationsComponent) }]
   },
   {
     path: 'controle',

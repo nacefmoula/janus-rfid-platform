@@ -1,12 +1,15 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, DOCUMENT, DestroyRef, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { landingPath } from '../../core/guards/session.guards';
+import { OnlineShop } from '../../core/models/online.model';
 import { DemoAccount, ROLE_NAMES } from '../../core/models/session.model';
+import { OnlineApiService } from '../../core/services/online-api.service';
 import { SessionService } from '../../core/services/session.service';
 import { LOAD_PAGE } from '../../core/utils/load-page';
+import { Reading } from '../../core/utils/reading';
 import { MarkComponent } from '../../shared/components/mark/mark.component';
 import { NetworkPlanComponent } from './network-plan.component';
 import { apiErrorCode } from '../../core/utils/api-errors';
@@ -32,12 +35,12 @@ function insideUrl(asked: string | undefined, origin: string): URL | null {
  */
 @Component({
   selector: 'app-sign-in',
-  imports: [ReactiveFormsModule, MarkComponent, NetworkPlanComponent],
+  imports: [ReactiveFormsModule, RouterLink, MarkComponent, NetworkPlanComponent],
   templateUrl: './sign-in.component.html',
   styleUrl: './sign-in.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class SignInComponent {
+export class SignInComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly loadPage = inject(LOAD_PAGE);
@@ -57,6 +60,8 @@ export class SignInComponent {
   readonly codeAsked = signal(false);
   readonly demoAccounts = toSignal(this.session.demoAccounts(), { initialValue: [] as DemoAccount[] });
   readonly roleNames = ROLE_NAMES;
+  /** Vente en ligne : la page ne propose de s'inscrire que si elle est ouverte. */
+  readonly shop = new Reading<OnlineShop>();
 
   readonly filled = computed(() => [!!this.value().login?.trim(), !!this.value().password, !!this.value().code?.trim()]);
   readonly terminus = computed(() => (this.codeAsked() ? 3 : 2));
@@ -69,8 +74,14 @@ export class SignInComponent {
     return this.session.expired() ? 'Votre session est terminée. Connectez-vous de nouveau.' : '';
   });
 
+  private readonly online = inject(OnlineApiService);
+
   constructor() {
     void this.session.load().then(account => account && this.enter());
+  }
+
+  ngOnInit(): void {
+    void this.shop.load(this.online.shop());
   }
 
   arrive(stop: number): void {

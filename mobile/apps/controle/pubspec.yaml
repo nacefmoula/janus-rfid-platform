@@ -16,6 +16,7 @@ dependencies:
   intl: any
   janus_core: ^1.0.0
   janus_device: ^1.0.0
+  janus_scanner: ^1.0.0
   janus_ui: ^1.0.0
   material_ui: ^1.1.0
 

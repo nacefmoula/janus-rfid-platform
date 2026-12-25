@@ -5,8 +5,8 @@ import { ERROR_TEXTS } from './error-texts';
 export function apiErrorMessage(error: unknown): string {
   if (!(error instanceof HttpErrorResponse)) return 'Une erreur est survenue dans la page. Rechargez-la, puis recommencez.';
   if (error.status === 0) return 'Le serveur ne répond pas. Vérifiez le réseau, puis recommencez.';
-  if (error.status === 429) return 'Trop de demandes en même temps. Attendez un instant, puis recommencez.';
   const code = apiErrorCode(error);
+  if (error.status === 429 && code !== 'too_many_photos' && code !== 'too_many_documents') return 'Trop de demandes en même temps. Attendez un instant, puis recommencez.';
   if (code && Object.hasOwn(ERROR_TEXTS, code)) return ERROR_TEXTS[code];
   if (error.status === 401) return 'Votre session est terminée. Connectez-vous de nouveau.';
   if (error.status === 403) return "Votre compte n'a pas le droit de faire cette action.";

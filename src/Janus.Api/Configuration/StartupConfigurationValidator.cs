@@ -77,6 +77,9 @@ public static class StartupConfigurationValidator
             // LOT-7.2c : durée de conservation des porteurs (G10), bornée et jamais corrigée en silence.
             HolderRetentionConfiguration.Read(configuration);
 
+            // ADR-017 à ADR-019 : vente en ligne, signature des titres et prestataire de paiement.
+            OnlineSalesConfiguration.Read(configuration, environment);
+
             // ADR-011 : clé des seconds facteurs, second facteur obligatoire et comptes de démonstration.
             AccountsConfiguration.Read(configuration, environment);
 

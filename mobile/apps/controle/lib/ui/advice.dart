@@ -6,6 +6,11 @@ import '../src/l10n/texts.dart';
 
 /// Ce que le contrôleur peut dire à la personne, dans les mots d'un réseau de transport.
 String adviceOf(Texts texts, Inspection inspection) => switch (inspection.verdict) {
+  Verdict.valid when inspection.isPass =>
+    inspection.holder?.hasPhoto ?? false ? texts.advicePass : texts.advicePassOffline,
+  Verdict.blocked when inspection.isPass => texts.advicePassBlocked,
+  Verdict.unverified when inspection.isPass && inspection.holder != null => texts.advicePassOldList,
+  Verdict.unverified when inspection.isPass && inspection.waiting => texts.advicePassWaiting,
   Verdict.valid => texts.adviceValid,
   Verdict.blocked => texts.adviceBlocked,
   Verdict.unverified when inspection.error == OutboxItem.unreadable => texts.adviceUnreadable,
@@ -13,7 +18,7 @@ String adviceOf(Texts texts, Inspection inspection) => switch (inspection.verdic
   Verdict.unverified when inspection.waiting && !inspection.late => texts.adviceSlow,
   Verdict.unverified => texts.adviceUnverified,
   Verdict.refused => inspection.error == 'too_old' ? texts.tooOld : texts.checkError(inspection.error ?? '?'),
-  Verdict.invalid => reasonText(texts, inspection.answer?.reason ?? '', inspection.answer),
+  Verdict.invalid => reasonText(texts, inspection.reason ?? inspection.answer?.reason ?? '', inspection.answer),
 };
 
 String reasonText(Texts texts, String reason, [CheckAnswer? answer]) => switch (reason) {
@@ -29,10 +34,25 @@ String reasonText(Texts texts, String reason, [CheckAnswer? answer]) => switch (
   'DAY_NOT_COVERED' => texts.adviceDay,
   'CARD_EXPIRED' => texts.adviceExpired,
   'CARD_NOT_AUTHENTICATED' => texts.adviceUnknown,
+  'UNREADABLE' => texts.advicePassUnreadable,
+  'OTHER_ORGANIZATION' => texts.advicePassOrganization,
+  'FORGED' => texts.advicePassForged,
+  'BLOCKED' => texts.advicePassBlocked,
+  'CREDENTIAL_EXPIRED' => texts.advicePassRenew,
+  'WRONG_DEVICE' => texts.advicePassDevice,
+  'STALE' => texts.advicePassStale,
+  'NOT_STARTED' => texts.adviceNotStarted,
+  'EXPIRED' => texts.advicePassEnded,
+  'PLACE_NOT_COVERED' => texts.adviceOutside,
   _ => texts.adviceOther,
 };
 
-String verdictText(Texts texts, Verdict verdict) => switch (verdict) {
+/// Ce qui a été contrôlé, en quelques mots.
+String supportText(Texts texts, Inspection inspection) =>
+    inspection.isPass ? inspection.holder?.name ?? texts.passShort : texts.cardEnd(inspection.cardEnd);
+
+String verdictText(Texts texts, Verdict verdict, {bool isPass = false}) => switch (verdict) {
+  Verdict.blocked when isPass => texts.verdictPassBlocked,
   Verdict.valid => texts.verdictValid,
   Verdict.invalid => texts.verdictInvalid,
   Verdict.blocked => texts.verdictBlocked,

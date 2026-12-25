@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:janus_core/janus_core.dart';
 import 'package:janus_device/janus_device.dart';
-import 'package:janus_scanner/janus_scanner.dart';
+import 'package:janus_scanner/testing.dart';
 import 'package:janus_testing/janus_testing.dart';
 import 'package:janus_voyageur/data/phone_services.dart';
 import 'package:janus_voyageur/data/traveller_repository.dart';
@@ -27,17 +27,6 @@ enum TestScreen {
   final Size size;
   final double text;
   final double density;
-}
-
-class FakeScanner implements AccessScanner {
-  ScanResult result = const ScanCancelled();
-  ScannerTexts? texts;
-
-  @override
-  Future<ScanResult> scan(ScannerTexts texts) async {
-    this.texts = texts;
-    return result;
-  }
 }
 
 class FakePresence implements Presence {
@@ -77,6 +66,7 @@ class VoyageurHarness {
   static const String cards = 'GET /api/traveller/cards';
   static const String trips = 'GET /api/traveller/trips';
   static const String network = 'GET /api/traveller/network';
+  static const String passes = 'GET /api/traveller/passes';
   static const String losses = 'POST /api/traveller/loss-declarations';
 
   final WidgetTester tester;
@@ -88,9 +78,14 @@ class VoyageurHarness {
   /// La clé du téléphone survit à l'application, comme dans le coffre d'Android.
   final SoftwareKey key = SoftwareKey();
   SessionRepository? _sessions;
+  SessionRepository get sessions => _sessions!;
   final FakeScanner scanner = FakeScanner();
   final FakePresence presence = FakePresence();
   final FakeNotifier notifier = FakeNotifier();
+
+  /// Serveur qui délivre les titres d'essai.
+  final PassMint mint = PassMint();
+  final MemoryOutbox outbox = MemoryOutbox();
 
   /// Ce que l'application a demandé au téléphone : `openSettings`, `dial`…
   final List<(String, Object?)> phone = [];
@@ -141,6 +136,7 @@ class VoyageurHarness {
       ],
       'nextHoliday': {'day': '2027-01-01', 'name': 'Jour de l’An'},
     },
+    passes: const <Object>[],
     losses: const {'cardUid': '04E5D8EB8A8B7A'},
   });
 
@@ -267,8 +263,10 @@ class VoyageurHarness {
       clock: clock,
       api: api,
       documents: documents,
-      outbox: MemoryOutbox(),
+      outbox: outbox,
       sessions: SessionRepository(app: JanusApp.traveller, api: api, store: documents, key: key, clock: clock),
+      key: key,
+      verifier: const SoftwareVerifier(),
     );
     addTearDown(services.sessions.dispose);
     // Les images de la carte se décodent pour de vrai : l'horloge des tests ne les attend pas.

@@ -1,5 +1,6 @@
 import 'package:janus_core/janus_core.dart';
 
+import 'pass.dart';
 import 'traveller.dart';
 
 /// Tout ce que le voyageur lit de lui-même, et la déclaration qui bloque sa carte.
@@ -32,20 +33,31 @@ class TravellerRepository {
          name: 'network',
          fetch: () => _api.get('/api/traveller/network'),
          read: TravelNetwork.read,
+       ),
+       _passes = CachedReading(
+         store: store,
+         clock: clock,
+         owner: owner,
+         name: 'passes',
+         fetch: () => _api.get('/api/traveller/passes'),
+         read: (body) => Json.listOf(body, DigitalPass.read),
        );
 
   final JanusApi _api;
   final CachedReading<MyCards> _cards;
   final CachedReading<List<Trip>> _trips;
   final CachedReading<TravelNetwork> _network;
+  final CachedReading<List<DigitalPass>> _passes;
 
   Future<Dated<MyCards>> cards() => _cards.load();
   Future<Dated<List<Trip>>> trips() => _trips.load();
   Future<Dated<TravelNetwork>> network() => _network.load();
+  Future<Dated<List<DigitalPass>>> passes() => _passes.load();
 
   Future<Dated<MyCards>?> savedCards() => _cards.saved();
   Future<Dated<List<Trip>>?> savedTrips() => _trips.saved();
   Future<Dated<TravelNetwork>?> savedNetwork() => _network.saved();
+  Future<Dated<List<DigitalPass>>?> savedPasses() => _passes.saved();
 
   /// Bloque une carte pour toujours.
   ///

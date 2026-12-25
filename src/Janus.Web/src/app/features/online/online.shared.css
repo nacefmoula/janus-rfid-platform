@@ -1,0 +1,55 @@
+:host {
+  display: block;
+  min-height: 100dvh;
+  background: var(--ground);
+}
+.sheet-page {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  width: min(100%, 560px);
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: clamp(20px, 5dvh, 48px) clamp(20px, 6vw, 48px);
+  background: var(--surface);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--action);
+  font-family: var(--display);
+  font-size: 22px;
+  text-decoration: none;
+}
+h1 {
+  font-size: clamp(30px, 6vw, 40px);
+}
+p {
+  margin: 0;
+}
+.lead {
+  color: var(--ink-2);
+}
+form {
+  display: grid;
+  gap: 16px;
+}
+.btn-lg {
+  width: 100%;
+}
+.login {
+  padding: 18px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  font: 600 clamp(26px, 8vw, 36px) var(--display);
+  text-align: center;
+  user-select: all;
+}
+.amount {
+  font: 600 44px var(--display);
+}
+.choices {
+  display: grid;
+  gap: 10px;
+}

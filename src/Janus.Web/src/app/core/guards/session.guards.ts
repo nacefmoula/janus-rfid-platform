@@ -38,6 +38,14 @@ export const requireSession: CanActivateFn = async (_route, state) => {
   return (session.account() ?? (await session.load())) ? true : signInTree(router, state.url);
 };
 
+/** Inscription : une personne déjà connectée rentre chez elle, au lieu d'ouvrir un second compte sous sa session. */
+export const requireNobody: CanActivateFn = async () => {
+  const router = inject(Router);
+  const session = inject(SessionService);
+  const account = session.account() ?? (await session.load());
+  return !account || router.parseUrl(landingPath(account));
+};
+
 /** Adresse sans écran : mène chacun chez soi. */
 export const goHome: CanActivateFn = async () => {
   const router = inject(Router);

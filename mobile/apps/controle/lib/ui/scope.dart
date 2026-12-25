@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:janus_device/janus_device.dart';
+import 'package:janus_scanner/janus_scanner.dart';
 
 import '../data/inspection_repository.dart';
 import 'duty.dart';
@@ -12,6 +13,7 @@ class ControleScope extends InheritedWidget {
     required this.inspections,
     required this.duty,
     required this.reader,
+    required this.scanner,
     required super.child,
   });
 
@@ -19,6 +21,7 @@ class ControleScope extends InheritedWidget {
   final InspectionRepository inspections;
   final Duty duty;
   final CardReader reader;
+  final CodeScanner scanner;
 
   static ControleScope of(BuildContext context) => context.getInheritedWidgetOfExactType<ControleScope>()!;
 

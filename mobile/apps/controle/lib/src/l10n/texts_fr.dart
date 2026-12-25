@@ -187,7 +187,7 @@ class TextsFr extends Texts {
   String get offenceLine => 'Abonnement valable, mais pas sur cette ligne';
 
   @override
-  String get offenceOther => 'Carte d’une autre personne';
+  String get offenceOther => 'Carte ou titre d’une autre personne';
 
   @override
   String get offenceDocument => 'Document absent pour un tarif réduit';
@@ -508,4 +508,103 @@ class TextsFr extends Texts {
 
   @override
   String get forgotten => 'Votre responsable vous en donne un autre, valable 72 heures.';
+
+  @override
+  String get scanPass => 'Scanner un titre';
+
+  @override
+  String get scanHint => 'Placez le code de la personne dans le cadre.';
+
+  @override
+  String get scanWrong => 'Ce n’est pas un titre Janus.';
+
+  @override
+  String get cameraMissing => 'L’appareil photo de ce téléphone ne répond pas.';
+
+  @override
+  String get cameraRefused => 'Permettez l’appareil photo à Janus Contrôle pour lire un titre.';
+
+  @override
+  String get openSettings => 'Ouvrir les réglages';
+
+  @override
+  String get nextPass => 'Titre suivant';
+
+  @override
+  String get verdictPassBlocked => 'Titre bloqué';
+
+  @override
+  String get advicePass => 'Comparez la personne avec la photo.';
+
+  @override
+  String get advicePassWaiting =>
+      'Ce téléphone n’a pas encore reçu de quoi vérifier un titre. La réponse arrivera avec le réseau.';
+
+  @override
+  String get advicePassUnreadable => 'Ce code est abîmé ou incomplet. Scannez-le encore.';
+
+  @override
+  String get advicePassOrganization => 'Ce titre est celui d’une autre société de transport.';
+
+  @override
+  String get advicePassForged => 'Ce titre n’a pas été délivré par la société : il a été fabriqué ou modifié.';
+
+  @override
+  String get advicePassBlocked => 'Ce titre a été bloqué, ou installé sur un autre téléphone.';
+
+  @override
+  String get advicePassRenew =>
+      'Le titre n’a pas été renouvelé depuis deux jours. La personne ouvre son application avec du réseau, puis montre le nouveau code.';
+
+  @override
+  String get advicePassDevice => 'Ce code ne vient pas du téléphone de la personne : c’est une copie.';
+
+  @override
+  String get advicePassStale =>
+      'Ce code date de plus d’une minute, comme une capture d’écran. Demandez à la personne d’ouvrir son application devant vous.';
+
+  @override
+  String get advicePassEnded => 'L’abonnement est fini.';
+
+  @override
+  String get passShort => 'Titre numérique';
+
+  @override
+  String get offenceTitlePass => 'Constat, titre numérique';
+
+  @override
+  String get passBirthYear => 'Année de naissance';
+
+  @override
+  String get passPhone => 'Titre sur téléphone';
+
+  @override
+  String get passPaper => 'Titre imprimé';
+
+  @override
+  String get passNoPhoto => 'Sans réseau, la photo ne s’affiche pas.';
+
+  @override
+  String get passPhoto => 'Photo du titulaire';
+
+  @override
+  String get passShared => 'Le même titre vient d’être contrôlé sur une autre ligne. Comparez bien la photo.';
+
+  @override
+  String passSeen(DateTime time) {
+    final intl.DateFormat timeDateFormat = intl.DateFormat.Hm(localeName);
+    final String timeString = timeDateFormat.format(time);
+
+    return 'Vous avez déjà contrôlé ce titre à $timeString. Comparez bien la photo.';
+  }
+
+  @override
+  String get advicePassOffline => 'Vérifiez son nom sur une pièce d’identité.';
+
+  @override
+  String get passPlace => 'Contrôlé à';
+
+  @override
+  String get advicePassOldList =>
+      'Le titre imprimé est bien signé, mais ce téléphone n’a pas reçu la liste des titres bloqués depuis deux jours. Vérifiez une pièce d’identité.';
 }

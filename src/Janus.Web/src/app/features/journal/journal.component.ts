@@ -8,7 +8,7 @@ import { journalAction, reasonText } from '../../core/utils/journal-texts';
 import { refusalName } from '../../core/utils/refusals';
 import { Listing, Page } from '../../core/utils/reading';
 
-type Register = 'cards' | 'holders' | 'equipment' | 'accounts' | 'inspections' | 'referential';
+type Register = 'cards' | 'holders' | 'equipment' | 'accounts' | 'inspections' | 'pass-inspections' | 'referential';
 
 interface JournalEntry {
   readonly id: number | null;
@@ -68,7 +68,7 @@ interface JournalEntry {
                     }
                   </td>
                   <td data-label="Par">{{ entry.actor }}</td>
-                  <td data-label="Motif">{{ register() === 'inspections' ? refusal(entry.reason ?? '') : reason(entry.reason) }}</td>
+                  <td data-label="Motif">{{ register() === 'inspections' || register() === 'pass-inspections' ? refusal(entry.reason ?? '') : reason(entry.reason) }}</td>
                 </tr>
               }
             </tbody>
@@ -93,8 +93,8 @@ export class JournalComponent {
   readonly cards = inject(CardOpening);
   private readonly http = inject(OrganizationHttp);
 
-  readonly registers: readonly (readonly [Register, string])[] = [['cards', 'Cartes'], ['holders', 'Clients'], ['equipment', 'Équipements'], ['accounts', 'Comptes'], ['inspections', 'Contrôles'], ['referential', 'Lignes et tarifs']];
-  readonly subjects: Readonly<Record<Register, string>> = { cards: 'Carte', holders: 'Client', equipment: 'Équipement', accounts: 'Compte', inspections: 'Carte, ligne, arrêt', referential: 'Élément' };
+  readonly registers: readonly (readonly [Register, string])[] = [['cards', 'Cartes'], ['holders', 'Clients'], ['equipment', 'Équipements'], ['accounts', 'Comptes'], ['inspections', 'Contrôles de cartes'], ['pass-inspections', 'Contrôles de titres'], ['referential', 'Lignes et tarifs']];
+  readonly subjects: Readonly<Record<Register, string>> = { cards: 'Carte', holders: 'Client', equipment: 'Équipement', accounts: 'Compte', inspections: 'Carte, ligne, arrêt', 'pass-inspections': 'Titre, ligne, arrêt', referential: 'Élément' };
   readonly register = signal<Register>('cards');
   readonly moment = formatMoment;
   readonly shortCard = shortCardNumber;

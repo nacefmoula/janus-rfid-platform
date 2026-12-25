@@ -57,7 +57,7 @@ export class Screen extends Dom {
         }
       ]
     });
-    const server = TestBed.inject(FakeServer).use({ 'GET /api/session': role && sessionOf(role, change), 'GET /api/account/devices': [THIS_BROWSER] }).use(answers);
+    const server = TestBed.inject(FakeServer).refuse('GET /api/online/catalog', 404, 'online_sales_closed').use({ 'GET /api/session': role && sessionOf(role, change), 'GET /api/account/devices': [THIS_BROWSER] }).use(answers);
     const screen = new Screen(TestBed.createComponent(AppComponent), server, city, loaded);
     await screen.go(path);
     return screen;

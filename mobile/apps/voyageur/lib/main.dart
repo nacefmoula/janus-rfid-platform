@@ -27,7 +27,7 @@ Future<void> main() async {
           owner: () => services.sessions.session?.login,
         ),
         services: services,
-        scanner: const CameraAccessScanner(),
+        scanner: const CameraScanner(),
         presence: PhonePresence(),
         notifier: PhoneNotifier(),
       ),
