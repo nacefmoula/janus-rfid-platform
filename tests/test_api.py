@@ -989,7 +989,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(call(path, token=None)[0], 401, path)
         s_sum, b_sum = call(f"{base}/sales/summary?from={today}&to={today}", token=ADMIN_TOKEN)
         self.assertEqual(s_sum, 200, b_sum)
-        self.assertEqual([t["type"] for t in b_sum["types"]], ["SUBSCRIPTION", "CARD_ISSUE", "PROFILE_RENEWAL", "RECONSTITUTION", "NEW_CARD_FEE"])
+        self.assertEqual([t["type"] for t in b_sum["types"]], ["SUBSCRIPTION", "CARD_ISSUE", "PROFILE_RENEWAL", "RECONSTITUTION", "NEW_CARD_FEE", "DIGITAL_PASS"])
         self.assertEqual(call(f"{base}/sales/summary?from={today}", token=ADMIN_TOKEN)[1].get("error"), "invalid_period")
         s_list, b_list = call(f"{base}/sales?limit=5", token=ADMIN_TOKEN)
         self.assertEqual(s_list, 200, b_list)

@@ -11,7 +11,7 @@ import { Reading } from '../../core/utils/reading';
 import { formatDay } from '../../core/utils/service-day';
 import { AskField, AskService } from '../../shared/ask/ask.service';
 import { IconComponent } from '../../shared/components/icon/icon.component';
-import { QrComponent } from '../../shared/components/qr/qr.component';
+import { PassSheet, PassSheetComponent, sheetOf } from '../../shared/components/pass-sheet/pass-sheet.component';
 
 interface Picture {
   readonly id: number;
@@ -21,7 +21,7 @@ interface Picture {
 /** Dossiers en ligne, vus par un agent : la photo, le document, la décision, puis le titre délivré. */
 @Component({
   selector: 'app-applications',
-  imports: [IconComponent, QrComponent],
+  imports: [IconComponent, PassSheetComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './applications.component.html',
   styleUrl: './applications.component.css'
@@ -43,7 +43,7 @@ export class ApplicationsComponent implements OnInit {
   readonly pictureError = signal('');
   /** Photo peut-être explicite : floutée tant que l'agent ne demande pas à la voir. */
   readonly blurred = signal(false);
-  readonly sheet = signal<{ readonly ticket: string; readonly photo: string } | null>(null);
+  readonly sheet = signal<PassSheet | null>(null);
 
   readonly day = formatDay;
   readonly moment = formatMoment;
@@ -224,10 +224,6 @@ export class ApplicationsComponent implements OnInit {
       action: 'Préparer la feuille',
       run: () => this.api.printPass(review.application.passId!)
     });
-    if (answer) this.sheet.set({ ticket: (answer.result as { ticket: string }).ticket, photo });
-  }
-
-  sendToPrinter(): void {
-    window.print();
+    if (answer) this.sheet.set(sheetOf(review, (answer.result as { ticket: string }).ticket, photo));
   }
 }

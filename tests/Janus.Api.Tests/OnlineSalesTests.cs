@@ -25,7 +25,7 @@ namespace Janus.Api.Tests;
 public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
 {
     private const string Clerk = AccountRoles.CounterClerk;
-    private static readonly SKColor Good = SKColors.Green, Doubtful = SKColors.Orange, Bad = SKColors.Red;
+    internal static readonly SKColor Good = SKColors.Green, Doubtful = SKColors.Orange, Bad = SKColors.Red;
     private readonly DemoOrganization _demo;
 
     public OnlineSalesTests(Shop shop) => _demo = shop.Demo;
@@ -59,7 +59,7 @@ public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
         }
     }
 
-    private static byte[] Picture(SKColor color, SKEncodedImageFormat format = SKEncodedImageFormat.Jpeg)
+    internal static byte[] Picture(SKColor color, SKEncodedImageFormat format = SKEncodedImageFormat.Jpeg)
     {
         using var bitmap = new SKBitmap(320, 400);
         bitmap.Erase(color);
@@ -68,7 +68,7 @@ public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
         return data.ToArray();
     }
 
-    private static ByteArrayContent Body(byte[] content) => new(content) { Headers = { ContentType = new MediaTypeHeaderValue("image/jpeg") } };
+    internal static ByteArrayContent Body(byte[] content) => new(content) { Headers = { ContentType = new MediaTypeHeaderValue("image/jpeg") } };
 
     private static string Text(JsonElement json, string name) => json.GetProperty(name).GetString()!;
 

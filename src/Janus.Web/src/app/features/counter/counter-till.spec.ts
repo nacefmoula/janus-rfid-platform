@@ -6,7 +6,7 @@ import { Answers } from '../../../testing/server';
 const SIM = '/api/simulator/counter';
 
 describe('Caisse du guichet', () => {
-  const open = async (answers: Answers = {}) => Screen.open('COUNTER_CLERK', '/guichet', { ...COUNTER, ...answers });
+  const open = async (answers: Answers = {}) => Screen.open('COUNTER_CLERK', '/guichet/cartes', { ...COUNTER, ...answers });
   const till = async (answers: Answers = {}) => {
     const s = await open(answers);
     await s.press('#till');
@@ -88,7 +88,7 @@ describe('Caisse du guichet', () => {
       [`POST ${SIM}/sync`]: { sent: 0, unsent: 1, stopped: false },
     });
     expect(s.one<HTMLButtonElement>('#closeTill').disabled).toBeTrue();
-    expect(s.text).toContain("Des ventes attendent l'envoi");
+    expect(s.text).toContain("Des ventes de cartes attendent l'envoi");
     await s.press('#tillBack');
     expect(s.has('#till')).toBeTrue();
   });
@@ -96,7 +96,7 @@ describe('Caisse du guichet', () => {
   it('devrait permettre de relire une caisse illisible', async () => {
     const s = await Screen.open('COUNTER_CLERK', '/compte', COUNTER);
     s.server.refuse(`GET ${TILL}`, 503, '');
-    await s.go('/guichet');
+    await s.go('/guichet/cartes');
     await s.press('#till');
     expect(s.has('[role=alert]')).toBeTrue();
     s.server.use({ [`GET ${TILL}`]: OPEN_TILL });

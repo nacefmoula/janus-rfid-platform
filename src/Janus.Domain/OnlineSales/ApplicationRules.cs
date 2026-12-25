@@ -105,6 +105,8 @@ public static class ApplicationEventTypes
     public const string Changed = "CHANGED";
     /// <summary>Photo analysée ; l'avis est dans le détail.</summary>
     public const string PhotoChecked = "PHOTO_CHECKED";
+    /// <summary>Photo du titre précédent reprise au guichet.</summary>
+    public const string PhotoReused = "PHOTO_REUSED";
     /// <summary>Justificatif déposé.</summary>
     public const string ProofAdded = "PROOF_ADDED";
     /// <summary>Justificatif retiré par le voyageur.</summary>
@@ -139,7 +141,7 @@ public static class ApplicationEventTypes
     /// <summary>Toutes les valeurs.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        Created, Changed, PhotoChecked, ProofAdded, ProofRemoved, Submitted, FileViewed, Approved, FixRequested, Rejected, Cancelled, Paid, RefundNeeded, Refunded, Issued,
+        Created, Changed, PhotoChecked, PhotoReused, ProofAdded, ProofRemoved, Submitted, FileViewed, Approved, FixRequested, Rejected, Cancelled, Paid, RefundNeeded, Refunded, Issued,
         Expired, PassBlocked, PaperPrinted
     ];
 }
@@ -161,6 +163,8 @@ public static class ApplicationRules
     public static readonly TimeSpan OpenFor = TimeSpan.FromDays(30);
     /// <summary>Une inscription sans aucun dossier s'efface après ce délai.</summary>
     public static readonly TimeSpan UnusedSignUpKept = TimeSpan.FromDays(7);
+    /// <summary>Au guichet, la photo du titre précédent se reprend tant qu'elle n'est pas plus ancienne.</summary>
+    public static readonly TimeSpan PhotoReusableFor = TimeSpan.FromDays(730);
     /// <summary>La photo reste ce temps après la fin du titre.</summary>
     public const int PhotoKeptDays = 30;
 

@@ -1,5 +1,6 @@
 using Janus.Domain;
 using Janus.Domain.Organizations;
+using Janus.Domain.Passes;
 using Janus.Domain.Terminals;
 using Janus.Domain.Tills;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +26,29 @@ internal sealed class SalePaymentConfiguration : IEntityTypeConfiguration<SalePa
         e.Property(x => x.Method).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength).IsRequired();
         e.Property(x => x.RecordedBy).HasMaxLength(JanusSchemaLimits.LedgerActorMaxLength).IsRequired();
         e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne<Terminal>().WithMany().HasForeignKey(x => new { x.CounterId, x.OrganizationId })
+            .HasPrincipalKey(t => new { t.Id, t.OrganizationId }).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+// ADR-020 : en ajout seul (triggers de la migration AddCounterPassSales).
+internal sealed class CounterPassSaleConfiguration : IEntityTypeConfiguration<CounterPassSale>
+{
+    public void Configure(EntityTypeBuilder<CounterPassSale> e)
+    {
+        e.ToTable("CounterPassSales", t =>
+        {
+            t.HasCheckConstraint("CK_CounterPassSales_Method", $"\"Method\" IS NULL OR \"Method\" IN ({AccountConfiguration.SqlList(PaymentMethods.All)})");
+            // Un titre gratuit n'a pas de moyen de paiement ; tout autre en a un.
+            t.HasCheckConstraint("CK_CounterPassSales_Amount", "\"AmountMillimes\" >= 0 AND (\"AmountMillimes\" = 0) = (\"Method\" IS NULL)");
+        });
+        e.HasKey(x => x.Id);
+        e.HasIndex(x => x.PassId).IsUnique();
+        e.Property(x => x.CounterCode).HasMaxLength(JanusSchemaLimits.TerminalCodeMaxLength).IsRequired();
+        e.Property(x => x.Method).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength);
+        e.Property(x => x.SoldBy).HasMaxLength(JanusSchemaLimits.LedgerActorMaxLength).IsRequired();
+        e.HasOne<DigitalPass>().WithMany().HasForeignKey(x => new { x.PassId, x.OrganizationId }).HasPrincipalKey(p => new { p.Id, p.OrganizationId }).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne<TillOpening>().WithMany().HasForeignKey(x => new { x.OpeningId, x.OrganizationId }).HasPrincipalKey(o => new { o.Id, o.OrganizationId }).OnDelete(DeleteBehavior.Restrict);
         e.HasOne<Terminal>().WithMany().HasForeignKey(x => new { x.CounterId, x.OrganizationId })
             .HasPrincipalKey(t => new { t.Id, t.OrganizationId }).OnDelete(DeleteBehavior.Restrict);
     }

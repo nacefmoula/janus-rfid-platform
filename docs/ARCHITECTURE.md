@@ -226,6 +226,7 @@ erDiagram
 | `OrganizationStatusChanges` | Suspensions et réactivations, avec leur motif | Append-only (triggers) |
 | `SalePayments` | Espèces ou carte bancaire, à côté de la vente signée | Append-only (triggers), un moyen par vente |
 | `TillOpenings`, `TillClosings` | Fond, compté et attendu | Append-only (triggers), une fermeture par ouverture |
+| `CounterPassSales` | Titre numérique vendu à un guichet, dans une caisse ouverte (ADR-020) | Append-only (triggers), une vente par titre, moyen de paiement absent seulement si le titre est gratuit |
 | `TillReviews`, `BankDeposits`, `BankDepositTills` | Validation et remise en banque | Append-only (triggers), une caisse dans une seule remise |
 | `BankLines`, `BankMatches` | Relevé importé et rapprochements | Référence unique ; un rapprochement s'annule avec un motif, il ne s'efface pas |
 | `AccountingSettings` | Comptes et TVA de la société | Append-only (triggers), versionné |
@@ -370,6 +371,7 @@ sequenceDiagram
     C-->>S: Contrôle envoyé quand le réseau revient
 ```
 - `Features/OnlineSales` : catalogue public, inscription, dossier, images, paiement, tâche de fond (paiements sans réponse, dossiers fermés, images à effacer).
+- `CounterApplicationEndpoints` (`…/holders/{id}/application`) prépare le même dossier au guichet ; `POST …/till/passes` l'accorde, délivre le titre et l'attache à la caisse en une transaction ([ADR-020](adr/ADR-020-titre-numerique-vendu-au-guichet.md)). Le site : `/guichet` pour les titres, `/guichet/cartes` pour les cartes.
 - `Features/Passes` : signature, remise au téléphone ou au papier, contrôle, bus et montées.
 - `Janus.Domain/Passes` et `janus_core/src/passes` contiennent **la même règle**, vérifiée par `tests/data/pass-cases.json`.
 - Les modèles tournent dans l'API (ONNX Runtime) : YuNet est embarqué ; OpenNSFW est ajouté à l'image Docker, reconnu à son empreinte. Sans lui, aucune photo n'est acceptée sans agent.
