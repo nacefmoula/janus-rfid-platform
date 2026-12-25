@@ -18,7 +18,10 @@ describe('Abonnement en ligne du voyageur', () => {
     files.items.add(new File([file], 'image', { type: file.type }));
     field.files = files.files;
     field.dispatchEvent(new Event('change'));
-    await s.settle(15);
+    await s.settle();
+    // Le navigateur décode l'image à part, à son rythme : la page écrit « Vérification… » ou « Envoi… » jusqu'au bout.
+    for (let wait = 0; wait < 200 && s.has('label.waiting'); wait++) await s.settle(15);
+    expect(s.has('label.waiting')).withContext('La page attend encore son image').toBeFalse();
   };
 
   it('devrait vendre un abonnement : tarif, produit à son prix, accord', async () => {
