@@ -53,6 +53,9 @@
     @if (error()) {
       <p class="notice bad" role="alert">{{ error() }}</p>
     }
+    @if (shop.value()) {
+      <p class="help">Nouveau voyageur ? <a class="btn-link" id="goSignUp" routerLink="/inscription">S'inscrire et s'abonner en ligne</a></p>
+    }
     <p class="help">Mot de passe oublié : votre responsable peut vous en donner un nouveau.</p>
   </form>
 

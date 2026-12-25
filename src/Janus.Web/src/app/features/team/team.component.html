@@ -84,7 +84,7 @@
                 <app-line-badge [code]="report.lineCode" [color]="network.color(report.lineCode)" />
                 <div>
                   <b>{{ reportName(report.kind) }}</b>
-                  <span>{{ report.sectionCode ? network.stopName(report.lineCode, report.sectionCode) + ', ' : '' }}{{ report.check ? 'carte … ' + report.check.cardEnd + ', ' : '' }}{{ report.createdBy }}</span>
+                  <span>{{ report.sectionCode ? network.stopName(report.lineCode, report.sectionCode) + ', ' : '' }}{{ report.check ? (report.check.passId === null ? 'carte … ' + report.check.cardEnd : 'titre n° ' + (report.check.passId || 'inconnu')) + ', ' : '' }}{{ report.createdBy }}</span>
                   @if (doubts(report); as remarks) {
                     <span class="doubts">{{ remarks }}</span>
                   }

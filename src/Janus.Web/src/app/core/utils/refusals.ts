@@ -16,7 +16,19 @@ const REFUSALS: Readonly<Record<string, string>> = {
   CARD_NOT_AUTHENTICATED: 'Carte non reconnue',
   CARD_DATA_INVALID: 'Carte illisible',
   CARD_COUNTER_REWIND: 'Copie de carte possible',
-  SAM_UNAVAILABLE: 'Module de sécurité absent'
+  SAM_UNAVAILABLE: 'Module de sécurité absent',
+  // Titres numériques, contrôlés par leur code (ADR-017).
+  VALID: 'Titre valable',
+  UNREADABLE: 'Code illisible',
+  OTHER_ORGANIZATION: "Titre d'une autre société",
+  FORGED: 'Titre fabriqué ou modifié',
+  BLOCKED: 'Titre bloqué',
+  CREDENTIAL_EXPIRED: 'Titre à renouveler',
+  WRONG_DEVICE: 'Copie sur un autre téléphone',
+  STALE: "Capture d'écran possible",
+  NOT_STARTED: 'Abonnement pas commencé',
+  EXPIRED: 'Abonnement fini',
+  PLACE_NOT_COVERED: 'Ligne non comprise'
 };
 
 export const refusalName = (reason: string): string => textOf(REFUSALS, reason);

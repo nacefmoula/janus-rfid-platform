@@ -26,11 +26,11 @@ import { FieldDuty } from './duty';
         <div class="bar" role="img" [attr.aria-label]="day.accepted + ' en règle sur ' + day.checked"><i [style.flex-grow]="day.accepted"></i><i class="out" [style.flex-grow]="day.checked - day.accepted"></i></div>
       }
       <ul class="feed">
-        @for (check of day.items; track check.id) {
+        @for (check of day.items; track check.checkedAt + check.id) {
           <li>
             <app-line-badge [code]="check.lineCode" [color]="duty.network.color(check.lineCode)" />
             <div><b [class.out]="!check.accepted">{{ check.accepted ? 'En règle' : reason(check.reason) }}</b>
-              <small>{{ time(check.checkedAt) }}, {{ duty.network.stopName(check.lineCode, check.sectionCode) }}, carte … {{ check.cardEnd }}{{ check.reported ? ', constat envoyé' : '' }}</small></div>
+              <small>{{ time(check.checkedAt) }}, {{ duty.network.stopName(check.lineCode, check.sectionCode) }}, {{ check.passId === null ? 'carte … ' + check.cardEnd : 'titre sur téléphone ou papier' }}{{ check.reported ? ', constat envoyé' : '' }}</small></div>
           </li>
         } @empty {
           <li class="none">Aucun contrôle aujourd'hui.</li>

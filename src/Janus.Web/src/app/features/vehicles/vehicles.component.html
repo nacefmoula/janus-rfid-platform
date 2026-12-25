@@ -1,0 +1,46 @@
+<div class="page">
+  <header class="page-head no-print">
+    <h1>Autocollants des bus</h1>
+    <span class="spacer"></span>
+    <button type="button" class="btn btn-primary" id="addVehicle" (click)="add()">Ajouter un bus</button>
+  </header>
+
+  <section class="panel no-print" aria-label="Liste des bus">
+    <p class="lead">Chaque bus porte un autocollant. Le voyageur le scanne en montant : Janus compte les montées, sans borne à bord. {{ plural(boardings(), 'montée') }} aujourd'hui.</p>
+    @if (list.error()) {
+      <p class="notice bad" role="alert">{{ list.error() }}</p>
+    }
+    <ul class="fleet" id="vehicleList">
+      @for (vehicle of list.value() ?? []; track vehicle.code) {
+        <li>
+          <label><input type="checkbox" [checked]="picked().has(vehicle.code)" (change)="pick(vehicle.code)" [attr.aria-label]="'Imprimer l\'autocollant du bus ' + vehicle.code" /><b>{{ vehicle.code }}</b></label>
+          @if (vehicle.lineCode) { <app-line-badge [code]="vehicle.lineCode" [color]="network.color(vehicle.lineCode)" /> } @else { <span class="text-muted">Change de ligne</span> }
+          <span class="count">{{ plural(vehicle.boardingsToday, 'montée') }}@if (vehicle.lastBoardingAt) {<small>Dernière : {{ moment(vehicle.lastBoardingAt) }}</small>}</span>
+          <button type="button" class="btn btn-sm" (click)="changeLine(vehicle)">Changer la ligne</button>
+        </li>
+      } @empty {
+        <li class="empty">{{ list.busy() ? 'Lecture…' : 'Aucun bus. Ajoutez le premier pour imprimer son autocollant.' }}</li>
+      }
+    </ul>
+  </section>
+
+  @if (stickers().length) {
+    <section class="panel sheet-of-stickers" aria-label="Autocollants à imprimer">
+      <header class="no-print">
+        <h2>{{ plural(stickers().length, 'autocollant') }}</h2>
+        <button type="button" class="btn" id="printStickers" (click)="print()">Imprimer</button>
+      </header>
+      <div class="stickers">
+        @for (vehicle of stickers(); track vehicle.code) {
+          <article>
+            <b>Scannez en montant</b>
+            <b lang="ar" dir="rtl">امسح الرمز عند الصعود</b>
+            <app-qr [text]="vehicle.sticker" [label]="'Autocollant du bus ' + vehicle.code" />
+            <span>Bus {{ vehicle.code }}</span>
+            <small>Avec l'application Janus Voyageur seulement</small>
+          </article>
+        }
+      </div>
+    </section>
+  }
+</div>
