@@ -4,7 +4,7 @@
     <span class="spacer"></span>
     @if (list.value(); as all) {
       @if (all.toRefund) {
-        <p class="status bad" id="toRefund">{{ plural(all.toRefund, 'paiement') }} à rembourser</p>
+        <button type="button" class="btn btn-danger" id="toRefund" (click)="read('TO_REFUND')">{{ plural(all.toRefund, 'paiement') }} à rembourser</button>
       }
     }
   </header>
@@ -47,7 +47,7 @@
             <p class="notice warn" id="sameIdentity"><span><b>{{ plural(open.sameIdentity, 'autre client', 'autres clients') }}</b> avec le même nom et la même date de naissance. Vérifiez dans Clients.</span></p>
           }
           @for (payment of refunds(); track payment.id) {
-            <p class="notice bad"><span><b>À rembourser : {{ money(payment.amountMillimes) }}.</b> Référence du prestataire : {{ payment.providerPaymentId }}</span></p>
+            <p class="notice bad"><span><b>À rembourser : {{ money(payment.amountMillimes) }}.</b> Référence du prestataire : {{ payment.providerPaymentId }} <button type="button" class="btn-link" id="refund" (click)="refund(open, payment)">C'est fait</button></span></p>
           }
 
           <dl class="facts">
@@ -90,6 +90,10 @@
               <button type="button" class="btn" id="askFix" (click)="askFix(open)">Demander une correction</button>
               <button type="button" class="btn btn-danger" id="reject" (click)="reject(open)">Refuser</button>
             </footer>
+          } @else if (open.application.status === 'APPROVED') {
+            <footer class="actions">
+              <button type="button" class="btn btn-danger" id="reject" (click)="reject(open)">Retirer l'accord</button>
+            </footer>
           } @else if (open.application.passId) {
             <footer class="actions">
               <button type="button" class="btn btn-primary" id="printPass" (click)="print(open)">Imprimer le titre</button>
@@ -123,7 +127,7 @@
           <button type="button" class="btn" (click)="sheet.set(null)">Fermer la feuille</button>
         </div>
         <div class="paper-title">
-          @if (paper.photo) { <img [src]="paper.photo" alt="Photo du voyageur" /> }
+          <img [src]="paper.photo" alt="Photo du voyageur" />
           <div>
             <h2>{{ open.firstName }} {{ open.lastName }}</h2>
             <p>{{ open.application.productName }}</p>

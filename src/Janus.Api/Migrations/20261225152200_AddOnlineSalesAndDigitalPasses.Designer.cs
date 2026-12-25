@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Janus.Api.Migrations
 {
     [DbContext(typeof(JanusDbContext))]
-    [Migration("20261225145136_AddOnlineSalesAndDigitalPasses")]
+    [Migration("20261225152200_AddOnlineSalesAndDigitalPasses")]
     partial class AddOnlineSalesAndDigitalPasses
     {
         /// <inheritdoc />
@@ -2296,7 +2296,7 @@ namespace Janus.Api.Migrations
 
                     b.ToTable("ApplicationEvents", null, t =>
                         {
-                            t.HasCheckConstraint("CK_ApplicationEvents_Type", "\"Type\" IN ('CREATED', 'CHANGED', 'PHOTO_CHECKED', 'PROOF_ADDED', 'PROOF_REMOVED', 'SUBMITTED', 'FILE_VIEWED', 'APPROVED', 'FIX_REQUESTED', 'REJECTED', 'CANCELLED', 'PAID', 'REFUND_NEEDED', 'ISSUED', 'EXPIRED', 'PASS_BLOCKED', 'PAPER_PRINTED')");
+                            t.HasCheckConstraint("CK_ApplicationEvents_Type", "\"Type\" IN ('CREATED', 'CHANGED', 'PHOTO_CHECKED', 'PROOF_ADDED', 'PROOF_REMOVED', 'SUBMITTED', 'FILE_VIEWED', 'APPROVED', 'FIX_REQUESTED', 'REJECTED', 'CANCELLED', 'PAID', 'REFUND_NEEDED', 'REFUNDED', 'ISSUED', 'EXPIRED', 'PASS_BLOCKED', 'PAPER_PRINTED')");
                         });
                 });
 
@@ -2403,6 +2403,13 @@ namespace Janus.Api.Migrations
                     b.Property<Guid>("Reference")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("RefundedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RefundedBy")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<DateTimeOffset?>("SettledAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2436,7 +2443,9 @@ namespace Janus.Api.Migrations
 
                             t.HasCheckConstraint("CK_OnlinePayments_Provider", "\"Provider\" IN ('SIMULATED', 'FLOUCI')");
 
-                            t.HasCheckConstraint("CK_OnlinePayments_Status", "\"Status\" IN ('PENDING', 'PAID', 'FAILED', 'TO_REFUND')");
+                            t.HasCheckConstraint("CK_OnlinePayments_Refund", "(\"Status\" = 'REFUNDED') = (\"RefundedAt\" IS NOT NULL) AND (\"RefundedAt\" IS NULL) = (\"RefundedBy\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_OnlinePayments_Status", "\"Status\" IN ('PENDING', 'PAID', 'FAILED', 'TO_REFUND', 'REFUNDED')");
                         });
                 });
 

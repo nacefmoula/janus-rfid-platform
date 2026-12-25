@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:janus_controle/data/inspection.dart';
 import 'package:janus_controle/ui/check_screen.dart';
@@ -885,5 +887,32 @@ void main() {
     expect(find.text('À vérifier'), findsOneWidget);
     expect(find.textContaining('n’a pas encore reçu'), findsOneWidget);
     await fresh.close();
+  });
+
+  testWidgets('avec une liste de plus de deux jours, une feuille imprimée est à vérifier ; un téléphone, non', (
+    tester,
+  ) async {
+    final app = ControleHarness(tester)..useDefaults();
+    app.server.use({ControleHarness.passMaterial: Reply.refusal(503, 'unavailable')});
+    app.documents.values['pass-material'] = jsonEncode({
+      'at': '2026-12-21T09:00:00Z',
+      'tag': null,
+      'material': await app.mint.material(),
+    });
+    await app.open();
+    app.server.online = false;
+    app.scanner.text = await app.mint.ticket();
+    await app.tapText('Scanner un titre');
+    expect(find.text('À vérifier'), findsOneWidget);
+    expect(find.textContaining('la liste des titres bloqués depuis deux jours'), findsOneWidget);
+    final traveller = SoftwareKey();
+    app.scanner.text = await presentPass(
+      await app.mint.ticket(phone: traveller, passId: 43),
+      app.server.now,
+      traveller,
+    );
+    await app.tapText('Titre suivant');
+    expect(find.text('En règle'), findsOneWidget);
+    await app.close();
   });
 }

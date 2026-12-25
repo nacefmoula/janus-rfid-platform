@@ -22,8 +22,13 @@ public static class PaymentStatuses
     public const string Failed = "FAILED";
     /// <summary>Payé sans titre à délivrer : à rembourser.</summary>
     public const string ToRefund = "TO_REFUND";
+    /// <summary>Remboursé : un agent a rendu l'argent chez le prestataire.</summary>
+    public const string Refunded = "REFUNDED";
     /// <summary>Toutes les valeurs.</summary>
-    public static IReadOnlyList<string> All { get; } = [Pending, Paid, Failed, ToRefund];
+    public static IReadOnlyList<string> All { get; } = [Pending, Paid, Failed, ToRefund, Refunded];
+
+    /// <summary>États où l'argent est arrivé : le prestataire n'est plus interrogé.</summary>
+    public static bool IsReceived(string status) => status is Paid or ToRefund or Refunded;
 }
 
 /// <summary>Moyens de paiement, tels que le prestataire les annonce.</summary>
@@ -46,6 +51,15 @@ public static class OnlinePaymentMethods
 /// <param name="AmountMillimes">Montant réellement payé.</param>
 /// <param name="Method">Moyen.</param>
 public sealed record ProviderAnswer(string Status, int AmountMillimes, string Method);
+
+/// <summary>Délais d'un paiement sans réponse définitive.</summary>
+public static class PaymentDelays
+{
+    /// <summary>La page est fermée depuis ce temps et le prestataire dit encore « en attente » : abandonné.</summary>
+    public static readonly TimeSpan AbandonedAfter = TimeSpan.FromDays(1);
+    /// <summary>Le prestataire ne reconnaît pas ce paiement depuis ce temps : il est classé, et une personne doit regarder.</summary>
+    public static readonly TimeSpan UnknownAfter = TimeSpan.FromDays(7);
+}
 
 /// <summary>Suite à donner à la réponse d'un prestataire.</summary>
 public static class PaymentRules

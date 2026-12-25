@@ -89,6 +89,7 @@ internal sealed class OnlinePaymentConfiguration : IEntityTypeConfiguration<Onli
         {
             t.HasCheckConstraint("CK_OnlinePayments_Provider", $"\"Provider\" IN ({AccountConfiguration.SqlList(PaymentProviders.All)})");
             t.HasCheckConstraint("CK_OnlinePayments_Status", $"\"Status\" IN ({AccountConfiguration.SqlList(PaymentStatuses.All)})");
+            t.HasCheckConstraint("CK_OnlinePayments_Refund", "(\"Status\" = 'REFUNDED') = (\"RefundedAt\" IS NOT NULL) AND (\"RefundedAt\" IS NULL) = (\"RefundedBy\" IS NULL)");
             t.HasCheckConstraint("CK_OnlinePayments_Method", $"\"Method\" IS NULL OR \"Method\" IN ({AccountConfiguration.SqlList(OnlinePaymentMethods.All)})");
             t.HasCheckConstraint("CK_OnlinePayments_Amount", "\"AmountMillimes\" > 0");
         });
@@ -101,6 +102,7 @@ internal sealed class OnlinePaymentConfiguration : IEntityTypeConfiguration<Onli
         e.Property(x => x.Provider).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength).IsRequired();
         e.Property(x => x.ProviderPaymentId).HasMaxLength(JanusSchemaLimits.EdgeCodeMaxLength).IsRequired();
         e.Property(x => x.PaymentUrl).HasMaxLength(1024).IsRequired();
+        e.Property(x => x.RefundedBy).HasMaxLength(JanusSchemaLimits.LedgerActorMaxLength);
         e.Property(x => x.Status).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength).IsRequired();
         e.Property(x => x.Method).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength);
         e.HasOne<SubscriptionApplication>().WithMany().HasForeignKey(x => new { x.ApplicationId, x.OrganizationId })

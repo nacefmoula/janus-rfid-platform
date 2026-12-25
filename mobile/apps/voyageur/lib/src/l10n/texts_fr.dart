@@ -392,7 +392,7 @@ class TextsFr extends Texts {
   String get passBlocked => 'Ce titre est bloqué. Demandez la raison à un guichet.';
 
   @override
-  String get passElsewhere => 'Ce titre est installé sur un autre téléphone.';
+  String get passElsewhere => 'Ce titre est sur un autre téléphone, ou a été retiré de celui-ci.';
 
   @override
   String get passTake => 'Utiliser ce téléphone';

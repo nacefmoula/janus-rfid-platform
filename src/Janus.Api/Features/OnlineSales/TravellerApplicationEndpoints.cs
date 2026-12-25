@@ -109,7 +109,7 @@ public static class TravellerApplicationEndpoints
         }, cancellationToken);
     }
 
-    private static async Task<IResult> UploadPhotoAsync(HttpContext http, IPhotoAnalyzer analyzer, [AsParameters] ApplicationServices services, CancellationToken cancellationToken)
+    private static async Task<IResult> UploadPhotoAsync(HttpContext http, IPhotoAnalyzer analyzer, ImageGate gate, [AsParameters] ApplicationServices services, CancellationToken cancellationToken)
     {
         if (await HolderOfAsync(services, cancellationToken) is not { } holder)
             return NoHolder();
@@ -119,8 +119,8 @@ public static class TravellerApplicationEndpoints
         if (await LatestAsync(db, holder.Id, cancellationToken) is not { } known || !ApplicationStatuses.IsEditable(known.Status))
             return NotEditable();
         if (await ApplicationStore.PhotosTriedAsync(db, holder.Id, now, cancellationToken) >= ApplicationRules.MaxPhotosPerDay)
-            return Results.Json(new { error = "too_many_photos", message = $"At most {ApplicationRules.MaxPhotosPerDay} photos can be tried in a day." }, statusCode: StatusCodes.Status429TooManyRequests);
-        if (await ReadImageAsync(http, cancellationToken) is not { } content || await analyzer.AnalyzeAsync(content, cancellationToken) is not { } photo)
+            return TooManyPhotos();
+        if (await gate.RunAsync(http, async content => content is null ? null : await analyzer.AnalyzeAsync(content, cancellationToken), cancellationToken) is not { } photo)
             return NotAnImage();
 
         return await OnlineTransaction.RunAsync(db, services.Configuration, async () =>
@@ -128,6 +128,9 @@ public static class TravellerApplicationEndpoints
             var application = (await ApplicationStore.LockAsync(db, known.Id, cancellationToken))!;
             if (!ApplicationStatuses.IsEditable(application.Status))
                 return NotEditable();
+            // Compté de nouveau sous le verrou : dix envois partis ensemble ne passent pas tous.
+            if (await ApplicationStore.PhotosTriedAsync(db, holder.Id, now, cancellationToken) >= ApplicationRules.MaxPhotosPerDay)
+                return TooManyPhotos();
             // Une photo refusée ne remplace pas la bonne photo d'avant, et son image n'est pas gardée.
             if (photo.Jpeg is not null)
                 await ApplicationStore.EraseFilesAsync(db, application.Id, now, cancellationToken, ApplicationFileKinds.Photo);
@@ -143,7 +146,7 @@ public static class TravellerApplicationEndpoints
         }, cancellationToken);
     }
 
-    private static async Task<IResult> UploadProofAsync(string? documentType, HttpContext http, [AsParameters] ApplicationServices services, CancellationToken cancellationToken)
+    private static async Task<IResult> UploadProofAsync(string? documentType, HttpContext http, ImageGate gate, [AsParameters] ApplicationServices services, CancellationToken cancellationToken)
     {
         if (await HolderOfAsync(services, cancellationToken) is not { } holder)
             return NoHolder();
@@ -153,12 +156,10 @@ public static class TravellerApplicationEndpoints
         var nature = await db.Profiles.Where(p => p.Id == known.ProfileId).Select(p => p.Nature).SingleAsync(cancellationToken);
         if (documentType is null || !ProofDocumentTypes.For(nature).Contains(documentType))
             return Invalid("invalid_document_type", "This document does not open the chosen fare.");
-        if (await ReadImageAsync(http, cancellationToken) is not { } content)
+        if (await ProofsTodayAsync(db, holder.Id, services.TimeProvider.GetUtcNow(), cancellationToken) >= ApplicationRules.MaxProofsPerDay)
+            return Results.Json(new { error = "too_many_documents", message = $"At most {ApplicationRules.MaxProofsPerDay} document pictures can be sent in a day." }, statusCode: StatusCodes.Status429TooManyRequests);
+        if (await gate.RunAsync(http, content => Task.Run(() => Rewrite(content), cancellationToken), cancellationToken) is not { } jpeg)
             return NotAnImage();
-        using var image = ImageRewriter.Decode(content, ImageRewriter.DocumentSide);
-        if (image is null)
-            return NotAnImage();
-        var jpeg = ImageRewriter.Encode(image);
 
         return await OnlineTransaction.RunAsync(db, services.Configuration, async () =>
         {
@@ -177,6 +178,16 @@ public static class TravellerApplicationEndpoints
             await db.SaveChangesAsync(cancellationToken);
             return Results.Ok(await ViewAsync(services, application, cancellationToken));
         }, cancellationToken);
+    }
+
+    private static Task<int> ProofsTodayAsync(JanusDbContext db, long holderId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        db.ApplicationFiles.CountAsync(f => f.Kind == ApplicationFileKinds.Proof && f.CreatedAt > now.AddDays(-1)
+            && db.SubscriptionApplications.Any(a => a.Id == f.ApplicationId && a.HolderId == holderId), cancellationToken);
+
+    private static byte[]? Rewrite(byte[]? content)
+    {
+        using var image = content is null ? null : ImageRewriter.Decode(content, ImageRewriter.DocumentSide);
+        return image is null ? null : ImageRewriter.Encode(image);
     }
 
     private static Task<IResult> RemoveProofAsync(long proofId, [AsParameters] ApplicationServices services, CancellationToken cancellationToken) =>
@@ -256,6 +267,10 @@ public static class TravellerApplicationEndpoints
                 var application = (await ApplicationStore.LockAsync(db, known.Id, cancellationToken))!;
                 if (application.Status != ApplicationStatuses.Approved || application.PriceMillimes != known.PriceMillimes)
                     return NothingToPay();
+                // Un autre onglet vient d'ouvrir une page : la même sert aux deux, celle-ci ne sera jamais montrée.
+                if (await db.OnlinePayments.AsNoTracking().Where(p => p.ApplicationId == application.Id && p.Status == PaymentStatuses.Pending && p.ExpiresAt > now.AddMinutes(1))
+                        .Select(p => p.PaymentUrl).FirstOrDefaultAsync(cancellationToken) is { } first)
+                    return Results.Ok(new PaymentStart(first));
                 db.OnlinePayments.Add(new OnlinePayment
                 {
                     OrganizationId = application.OrganizationId, ApplicationId = application.Id, Reference = reference, Provider = gateway.Provider, ProviderPaymentId = page.PaymentId,
@@ -350,19 +365,14 @@ public static class TravellerApplicationEndpoints
                 .Join(services.Db.Holders.AsNoTracking(), a => a.HolderId, h => (long?)h.Id, (a, h) => h).SingleOrDefaultAsync(h => h.ErasedAt == null, cancellationToken)
             : null;
 
-    // Le corps est l'image elle-même. La taille annoncée n'est pas crue : la lecture s'arrête à la limite.
-    private static async Task<byte[]?> ReadImageAsync(HttpContext http, CancellationToken cancellationToken)
-    {
-        using var buffer = new MemoryStream();
-        await http.Request.Body.CopyToAsync(buffer, cancellationToken);
-        return buffer.Length is > 0 and <= ImageRewriter.MaxUploadBytes ? buffer.ToArray() : null;
-    }
-
     private static string ActorOf(ClaimsPrincipal user) => Network.ReferentialTransaction.ActorOf(user);
 
     private static IResult Invalid(string error, string message) => Results.BadRequest(new { error, message });
 
-    private static IResult NotAnImage() => Invalid("invalid_image", "Send a readable JPEG or PNG picture, at least 240 pixels wide and at most 8 MB.");
+    private static IResult NotAnImage() => Invalid("invalid_image", "Send a readable JPEG or PNG picture, at least 240 pixels wide, at most 16 megapixels and 8 MB.");
+
+    private static IResult TooManyPhotos() =>
+        Results.Json(new { error = "too_many_photos", message = $"At most {ApplicationRules.MaxPhotosPerDay} photos can be tried in a day." }, statusCode: StatusCodes.Status429TooManyRequests);
 
     private static IResult NotEditable() => Results.Conflict(new { error = "application_not_editable", message = "This application cannot change in its current state." });
 

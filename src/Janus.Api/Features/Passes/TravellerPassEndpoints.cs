@@ -16,9 +16,11 @@ namespace Janus.Api.Features.Passes;
 /// <summary>Titre numérique du voyageur.</summary>
 /// <param name="PhoneSince">Remise au téléphone qui le porte ; null si aucun.</param>
 /// <param name="OnThisPhone">C'est le téléphone qui demande.</param>
+/// <param name="MustTake">Le titre est ailleurs, ou a été retiré de ce téléphone : il n'y revient que si la personne le demande.</param>
+/// <param name="KeyId">Clé du serveur en service.</param>
 public sealed record TravellerPass(
     long Id, string ProductName, string? ProductArabicName, string ProfileName, string? ProfileArabicName, string ProfileNature, string Variant, bool WholeNetwork, IReadOnlyList<string> Lines,
-    DateOnly FirstServiceDay, DateOnly LastServiceDay, bool Blocked, DateTimeOffset? PhoneSince, bool OnThisPhone);
+    DateOnly FirstServiceDay, DateOnly LastServiceDay, bool Blocked, DateTimeOffset? PhoneSince, bool OnThisPhone, bool MustTake, string KeyId);
 
 /// <summary>Montées à envoyer.</summary>
 public sealed record BoardingUpload(IReadOnlyList<BoardingItem>? Items);
@@ -48,7 +50,7 @@ public static class TravellerPassEndpoints
         return endpoints;
     }
 
-    private static async Task<IResult> ListAsync(HttpContext http, ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
+    private static async Task<IResult> ListAsync(HttpContext http, ClaimsPrincipal user, JanusDbContext db, PassSigner signer, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
     {
         if (await HolderIdAsync(user, db, cancellationToken) is not { } holderId)
             return NoHolder();
@@ -58,7 +60,9 @@ public static class TravellerPassEndpoints
         if (passes.Count == 0)
             return Results.Ok(passes);
         long[] ids = [.. passes.Select(p => p.Id)];
-        var phones = await db.PassCredentials.AsNoTracking().Where(c => ids.Contains(c.PassId) && c.Kind == PassKinds.Mobile && c.RevokedAt == null).ToDictionaryAsync(c => c.PassId, cancellationToken);
+        var devices = await db.PassCredentials.AsNoTracking().Where(c => ids.Contains(c.PassId) && c.Kind == PassKinds.Mobile && (c.RevokedAt == null || c.DeviceKey == key)).ToListAsync(cancellationToken);
+        var phones = devices.Where(c => c.RevokedAt is null).ToDictionary(c => c.PassId);
+        var left = devices.Where(c => c.RevokedAt is not null).Select(c => c.PassId).ToHashSet();
         var organizationId = passes[0].OrganizationId;
         var products = await db.Products.AsNoTracking().Where(p => p.OrganizationId == organizationId).ToDictionaryAsync(p => p.Code, p => p.Name, cancellationToken);
         var profiles = (await db.ProfileVersions.AsNoTracking().Where(v => v.OrganizationId == organizationId && v.EffectiveFrom <= today)
@@ -71,12 +75,12 @@ public static class TravellerPassEndpoints
             var phone = phones.GetValueOrDefault(p.Id);
             return new TravellerPass(p.Id, product, arabic.GetValueOrDefault(product), profile, arabic.GetValueOrDefault(profile), p.ProfileNature, p.Variant, p.Perimeter == PassPerimeter.WholeNetwork,
                 p.Perimeter == PassPerimeter.WholeNetwork ? [] : [.. p.Perimeter.Split(';').Select(l => l.Split(':')[0])], p.FirstServiceDay, p.LastServiceDay, p.BlockedAt is not null,
-                phone?.IssuedAt, phone is not null && phone.DeviceKey == key);
+                phone?.IssuedAt, phone is not null && phone.DeviceKey == key, phone is null ? left.Contains(p.Id) : phone.DeviceKey != key, signer.KeyId);
         }));
     }
 
     private static async Task<IResult> ToPhoneAsync(
-        long passId, HttpContext http, ClaimsPrincipal user, JanusDbContext db, IConfiguration configuration, PassIssuer issuer, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
+        long passId, bool? take, HttpContext http, ClaimsPrincipal user, JanusDbContext db, IConfiguration configuration, PassIssuer issuer, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (await HolderIdAsync(user, db, cancellationToken) is not { } holderId)
@@ -93,13 +97,26 @@ public static class TravellerPassEndpoints
             var now = timeProvider.GetUtcNow();
             if (clock.ServiceDayOf(now) > pass.LastServiceDay)
                 return Results.Conflict(new { error = "pass_ended", message = "This pass has ended." });
+            // Un titre retiré d'un téléphone, ou passé à un autre, n'y revient pas tout seul : ce téléphone est peut-être perdu.
+            if (take != true && await MustTakeAsync(db, pass.Id, key, cancellationToken))
+                return Results.Conflict(new { error = "pass_elsewhere", message = "This pass was removed from this phone, or is on another one. Ask for it with take=true." });
             return await issuer.ToPhoneAsync(pass, key, ReferentialTransaction.ActorOf(user), now, cancellationToken) is { } ticket
                 ? Results.Ok(ticket)
                 : Results.Conflict(new { error = "too_many_phones", message = $"A pass moves to another phone at most {PassCredentialRules.MaxDeviceChanges} times in {PassCredentialRules.DeviceChangePeriod.Days} days." });
         }, cancellationToken);
     }
 
-    /// <summary>Retire le titre du téléphone qui le porte, depuis le site par exemple, après une perte.</summary>
+    private static async Task<bool> MustTakeAsync(JanusDbContext db, long passId, string key, CancellationToken cancellationToken)
+    {
+        var devices = await db.PassCredentials.AsNoTracking().Where(c => c.PassId == passId && c.Kind == PassKinds.Mobile && (c.RevokedAt == null || c.DeviceKey == key))
+            .Select(c => new { Here = c.DeviceKey == key, InUse = c.RevokedAt == null }).ToListAsync(cancellationToken);
+        return devices.Count > 0 && !devices.Any(d => d is { Here: true, InUse: true });
+    }
+
+    /// <summary>
+    /// Retire le titre du téléphone qui le porte, depuis le site par exemple, après une perte. Ce téléphone est aussi déconnecté : qui le
+    /// trouve ne peut pas y remettre le titre.
+    /// </summary>
     private static async Task<IResult> ReleaseAsync(long passId, ClaimsPrincipal user, JanusDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         if (await HolderIdAsync(user, db, cancellationToken) is not { } holderId)
@@ -107,7 +124,12 @@ public static class TravellerPassEndpoints
         if (!await db.DigitalPasses.AnyAsync(p => p.Id == passId && p.HolderId == holderId, cancellationToken))
             return PassNotFound();
         var now = timeProvider.GetUtcNow();
+        var phone = await db.PassCredentials.AsNoTracking().Where(c => c.PassId == passId && c.Kind == PassKinds.Mobile && c.RevokedAt == null).Select(c => c.DeviceKey).SingleOrDefaultAsync(cancellationToken);
         await db.PassCredentials.Where(c => c.PassId == passId && c.Kind == PassKinds.Mobile && c.RevokedAt == null).ExecuteUpdateAsync(c => c.SetProperty(x => x.RevokedAt, now), cancellationToken);
+        var accountId = JanusClaims.GetAccountId(user);
+        if (phone is not null && DeviceProof.ThumbprintOf(phone) is { } thumbprint)
+            await db.AccountSessions.Where(s => s.AccountId == accountId && s.DeviceKeyThumbprint == thumbprint && s.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now).SetProperty(x => x.EndReason, SessionEndReasons.DeviceRemoved), cancellationToken);
         return Results.NoContent();
     }
 

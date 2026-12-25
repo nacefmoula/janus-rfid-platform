@@ -104,7 +104,10 @@ La vente en ligne est **fermée par défaut** en production. Ne l'ouvrez pas ava
 | `FLOUCI_PUBLIC_KEY`, `FLOUCI_PRIVATE_KEY` | Clés du compte marchand |
 | `ONLINE_SALES_PASS_HOURS` | Durée d'un titre sans réseau, 48 heures par défaut |
 
-`/tls/api/passes.key` signe tous les titres. Qui la copie peut en fabriquer. Elle ne quitte pas le serveur. En cas de doute, effacez-la et relancez `init-certificates.sh` puis l'API : une clé neuve est créée, les téléphones renouvellent leur titre à la prochaine connexion, et les titres imprimés sont à refaire.
+`/tls/api/passes.key` signe tous les titres. Qui la copie peut en fabriquer. Elle ne quitte pas le serveur.
+
+- **Remplacement prévu :** renommez-la `passes.key.previous`, relancez `init-certificates.sh` puis l'API. Les deux clés sont acceptées. Les téléphones renouvellent leur titre à la prochaine ouverture avec du réseau. Après deux jours, réimprimez les titres papier encore en cours, puis effacez l'ancienne.
+- **Clé volée :** effacez-la sans la garder, puis faites de même. Tous les anciens titres sont refusés aussitôt, ceux des voyageurs honnêtes aussi : prévenez les contrôleurs, le temps que les téléphones voient le réseau.
 
 ## 6. Supervision
 

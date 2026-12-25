@@ -269,7 +269,7 @@ DECLARE
         ['SubscriptionApplications', 'GridVersion'], ['SubscriptionApplications', 'SubmittedAt'], ['SubscriptionApplications', 'DecidedAt'],
         ['SubscriptionApplications', 'DecidedBy'], ['SubscriptionApplications', 'DecisionReason'], ['SubscriptionApplications', 'ProofId'],
         ['ApplicationFiles', 'Content'], ['ApplicationFiles', 'ErasedAt'],
-        ['OnlinePayments', 'Status'], ['OnlinePayments', 'Method'], ['OnlinePayments', 'SettledAt'],
+        ['OnlinePayments', 'Status'], ['OnlinePayments', 'Method'], ['OnlinePayments', 'SettledAt'], ['OnlinePayments', 'RefundedAt'], ['OnlinePayments', 'RefundedBy'],
         ['DigitalPasses', 'BlockedAt'], ['DigitalPasses', 'BlockedBy'], ['DigitalPasses', 'BlockReason'],
         ['PassCredentials', 'ExpiresAt'], ['PassCredentials', 'RevokedAt'], ['Vehicles', 'LineCode']
     ];

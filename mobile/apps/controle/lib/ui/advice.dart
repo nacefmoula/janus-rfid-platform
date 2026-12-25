@@ -9,6 +9,7 @@ String adviceOf(Texts texts, Inspection inspection) => switch (inspection.verdic
   Verdict.valid when inspection.isPass =>
     inspection.holder?.hasPhoto ?? false ? texts.advicePass : texts.advicePassOffline,
   Verdict.blocked when inspection.isPass => texts.advicePassBlocked,
+  Verdict.unverified when inspection.isPass && inspection.holder != null => texts.advicePassOldList,
   Verdict.unverified when inspection.isPass && inspection.waiting => texts.advicePassWaiting,
   Verdict.valid => texts.adviceValid,
   Verdict.blocked => texts.adviceBlocked,

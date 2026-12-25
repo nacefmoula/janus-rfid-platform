@@ -406,7 +406,7 @@ class TextsAr extends Texts {
   String get passBlocked => 'هذه التذكرة معطّلة. اسأل عن السبب في الشبّاك.';
 
   @override
-  String get passElsewhere => 'هذه التذكرة مثبّتة على هاتف آخر.';
+  String get passElsewhere => 'هذه التذكرة على هاتف آخر، أو سُحبت من هذا الهاتف.';
 
   @override
   String get passTake => 'استعمال هذا الهاتف';

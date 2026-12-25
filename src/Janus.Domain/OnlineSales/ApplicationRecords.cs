@@ -112,4 +112,8 @@ public sealed class OnlinePayment
     public DateTimeOffset ExpiresAt { get; set; }
     /// <summary>Réponse définitive du prestataire.</summary>
     public DateTimeOffset? SettledAt { get; set; }
+    /// <summary>Remboursement.</summary>
+    public DateTimeOffset? RefundedAt { get; set; }
+    /// <summary>Agent qui a remboursé.</summary>
+    public string? RefundedBy { get; set; }
 }

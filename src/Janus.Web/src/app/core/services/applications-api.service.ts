@@ -8,8 +8,9 @@ import { OrganizationHttp } from './organization-http';
 export class ApplicationsApiService {
   private readonly http = inject(OrganizationHttp);
 
-  list(status: ApplicationStatus | ''): Observable<ApplicationList> {
-    return this.http.get('applications', { status });
+  /** `TO_REFUND` n'est pas un état de dossier : il réunit ceux dont un paiement est à rendre. */
+  list(status: ApplicationStatus | 'TO_REFUND' | ''): Observable<ApplicationList> {
+    return this.http.get('applications', status === 'TO_REFUND' ? { toRefund: true } : { status });
   }
 
   get(id: number): Observable<ApplicationReview> {
@@ -23,6 +24,11 @@ export class ApplicationsApiService {
 
   decide(id: number, decision: ApplicationDecision): Observable<ApplicationReview> {
     return this.http.post(`applications/${id}/decision`, decision);
+  }
+
+  /** Note que l'argent a été rendu chez le prestataire. */
+  refund(id: number, paymentId: number): Observable<ApplicationReview> {
+    return this.http.post(`applications/${id}/payments/${paymentId}/refund`);
   }
 
   blockPass(passId: number, reason: string): Observable<unknown> {

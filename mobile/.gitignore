@@ -5,6 +5,7 @@ build/
 coverage/
 **/android/local.properties
 **/android/.gradle/
+**/android/.kotlin/
 **/GeneratedPluginRegistrant.java
 *.iml
 .idea/

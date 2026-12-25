@@ -14,7 +14,8 @@ internal static class ImageRewriter
     public const int DocumentSide = 1600;
 
     // Une petite image compressée peut en cacher une immense : la taille annoncée est vérifiée avant de décoder.
-    private const long MaxPixels = 40_000_000;
+    // Seize millions de points : la photo d'un téléphone ordinaire, et 64 Mo de mémoire pour la décoder. Le site réduit les plus grandes.
+    private const long MaxPixels = 16_100_000;
     private const int MinSide = 240;
     private const int MaxSide = 12_000;
     private const int Quality = 85;
@@ -34,6 +35,8 @@ internal static class ImageRewriter
         using var decoded = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul, srgb));
         if (codec.GetPixels(decoded.Info, decoded.GetPixels()) != SKCodecResult.Success)
             return null;
+        // Sans cela, Skia garderait une seconde copie de l'image entière.
+        decoded.SetImmutable();
 
         var swapped = codec.EncodedOrigin >= SKEncodedOrigin.LeftTop;
         var (straightWidth, straightHeight) = swapped ? (height, width) : (width, height);

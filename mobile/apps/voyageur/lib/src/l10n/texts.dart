@@ -680,7 +680,7 @@ abstract class Texts {
   /// No description provided for @passElsewhere.
   ///
   /// In fr, this message translates to:
-  /// **'Ce titre est installé sur un autre téléphone.'**
+  /// **'Ce titre est sur un autre téléphone, ou a été retiré de celui-ci.'**
   String get passElsewhere;
 
   /// No description provided for @passTake.

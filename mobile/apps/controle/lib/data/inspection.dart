@@ -153,7 +153,7 @@ final class Inspection {
 
   /// Contrôle d'un titre numérique. Contrairement à une carte, le téléphone peut répondre sans réseau : la signature du serveur est
   /// dans le code. [known] est sa réponse ; null après un redémarrage, où seul le serveur la redira.
-  factory Inspection.ofPass(OutboxItem item, PassDecision? known, {DateTime? seenAt}) {
+  factory Inspection.ofPass(OutboxItem item, PassDecision? known, {DateTime? seenAt, bool unsure = false}) {
     final answer = _passAnswerOf(item);
     final reason = answer?.reason ?? known?.reason.code;
     return Inspection(
@@ -165,6 +165,8 @@ final class Inspection {
           ? Verdict.refused
           : switch (reason) {
               null => Verdict.unverified,
+              // Bien signé, mais la liste des titres bloqués est trop ancienne pour une feuille imprimée.
+              'VALID' when unsure && answer == null => Verdict.unverified,
               'VALID' => Verdict.valid,
               'BLOCKED' => Verdict.blocked,
               _ => Verdict.invalid,

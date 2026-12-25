@@ -123,7 +123,7 @@ namespace Janus.Api.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_ApplicationEvents", x => x.Id);
-                    table.CheckConstraint("CK_ApplicationEvents_Type", "\"Type\" IN ('CREATED', 'CHANGED', 'PHOTO_CHECKED', 'PROOF_ADDED', 'PROOF_REMOVED', 'SUBMITTED', 'FILE_VIEWED', 'APPROVED', 'FIX_REQUESTED', 'REJECTED', 'CANCELLED', 'PAID', 'REFUND_NEEDED', 'ISSUED', 'EXPIRED', 'PASS_BLOCKED', 'PAPER_PRINTED')");
+                    table.CheckConstraint("CK_ApplicationEvents_Type", "\"Type\" IN ('CREATED', 'CHANGED', 'PHOTO_CHECKED', 'PROOF_ADDED', 'PROOF_REMOVED', 'SUBMITTED', 'FILE_VIEWED', 'APPROVED', 'FIX_REQUESTED', 'REJECTED', 'CANCELLED', 'PAID', 'REFUND_NEEDED', 'REFUNDED', 'ISSUED', 'EXPIRED', 'PASS_BLOCKED', 'PAPER_PRINTED')");
                     table.ForeignKey(
                         name: "FK_ApplicationEvents_SubscriptionApplications_ApplicationId_Or~",
                         columns: x => new { x.ApplicationId, x.OrganizationId },
@@ -225,7 +225,9 @@ namespace Janus.Api.Migrations
                     Method = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
                     CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     ExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    SettledAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                    SettledAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    RefundedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    RefundedBy = table.Column<string>(type: "character varying(80)", maxLength: 80, nullable: true)
                 },
                 constraints: table =>
                 {
@@ -233,7 +235,8 @@ namespace Janus.Api.Migrations
                     table.CheckConstraint("CK_OnlinePayments_Amount", "\"AmountMillimes\" > 0");
                     table.CheckConstraint("CK_OnlinePayments_Method", "\"Method\" IS NULL OR \"Method\" IN ('CARD', 'MOBILE', 'WALLET', 'UNKNOWN')");
                     table.CheckConstraint("CK_OnlinePayments_Provider", "\"Provider\" IN ('SIMULATED', 'FLOUCI')");
-                    table.CheckConstraint("CK_OnlinePayments_Status", "\"Status\" IN ('PENDING', 'PAID', 'FAILED', 'TO_REFUND')");
+                    table.CheckConstraint("CK_OnlinePayments_Refund", "(\"Status\" = 'REFUNDED') = (\"RefundedAt\" IS NOT NULL) AND (\"RefundedAt\" IS NULL) = (\"RefundedBy\" IS NULL)");
+                    table.CheckConstraint("CK_OnlinePayments_Status", "\"Status\" IN ('PENDING', 'PAID', 'FAILED', 'TO_REFUND', 'REFUNDED')");
                     table.ForeignKey(
                         name: "FK_OnlinePayments_SubscriptionApplications_ApplicationId_Organ~",
                         columns: x => new { x.ApplicationId, x.OrganizationId },
@@ -575,7 +578,7 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER trg_protect_application_files BEFORE UPDATE ON ""ApplicationFiles"" FOR EACH ROW EXECUTE FUNCTION protect_application_files();
 CREATE FUNCTION protect_online_payments() RETURNS TRIGGER AS $$
 BEGIN
-    IF OLD.""Status"" IN ('PAID', 'TO_REFUND') THEN
+    IF OLD.""Status"" IN ('PAID', 'REFUNDED') OR (OLD.""Status"" = 'TO_REFUND' AND NEW.""Status"" <> 'REFUNDED') THEN
         RAISE EXCEPTION 'A received online payment cannot change.' USING ERRCODE = 'integrity_constraint_violation';
     END IF;
     RETURN NEW;

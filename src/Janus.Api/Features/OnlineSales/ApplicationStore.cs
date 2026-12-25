@@ -48,6 +48,9 @@ internal static class ApplicationStore
         DateOnly? profileEnd = null;
         if (application.ProofId is { } proofId)
         {
+            // Un justificatif retiré depuis l'accord n'ouvre plus le tarif.
+            if (await db.HolderProofWithdrawals.AnyAsync(w => w.ProofId == proofId, cancellationToken))
+                return null;
             var proof = await db.HolderProofs.AsNoTracking().SingleAsync(p => p.Id == proofId, cancellationToken);
             profileEnd = ProfileEndRule.LastServiceDay(profile.Nature, today, profile.EndOfYear, proof.LastValidDay);
         }
@@ -136,7 +139,7 @@ internal static class ApplicationStore
             term?.TruncatedByProfile ?? false, names.Nature == ProfileNatures.Free ? 0 : price, minor, application.GuardianName, ProofDocumentTypes.For(names.Nature), photo, proofs,
             ApplicationStatuses.IsEditable(application.Status) ? ApplicationRules.MissingPart(names.Nature, photo?.Verdict, proofs.Count, minor, application.GuardianName) : null,
             application.DecisionReason, Math.Max(0, ApplicationRules.MaxPhotosPerDay - await PhotosTriedAsync(db, application.HolderId, now, cancellationToken)), payment,
-            application.CreatedAt + ApplicationRules.OpenFor, pass?.Id);
+            ApplicationRules.ExpiresAt(application.CreatedAt, application.SubmittedAt, application.DecidedAt), pass?.Id);
     }
 
     private sealed record Names(string ProductCode, string ProductName, string ProfileCode, string ProfileName, string Nature, IReadOnlyDictionary<string, string> Arabic);

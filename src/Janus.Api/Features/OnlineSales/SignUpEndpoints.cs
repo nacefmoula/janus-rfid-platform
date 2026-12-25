@@ -22,7 +22,7 @@ public static class SignUpEndpoints
     public static IEndpointRouteBuilder MapSignUpEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/online/catalog", CatalogAsync).AllowAnonymous();
-        endpoints.MapPost("/api/online/accounts", SignUpAsync).AllowAnonymous().RequireRateLimiting(JanusRateLimitPolicies.Login);
+        endpoints.MapPost("/api/online/accounts", SignUpAsync).AllowAnonymous().RequireRateLimiting(JanusRateLimitPolicies.SignUp);
         return endpoints;
     }
 
@@ -65,9 +65,13 @@ public static class SignUpEndpoints
 
         return await OnlineTransaction.RunAsync(db, configuration, async () =>
         {
-            // Rejouer la demande ne donne pas l'identifiant d'une fiche existante : il faudrait prouver qu'elle est à soi.
-            if (await db.Holders.AnyAsync(h => h.OrganizationId == organization.Id && h.RequestId == request.RequestId, cancellationToken))
-                return Results.Conflict(new { error = "already_registered", message = "This registration was already received." });
+            // Réponse perdue en route : la même demande rend le même identifiant à qui donne le même mot de passe, et à personne d'autre.
+            var known = await db.Holders.AsNoTracking().Where(h => h.OrganizationId == organization.Id && h.RequestId == request.RequestId)
+                .Select(h => new { Account = db.Accounts.FirstOrDefault(a => a.HolderId == h.Id) }).SingleOrDefaultAsync(cancellationToken);
+            if (known is not null)
+                return known.Account is { CreatedBy: Actor, PasswordHash: { } stored } first && await passwords.VerifyAsync(request.Password!, stored, cancellationToken) == true
+                    ? Results.Ok(new { login = first.Login })
+                    : Results.Conflict(new { error = "already_registered", message = "This registration was already received." });
             var holder = new Holder
             {
                 OrganizationId = organization.Id, RequestId = request.RequestId, LastName = identity.LastName, FirstName = identity.FirstName, BirthDate = identity.BirthDate,

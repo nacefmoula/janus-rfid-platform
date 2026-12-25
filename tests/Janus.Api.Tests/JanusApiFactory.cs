@@ -69,6 +69,7 @@ public class JanusApiFactory : WebApplicationFactory<Program>
                 ["Accounts:SecretKey"] = AccountsSecretKey,
                 ["RateLimiting:LoginPermitLimit"] = "100000",
                 ["RateLimiting:MobileLoginPermitLimit"] = "100000",
+                ["RateLimiting:SignUpPermitLimit"] = "100000",
                 ["RateLimiting:PasswordPermitLimit"] = "100000",
                 // ADR-012 : les équipements de test travaillent avec leur seul jeton ; EquipmentIdentityTests exige les certificats.
                 ["EquipmentTls:Required"] = "false"

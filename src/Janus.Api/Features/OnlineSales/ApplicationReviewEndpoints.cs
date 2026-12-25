@@ -31,17 +31,19 @@ public static class ApplicationReviewEndpoints
         group.MapGet("/{applicationId:long}", GetAsync);
         group.MapGet("/{applicationId:long}/files/{fileId:long}", FileAsync);
         group.MapPost("/{applicationId:long}/decision", DecideAsync);
+        group.MapPost("/{applicationId:long}/payments/{paymentId:long}/refund", RefundAsync);
         return endpoints;
     }
 
-    private static async Task<IResult> ListAsync(string organizationCode, string? status, long? beforeId, JanusDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> ListAsync(string organizationCode, string? status, bool? toRefund, long? beforeId, JanusDbContext db, CancellationToken cancellationToken)
     {
         if (status is not null && !ApplicationStatuses.All.Contains(status))
             return Results.BadRequest(new { error = "invalid_status", message = $"status must be one of: {string.Join(", ", ApplicationStatuses.All)}." });
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
         if (organization is null)
             return error!;
-        var query = db.SubscriptionApplications.AsNoTracking().Where(a => a.OrganizationId == organization.Id && (status == null ? a.Status != ApplicationStatuses.Draft : a.Status == status));
+        var query = db.SubscriptionApplications.AsNoTracking().Where(a => a.OrganizationId == organization.Id && (status == null ? a.Status != ApplicationStatuses.Draft : a.Status == status)
+            && (toRefund != true || db.OnlinePayments.Any(p => p.ApplicationId == a.Id && p.Status == PaymentStatuses.ToRefund)));
         // Les demandes en attente se traitent dans l'ordre d'arrivée ; le reste se relit du plus récent au plus ancien.
         query = status == ApplicationStatuses.Submitted ? query.OrderBy(a => a.SubmittedAt) : query.Where(a => beforeId == null || a.Id < beforeId).OrderByDescending(a => a.Id);
         var rows = await query.Take(MaxItems)
@@ -55,11 +57,11 @@ public static class ApplicationReviewEndpoints
             })
             .ToListAsync(cancellationToken);
         var waiting = await db.SubscriptionApplications.CountAsync(a => a.OrganizationId == organization.Id && a.Status == ApplicationStatuses.Submitted, cancellationToken);
-        var toRefund = await db.OnlinePayments.CountAsync(p => p.OrganizationId == organization.Id && p.Status == PaymentStatuses.ToRefund, cancellationToken);
+        var refunds = await db.OnlinePayments.CountAsync(p => p.OrganizationId == organization.Id && p.Status == PaymentStatuses.ToRefund, cancellationToken);
         return Results.Ok(new
         {
             waiting,
-            toRefund,
+            toRefund = refunds,
             items = rows.Select(r => new ApplicationListItem(r.Application.Id, r.Application.Status, r.LastName ?? "", r.FirstName ?? "", r.Profile, r.Nature, r.Product,
                 r.Application.SubmittedAt, r.Application.CreatedAt, r.Application.DecidedBy, r.Verdict))
         });
@@ -112,7 +114,8 @@ public static class ApplicationReviewEndpoints
             var application = await ApplicationStore.LockAsync(db, applicationId, cancellationToken);
             if (application is null || application.OrganizationId != organization.Id)
                 return NotFound();
-            if (application.Status != ApplicationStatuses.Submitted)
+            // Un accord se retire tant que rien n'est payé : un faux document découvert après coup.
+            if (application.Status != ApplicationStatuses.Submitted && !(decision.Action == Reject && application.Status == ApplicationStatuses.Approved))
                 return Results.Conflict(new { error = "application_not_waiting", message = "This application does not wait for a decision." });
             var now = timeProvider.GetUtcNow();
             switch (decision.Action)
@@ -133,6 +136,28 @@ public static class ApplicationReviewEndpoints
                         return refusal;
                     break;
             }
+            await db.SaveChangesAsync(cancellationToken);
+            return Results.Ok(await ReviewAsync(db, application, timeProvider, clock, cancellationToken));
+        }, cancellationToken);
+    }
+
+    /// <summary>Note qu'un agent a rendu l'argent chez le prestataire. Janus ne rembourse pas lui-même : il garde qui l'a fait, et quand.</summary>
+    private static async Task<IResult> RefundAsync(
+        string organizationCode, long applicationId, long paymentId, ClaimsPrincipal user, JanusDbContext db, IConfiguration configuration, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
+    {
+        var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
+        if (organization is null)
+            return error!;
+        return await OnlineTransaction.RunAsync(db, configuration, async () =>
+        {
+            var application = await ApplicationStore.LockAsync(db, applicationId, cancellationToken);
+            if (application is null || application.OrganizationId != organization.Id)
+                return NotFound();
+            if (await db.OnlinePayments.SingleOrDefaultAsync(p => p.Id == paymentId && p.ApplicationId == applicationId, cancellationToken) is not { Status: PaymentStatuses.ToRefund } payment)
+                return Results.Conflict(new { error = "payment_not_to_refund", message = "This payment is not waiting for a refund." });
+            var (now, actor) = (timeProvider.GetUtcNow(), ReferentialTransaction.ActorOf(user));
+            (payment.Status, payment.RefundedAt, payment.RefundedBy) = (PaymentStatuses.Refunded, now, actor);
+            ApplicationStore.Log(db, application, ApplicationEventTypes.Refunded, actor, now);
             await db.SaveChangesAsync(cancellationToken);
             return Results.Ok(await ReviewAsync(db, application, timeProvider, clock, cancellationToken));
         }, cancellationToken);
@@ -176,7 +201,7 @@ public static class ApplicationReviewEndpoints
             && h.LastName!.ToLower() == holder.LastName!.ToLower() && h.FirstName!.ToLower() == holder.FirstName!.ToLower(), cancellationToken);
 #pragma warning restore CA1304, CA1311
         var payments = await db.OnlinePayments.AsNoTracking().Where(p => p.ApplicationId == application.Id).OrderBy(p => p.Id)
-            .Select(p => new PaymentView(p.Id, p.Status, p.AmountMillimes, p.Provider, p.ProviderPaymentId, p.Method, p.CreatedAt, p.SettledAt)).ToListAsync(cancellationToken);
+            .Select(p => new PaymentView(p.Id, p.Status, p.AmountMillimes, p.Provider, p.ProviderPaymentId, p.Method, p.CreatedAt, p.SettledAt, p.RefundedAt, p.RefundedBy)).ToListAsync(cancellationToken);
         var events = await db.ApplicationEvents.AsNoTracking().Where(e => e.ApplicationId == application.Id).OrderBy(e => e.Id)
             .Select(e => new ApplicationEventView(e.Type, e.Detail, e.Actor, e.At)).ToListAsync(cancellationToken);
         return new ApplicationReview(view, holder.Id, holder.LastName ?? "", holder.FirstName ?? "", holder.BirthDate ?? default, same, view.ProfileNature == ProfileNatures.Free, payments, events);

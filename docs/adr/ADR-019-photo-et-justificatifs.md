@@ -17,6 +17,7 @@ La photo permet au contrôleur de reconnaître la personne. Mais un formulaire o
 | 4 | **Aucune reconnaissance** : on cherche s'il y a un visage, jamais à qui il est. Aucune empreinte de visage n'est calculée ni gardée. | Une empreinte de visage est une donnée biométrique. Nous n'en avons pas besoin. |
 | 5 | Une image refusée est effacée tout de suite. Une image signalée comme explicite est **floutée** pour l'agent. | Ne pas garder ce qui ne sert pas, et ne pas l'imposer à un agent. |
 | 6 | Dix essais de photo par jour. | Empêche de chercher à tâtons ce qui passe. |
+| 6 bis | Deux images traitées à la fois, 16 millions de points au plus, vingt documents par jour. | Un fichier de 130 Ko peut prendre 400 Mo une fois ouvert, et quelques envois ensemble arrêteraient le serveur. |
 | 7 | JPEG et PNG seulement. L'image est **décodée puis réécrite** ; l'original n'est jamais gardé. | Cela retire la position GPS et la plupart des contenus cachés. |
 | 8 | **Pas de PDF** : on photographie le document, ou on en fait une capture d'écran. | Un PDF peut contenir du code. Le nettoyer demande un outil de plus à surveiller. |
 | 9 | Les justificatifs sont **effacés dès la décision**. Restent la référence, l'émetteur, la date et l'agent. | Une carte de handicap est une donnée de santé. La seule façon sûre de ne pas la perdre est de ne pas la garder. |

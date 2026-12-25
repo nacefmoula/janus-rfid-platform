@@ -11,7 +11,7 @@ export const CHECK: InspectionCheck = {
 export const REFUSED: InspectionCheck = { ...CHECK, id: 32, accepted: false, reason: 'OUTSIDE_PERIMETER', lastPassage: null };
 
 const checked = (id: number, accepted: boolean, reported: boolean): InspectionDay['items'][number] => ({
-  id, checkedAt: `${TODAY}T09:12:00Z`, cardEnd: 'EE FF', lineCode: '4', sectionCode: 'S02', accepted, reason: accepted ? 'SUBSCRIPTION_VALID' : 'NO_SUBSCRIPTION', reported
+  id, checkedAt: `${TODAY}T09:12:00Z`, cardEnd: 'EE FF', passId: null, lineCode: '4', sectionCode: 'S02', accepted, reason: accepted ? 'SUBSCRIPTION_VALID' : 'NO_SUBSCRIPTION', reported
 });
 export const FIELD: Answers = {
   ...NETWORK,

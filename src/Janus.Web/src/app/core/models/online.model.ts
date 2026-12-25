@@ -2,7 +2,7 @@ import { ProfileNature } from './referential.model';
 
 export type ApplicationStatus = 'DRAFT' | 'SUBMITTED' | 'TO_FIX' | 'APPROVED' | 'ISSUED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
 export type PhotoVerdict = 'ACCEPTED' | 'TO_REVIEW' | 'REFUSED';
-export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'TO_REFUND';
+export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'TO_REFUND' | 'REFUNDED';
 
 export interface OnlineProfile {
   readonly code: string;
@@ -124,7 +124,7 @@ export interface ApplicationReview {
   readonly birthDate: string;
   readonly sameIdentity: number;
   readonly needsValidUntil: boolean;
-  readonly payments: readonly { readonly id: number; readonly status: PaymentStatus; readonly amountMillimes: number; readonly providerPaymentId: string; readonly method: string | null; readonly createdAt: string }[];
+  readonly payments: readonly { readonly id: number; readonly status: PaymentStatus; readonly amountMillimes: number; readonly providerPaymentId: string; readonly method: string | null; readonly createdAt: string; readonly refundedAt: string | null; readonly refundedBy: string | null }[];
   readonly events: readonly { readonly type: string; readonly detail: string | null; readonly actor: string; readonly at: string }[];
 }
 

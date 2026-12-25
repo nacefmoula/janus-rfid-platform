@@ -156,6 +156,10 @@ public static class SecurityServiceCollectionExtensions
             // Le site et les téléphones ont chacun leur compte : une rafale de l'un ne ferme pas la porte à l'autre.
             options.AddPolicy(JanusRateLimitPolicies.Login, httpContext =>
                 PerMinute(httpContext, $"login:{SignInOrigin.NetworkOf(httpContext)}", "RateLimiting:LoginPermitLimit", "LOGIN_PERMIT_LIMIT", 60));
+            // Inscription en ligne : comptée par heure et à part, pour qu'un robot ne remplisse pas le fichier des clients et ne ferme pas la
+            // connexion aux autres. Un opérateur mobile met beaucoup d'abonnés derrière une même adresse : la limite reste large.
+            options.AddPolicy(JanusRateLimitPolicies.SignUp, httpContext =>
+                PerMinute(httpContext, $"sign-up:{SignInOrigin.NetworkOf(httpContext)}", "RateLimiting:SignUpPermitLimit", "SIGN_UP_PERMIT_LIMIT", 30, minutes: 60));
             options.AddPolicy(JanusRateLimitPolicies.MobileLogin, httpContext =>
                 PerMinute(httpContext, $"mobile-login:{SignInOrigin.NetworkOf(httpContext)}", "RateLimiting:MobileLoginPermitLimit", "MOBILE_LOGIN_PERMIT_LIMIT", 120));
             options.AddPolicy(JanusRateLimitPolicies.Password, httpContext =>
@@ -163,11 +167,11 @@ public static class SecurityServiceCollectionExtensions
         });
     }
 
-    private static RateLimitPartition<string> PerMinute(HttpContext httpContext, string partition, string configKey, string envKey, int defaultLimit) =>
+    private static RateLimitPartition<string> PerMinute(HttpContext httpContext, string partition, string configKey, string envKey, int defaultLimit, int minutes = 1) =>
         RateLimitPartition.GetSlidingWindowLimiter(partition, _ => new SlidingWindowRateLimiterOptions
         {
             PermitLimit = ConfigurationReader.GetPositiveInt(httpContext.RequestServices.GetRequiredService<IConfiguration>(), configKey, envKey, defaultLimit),
-            Window = TimeSpan.FromMinutes(1),
+            Window = TimeSpan.FromMinutes(minutes),
             SegmentsPerWindow = 6,
             QueueLimit = 0,
             AutoReplenishment = true

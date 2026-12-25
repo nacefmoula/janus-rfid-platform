@@ -138,7 +138,7 @@ class Traveller extends ChangeNotifier {
 
   /// Installe ici un titre qui était sur un autre téléphone.
   Future<void> takePass(DigitalPass pass) async {
-    await wallet.install(pass.id);
+    await wallet.install(pass.id, take: true);
     await passes.load();
   }
 

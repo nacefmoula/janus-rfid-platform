@@ -125,6 +125,8 @@ public static class ApplicationEventTypes
     public const string Paid = "PAID";
     /// <summary>Paiement reçu en trop.</summary>
     public const string RefundNeeded = "REFUND_NEEDED";
+    /// <summary>Paiement remboursé par un agent.</summary>
+    public const string Refunded = "REFUNDED";
     /// <summary>Titre délivré.</summary>
     public const string Issued = "ISSUED";
     /// <summary>Fermé sans suite.</summary>
@@ -137,7 +139,7 @@ public static class ApplicationEventTypes
     /// <summary>Toutes les valeurs.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        Created, Changed, PhotoChecked, ProofAdded, ProofRemoved, Submitted, FileViewed, Approved, FixRequested, Rejected, Cancelled, Paid, RefundNeeded, Issued,
+        Created, Changed, PhotoChecked, ProofAdded, ProofRemoved, Submitted, FileViewed, Approved, FixRequested, Rejected, Cancelled, Paid, RefundNeeded, Refunded, Issued,
         Expired, PassBlocked, PaperPrinted
     ];
 }
@@ -153,10 +155,21 @@ public static class ApplicationRules
     public const int MaxProofs = 3;
     /// <summary>Photos analysées au plus en un jour.</summary>
     public const int MaxPhotosPerDay = 10;
-    /// <summary>Un dossier sans suite se ferme après ce délai.</summary>
+    /// <summary>Images de document envoyées au plus en un jour, même retirées ensuite.</summary>
+    public const int MaxProofsPerDay = 20;
+    /// <summary>Un dossier sans suite se ferme après ce délai, compté depuis sa dernière étape.</summary>
     public static readonly TimeSpan OpenFor = TimeSpan.FromDays(30);
+    /// <summary>Une inscription sans aucun dossier s'efface après ce délai.</summary>
+    public static readonly TimeSpan UnusedSignUpKept = TimeSpan.FromDays(7);
     /// <summary>La photo reste ce temps après la fin du titre.</summary>
     public const int PhotoKeptDays = 30;
+
+    /// <summary>
+    /// Fermeture d'un dossier sans suite : trente jours après l'ouverture, l'envoi ou la décision. Un agent lent ne fait pas perdre son
+    /// dossier au voyageur.
+    /// </summary>
+    public static DateTimeOffset ExpiresAt(DateTimeOffset createdAt, DateTimeOffset? submittedAt, DateTimeOffset? decidedAt) =>
+        new[] { createdAt, submittedAt ?? createdAt, decidedAt ?? createdAt }.Max() + OpenFor;
 
     /// <summary>La personne est-elle mineure ce jour-là ?</summary>
     public static bool IsMinor(DateOnly birthDate, DateOnly today) => birthDate.AddYears(AdultAge) > today;

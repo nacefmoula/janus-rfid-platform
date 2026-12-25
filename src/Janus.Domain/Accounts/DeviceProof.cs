@@ -95,6 +95,20 @@ public static class DeviceProof
         }
     }
 
+    /// <summary>Empreinte (RFC 7638) d'une clé publique écrite en un point base64url, comme dans un titre numérique ; null si elle est mal formée.</summary>
+    public static string? ThumbprintOf(string point)
+    {
+        ArgumentNullException.ThrowIfNull(point);
+        try
+        {
+            return Base64Url.DecodeFromChars(point) is { Length: 64 } bytes ? Thumbprint(bytes[..32], bytes[32..]) : null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Empreinte du jeton portée par la preuve.</summary>
     public static string TokenHash(string token) => Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(token)));
 

@@ -483,6 +483,7 @@ Le voyageur s'inscrit avec son nom, sa date de naissance et un mot de passe, pui
 3. **Plein tarif et photo claire : accord automatique.** Sinon un agent (guichet ou responsable) accorde, demande une correction ou refuse, toujours avec un motif. En accordant, il saisit la référence du document, qui est aussitôt effacé.
 4. **On paie après l'accord**, chez le prestataire. Un tarif gratuit ne paie rien. Sans suite pendant trente jours, le dossier se ferme.
 5. Un paiement reçu deux fois, ou pour un dossier annulé, est marqué « à rembourser » et ne délivre rien.
+6. L'agent rend l'argent chez le prestataire puis le note : la liste « À rembourser » se vide.
 
 Une personne de moins de 18 ans indique le nom d'un parent ou du tuteur, et son dossier passe toujours par un agent. Raisons : [ADR-018](adr/ADR-018-abonnement-en-ligne-et-paiement.md) et [ADR-019](adr/ADR-019-photo-et-justificatifs.md).
 

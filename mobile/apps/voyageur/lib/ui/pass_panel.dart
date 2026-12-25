@@ -82,7 +82,7 @@ class _PassPanelState extends State<PassPanel> {
               Notice(failureText(UiTexts.of(context), failure), tone: Tone.problem),
             if (pass.blocked)
               Notice(texts.passBlocked, tone: Tone.problem)
-            else if (pass.isElsewhere) ...[
+            else if (pass.mustTake) ...[
               Notice(texts.passElsewhere, tone: Tone.warning),
               BusyButton(label: texts.passTake, busy: _task.busy, onPressed: () => unawaited(_take())),
             ] else if (started)

@@ -123,6 +123,39 @@ public sealed class PaymentAndPhotoTests
         Assert.Null(ImageRewriter.Decode(png, 1000));
     }
 
+    [Fact]
+    public void Img02b_ALargePlainPicture_StaysCheapToDecode()
+    {
+        // 131 Ko une fois compressée, et 160 Mo décodée : refusée. À la limite, elle passe.
+        Assert.Null(ImageRewriter.Decode(Draw(6300, 6300, SKEncodedImageFormat.Png, c => c.Clear(SKColors.White)), 1000));
+        using var image = ImageRewriter.Decode(Draw(4000, 4000, SKEncodedImageFormat.Png, c => c.Clear(SKColors.White)), 1000);
+        Assert.Equal(1000, image!.Width);
+    }
+
+    // ------------------------------------------------------------------ clé des titres
+
+    [Fact]
+    public void Key01_AReplacedKey_StaysAcceptedBesideTheNewOne_AndNoKeyMeansNoPass()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("janus-pass").FullName, "passes.key");
+        string Write(string file)
+        {
+            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(file, key.ExportPkcs8PrivateKeyPem());
+            return Janus.Domain.Passes.PassKeys.ExportPoint(key);
+        }
+        var (current, previous) = (Write(path), Write(path + Janus.Api.Features.Passes.PassSigner.PreviousSuffix));
+        using (var signer = new Janus.Api.Features.Passes.PassSigner(Settings with { PassSigningKeyPath = path }, new Host("Production")))
+        {
+            Assert.Equal([current, previous], signer.PublicKeys);
+            Assert.Equal(current[..16], signer.KeyId);
+        }
+        using (var closed = new Janus.Api.Features.Passes.PassSigner(Settings, new Host("Production")))
+            Assert.Empty(closed.PublicKeys);
+        using var demo = new Janus.Api.Features.Passes.PassSigner(Settings, new Host("Development"));
+        Assert.Single(demo.PublicKeys);
+    }
+
     private static uint Crc32(ReadOnlySpan<byte> data)
     {
         var crc = uint.MaxValue;

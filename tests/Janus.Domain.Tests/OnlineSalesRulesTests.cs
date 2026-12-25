@@ -85,4 +85,13 @@ public sealed class OnlineSalesRulesTests
     [InlineData(PaymentStatuses.Pending, 60_000, ApplicationStatuses.Approved, PaymentStatuses.Pending)]
     public void Pay01_OnlyTheExactAmount_ForAWaitingApplication_IsAPayment(string answer, int amount, string application, string expected) =>
         Assert.Equal(expected, PaymentRules.Settle(new ProviderAnswer(answer, amount, OnlinePaymentMethods.Card), 60_000, application));
+
+    [Fact]
+    public void App03_ThirtyDays_CountFromTheLastStep()
+    {
+        var at = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+        Assert.Equal(at.AddDays(30), ApplicationRules.ExpiresAt(at, null, null));
+        Assert.Equal(at.AddDays(40), ApplicationRules.ExpiresAt(at, at.AddDays(10), null));
+        Assert.Equal(at.AddDays(59), ApplicationRules.ExpiresAt(at, at.AddDays(10), at.AddDays(29)));
+    }
 }

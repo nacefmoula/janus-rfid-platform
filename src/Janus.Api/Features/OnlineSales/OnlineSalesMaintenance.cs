@@ -1,8 +1,10 @@
 using Janus.Api.Configuration;
+using Janus.Api.Features.Holders;
 using Janus.Api.Features.OnlineSales.Payments;
 using Janus.Api.Features.OnlineSales.Photos;
 using Janus.Api.Features.Passes;
 using Janus.Api.Infrastructure.Persistence;
+using Janus.Domain.Holders;
 using Janus.Domain.OnlineSales;
 using Janus.Domain.Subscriptions;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +18,7 @@ namespace Janus.Api.Features.OnlineSales;
 public sealed class OnlineSalesMaintenance(IServiceScopeFactory scopes, TimeProvider timeProvider, ServiceDayClock clock, ILogger<OnlineSalesMaintenance> logger)
 {
     private const int BatchSize = 200;
+    private const int MaxFailures = 3;
     // Le voyageur vient peut-être de payer : la notification a le temps d'arriver d'abord.
     private static readonly TimeSpan PaymentGrace = TimeSpan.FromMinutes(3);
 
@@ -25,6 +28,7 @@ public sealed class OnlineSalesMaintenance(IServiceScopeFactory scopes, TimeProv
         await CheckPaymentsAsync(cancellationToken);
         await CloseAbandonedAsync(cancellationToken);
         await EraseOldPhotosAsync(cancellationToken);
+        await EraseUnusedSignUpsAsync(cancellationToken);
     }
 
     private async Task CheckPaymentsAsync(CancellationToken cancellationToken)
@@ -33,18 +37,21 @@ public sealed class OnlineSalesMaintenance(IServiceScopeFactory scopes, TimeProv
         var db = scope.ServiceProvider.GetRequiredService<JanusDbContext>();
         var before = timeProvider.GetUtcNow() - PaymentGrace;
         var waiting = await db.OnlinePayments.AsNoTracking().Where(p => p.Status == PaymentStatuses.Pending && p.CreatedAt < before).OrderBy(p => p.Id).Select(p => p.Id).Take(BatchSize).ToListAsync(cancellationToken);
+        var failures = 0;
         foreach (var id in waiting)
         {
             await using var one = scopes.CreateAsyncScope();
             try
             {
                 await one.ServiceProvider.GetRequiredService<PaymentSettlement>().SettleAsync(id, cancellationToken);
+                failures = 0;
             }
             catch (PaymentGatewayException ex)
             {
-                // Le prestataire ne répond pas : les suivants attendront aussi le prochain passage.
-                logger.LogWarning(ex, "The payment provider does not answer; {Count} online payment(s) still wait.", waiting.Count);
-                return;
+                // Un paiement que le prestataire ne reconnaît pas ne retient pas les autres. Trois de suite : c'est lui qui ne répond plus.
+                logger.LogWarning(ex, "Online payment {PaymentId} could not be checked; {Count} payment(s) wait.", id, waiting.Count);
+                if (++failures == MaxFailures)
+                    return;
             }
         }
     }
@@ -58,7 +65,8 @@ public sealed class OnlineSalesMaintenance(IServiceScopeFactory scopes, TimeProv
         var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
         // Un paiement encore ouvert retient son dossier : l'argent peut arriver.
         var old = await db.SubscriptionApplications.AsNoTracking()
-            .Where(a => ApplicationStatuses.Open.Contains(a.Status) && a.CreatedAt < before && !db.OnlinePayments.Any(p => p.ApplicationId == a.Id && p.Status == PaymentStatuses.Pending))
+            .Where(a => ApplicationStatuses.Open.Contains(a.Status) && a.CreatedAt < before && (a.SubmittedAt == null || a.SubmittedAt < before)
+                && (a.DecidedAt == null || a.DecidedAt < before) && !db.OnlinePayments.Any(p => p.ApplicationId == a.Id && p.Status == PaymentStatuses.Pending))
             .OrderBy(a => a.Id).Select(a => a.Id).Take(BatchSize).ToListAsync(cancellationToken);
         foreach (var id in old)
         {
@@ -84,18 +92,44 @@ public sealed class OnlineSalesMaintenance(IServiceScopeFactory scopes, TimeProv
         await db.ApplicationFiles.Where(f => f.Content != null && db.DigitalPasses.Any(p => p.ApplicationId == f.ApplicationId && p.LastServiceDay < ended))
             .ExecuteUpdateAsync(f => f.SetProperty(x => x.Content, (byte[]?)null).SetProperty(x => x.ErasedAt, now), cancellationToken);
     }
+
+    /// <summary>Une inscription qui n'a servi à rien, ou faite par un robot, ne reste pas parmi les clients.</summary>
+    private async Task EraseUnusedSignUpsAsync(CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var before = now - ApplicationRules.UnusedSignUpKept;
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<JanusDbContext>();
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var unused = await Unused(db, before).OrderBy(h => h.Id).Select(h => new { h.Id, h.OrganizationId }).Take(BatchSize).ToListAsync(cancellationToken);
+        foreach (var one in unused)
+        {
+            await OnlineTransaction.RunAsync(db, configuration, async () =>
+            {
+                if (await HolderRetentionStore.LockAsync(db, one.OrganizationId, one.Id, cancellationToken) is { } holder && await Unused(db, before).AnyAsync(h => h.Id == one.Id, cancellationToken))
+                    await HolderRetentionStore.EraseAsync(db, holder, HolderReasonCodes.PurposeEnded, HolderRetention.SystemActor, now, cancellationToken);
+                return Results.Ok();
+            }, cancellationToken);
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    // Inscrit en ligne, sans dossier, et jamais servi au guichet ensuite.
+    private static IQueryable<Holder> Unused(JanusDbContext db, DateTimeOffset before) =>
+        db.Holders.AsNoTracking().Where(h => h.CreatedBy == SignUpEndpoints.Actor && h.ErasedAt == null && h.CreatedAt < before
+            && !db.SubscriptionApplications.Any(a => a.HolderId == h.Id) && !db.CardHolders.Any(c => c.HolderId == h.Id) && !db.HolderProofs.Any(p => p.HolderId == h.Id)
+            && !db.Sales.Any(s => s.HolderId == h.Id));
 }
 
 /// <summary>Tâche de fond de l'entretien. Une erreur ponctuelle ne l'arrête pas.</summary>
-public sealed class OnlineSalesSweeper(OnlineSalesMaintenance maintenance, OnlineSalesSettings settings, ILogger<OnlineSalesSweeper> logger) : BackgroundService
+public sealed class OnlineSalesSweeper(OnlineSalesMaintenance maintenance, ILogger<OnlineSalesSweeper> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(10);
 
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!settings.Enabled)
-            return;
+        // Vente fermée ou non : ce qu'elle a laissé derrière elle doit encore être vérifié, fermé et effacé.
         using var timer = new PeriodicTimer(Interval);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
@@ -121,6 +155,7 @@ public static class OnlineSalesServiceCollectionExtensions
     {
         services.AddSingleton(sp => OnlineSalesConfiguration.Read(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>()));
         services.AddSingleton<FileProtector>();
+        services.AddSingleton<ImageGate>();
         services.AddSingleton<PassSigner>();
         services.AddSingleton<IPhotoAnalyzer, PhotoAnalyzer>();
         services.AddScoped<PassIssuer>();

@@ -35,8 +35,6 @@ internal sealed class PhotoAnalyzer : IPhotoAnalyzer, IDisposable
 
     private readonly InferenceSession _faces;
     private readonly InferenceSession? _explicit;
-    // Une analyse occupe un processeur : au-delà de deux à la fois, les suivantes attendent leur tour.
-    private readonly SemaphoreSlim _slots = new(2, 2);
 
     public PhotoAnalyzer(OnlineSalesSettings settings, ILogger<PhotoAnalyzer> logger)
     {
@@ -53,25 +51,13 @@ internal sealed class PhotoAnalyzer : IPhotoAnalyzer, IDisposable
     }
 
     /// <inheritdoc />
-    public async Task<AnalyzedPhoto?> AnalyzeAsync(byte[] content, CancellationToken cancellationToken)
-    {
-        await _slots.WaitAsync(cancellationToken);
-        try
-        {
-            return await Task.Run(() => Analyze(content), cancellationToken);
-        }
-        finally
-        {
-            _slots.Release();
-        }
-    }
+    public Task<AnalyzedPhoto?> AnalyzeAsync(byte[] content, CancellationToken cancellationToken) => Task.Run(() => Analyze(content), cancellationToken);
 
     /// <inheritdoc />
     public void Dispose()
     {
         _faces.Dispose();
         _explicit?.Dispose();
-        _slots.Dispose();
     }
 
     private AnalyzedPhoto? Analyze(byte[] content)

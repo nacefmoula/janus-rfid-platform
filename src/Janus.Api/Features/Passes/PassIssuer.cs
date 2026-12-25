@@ -11,7 +11,8 @@ namespace Janus.Api.Features.Passes;
 /// <summary>Titre signé, remis à un téléphone ou à une imprimante.</summary>
 /// <param name="Ticket">Texte signé (<see cref="PassTicketFormat"/>).</param>
 /// <param name="ExpiresAt">Fin de validité de ce support.</param>
-public sealed record IssuedTicket(string Ticket, DateTimeOffset ExpiresAt);
+/// <param name="KeyId">Clé du serveur qui l'a signé.</param>
+public sealed record IssuedTicket(string Ticket, DateTimeOffset ExpiresAt, string KeyId);
 
 /// <summary>Remise des supports d'un titre (ADR-017, décisions 4, 5 et 10). L'appelant tient la transaction et le verrou du titre.</summary>
 public sealed class PassIssuer(JanusDbContext db, PassSigner signer, OnlineSalesSettings settings, ServiceDayClock clock)
@@ -62,7 +63,7 @@ public sealed class PassIssuer(JanusDbContext db, PassSigner signer, OnlineSales
         var blocked = await db.PassCredentials.AsNoTracking().Where(c => c.OrganizationId == organizationId && c.RevokedAt != null && c.RevokedAt <= at && c.ExpiresAt > at)
             .OrderBy(c => c.Code).Select(c => c.Code).ToListAsync(cancellationToken);
         var holidays = HolidaySchedule.ToCalendar(await db.PublicHolidayEvents.AsNoTracking().Where(h => h.OrganizationId == organizationId).OrderBy(h => h.Id).ToListAsync(cancellationToken));
-        return new PassInspectionMaterial(code, [signer.PublicKey], blocked.ToHashSet(StringComparer.Ordinal), holidays, clock);
+        return new PassInspectionMaterial(code, signer.PublicKeys, blocked.ToHashSet(StringComparer.Ordinal), holidays, clock);
     }
 
     private PassCredential Add(DigitalPass pass, string kind, string? deviceKey, string actor, DateTimeOffset now, DateTimeOffset expiresAt)
@@ -86,7 +87,7 @@ public sealed class PassIssuer(JanusDbContext db, PassSigner signer, OnlineSales
             DisplayName = PassTicketFormat.DisplayNameOf(new HolderIdentity(holder.LastName!, holder.FirstName!, holder.BirthDate!.Value)), BirthYear = holder.BirthDate!.Value.Year,
             Perimeter = pass.Perimeter, DeviceKey = credential.DeviceKey ?? ""
         });
-        return new IssuedTicket(ticket, credential.ExpiresAt);
+        return new IssuedTicket(ticket, credential.ExpiresAt, signer.KeyId);
     }
 
     // Le titre vaut jusqu'à la fin de sa dernière journée de service, au milieu de la nuit suivante.

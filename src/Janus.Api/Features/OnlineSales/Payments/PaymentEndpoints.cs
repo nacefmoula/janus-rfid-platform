@@ -17,7 +17,7 @@ public static class PaymentEndpoints
     {
         ArgumentNullException.ThrowIfNull(environment);
         var settings = endpoints.ServiceProvider.GetRequiredService<OnlineSalesSettings>();
-        if (settings.PaymentProvider == PaymentProviders.Flouci)
+        if (settings is { Enabled: true, PaymentProvider: PaymentProviders.Flouci, FlouciPrivateKey: not null })
             endpoints.MapPost(FlouciPaymentGateway.WebhookPath, FlouciWebhookAsync).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(MaxWebhookBytes));
         if (settings.PaymentProvider == PaymentProviders.Simulated && environment.IsDevelopment())
         {

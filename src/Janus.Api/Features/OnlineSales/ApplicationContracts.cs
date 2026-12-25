@@ -55,7 +55,7 @@ public sealed record ApplicationListItem(
 public sealed record ApplicationEventView(string Type, string? Detail, string Actor, DateTimeOffset At);
 
 /// <summary>Paiement vu par un agent.</summary>
-public sealed record PaymentView(long Id, string Status, int AmountMillimes, string Provider, string ProviderPaymentId, string? Method, DateTimeOffset CreatedAt, DateTimeOffset? SettledAt);
+public sealed record PaymentView(long Id, string Status, int AmountMillimes, string Provider, string ProviderPaymentId, string? Method, DateTimeOffset CreatedAt, DateTimeOffset? SettledAt, DateTimeOffset? RefundedAt, string? RefundedBy);
 
 /// <summary>Dossier vu par un agent.</summary>
 /// <param name="SameIdentity">Autres clients qui ont le même nom et la même date de naissance.</param>

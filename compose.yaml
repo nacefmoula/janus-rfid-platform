@@ -213,6 +213,7 @@ services:
       RateLimiting__CardsReadPermitLimit: ${CARDS_READ_PERMIT_LIMIT:-60}
       RateLimiting__AnonymousPermitLimit: ${ANONYMOUS_PERMIT_LIMIT:-30}
       RateLimiting__LoginPermitLimit: ${LOGIN_PERMIT_LIMIT:-60}
+      RateLimiting__SignUpPermitLimit: ${SIGN_UP_PERMIT_LIMIT:-30}
       RateLimiting__MobileLoginPermitLimit: ${MOBILE_LOGIN_PERMIT_LIMIT:-120}
       RateLimiting__PasswordPermitLimit: ${PASSWORD_PERMIT_LIMIT:-10}
       ReverseProxy__TrustedProxies: ${TRUSTED_PROXIES:-172.28.0.10}

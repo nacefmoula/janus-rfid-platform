@@ -185,7 +185,7 @@ export const ERROR_TEXTS: Readonly<Record<string, string>> = {
   invalid_document_type: "Ce document ne correspond pas au tarif choisi.",
   invalid_first_day: "L'abonnement commence aujourd'hui, ou dans les trente jours.",
   invalid_guardian: "Le nom du parent ou du tuteur est trop long.",
-  invalid_image: "Cette image est illisible, trop petite ou trop lourde. Prenez une photo JPEG ou PNG.",
+  invalid_image: "Cette image est illisible, trop petite ou trop lourde. Prenez une photo JPEG ou PNG de 16 millions de points au plus.",
   invalid_vehicle_code: "Le numéro du bus compte de 1 à 16 caractères : lettres, chiffres et tirets.",
   not_sold: "Cet abonnement n'est pas vendu en ligne à ce tarif.",
   nothing_to_pay: "Aucun dossier n'attend de paiement. Rechargez la page.",
@@ -200,5 +200,7 @@ export const ERROR_TEXTS: Readonly<Record<string, string>> = {
   too_many_photos: "Vous avez essayé dix photos aujourd'hui. Réessayez demain, ou passez à un guichet.",
   too_many_proofs: "Trois images de document au plus.",
   vehicle_exists: "Ce bus a déjà son autocollant.",
-  vehicle_not_found: "Ce bus n'existe pas."
+  vehicle_not_found: "Ce bus n'existe pas.",
+  payment_not_to_refund: "Ce paiement n'est plus à rembourser. Rechargez le dossier.",
+  too_many_documents: "Vous avez envoyé trop d'images aujourd'hui. Réessayez demain, ou passez à un guichet."
 };

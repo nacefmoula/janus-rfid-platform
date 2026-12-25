@@ -603,4 +603,8 @@ class TextsFr extends Texts {
 
   @override
   String get passPlace => 'Contrôlé à';
+
+  @override
+  String get advicePassOldList =>
+      'Le titre imprimé est bien signé, mais ce téléphone n’a pas reçu la liste des titres bloqués depuis deux jours. Vérifiez une pièce d’identité.';
 }

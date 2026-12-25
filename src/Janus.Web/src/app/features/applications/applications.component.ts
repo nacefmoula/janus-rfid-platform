@@ -35,8 +35,8 @@ export class ApplicationsComponent implements OnInit {
   /** Dossier ouvert, dans l'adresse. */
   readonly dossier = input<string>();
 
-  readonly filters: readonly (readonly [ApplicationStatus | '', string])[] = [['SUBMITTED', 'À étudier'], ['APPROVED', 'À payer'], ['ISSUED', 'Délivrés'], ['', 'Tous']];
-  readonly filter = signal<ApplicationStatus | ''>('SUBMITTED');
+  readonly filters: readonly (readonly [ApplicationStatus | 'TO_REFUND' | '', string])[] = [['SUBMITTED', 'À étudier'], ['APPROVED', 'À payer'], ['ISSUED', 'Délivrés'], ['TO_REFUND', 'À rembourser'], ['', 'Tous']];
+  readonly filter = signal<ApplicationStatus | 'TO_REFUND' | ''>('SUBMITTED');
   readonly list = new Reading<ApplicationList>();
   readonly review = new Reading<ApplicationReview>();
   readonly pictures = signal<readonly Picture[]>([]);
@@ -54,8 +54,14 @@ export class ApplicationsComponent implements OnInit {
   readonly doubts = computed(() => (this.review.value()?.application.photo?.issues ?? []).map(issue => PHOTO_ISSUES[issue] ?? issue));
   readonly refunds = computed(() => this.review.value()?.payments.filter(payment => payment.status === 'TO_REFUND') ?? []);
 
+  /** La page est quittée : une image qui arrive encore n'est plus gardée. */
+  private closed = false;
+
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.forgetPictures());
+    inject(DestroyRef).onDestroy(() => {
+      this.closed = true;
+      this.forgetPictures();
+    });
     effect(() => {
       const id = Number(this.dossier());
       untracked(() => void this.open(id || null));
@@ -66,7 +72,7 @@ export class ApplicationsComponent implements OnInit {
     this.read('SUBMITTED');
   }
 
-  read(filter: ApplicationStatus | ''): void {
+  read(filter: ApplicationStatus | 'TO_REFUND' | ''): void {
     this.filter.set(filter);
     void this.list.load(this.api.list(filter));
   }
@@ -96,14 +102,18 @@ export class ApplicationsComponent implements OnInit {
     const { id, photo, proofs } = review.application;
     this.blurred.set(photo?.issues.includes('MAYBE_EXPLICIT') ?? false);
     const files = [...(photo ? [photo.id] : []), ...proofs.filter(proof => !proof.erased).map(proof => proof.id)];
-    try {
-      const loaded = await Promise.all(files.map(async file => ({ id: file, url: URL.createObjectURL(await firstValueFrom(this.api.picture(id, file))) })));
-      // Un autre dossier a pu être ouvert entre-temps : ses images ne se mélangent pas.
-      if (this.review.value()?.application.id === id) this.pictures.set(loaded);
-      else loaded.forEach(picture => URL.revokeObjectURL(picture.url));
-    } catch (error) {
-      this.pictureError.set(apiErrorMessage(error));
-    }
+    await Promise.all(
+      files.map(async file => {
+        try {
+          const picture = await firstValueFrom(this.api.picture(id, file));
+          // Un autre dossier a pu être ouvert entre-temps : ses images ne se mélangent pas.
+          if (this.closed || this.review.value()?.application.id !== id || this.pictureOf(file)) return;
+          this.pictures.update(pictures => [...pictures, { id: file, url: URL.createObjectURL(picture) }]);
+        } catch (error) {
+          this.pictureError.set(apiErrorMessage(error));
+        }
+      })
+    );
   }
 
   private forgetPictures(): void {
@@ -187,15 +197,34 @@ export class ApplicationsComponent implements OnInit {
     await this.open(review.application.id);
   }
 
-  /** Prépare la feuille ; la personne l'imprime ensuite avec le bouton de la page. */
+  async refund(review: ApplicationReview, payment: ApplicationReview['payments'][number]): Promise<void> {
+    const answer = await this.ask.open({
+      title: `${formatMoney(payment.amountMillimes)} sont rendus ?`,
+      text: "Rendez d'abord l'argent chez le prestataire de paiement, avec sa référence. Janus garde votre nom et l'heure ; cela ne s'annule pas.",
+      fields: [{ id: 'done', label: "J'ai fait le remboursement chez le prestataire", type: 'check' }],
+      action: 'Noter le remboursement',
+      run: () => this.api.refund(review.application.id, payment.id)
+    });
+    if (!answer) return;
+    this.notifications.success('Remboursement noté', 'Le paiement est classé.');
+    this.read(this.filter());
+    await this.open(review.application.id);
+  }
+
+  /** Prépare la feuille ; la personne l'imprime ensuite avec le bouton de la page. Sans photo, une feuille se prêterait à n'importe qui. */
   async print(review: ApplicationReview): Promise<void> {
+    const photo = this.pictureOf(review.application.photo?.id ?? 0);
+    if (!photo) {
+      this.notifications.error('Pas de photo', "Le titre ne s'imprime pas sans la photo. Rouvrez le dossier pour la recharger.");
+      return;
+    }
     const answer = await this.ask.open({
       title: 'Imprimer le titre ?',
       text: "Pour une personne sans téléphone Android. Une feuille imprimée avant ne vaudra plus rien. Vérifiez la pièce d'identité.",
       action: 'Préparer la feuille',
       run: () => this.api.printPass(review.application.passId!)
     });
-    if (answer) this.sheet.set({ ticket: (answer.result as { ticket: string }).ticket, photo: this.pictureOf(review.application.photo?.id ?? 0) });
+    if (answer) this.sheet.set({ ticket: (answer.result as { ticket: string }).ticket, photo });
   }
 
   sendToPrinter(): void {

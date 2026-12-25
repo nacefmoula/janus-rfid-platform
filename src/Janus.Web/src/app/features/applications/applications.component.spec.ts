@@ -46,12 +46,18 @@ describe('Demandes en ligne', () => {
   it('devrait imprimer un titre signé et bloquer un titre volé', async () => {
     const issued: ApplicationReview = {
       ...REVIEW, application: { ...READY, status: 'ISSUED', passId: 3, proofs: [{ ...READY.proofs[0], erased: true }] },
-      payments: [{ id: 1, status: 'TO_REFUND', amountMillimes: 12_000, providerPaymentId: 'SIM-9', method: 'CARD', createdAt: `${TODAY}T08:00:00Z` }]
+      payments: [{ id: 1, status: 'TO_REFUND', amountMillimes: 12_000, providerPaymentId: 'SIM-9', method: 'CARD', createdAt: `${TODAY}T08:00:00Z`, refundedAt: null, refundedBy: null }]
     };
     const s = await open(issued);
     await s.go('/exploitation/demandes?dossier=7');
     expect(s.text).toContain('Référence du prestataire : SIM-9');
     expect(s.server.asked('GET applications/7/files')).toEqual(['GET applications/7/files/11']);
+    s.server.use({ 'POST applications/7/payments/1/refund': issued });
+    await s.press('#refund');
+    await s.answer({ done: 'oui' });
+    expect(s.server.asked('POST applications/7/payments')).toEqual(['POST applications/7/payments/1/refund']);
+    await s.press('#toRefund');
+    expect(s.server.asked('GET applications').at(-1)).toBe('GET applications?toRefund=true');
     s.server.use({ 'POST passes/3/paper': { ticket: 'JP1|DEMO|سناء', expiresAt: `${TODAY}T08:00:00Z` }, 'POST passes/3/block': null });
     const print = spyOn(window, 'print');
     await s.press('#printPass');
@@ -65,11 +71,28 @@ describe('Demandes en ligne', () => {
     expect(s.has('.paper')).toBeFalse();
   });
 
+  it("devrait refuser d'imprimer un titre sans sa photo, et retirer un accord pas encore payé", async () => {
+    const s = await open({ ...REVIEW, application: { ...READY, status: 'ISSUED', passId: 3, photo: null, proofs: [] } });
+    await s.go('/exploitation/demandes?dossier=7');
+    await s.press('#printPass');
+    expect(s.toasts.join()).toContain("ne s'imprime pas sans la photo");
+    expect(s.server.asked('POST passes')).toEqual([]);
+    s.server.use({ 'GET applications/7': { ...REVIEW, application: { ...READY, status: 'APPROVED', proofs: [] } } });
+    await s.go('/exploitation/demandes');
+    await s.go('/exploitation/demandes?dossier=7');
+    expect(s.has('#approve')).toBeFalse();
+    await s.press('#reject');
+    await s.answer({ reason: 'SUSPECTED_FORGERY' });
+    expect(s.server.bodies('POST applications/7/decision')).toEqual([{ action: 'REJECT', reason: 'SUSPECTED_FORGERY' }]);
+  });
+
   it("devrait dire qu'une image est effacée ou qu'un dossier n'existe pas", async () => {
     const s = await open();
     s.server.refuse('GET applications/7/files/11', 404, 'file_not_found');
     await s.go('/exploitation/demandes?dossier=7');
     expect(s.text).toContain("Cette image n'existe plus");
+    // Une image manquante n'emporte pas les autres.
+    expect(s.all('.pictures img').length).toBe(1);
     s.server.refuse('GET applications/8', 404, 'application_not_found');
     await s.go('/exploitation/demandes?dossier=8');
     expect(s.text).toContain("Ce dossier n'existe pas.");

@@ -68,6 +68,7 @@ export const EVENT_NAMES: Readonly<Record<string, string>> = {
   FILE_VIEWED: 'Image ouverte',
   APPROVED: 'Accordé',
   FIX_REQUESTED: 'Correction demandée',
+  REFUNDED: 'Paiement remboursé',
   REJECTED: 'Refusé',
   CANCELLED: 'Annulé par le voyageur',
   PAID: 'Paiement reçu',

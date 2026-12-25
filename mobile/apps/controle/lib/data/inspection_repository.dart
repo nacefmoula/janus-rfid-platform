@@ -65,10 +65,13 @@ class InspectionRepository {
   String? _blockedTag;
 
   PassMaterial? _passes;
+
+  /// Dernière fois où le serveur a confirmé cette liste, changée ou non.
+  DateTime? _passesAt;
   String? _passesTag;
 
   /// Réponses données par ce téléphone aux titres contrôlés depuis l'ouverture de l'application.
-  final Map<String, ({PassDecision decision, DateTime? seenAt})> _decided = {};
+  final Map<String, ({PassDecision decision, DateTime? seenAt, bool unsure})> _decided = {};
 
   /// Heure de la liste des cartes bloquées ; null si elle n'est jamais arrivée.
   DateTime? get blockedAt => _blockedAt;
@@ -90,6 +93,7 @@ class InspectionRepository {
       _blockedAt = null;
       _blockedTag = null;
       _passes = null;
+      _passesAt = null;
       _passesTag = null;
       _decided.clear();
       if (state is SignedOut) {
@@ -135,6 +139,15 @@ class InspectionRepository {
   /// Délai pendant lequel le même titre vu deux fois se signale.
   static const Duration _again = Duration(minutes: 10);
 
+  /// Au-delà, un titre imprimé bloqué pourrait encore passer : sa date de fin est celle de l'abonnement. Un titre sur téléphone, lui, se
+  /// périme seul en deux jours.
+  static const Duration _paperTrust = Duration(hours: 48);
+
+  bool _tooOldFor(PassDecision decision, DateTime now) =>
+      decision.reason == PassReason.valid &&
+      decision.ticket!.paper &&
+      (_passesAt == null || now.difference(_passesAt!) > _paperTrust);
+
   /// De quoi vérifier un titre est arrivé au moins une fois.
   bool get canCheckPasses => _passes != null;
 
@@ -150,7 +163,7 @@ class InspectionRepository {
     final id = newRequestId();
     if (material != null) {
       final decision = await _inspector.decide(code, material, line: place.line, section: place.stop, now: now);
-      _decided[id] = (decision: decision, seenAt: _seenAt(decision, now));
+      _decided[id] = (decision: decision, seenAt: _seenAt(decision, now), unsure: _tooOldFor(decision, now));
     }
     final item = OutboxItem(
       id: id,
@@ -180,8 +193,13 @@ class InspectionRepository {
     if (!answer.unchanged) {
       _passes = PassMaterial.read(Json.from(answer.body));
       _passesTag = answer.tag;
-      await _store.writeJson(_passDocument, {'tag': _passesTag, 'material': _passes!.toJson()});
     }
+    _passesAt = _clock.now();
+    await _store.writeJson(_passDocument, {
+      'at': _passesAt!.toIso8601String(),
+      'tag': _passesTag,
+      'material': _passes!.toJson(),
+    });
   }
 
   Future<void> _readPasses() async {
@@ -190,6 +208,7 @@ class InspectionRepository {
         final json = Json.from(saved);
         _passes = PassMaterial.read(json.object('material'));
         _passesTag = json.textOrNull('tag');
+        _passesAt = json.instant('at');
       }
     } on Unreadable {
       await _store.delete(_passDocument);
@@ -200,7 +219,12 @@ class InspectionRepository {
   bool isKnownBlocked(String cardUid) => _blocked.contains(cardUid);
 
   Inspection _inspectionOf(OutboxItem item) => item.kind == 'pass-check'
-      ? Inspection.ofPass(item, _decided[item.id]?.decision, seenAt: _decided[item.id]?.seenAt)
+      ? Inspection.ofPass(
+          item,
+          _decided[item.id]?.decision,
+          seenAt: _decided[item.id]?.seenAt,
+          unsure: _decided[item.id]?.unsure ?? false,
+        )
       : Inspection.of(item, knownBlocked: isKnownBlocked(item.body['cardUid'] as String? ?? ''));
 
   /// Dernier état d'un contrôle : il peut recevoir sa réponse pendant qu'on le regarde.

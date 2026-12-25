@@ -377,5 +377,6 @@
     }
   },
   "advicePassOffline": "Vérifiez son nom sur une pièce d’identité.",
-  "passPlace": "Contrôlé à"
+  "passPlace": "Contrôlé à",
+  "advicePassOldList": "Le titre imprimé est bien signé, mais ce téléphone n’a pas reçu la liste des titres bloqués depuis deux jours. Vérifiez une pièce d’identité."
 }

@@ -203,6 +203,15 @@ public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
         await using var db = _demo.Factory.CreateDbContext();
         Assert.Null(await db.ApplicationFiles.Where(f => f.Id == proofId).Select(f => f.Content).SingleAsync());
         Assert.Equal("ETU-2026/118", await db.HolderProofs.Where(p => db.SubscriptionApplications.Any(a => a.Id == id && a.ProofId == p.Id)).Select(p => p.DocumentReference).SingleAsync());
+
+        // Le document se révèle faux après l'accord : retiré, il n'ouvre plus le tarif, et l'accord se reprend tant que rien n'est payé.
+        Assert.Equal(JsonValueKind.String, (await ReadAsync(await browser.GetAsync("/api/traveller/application"))).GetProperty("lastServiceDay").ValueKind);
+        var proof = await db.SubscriptionApplications.Where(a => a.Id == id).Select(a => new { a.HolderId, a.ProofId }).SingleAsync();
+        (await clerk.PostAsJsonAsync($"{_demo.Base}/holders/{proof.HolderId}/proofs/{proof.ProofId}/withdrawal", new { reasonCode = "DOCUMENT_INVALID" })).EnsureSuccessStatusCode();
+        await PostAsync(browser, "/payment", HttpStatusCode.Conflict, "period_not_possible");
+        await ReadAsync(await clerk.PostAsJsonAsync(decision, new { action = "FIX", reason = "DUPLICATE" }), HttpStatusCode.Conflict, "application_not_waiting");
+        var refused = await ReadAsync(await clerk.PostAsJsonAsync(decision, new { action = "REJECT", reason = "SUSPECTED_FORGERY" }));
+        Assert.Equal(ApplicationStatuses.Rejected, Text(refused.GetProperty("application"), "status"));
         await ReadAsync(await clerk.PostAsJsonAsync(decision, new { action = "REJECT", reason = "DUPLICATE" }), HttpStatusCode.Conflict, "application_not_waiting");
     }
 
@@ -324,6 +333,49 @@ public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
         Assert.False(await db.DigitalPasses.AnyAsync(p => p.HolderId == holderId));
         var list = await ReadAsync(await (await _demo.AsAsync(Clerk)).GetAsync(_demo.Base + "/applications"));
         Assert.True(list.GetProperty("toRefund").GetInt32() >= 1);
+
+        // Un agent rend l'argent chez le prestataire, puis le note : une seule fois, avec son nom.
+        var clerk = await _demo.AsAsync(Clerk);
+        var toRefund = await ReadAsync(await clerk.GetAsync(_demo.Base + "/applications?toRefund=true"));
+        Assert.Contains(toRefund.GetProperty("items").EnumerateArray(), a => a.GetProperty("id").GetInt64() == payment.ApplicationId);
+        var refund = $"{_demo.Base}/applications/{payment.ApplicationId}/payments/{payment.Id}/refund";
+        var refunded = (await ReadAsync(await clerk.PostAsync(refund, null))).GetProperty("payments")[0];
+        Assert.Equal((PaymentStatuses.Refunded, false), (Text(refunded, "status"), string.IsNullOrEmpty(Text(refunded, "refundedBy"))));
+        await ReadAsync(await clerk.PostAsync(refund, null), HttpStatusCode.Conflict, "payment_not_to_refund");
+        Assert.Equal("23000", (await Assert.ThrowsAsync<PostgresException>(() => _demo.OwnerAsync($"UPDATE \"OnlinePayments\" SET \"Status\" = 'TO_REFUND' WHERE \"Id\" = {payment.Id}"))).SqlState);
+    }
+
+    [Fact]
+    public async Task Onl08b_WhatIsForgotten_IsClosedAndErased_WithoutStoppingTheRest()
+    {
+        var (browser, login) = await SignUpAsync();
+        await PutAsync(browser, Choice());
+        await PhotoAsync(browser, Good);
+        await PostAsync(browser, "/submission");
+        await PostAsync(browser, "/payment");
+        var (_, unused) = await SignUpAsync(lastName: "Jamais");
+        await using var db = _demo.Factory.CreateDbContext();
+        var (buyer, robot) = (await db.Accounts.Where(a => a.Login == login).Select(a => a.HolderId).SingleAsync(), await db.Accounts.Where(a => a.Login == unused).Select(a => a.HolderId).SingleAsync());
+        var application = await db.SubscriptionApplications.Where(a => a.HolderId == buyer).Select(a => a.Id).SingleAsync();
+        // Une page abandonnée depuis deux jours, et une inscription sans suite depuis huit.
+        await _demo.OwnerAsync($"UPDATE \"OnlinePayments\" SET \"CreatedAt\" = \"CreatedAt\" - INTERVAL '2 days', \"ExpiresAt\" = \"ExpiresAt\" - INTERVAL '2 days' WHERE \"ApplicationId\" = {application}");
+        await _demo.OwnerAsync($"ALTER TABLE \"Holders\" DISABLE TRIGGER USER; UPDATE \"Holders\" SET \"CreatedAt\" = \"CreatedAt\" - INTERVAL '8 days' WHERE \"Id\" IN ({buyer}, {robot}); ALTER TABLE \"Holders\" ENABLE TRIGGER USER");
+
+        await _demo.Factory.Services.GetRequiredService<OnlineSalesMaintenance>().RunAsync(CancellationToken.None);
+        Assert.Equal(PaymentStatuses.Failed, await db.OnlinePayments.Where(p => p.ApplicationId == application).Select(p => p.Status).SingleAsync());
+        Assert.Equal(ApplicationStatuses.Approved, await db.SubscriptionApplications.Where(a => a.Id == application).Select(a => a.Status).SingleAsync());
+        Assert.Equal((false, true), (await db.Holders.Where(h => h.Id == buyer).Select(h => h.ErasedAt != null).SingleAsync(), await db.Holders.Where(h => h.Id == robot).Select(h => h.ErasedAt != null).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task Onl08c_ALostSignUpAnswer_IsGivenAgain_OnlyToTheSamePassword()
+    {
+        using var visitor = AccountSessionClient.NewBrowser(_demo.Factory);
+        var requestId = Guid.NewGuid();
+        object Request(string password) => new { requestId, lastName = "Ayari", firstName = "Nour", birthDate = "1990-01-01", password };
+        var first = Text(await ReadAsync(await visitor.PostAsJsonAsync("/api/online/accounts", Request(AccountSessionClient.Password)), HttpStatusCode.Created), "login");
+        Assert.Equal(first, Text(await ReadAsync(await visitor.PostAsJsonAsync("/api/online/accounts", Request(AccountSessionClient.Password))), "login"));
+        await ReadAsync(await visitor.PostAsJsonAsync("/api/online/accounts", Request("une autre phrase de passe")), HttpStatusCode.Conflict, "already_registered");
     }
 
     // ------------------------------------------------------------------ titre numérique
@@ -362,7 +414,9 @@ public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
 
         // Le même titre sur un second téléphone : le premier entre dans la liste des supports bloqués.
         using var second = await PhoneOfAsync(login);
-        var moved = Text(await ReadAsync(await second.Http.PostAsync($"/api/traveller/passes/{passId}/phone", null)), "ticket");
+        await ReadAsync(await second.Http.PostAsync($"/api/traveller/passes/{passId}/phone", null), HttpStatusCode.Conflict, "pass_elsewhere");
+        var moved = Text(await ReadAsync(await second.Http.PostAsync($"/api/traveller/passes/{passId}/phone?take=true", null)), "ticket");
+        Assert.True((await ReadAsync(await phone.Http.GetAsync("/api/traveller/passes")))[0].GetProperty("mustTake").GetBoolean());
         Assert.Equal(PassReasons.Blocked, Text(await CheckAsync(phone.PresentPass(ticket, now)), "reason"));
         Assert.Equal(PassReasons.Valid, Text(await CheckAsync(second.PresentPass(moved, now)), "reason"));
         var material = await ReadAsync(await inspector.Http.GetAsync("/api/inspection/pass-material"));
@@ -394,10 +448,25 @@ public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
         for (var i = 0; i < PassCredentialRules.MaxDeviceChanges - 1; i++)
         {
             using var next = await PhoneOfAsync(login);
-            (await next.Http.PostAsync($"/api/traveller/passes/{passId}/phone", null)).EnsureSuccessStatusCode();
+            (await next.Http.PostAsync($"/api/traveller/passes/{passId}/phone?take=true", null)).EnsureSuccessStatusCode();
         }
         using var last = await PhoneOfAsync(login);
-        await ReadAsync(await last.Http.PostAsync($"/api/traveller/passes/{passId}/phone", null), HttpStatusCode.Conflict, "too_many_phones");
+        await ReadAsync(await last.Http.PostAsync($"/api/traveller/passes/{passId}/phone?take=true", null), HttpStatusCode.Conflict, "too_many_phones");
+    }
+
+    [Fact]
+    public async Task Onl09b_ALostPhone_IsSignedOut_AndNeverTakesThePassBack()
+    {
+        var (browser, login, passId) = await BuyAsync();
+        using var lost = await PhoneOfAsync(login);
+        (await lost.Http.PostAsync($"/api/traveller/passes/{passId}/phone", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync($"/api/traveller/passes/{passId}/release", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await lost.Http.GetAsync("/api/traveller/passes")).StatusCode);
+        // Le navigateur, lui, reste connecté. Une personne qui se reconnecte sur ce téléphone doit demander le titre.
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/traveller/passes")).StatusCode);
+        (await lost.SignInAsync(login, SessionClients.Traveller)).EnsureSuccessStatusCode();
+        await ReadAsync(await lost.Http.PostAsync($"/api/traveller/passes/{passId}/phone", null), HttpStatusCode.Conflict, "pass_elsewhere");
+        Assert.Equal(HttpStatusCode.OK, (await lost.Http.PostAsync($"/api/traveller/passes/{passId}/phone?take=true", null)).StatusCode);
     }
 
     [Fact]

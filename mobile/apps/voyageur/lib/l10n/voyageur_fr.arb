@@ -300,7 +300,7 @@
   "passCode": "Code de votre titre, à montrer au contrôleur",
   "passCodeHint": "Montrez ce code au contrôleur. Il change tout seul : une capture d’écran ne marche pas.",
   "passBlocked": "Ce titre est bloqué. Demandez la raison à un guichet.",
-  "passElsewhere": "Ce titre est installé sur un autre téléphone.",
+  "passElsewhere": "Ce titre est sur un autre téléphone, ou a été retiré de celui-ci.",
   "passTake": "Utiliser ce téléphone",
   "passTakeTitle": "Installer le titre ici ?",
   "passTakeText": "Il ne marchera plus sur l’autre téléphone. Vous pouvez changer trois fois en trente jours.",

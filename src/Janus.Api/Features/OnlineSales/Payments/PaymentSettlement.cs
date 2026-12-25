@@ -20,19 +20,28 @@ public sealed class PaymentSettlement(
         if (known is null)
             return null;
         // Un paiement ouvert chez un ancien prestataire ne se vérifie plus chez le nouveau.
-        if (known.Status is PaymentStatuses.Paid or PaymentStatuses.ToRefund || known.Provider != gateway.Provider)
-            return known.Status;
+        if (PaymentStatuses.IsReceived(known.Status) || known.Provider != gateway.Provider)
+            return known.Status == PaymentStatuses.Pending && IsPast(known, PaymentDelays.AbandonedAfter) ? await AbandonAsync(known.Id, cancellationToken) : known.Status;
         // La question part avant la transaction : le dossier n'est pas verrouillé pendant que le prestataire réfléchit.
-        var answer = await gateway.CheckAsync(known.ProviderPaymentId, cancellationToken);
+        ProviderAnswer answer;
+        try
+        {
+            answer = await gateway.CheckAsync(known.ProviderPaymentId, cancellationToken);
+        }
+        catch (PaymentGatewayException ex) when (known.Status == PaymentStatuses.Pending && IsPast(known, PaymentDelays.UnknownAfter))
+        {
+            logger.LogError(ex, "Online payment {PaymentId} could not be verified for days: it is closed, check it with the provider.", known.Id);
+            return await AbandonAsync(known.Id, cancellationToken);
+        }
         if (answer.Status == PaymentStatuses.Pending)
-            return known.Status;
+            return known.Status == PaymentStatuses.Pending && IsPast(known, PaymentDelays.AbandonedAfter) ? await AbandonAsync(known.Id, cancellationToken) : known.Status;
 
         string? status = null;
-        await OnlineTransaction.RunAsync(db, configuration, async () =>
+        var result = await OnlineTransaction.RunAsync(db, configuration, async () =>
         {
             var application = (await ApplicationStore.LockAsync(db, known.ApplicationId, cancellationToken))!;
             var payment = await db.OnlinePayments.SingleAsync(p => p.Id == paymentId, cancellationToken);
-            if (payment.Status is PaymentStatuses.Paid or PaymentStatuses.ToRefund)
+            if (PaymentStatuses.IsReceived(payment.Status))
             {
                 status = payment.Status;
                 return Results.Ok();
@@ -42,7 +51,18 @@ public sealed class PaymentSettlement(
             await db.SaveChangesAsync(cancellationToken);
             return Results.Ok();
         }, cancellationToken);
-        return status;
+        // Base occupée : rien n'est écrit. Le dire comme une panne, pour que chacun recommence, le prestataire compris.
+        return result is IStatusCodeHttpResult { StatusCode: >= 400 } ? throw new PaymentGatewayException("The payment could not be recorded.") : status;
+    }
+
+    private bool IsPast(OnlinePayment payment, TimeSpan delay) => timeProvider.GetUtcNow() > payment.ExpiresAt + delay;
+
+    // Un paiement classé peut encore devenir « payé » si une notification tardive arrive.
+    private async Task<string> AbandonAsync(long paymentId, CancellationToken cancellationToken)
+    {
+        await db.OnlinePayments.Where(p => p.Id == paymentId && p.Status == PaymentStatuses.Pending)
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.Status, PaymentStatuses.Failed).SetProperty(x => x.SettledAt, timeProvider.GetUtcNow()), cancellationToken);
+        return PaymentStatuses.Failed;
     }
 
     private async Task<string> ApplyAsync(SubscriptionApplication application, OnlinePayment payment, ProviderAnswer answer, DateTimeOffset now, CancellationToken cancellationToken)

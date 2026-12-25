@@ -1047,6 +1047,12 @@ abstract class Texts {
   /// In fr, this message translates to:
   /// **'Contrôlé à'**
   String get passPlace;
+
+  /// No description provided for @advicePassOldList.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le titre imprimé est bien signé, mais ce téléphone n’a pas reçu la liste des titres bloqués depuis deux jours. Vérifiez une pièce d’identité.'**
+  String get advicePassOldList;
 }
 
 class _TextsDelegate extends LocalizationsDelegate<Texts> {

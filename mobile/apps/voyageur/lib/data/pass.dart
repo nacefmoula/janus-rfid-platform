@@ -8,9 +8,9 @@ final class DigitalPass {
     required this.firstDay,
     required this.lastDay,
     required this.blocked,
-    required this.onThisPhone,
+    required this.mustTake,
+    required this.keyId,
     this.arabicName,
-    this.phoneSince,
   });
 
   factory DigitalPass.read(Json json) => DigitalPass(
@@ -20,8 +20,8 @@ final class DigitalPass {
     firstDay: json.day('firstServiceDay'),
     lastDay: json.day('lastServiceDay'),
     blocked: json.flag('blocked'),
-    onThisPhone: json.flag('onThisPhone'),
-    phoneSince: json.instantOrNull('phoneSince'),
+    mustTake: json.flag('mustTake'),
+    keyId: json.text('keyId'),
   );
 
   final int id;
@@ -30,22 +30,20 @@ final class DigitalPass {
   final Day firstDay;
   final Day lastDay;
   final bool blocked;
-  final bool onThisPhone;
 
-  /// Depuis quand un téléphone le porte ; null si aucun.
-  final DateTime? phoneSince;
+  /// Sur un autre téléphone, ou retiré de celui-ci : il n'y vient que si la personne le demande.
+  final bool mustTake;
 
-  /// Sur un autre téléphone : le reprendre se demande, car l'autre ne marchera plus.
-  bool get isElsewhere => phoneSince != null && !onThisPhone;
+  /// Clé du serveur en service.
+  final String keyId;
 
   String nameIn(String language) => language == 'ar' ? arabicName ?? productName : productName;
 
   bool isOver(Day today) => lastDay < today;
-  bool runsOn(Day day) => !(day < firstDay) && !(day > lastDay);
 }
 
-/// Titre signé par le serveur pour ce téléphone, et sa fin de validité.
-typedef SignedTicket = ({String text, DateTime at, DateTime expiresAt});
+/// Titre signé par le serveur pour ce téléphone, sa fin de validité, et la clé du serveur qui l'a signé.
+typedef SignedTicket = ({String text, DateTime at, DateTime expiresAt, String keyId});
 
 /// Garde les titres signés dans la mémoire scellée du téléphone, et les renouvelle quand le réseau est là.
 class PassWallet {
@@ -78,24 +76,34 @@ class PassWallet {
     final tickets = await _all();
     final useful = {
       for (final pass in passes)
-        if (!pass.blocked && !pass.isOver(today) && !pass.isElsewhere) pass.id,
+        if (!pass.blocked && !pass.isOver(today) && !pass.mustTake) pass.id: pass.keyId,
     };
-    if (tickets.keys.any((id) => !useful.contains(id))) {
-      tickets.removeWhere((id, _) => !useful.contains(id));
+    if (tickets.keys.any((id) => !useful.containsKey(id))) {
+      tickets.removeWhere((id, _) => !useful.containsKey(id));
       await _write();
     }
-    for (final id in useful) {
+    for (final MapEntry(key: id, value: keyId) in useful.entries) {
       final known = tickets[id];
-      if (known == null || _clock.now().difference(known.at).abs() > renewAfter) {
-        await install(id);
+      // Une clé du serveur remplacée : l'ancien titre passerait bientôt pour un faux.
+      if (known == null || known.keyId != keyId || _clock.now().difference(known.at).abs() > renewAfter) {
+        try {
+          await install(id);
+        } on Refused {
+          // Un titre refusé ne prive pas les autres de leur renouvellement.
+        }
       }
     }
   }
 
   /// Demande le titre pour ce téléphone. S'il était sur un autre, l'autre ne vaut plus rien.
-  Future<void> install(int passId) async {
-    final json = Json.from(await _api.post('/api/traveller/passes/$passId/phone'));
-    (await _all())[passId] = (text: json.text('ticket'), at: _clock.now(), expiresAt: json.instant('expiresAt'));
+  Future<void> install(int passId, {bool take = false}) async {
+    final json = Json.from(await _api.post('/api/traveller/passes/$passId/phone${take ? '?take=true' : ''}'));
+    (await _all())[passId] = (
+      text: json.text('ticket'),
+      at: _clock.now(),
+      expiresAt: json.instant('expiresAt'),
+      keyId: json.text('keyId'),
+    );
     await _write();
   }
 
@@ -112,7 +120,12 @@ class PassWallet {
           'tickets',
           (item) => (
             item.integer('passId'),
-            (text: item.text('text'), at: item.instant('at'), expiresAt: item.instant('expiresAt')),
+            (
+              text: item.text('text'),
+              at: item.instant('at'),
+              expiresAt: item.instant('expiresAt'),
+              keyId: item.text('keyId'),
+            ),
           ),
         );
         return _tickets = {for (final (id, ticket) in read) id: ticket};
@@ -131,6 +144,7 @@ class PassWallet {
           'text': ticket.text,
           'at': ticket.at.toIso8601String(),
           'expiresAt': ticket.expiresAt.toIso8601String(),
+          'keyId': ticket.keyId,
         },
     ],
   });

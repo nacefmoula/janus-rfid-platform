@@ -487,20 +487,15 @@ void main() {
 
   const passRoute = 'POST /api/traveller/passes/42/phone';
   const boardings = 'POST /api/traveller/boardings';
-  Map<String, Object?> pass({
-    String? phoneSince,
-    bool here = false,
-    bool blocked = false,
-    String last = '2026-12-28',
-  }) => {
+  Map<String, Object?> pass({bool elsewhere = false, bool blocked = false, String keyId = 'K1'}) => {
     'id': 42,
     'productName': 'Réseau 30 jours',
     'productArabicName': 'كل الشبكة 30 يوما',
     'firstServiceDay': '2026-12-22',
-    'lastServiceDay': last,
+    'lastServiceDay': '2026-12-28',
     'blocked': blocked,
-    'phoneSince': phoneSince,
-    'onThisPhone': here,
+    'mustTake': elsewhere,
+    'keyId': keyId,
   };
 
   /// Ouvre l'application d'une personne qui a un titre, sans carte.
@@ -512,6 +507,7 @@ void main() {
       passRoute: (Received _) async => {
         'ticket': await app.mint.ticket(phone: app.key),
         'expiresAt': '2026-12-25T09:12:00Z',
+        'keyId': 'K1',
       },
     });
     await app.open(language: language);
@@ -563,6 +559,7 @@ void main() {
         passRoute: (Received _) async => {
           'ticket': await app.mint.ticket(phone: app.key),
           'expiresAt': '2026-12-27T09:12:00Z',
+          'keyId': 'K1',
         },
       });
     await app.tapText('Renouveler');
@@ -571,16 +568,27 @@ void main() {
   });
 
   testWidgets('un titre d’un autre téléphone ne se prend qu’après une confirmation', (tester) async {
-    final app = await withPass(tester, pass(phoneSince: '2026-12-22T08:00:00Z'));
+    final app = await withPass(tester, pass(elsewhere: true));
     expect(app.server.asked(passRoute), isEmpty);
     expect(find.text('Montrer mon titre'), findsNothing);
     await app.tapText('Utiliser ce téléphone');
     await app.tapText('Annuler');
     expect(app.server.asked(passRoute), isEmpty);
-    app.server.use({passRoute: Reply.refusal(409, 'too_many_phones')});
+    app.server.use({'$passRoute?take=true': Reply.refusal(409, 'too_many_phones')});
     await app.tapText('Utiliser ce téléphone');
     await app.tap(find.text('Utiliser ce téléphone').last);
     expect(find.textContaining('trop souvent'), findsOneWidget);
+  });
+
+  testWidgets('une clé du serveur remplacée renouvelle le titre tout de suite', (tester) async {
+    final app = await withPass(tester, pass());
+    await app.pullDown();
+    expect(app.server.asked(passRoute), hasLength(1));
+    app.server.use({
+      VoyageurHarness.passes: [pass(keyId: 'K2')],
+    });
+    await app.pullDown();
+    expect(app.server.asked(passRoute), hasLength(2));
   });
 
   testWidgets('une montée se note d’un scan, avec ou sans réseau', (tester) async {

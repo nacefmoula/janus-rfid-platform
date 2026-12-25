@@ -168,13 +168,13 @@ export class TravellerSubscriptionComponent implements OnInit {
   async release(pass: TravellerPass): Promise<void> {
     const answer = await this.ask.open({
       title: 'Retirer le titre de votre téléphone ?',
-      text: "Faites-le si votre téléphone est perdu ou volé. Connectez-vous ensuite sur un autre téléphone : le titre s'y installe. Trois changements au plus en trente jours.",
+      text: "Faites-le si votre téléphone est perdu ou volé : il est aussi déconnecté de Janus. Connectez-vous ensuite sur un autre téléphone et demandez-y votre titre. Trois changements au plus en trente jours.",
       action: 'Retirer le titre',
       danger: true,
       run: () => this.api.releasePhone(pass.id)
     });
     if (!answer) return;
-    this.notifications.success('Titre retiré', 'Un contrôleur le refusera sur ce téléphone.');
+    this.notifications.success('Titre retiré', 'Les contrôleurs le refusent dès que leur téléphone a vu le réseau, et tous après deux jours.');
     void this.passes.load(this.api.passes());
   }
 
