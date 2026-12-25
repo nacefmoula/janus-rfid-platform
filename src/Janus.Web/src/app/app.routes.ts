@@ -56,11 +56,21 @@ export const routes: Routes = [
     ]
   },
   {
-    path: 'guichet',
-    title: 'Guichet',
+    path: 'guichet/cartes',
+    title: 'Guichet des cartes',
     canActivate: [requireRole('COUNTER_CLERK', 'MANAGER')],
     canDeactivate: [(counter: CounterComponent) => counter.canLeave()],
     loadComponent: () => import('./features/counter/counter.component').then(m => m.CounterComponent)
+  },
+  {
+    path: 'guichet',
+    canActivate: [requireRole('COUNTER_CLERK', 'MANAGER')],
+    loadComponent: () => import('./shell/office-shell.component').then(m => m.OfficeShellComponent),
+    children: [
+      { path: '', pathMatch: 'full', title: 'Vendre un titre', loadComponent: () => import('./features/desk/pass-desk.component').then(m => m.PassDeskComponent) },
+      { path: 'caisse', title: 'Caisse', loadComponent: () => import('./features/desk/desk-till.component').then(m => m.DeskTillComponent) },
+      { path: '**', redirectTo: '' }
+    ]
   },
   {
     path: 'demandes',

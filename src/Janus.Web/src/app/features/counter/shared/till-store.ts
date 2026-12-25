@@ -6,7 +6,7 @@ import { PaymentMethod, TillState } from '../../../core/models/till.model';
 import { TillApiService, TillCount } from '../../../core/services/till-api.service';
 import { apiErrorMessage } from '../../../core/utils/api-errors';
 import { Reading } from '../../../core/utils/reading';
-import { CounterStore } from './counter-store';
+import { TillOwner } from './till-owner';
 
 export const TILL_CLOSED = "La caisse est fermée. Ouvrez-la depuis l'accueil, puis recommencez.";
 
@@ -14,26 +14,31 @@ export const TILL_CLOSED = "La caisse est fermée. Ouvrez-la depuis l'accueil, p
 @Injectable()
 export class TillStore {
   private readonly api = inject(TillApiService);
-  private readonly store = inject(CounterStore);
+  private readonly owner = inject(TillOwner);
 
   readonly state = new Reading<TillState>();
-  readonly counter = computed(() => this.store.journal()?.counterCode ?? '');
+  readonly counter = this.owner.counterCode;
   /** Moyen choisi par le client pour la vente en cours. */
   readonly method = signal<PaymentMethod>('CASH');
   /** Ventes payées par carte que le serveur ne sait pas encore. */
   readonly unrecorded = signal<readonly number[]>([]);
   readonly problem = signal('');
   private sending = false;
+  /** Guichet des paiements gardés : ils ne suivent pas un responsable qui passe à un autre guichet. */
+  private keptFor = '';
   /** Le serveur l'a dit : sans réseau, on ne sait pas, et le guichet continue de vendre. */
   readonly closed = computed(() => this.state.value()?.open === false);
   /** Fermer avant l'envoi des ventes compterait un montant attendu trop petit. */
-  readonly closable = computed(() => !!this.state.value()?.open && !this.store.waiting() && !this.unrecorded().length);
+  readonly closable = computed(() => !!this.state.value()?.open && !this.owner.waiting() && !this.unrecorded().length);
 
   load(): void {
-    if (!this.counter()) return;
-    void this.state.load(this.api.state(this.counter()));
+    const counter = this.counter();
+    if (!counter) return;
+    void this.state.load(this.api.state(counter));
     // Un paiement par carte gardé avant un rechargement de la page part maintenant : sinon la caisse l'attendrait en espèces.
-    this.keep([...new Set([...readKept(this.counter()), ...this.unrecorded()])]);
+    const here = this.keptFor === counter ? this.unrecorded() : [];
+    this.keptFor = counter;
+    this.keep([...new Set([...readKept(counter), ...here])]);
     if (this.unrecorded().length) void this.send();
   }
 
@@ -67,23 +72,26 @@ export class TillStore {
 
   private async sendAll(): Promise<void> {
     this.problem.set('');
+    const counter = this.keptFor;
     for (const sale of this.unrecorded()) {
+      if (this.keptFor !== counter) return;
       try {
-        await firstValueFrom(this.api.pay(this.counter(), sale, 'CARD'));
+        await firstValueFrom(this.api.pay(counter, sale, 'CARD'));
       } catch (error) {
+        if (this.keptFor !== counter) return;
         this.problem.set(apiErrorMessage(error));
         // La caisse est fermée, ou un autre moyen est déjà enregistré : recommencer ne changerait rien.
         if (!(error instanceof HttpErrorResponse) || error.status !== 409) return;
       }
-      this.keep(this.unrecorded().filter(number => number !== sale));
+      if (this.keptFor === counter) this.keep(this.unrecorded().filter(number => number !== sale));
     }
   }
 
   private keep(sales: readonly number[]): void {
     this.unrecorded.set(sales);
     try {
-      if (sales.length) localStorage.setItem(keptUnder(this.counter()), JSON.stringify(sales));
-      else localStorage.removeItem(keptUnder(this.counter()));
+      if (sales.length) localStorage.setItem(keptUnder(this.keptFor), JSON.stringify(sales));
+      else localStorage.removeItem(keptUnder(this.keptFor));
     } catch {
       // Stockage refusé par le navigateur : les paiements restent gardés tant que la page est ouverte.
     }

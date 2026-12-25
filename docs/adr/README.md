@@ -23,6 +23,7 @@ Un ADR (*Architecture Decision Record*) consigne **une décision structurante, s
 | [017](ADR-017-titre-numerique-et-bus-sans-machine.md) | Titre numérique : QR dynamique, contrôle hors ligne et bus sans machine | Proposé (25 décembre 2026) ; prototype en simulation, à valider par l'encadrant |
 | [018](ADR-018-abonnement-en-ligne-et-paiement.md) | Abonnement en ligne : dossier, décision et paiement | Proposé (25 décembre 2026) ; prototype, paiement simulé |
 | [019](ADR-019-photo-et-justificatifs.md) | Photo analysée et justificatifs | Proposé (25 décembre 2026) ; prototype, à relire par un juriste |
+| [020](ADR-020-titre-numerique-vendu-au-guichet.md) | Titre numérique vendu au guichet | Proposé (25 décembre 2026) ; prototype |
 
 Les ADR 001 à 005 et 007 ont été rédigés **a posteriori** (décembre 2026) à partir du code, de l'historique des lots et des décisions du propriétaire ; ils documentent des choix réellement appliqués. L'ADR 006 a été écrit avant tout code. Le numéro 007 vient de l'ordre de rédaction, pas de l'ordre des décisions.
 

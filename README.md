@@ -23,7 +23,7 @@ Ouvrez **http://localhost:4280**. Les comptes de démonstration sont proposés s
 | Compte | Rôle | Ce qu'il fait |
 |---|---|---|
 | `nizar.baccar` | Responsable | Suit le réseau en direct, la fréquentation, la recette et les anomalies ; gère cartes, clients, lignes, tarifs, équipements et équipe |
-| `leila.hamdi` | Agent de guichet | Vend, renouvelle, remplace une carte perdue, ouvre et ferme sa caisse |
+| `leila.hamdi` | Agent de guichet | Vend un titre sur papier ou sur téléphone, étudie les demandes en ligne, vend et remplace des cartes, tient sa caisse |
 | `rania.sassi` | Comptable | Valide les caisses, rapproche la banque, suit l'étalement et la compensation, ferme le mois |
 | `sami.ouni` | Contrôleur | Contrôle une carte, dresse un constat, signale une panne (sur téléphone) |
 | `voyageur.demo` | Voyageur | Voit sa carte, ses trajets et les lignes ; déclare une perte ; s'abonne en ligne |
@@ -44,8 +44,9 @@ Pour une mise en production : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md).
 - **Contrôle sans réseau.** La borne lit la carte, applique une règle en six étapes et garde le passage sur son disque. Elle envoie ses passages plus tard, même si le programme a été tué net ; un envoi répété ne compte qu'une fois.
 - **Ventes signées.** Chaque vente est une ligne signée par le guichet et chaînée à la précédente : une ligne changée ou retirée se voit, et l'API n'a pas le droit d'en modifier ou d'en effacer une. Limite : le guichet d'aujourd'hui est simulé par le serveur, avec une clé de test publique, et l'administrateur de la machine garde la main sur la base.
 - **Caisse comptée à l'aveugle.** L'agent compte avant de voir le montant attendu. Un écart ne peut pas être masqué.
-- **Comptabilité calculée.** Étalement des abonnements, part de chaque ligne, compensation des tarifs réduits et écritures équilibrées, à partir des seules ventes signées. Un mois fermé ne change plus.
+- **Comptabilité calculée.** Étalement des abonnements, part de chaque ligne, compensation des tarifs réduits et écritures équilibrées, à partir des seules ventes enregistrées, jamais d'une saisie. Un mois fermé ne change plus.
 - **Abonnement en ligne et titre sur téléphone (prototype).** Le voyageur envoie sa photo, analysée avant d'être acceptée, et son document ; un agent décide ; il paie, puis montre un code qui change toutes les quinze secondes. Le contrôleur le vérifie sans réseau, et le bus n'a besoin que d'un autocollant. Le paiement est simulé : aucun argent ne bouge. Pour essayer : « S'inscrire » sur la page de connexion. Décisions et limites : [ADR-017](docs/adr/ADR-017-titre-numerique-et-bus-sans-machine.md), [018](docs/adr/ADR-018-abonnement-en-ligne-et-paiement.md) et [019](docs/adr/ADR-019-photo-et-justificatifs.md).
+- **Le même titre au guichet (prototype).** L'agent photographie la personne, encaisse et imprime le titre, ou l'installe sur son téléphone. L'argent est compté avec sa caisse et dans les comptes du mois ([ADR-020](docs/adr/ADR-020-titre-numerique-vendu-au-guichet.md)).
 - **Une ville en 3D, facultative.** Les écrans En direct, Fréquentation et Lignes montrent le réseau sur le relief et les bâtiments du Grand Tunis. Tout reste lisible et utilisable sans carte graphique.
 - **Un métier par écran.** Six rôles, chacun avec sa propre interface ; chaque société ne voit que ses données.
 
@@ -117,8 +118,8 @@ python3 tests/test_deploy.py
 |---|---:|
 | Règles métier | 707 |
 | Borne, guichet et lecteur | 337 |
-| API sur PostgreSQL | 546 |
-| Site | 462 |
+| API sur PostgreSQL | 559 |
+| Site | 479 |
 | Applications mobiles | 232 |
 | HTTP de bout en bout | 39 |
 | Transport et certificats | 17 |

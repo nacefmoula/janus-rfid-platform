@@ -16,7 +16,7 @@
     <section class="panel">
       <p class="huge">{{ dinars(summary.value()?.totalAmountMillimes ?? 0) }}</p>
       <p class="under">
-        {{ plural(summary.value()?.totalCount ?? 0, 'vente signée', 'ventes signées') }}
+        {{ plural(summary.value()?.totalCount ?? 0, 'vente') }}
         @if (change()) {
           <span>{{ change() }} par rapport à la période juste avant{{ current() ? ', à la même heure' : '' }}</span>
         }
@@ -56,7 +56,7 @@
 
   <section class="panel list">
     <header class="toolbar">
-      <h2>{{ dayName() ? 'Ventes du ' + dayName().toLowerCase() : 'Toutes les ventes' }}</h2>
+      <h2>{{ dayName() ? 'Ventes de cartes du ' + dayName().toLowerCase() : 'Ventes de cartes' }}</h2>
       @if (day()) {
         <button type="button" class="btn btn-sm" (click)="day.set(null)">Voir toute la période</button>
       }
@@ -74,6 +74,7 @@
     @if (sales.error()) {
       <p class="notice bad" role="alert">{{ sales.error() }}</p>
     }
+    <p class="text-muted">Ventes de cartes seulement. Un titre numérique se retrouve dans les demandes en ligne, ou chez son client.</p>
     <div class="table-container">
       <table class="data-table stack">
         <thead><tr><th>Heure</th><th>Guichet</th><th>Vente</th><th>Type</th><th>Carte</th><th class="number">Montant</th></tr></thead>

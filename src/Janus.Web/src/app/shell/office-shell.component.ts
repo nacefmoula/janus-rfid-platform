@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { ActivatedRoute, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, IsActiveMatchOptions, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { menuOf } from '../core/navigation';
 import { SessionService } from '../core/services/session.service';
 import { AccountMenuComponent } from '../shared/components/account-menu/account-menu.component';
@@ -17,6 +17,9 @@ import { MarkComponent } from '../shared/components/mark/mark.component';
 export class OfficeShellComponent {
   private readonly session = inject(SessionService);
   private readonly section = inject(ActivatedRoute).snapshot.routeConfig?.path;
+  /** Une page qui en contient d'autres ne reste pas marquée quand l'une d'elles est ouverte. */
+  readonly EXACT: IsActiveMatchOptions = { paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' };
+  readonly WITHIN: IsActiveMatchOptions = { ...this.EXACT, paths: 'subset' };
   readonly groups = computed(() => menuOf(this.session.account()?.role, this.section));
 
   /** Sur un petit écran, le menu défile : la page ouverte y reste visible. */

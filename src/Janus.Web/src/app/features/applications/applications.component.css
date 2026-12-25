@@ -97,37 +97,8 @@ figcaption {
   display: block;
   color: var(--ink-3);
 }
-.paper {
-  margin-top: var(--gap);
-}
-.paper-actions {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 18px;
-}
-.paper-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 24px;
-}
-.paper-title > div {
-  flex: 1 1 240px;
-}
-.paper-title img {
-  width: 132px;
-  height: 176px;
-  border-radius: 10px;
-  object-fit: cover;
-}
-.paper-title app-qr {
-  width: 240px;
-}
 @media print {
   .no-print {
     display: none;
-  }
-  .paper {
-    padding: 0;
   }
 }
