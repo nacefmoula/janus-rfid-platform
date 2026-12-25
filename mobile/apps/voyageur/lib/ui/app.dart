@@ -35,6 +35,7 @@ class _VoyageurAppState extends State<VoyageurApp> {
       setState(() => _language = chosen!);
     }
     await _services.sessions.restoreClock();
+    await widget.traveller.outbox.open();
     await _services.sessions.restore();
   }
 
@@ -118,11 +119,11 @@ class _Access extends StatefulWidget {
 }
 
 class _AccessState extends State<_Access> {
-  ScanUnavailable? _noCamera;
+  ScanUnavailable<AccessCode>? _noCamera;
 
   Future<void> _scan() async {
     final texts = Texts.of(context);
-    final result = await widget.traveller.scanner.scan((
+    final result = await widget.traveller.scanner.scan(AccessCode.shape, (
       title: texts.accessScan,
       hint: texts.accessHint,
       wrong: texts.accessWrong,
@@ -131,8 +132,8 @@ class _AccessState extends State<_Access> {
     if (!mounted) {
       return;
     }
-    setState(() => _noCamera = result is ScanUnavailable ? result : null);
-    if (result case Scanned(:final access)) {
+    setState(() => _noCamera = result is ScanUnavailable<AccessCode> ? result : null);
+    if (result case Scanned(value: final access)) {
       widget.onFilled((login: access.login, password: access.password));
     }
   }

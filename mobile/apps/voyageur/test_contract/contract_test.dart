@@ -63,6 +63,8 @@ void main() {
       expect(network.lineOf(trip.line), isNotNull);
     }
     expect(remindersOf(cards, network, cards.today), isA<List<Reminder>>());
+    // La personne de démonstration voyage avec une carte : elle n'a rien acheté en ligne.
+    expect((await traveller.passes()).value, isEmpty);
   });
 
   test('une carte d’une autre personne ne se bloque pas ; la sienne, une fois pour toutes', () async {

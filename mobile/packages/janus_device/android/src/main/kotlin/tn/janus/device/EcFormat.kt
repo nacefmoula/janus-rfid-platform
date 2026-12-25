@@ -24,6 +24,14 @@ internal object EcFormat {
         return fixed(r) + fixed(s)
     }
 
+    /** Le chemin inverse : Android ne vérifie que des signatures DER avant sa version 14. */
+    fun derFromRaw(raw: ByteArray): ByteArray {
+        require(raw.size == 2 * SIZE) { "bad signature" }
+        val numbers = listOf(raw.copyOfRange(0, SIZE), raw.copyOfRange(SIZE, 2 * SIZE)).map { BigInteger(1, it).toByteArray() }
+        val content = numbers.fold(ByteArray(0)) { all, number -> all + byteArrayOf(0x02, number.size.toByte()) + number }
+        return byteArrayOf(0x30, content.size.toByte()) + content
+    }
+
     private fun integer(der: ByteArray, at: Int): Pair<BigInteger, Int> {
         require(at + 2 <= der.size && der[at] == 0x02.toByte()) { "bad signature" }
         val end = at + 2 + der[at + 1]

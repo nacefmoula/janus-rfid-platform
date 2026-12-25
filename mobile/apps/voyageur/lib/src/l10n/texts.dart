@@ -152,7 +152,7 @@ abstract class Texts {
   /// No description provided for @cardNone.
   ///
   /// In fr, this message translates to:
-  /// **'Aucune carte n’est à votre nom. Un guichet peut vous en faire une.'**
+  /// **'Aucune carte n’est à votre nom. Un guichet peut vous en faire une. Sur le site Janus, vous pouvez aussi vous abonner en ligne et voyager avec ce téléphone.'**
   String get cardNone;
 
   /// No description provided for @cardLostTitle.
@@ -646,6 +646,156 @@ abstract class Texts {
   /// In fr, this message translates to:
   /// **'{count, plural, one{1 rappel} other{{count} rappels}}'**
   String remindersCount(int count);
+
+  /// No description provided for @passTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mon titre'**
+  String get passTitle;
+
+  /// No description provided for @passShow.
+  ///
+  /// In fr, this message translates to:
+  /// **'Montrer mon titre'**
+  String get passShow;
+
+  /// No description provided for @passCode.
+  ///
+  /// In fr, this message translates to:
+  /// **'Code de votre titre, à montrer au contrôleur'**
+  String get passCode;
+
+  /// No description provided for @passCodeHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Montrez ce code au contrôleur. Il change tout seul : une capture d’écran ne marche pas.'**
+  String get passCodeHint;
+
+  /// No description provided for @passBlocked.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce titre est bloqué. Demandez la raison à un guichet.'**
+  String get passBlocked;
+
+  /// No description provided for @passElsewhere.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce titre est installé sur un autre téléphone.'**
+  String get passElsewhere;
+
+  /// No description provided for @passTake.
+  ///
+  /// In fr, this message translates to:
+  /// **'Utiliser ce téléphone'**
+  String get passTake;
+
+  /// No description provided for @passTakeTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Installer le titre ici ?'**
+  String get passTakeTitle;
+
+  /// No description provided for @passTakeText.
+  ///
+  /// In fr, this message translates to:
+  /// **'Il ne marchera plus sur l’autre téléphone. Vous pouvez changer trois fois en trente jours.'**
+  String get passTakeText;
+
+  /// No description provided for @passTooMany.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce titre a changé de téléphone trop souvent. Un guichet peut vous l’imprimer.'**
+  String get passTooMany;
+
+  /// No description provided for @passRenew.
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre titre doit être renouvelé. Reliez le téléphone au réseau : cela prend une seconde, et vaut deux jours.'**
+  String get passRenew;
+
+  /// No description provided for @passRenewNow.
+  ///
+  /// In fr, this message translates to:
+  /// **'Renouveler'**
+  String get passRenewNow;
+
+  /// No description provided for @passEndsText.
+  ///
+  /// In fr, this message translates to:
+  /// **'{name} vaut jusqu’au {day}. Renouvelez-le sur le site Janus.'**
+  String passEndsText(String name, String day);
+
+  /// No description provided for @passBuyAgain.
+  ///
+  /// In fr, this message translates to:
+  /// **'Renouvelez-le sur le site Janus.'**
+  String get passBuyAgain;
+
+  /// No description provided for @boardOpen.
+  ///
+  /// In fr, this message translates to:
+  /// **'Je monte dans un bus'**
+  String get boardOpen;
+
+  /// No description provided for @boardScan.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scanner l’autocollant du bus'**
+  String get boardScan;
+
+  /// No description provided for @boardHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'L’autocollant est près de la porte.'**
+  String get boardHint;
+
+  /// No description provided for @boardWrong.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce n’est pas l’autocollant d’un bus Janus.'**
+  String get boardWrong;
+
+  /// No description provided for @boardWhy.
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre passage aide à mieux répartir les bus. Il ne coûte rien.'**
+  String get boardWhy;
+
+  /// No description provided for @boardDone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Montée notée à {time}, bus {bus}.'**
+  String boardDone(String bus, String time);
+
+  /// No description provided for @boardWaiting.
+  ///
+  /// In fr, this message translates to:
+  /// **'Montée notée à {time}, bus {bus}. Elle partira avec le réseau.'**
+  String boardWaiting(String bus, String time);
+
+  /// No description provided for @boardUnknown.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce bus n’est pas connu du réseau. Votre titre reste valable.'**
+  String get boardUnknown;
+
+  /// No description provided for @boardRefused.
+  ///
+  /// In fr, this message translates to:
+  /// **'La montée n’a pas pu être notée. Votre titre reste valable.'**
+  String get boardRefused;
+
+  /// No description provided for @cameraRefused.
+  ///
+  /// In fr, this message translates to:
+  /// **'Permettez l’appareil photo à Janus dans les réglages d’Android.'**
+  String get cameraRefused;
+
+  /// No description provided for @cameraMissing.
+  ///
+  /// In fr, this message translates to:
+  /// **'L’appareil photo de ce téléphone ne répond pas.'**
+  String get cameraMissing;
 }
 
 class _TextsDelegate extends LocalizationsDelegate<Texts> {

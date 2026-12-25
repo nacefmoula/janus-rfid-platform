@@ -21,6 +21,7 @@ dependencies:
   janus_ui: ^1.0.0
   local_auth: ^3.0.4
   material_ui: ^1.1.0
+  qr: ^3.0.2
   timezone: ^0.11.2
 
 dev_dependencies:

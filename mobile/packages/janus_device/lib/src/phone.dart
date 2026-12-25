@@ -30,6 +30,15 @@ class HardwareDeviceKey implements DeviceKey {
   }
 }
 
+/// Vérification des signatures par Android : plus rapide qu'en Dart, et sans bibliothèque de chiffrement dans l'application.
+class PhoneVerifier implements SignatureVerifier {
+  const PhoneVerifier();
+
+  @override
+  Future<bool> verify({required Uint8List point, required Uint8List message, required Uint8List signature}) =>
+      _answer(_crypto, 'verify', {'point': point, 'message': message, 'signature': signature});
+}
+
 /// Coffre de l'application, dont la clé est enveloppée par l'Android Keystore.
 class HardwareVault implements Vault {
   const HardwareVault();
@@ -95,6 +104,9 @@ class Phone {
       return true;
     }
   }
+
+  /// Écran allumé et lumineux, le temps de montrer un code à scanner.
+  Future<void> showCode({required bool enabled}) => _quietly('showCode', enabled);
 
   Future<void> openSettings(PhoneSettings page) => _quietly('openSettings', page.name);
 

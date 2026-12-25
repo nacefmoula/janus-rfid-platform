@@ -1,4 +1,5 @@
 import 'package:janus_device/janus_device.dart';
+import 'package:janus_scanner/janus_scanner.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,12 +16,14 @@ class ControleApp extends StatefulWidget {
     required this.services,
     required this.inspections,
     required this.reader,
+    required this.scanner,
     this.themeMode = ThemeMode.system,
   });
 
   final JanusServices services;
   final InspectionRepository inspections;
   final CardReader reader;
+  final CodeScanner scanner;
   final ThemeMode themeMode;
 
   @override
@@ -57,6 +60,7 @@ class _ControleAppState extends State<ControleApp> {
     inspections: widget.inspections,
     duty: _duty,
     reader: widget.reader,
+    scanner: widget.scanner,
     child: MaterialApp(
       onGenerateTitle: (context) => Texts.of(context).appName,
       debugShowCheckedModeBanner: false,

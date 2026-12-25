@@ -10,7 +10,7 @@
   "helloAnyone": "Bonjour",
   "cardNumber": "Numéro",
   "cardPersonal": "Carte personnelle : elle ne se prête pas.",
-  "cardNone": "Aucune carte n’est à votre nom. Un guichet peut vous en faire une.",
+  "cardNone": "Aucune carte n’est à votre nom. Un guichet peut vous en faire une. Sur le site Janus, vous pouvez aussi vous abonner en ligne et voyager avec ce téléphone.",
   "cardLostTitle": "Carte bloquée définitivement",
   "cardLostText": "Passez à un guichet avec une pièce d’identité : vos abonnements seront remis sur une nouvelle carte.",
   "cardReplaced": "Votre nouvelle carte est prête.",
@@ -292,6 +292,61 @@
     "placeholders": {
       "count": {
         "type": "int"
+      }
+    }
+  },
+  "passTitle": "Mon titre",
+  "passShow": "Montrer mon titre",
+  "passCode": "Code de votre titre, à montrer au contrôleur",
+  "passCodeHint": "Montrez ce code au contrôleur. Il change tout seul : une capture d’écran ne marche pas.",
+  "passBlocked": "Ce titre est bloqué. Demandez la raison à un guichet.",
+  "passElsewhere": "Ce titre est installé sur un autre téléphone.",
+  "passTake": "Utiliser ce téléphone",
+  "passTakeTitle": "Installer le titre ici ?",
+  "passTakeText": "Il ne marchera plus sur l’autre téléphone. Vous pouvez changer trois fois en trente jours.",
+  "passTooMany": "Ce titre a changé de téléphone trop souvent. Un guichet peut vous l’imprimer.",
+  "passRenew": "Votre titre doit être renouvelé. Reliez le téléphone au réseau : cela prend une seconde, et vaut deux jours.",
+  "passRenewNow": "Renouveler",
+  "passEndsText": "{name} vaut jusqu’au {day}. Renouvelez-le sur le site Janus.",
+  "passBuyAgain": "Renouvelez-le sur le site Janus.",
+  "boardOpen": "Je monte dans un bus",
+  "boardScan": "Scanner l’autocollant du bus",
+  "boardHint": "L’autocollant est près de la porte.",
+  "boardWrong": "Ce n’est pas l’autocollant d’un bus Janus.",
+  "boardWhy": "Votre passage aide à mieux répartir les bus. Il ne coûte rien.",
+  "boardDone": "Montée notée à {time}, bus {bus}.",
+  "boardWaiting": "Montée notée à {time}, bus {bus}. Elle partira avec le réseau.",
+  "boardUnknown": "Ce bus n’est pas connu du réseau. Votre titre reste valable.",
+  "boardRefused": "La montée n’a pas pu être notée. Votre titre reste valable.",
+  "cameraRefused": "Permettez l’appareil photo à Janus dans les réglages d’Android.",
+  "cameraMissing": "L’appareil photo de ce téléphone ne répond pas.",
+  "@passEndsText": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "@boardDone": {
+    "placeholders": {
+      "bus": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@boardWaiting": {
+    "placeholders": {
+      "bus": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
       }
     }
   }

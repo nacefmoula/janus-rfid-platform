@@ -40,7 +40,8 @@ class TextsAr extends Texts {
   String get cardPersonal => 'بطاقة اسمية: لا يمكن إعارتها.';
 
   @override
-  String get cardNone => 'لا توجد بطاقة باسمك. يمكنك الحصول على بطاقة من أي شبّاك.';
+  String get cardNone =>
+      'لا توجد بطاقة باسمك. يمكن للشبّاك أن يصنع لك واحدة. يمكنك أيضا الاشتراك على موقع Janus والتنقّل بهذا الهاتف.';
 
   @override
   String get cardLostTitle => 'البطاقة معطّلة نهائيا';
@@ -388,4 +389,85 @@ class TextsAr extends Texts {
     );
     return '$_temp0';
   }
+
+  @override
+  String get passTitle => 'تذكرتي';
+
+  @override
+  String get passShow => 'إظهار تذكرتي';
+
+  @override
+  String get passCode => 'رمز تذكرتك، أظهره للمراقب';
+
+  @override
+  String get passCodeHint => 'أظهر هذا الرمز للمراقب. يتغيّر وحده: صورة الشاشة لا تصلح.';
+
+  @override
+  String get passBlocked => 'هذه التذكرة معطّلة. اسأل عن السبب في الشبّاك.';
+
+  @override
+  String get passElsewhere => 'هذه التذكرة مثبّتة على هاتف آخر.';
+
+  @override
+  String get passTake => 'استعمال هذا الهاتف';
+
+  @override
+  String get passTakeTitle => 'تثبيت التذكرة هنا؟';
+
+  @override
+  String get passTakeText => 'لن تعمل بعد ذلك على الهاتف الآخر. يمكنك تغيير الهاتف ثلاث مرات خلال ثلاثين يوما.';
+
+  @override
+  String get passTooMany => 'تغيّر هاتف هذه التذكرة مرات كثيرة. يمكن للشبّاك أن يطبعها لك.';
+
+  @override
+  String get passRenew => 'يجب تجديد تذكرتك. اربط الهاتف بالشبكة: يستغرق ذلك ثانية ويكفي ليومين.';
+
+  @override
+  String get passRenewNow => 'تجديد';
+
+  @override
+  String passEndsText(String name, String day) {
+    return 'اشتراك $name صالح إلى غاية $day. جدّده على موقع Janus.';
+  }
+
+  @override
+  String get passBuyAgain => 'جدّده على موقع Janus.';
+
+  @override
+  String get boardOpen => 'أصعد إلى حافلة';
+
+  @override
+  String get boardScan => 'صوّر ملصق الحافلة';
+
+  @override
+  String get boardHint => 'الملصق قرب الباب.';
+
+  @override
+  String get boardWrong => 'هذا ليس ملصق حافلة Janus.';
+
+  @override
+  String get boardWhy => 'يساعد صعودك على توزيع الحافلات بشكل أفضل. وهو مجاني.';
+
+  @override
+  String boardDone(String bus, String time) {
+    return 'سُجّل صعودك على الساعة $time، حافلة $bus.';
+  }
+
+  @override
+  String boardWaiting(String bus, String time) {
+    return 'سُجّل صعودك على الساعة $time، حافلة $bus. سيُرسل حالما تتوفر الشبكة.';
+  }
+
+  @override
+  String get boardUnknown => 'هذه الحافلة غير معروفة في الشبكة. تذكرتك تبقى صالحة.';
+
+  @override
+  String get boardRefused => 'تعذّر تسجيل الصعود. تذكرتك تبقى صالحة.';
+
+  @override
+  String get cameraRefused => 'اسمح لتطبيق Janus باستعمال الكاميرا في إعدادات أندرويد.';
+
+  @override
+  String get cameraMissing => 'كاميرا هذا الهاتف لا تستجيب.';
 }

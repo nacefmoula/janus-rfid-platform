@@ -439,7 +439,7 @@ abstract class Texts {
   /// No description provided for @offenceOther.
   ///
   /// In fr, this message translates to:
-  /// **'Carte d’une autre personne'**
+  /// **'Carte ou titre d’une autre personne'**
   String get offenceOther;
 
   /// No description provided for @offenceDocument.
@@ -873,6 +873,180 @@ abstract class Texts {
   /// In fr, this message translates to:
   /// **'Votre responsable vous en donne un autre, valable 72 heures.'**
   String get forgotten;
+
+  /// No description provided for @scanPass.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scanner un titre'**
+  String get scanPass;
+
+  /// No description provided for @scanHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Placez le code de la personne dans le cadre.'**
+  String get scanHint;
+
+  /// No description provided for @scanWrong.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce n’est pas un titre Janus.'**
+  String get scanWrong;
+
+  /// No description provided for @cameraMissing.
+  ///
+  /// In fr, this message translates to:
+  /// **'L’appareil photo de ce téléphone ne répond pas.'**
+  String get cameraMissing;
+
+  /// No description provided for @cameraRefused.
+  ///
+  /// In fr, this message translates to:
+  /// **'Permettez l’appareil photo à Janus Contrôle pour lire un titre.'**
+  String get cameraRefused;
+
+  /// No description provided for @openSettings.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ouvrir les réglages'**
+  String get openSettings;
+
+  /// No description provided for @nextPass.
+  ///
+  /// In fr, this message translates to:
+  /// **'Titre suivant'**
+  String get nextPass;
+
+  /// No description provided for @verdictPassBlocked.
+  ///
+  /// In fr, this message translates to:
+  /// **'Titre bloqué'**
+  String get verdictPassBlocked;
+
+  /// No description provided for @advicePass.
+  ///
+  /// In fr, this message translates to:
+  /// **'Comparez la personne avec la photo.'**
+  String get advicePass;
+
+  /// No description provided for @advicePassWaiting.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce téléphone n’a pas encore reçu de quoi vérifier un titre. La réponse arrivera avec le réseau.'**
+  String get advicePassWaiting;
+
+  /// No description provided for @advicePassUnreadable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce code est abîmé ou incomplet. Scannez-le encore.'**
+  String get advicePassUnreadable;
+
+  /// No description provided for @advicePassOrganization.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce titre est celui d’une autre société de transport.'**
+  String get advicePassOrganization;
+
+  /// No description provided for @advicePassForged.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce titre n’a pas été délivré par la société : il a été fabriqué ou modifié.'**
+  String get advicePassForged;
+
+  /// No description provided for @advicePassBlocked.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce titre a été bloqué, ou installé sur un autre téléphone.'**
+  String get advicePassBlocked;
+
+  /// No description provided for @advicePassRenew.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le titre n’a pas été renouvelé depuis deux jours. La personne ouvre son application avec du réseau, puis montre le nouveau code.'**
+  String get advicePassRenew;
+
+  /// No description provided for @advicePassDevice.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce code ne vient pas du téléphone de la personne : c’est une copie.'**
+  String get advicePassDevice;
+
+  /// No description provided for @advicePassStale.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce code date de plus d’une minute, comme une capture d’écran. Demandez à la personne d’ouvrir son application devant vous.'**
+  String get advicePassStale;
+
+  /// No description provided for @advicePassEnded.
+  ///
+  /// In fr, this message translates to:
+  /// **'L’abonnement est fini.'**
+  String get advicePassEnded;
+
+  /// No description provided for @passShort.
+  ///
+  /// In fr, this message translates to:
+  /// **'Titre numérique'**
+  String get passShort;
+
+  /// No description provided for @offenceTitlePass.
+  ///
+  /// In fr, this message translates to:
+  /// **'Constat, titre numérique'**
+  String get offenceTitlePass;
+
+  /// No description provided for @passBirthYear.
+  ///
+  /// In fr, this message translates to:
+  /// **'Année de naissance'**
+  String get passBirthYear;
+
+  /// No description provided for @passPhone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Titre sur téléphone'**
+  String get passPhone;
+
+  /// No description provided for @passPaper.
+  ///
+  /// In fr, this message translates to:
+  /// **'Titre imprimé'**
+  String get passPaper;
+
+  /// No description provided for @passNoPhoto.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sans réseau, la photo ne s’affiche pas.'**
+  String get passNoPhoto;
+
+  /// No description provided for @passPhoto.
+  ///
+  /// In fr, this message translates to:
+  /// **'Photo du titulaire'**
+  String get passPhoto;
+
+  /// No description provided for @passShared.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le même titre vient d’être contrôlé sur une autre ligne. Comparez bien la photo.'**
+  String get passShared;
+
+  /// No description provided for @passSeen.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vous avez déjà contrôlé ce titre à {time}. Comparez bien la photo.'**
+  String passSeen(DateTime time);
+
+  /// No description provided for @advicePassOffline.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vérifiez son nom sur une pièce d’identité.'**
+  String get advicePassOffline;
+
+  /// No description provided for @passPlace.
+  ///
+  /// In fr, this message translates to:
+  /// **'Contrôlé à'**
+  String get passPlace;
 }
 
 class _TextsDelegate extends LocalizationsDelegate<Texts> {

@@ -155,10 +155,10 @@ class _DayScreenState extends State<DayScreen> {
                   line: duty.lineOf(inspection.place.line),
                   code: inspection.place.line,
                   verdict: inspection.verdict,
-                  title: verdictText(texts, inspection.verdict),
+                  title: verdictText(texts, inspection.verdict, isPass: inspection.isPass),
                   detail: [
                     texts.checkTime(tunisTime(inspection.at), duty.stopName(inspection.place)),
-                    texts.cardEnd(inspection.cardEnd),
+                    supportText(texts, inspection),
                     if (inspection.waiting)
                       texts.dayStateWaiting
                     else if (inspection.verdict != Verdict.valid)
@@ -192,7 +192,7 @@ class _DayScreenState extends State<DayScreen> {
                     title: item.accepted ? texts.verdictValid : reasonText(texts, item.reason),
                     detail: [
                       texts.checkTime(tunisTime(item.at), duty.stopName(item.place)),
-                      [texts.cardEnd(item.cardEnd), if (item.reported) texts.dayReported].join(', '),
+                      [supportText(texts, Inspection.ofDay(item)), if (item.reported) texts.dayReported].join(', '),
                     ].join('\n'),
                   ),
               ],

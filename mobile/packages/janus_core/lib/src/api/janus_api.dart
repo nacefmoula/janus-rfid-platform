@@ -41,6 +41,10 @@ class JanusApi {
 
   Future<Object?> get(String path) async => (await send('GET', path)).body;
 
+  /// Image donnée par le serveur. Elle ne s'écrit nulle part dans le téléphone.
+  Future<Uint8List> image(String path) async =>
+      (await _request('GET', path, read: (response) => response.bodyBytes)).body! as Uint8List;
+
   Future<Object?> post(String path, [Map<String, Object?> body = const {}, Duration? timeout]) async =>
       (await send('POST', path, body: body, timeout: timeout)).body;
 
@@ -51,6 +55,16 @@ class JanusApi {
   Future<ApiAnswer> send(
     String method,
     String path, {
+    Map<String, Object?>? body,
+    String? knownTag,
+    Duration? timeout,
+    bool anonymous = false,
+  }) => _request(method, path, body: body, knownTag: knownTag, timeout: timeout, anonymous: anonymous, read: _decode);
+
+  Future<ApiAnswer> _request(
+    String method,
+    String path, {
+    required Object? Function(http.Response response) read,
     Map<String, Object?>? body,
     String? knownTag,
     Duration? timeout,
@@ -66,7 +80,7 @@ class JanusApi {
         return (body: null, tag: knownTag, unchanged: true);
       }
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        return (body: _decode(response), tag: response.headers['etag'], unchanged: false);
+        return (body: read(response), tag: response.headers['etag'], unchanged: false);
       }
       final code = _codeOf(response);
       // L'horloge du téléphone est fausse, ou la preuve s'est perdue en route : une preuve neuve, à l'heure du serveur, suffit.

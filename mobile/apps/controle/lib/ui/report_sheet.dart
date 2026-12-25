@@ -86,7 +86,10 @@ class _OffenceSheetState extends State<OffenceSheet> {
           children: [
             Semantics(
               header: true,
-              child: Text(texts.offenceTitleCard(widget.inspection.cardEnd), style: styles.headlineSmall),
+              child: Text(
+                widget.inspection.isPass ? texts.offenceTitlePass : texts.offenceTitleCard(widget.inspection.cardEnd),
+                style: styles.headlineSmall,
+              ),
             ),
             if (_kind == null) Text(texts.offenceChoose, style: styles.bodyMedium),
             const SizedBox(height: 14),

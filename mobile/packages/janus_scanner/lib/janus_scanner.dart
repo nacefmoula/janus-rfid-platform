@@ -1,4 +1,4 @@
-/// Lecture d'un code QR de Janus par l'appareil photo.
+/// Lecture des codes QR de Janus par l'appareil photo : un premier accès, un titre ou l'autocollant d'un bus.
 library;
 
 import 'package:flutter/services.dart';
@@ -21,29 +21,33 @@ final class AccessCode {
   }
 
   static const String prefix = 'JANUS1:';
+  static const CodeShape<AccessCode> shape = (prefix: prefix, parse: parse);
 
   final String login;
   final String password;
 }
 
+/// Codes attendus : comment ils commencent, et comment les lire. L'appareil photo refuse tous les autres.
+typedef CodeShape<T extends Object> = ({String prefix, T? Function(String text) parse});
+
 /// Ce que l'appareil photo a donné.
-sealed class ScanResult {
+sealed class ScanResult<T extends Object> {
   const ScanResult();
 }
 
-final class Scanned extends ScanResult {
-  const Scanned(this.access);
+final class Scanned<T extends Object> extends ScanResult<T> {
+  const Scanned(this.value);
 
-  final AccessCode access;
+  final T value;
 }
 
 /// La personne est revenue sans rien lire.
-final class ScanCancelled extends ScanResult {
+final class ScanCancelled<T extends Object> extends ScanResult<T> {
   const ScanCancelled();
 }
 
 /// L'appareil photo n'est pas permis, ou il n'y en a pas.
-final class ScanUnavailable extends ScanResult {
+final class ScanUnavailable<T extends Object> extends ScanResult<T> {
   const ScanUnavailable({this.refused = false});
 
   /// La personne, ou un réglage d'Android, refuse l'appareil photo : les réglages peuvent le rendre.
@@ -53,35 +57,33 @@ final class ScanUnavailable extends ScanResult {
 /// Textes de l'écran natif, dans la langue de l'application.
 typedef ScannerTexts = ({String title, String hint, String wrong, String close});
 
-abstract interface class AccessScanner {
-  Future<ScanResult> scan(ScannerTexts texts);
+abstract interface class CodeScanner {
+  Future<ScanResult<T>> scan<T extends Object>(CodeShape<T> shape, ScannerTexts texts);
 }
 
 /// Appareil photo du téléphone. L'image est lue sur place, puis oubliée.
-class CameraAccessScanner implements AccessScanner {
-  const CameraAccessScanner();
+class CameraScanner implements CodeScanner {
+  const CameraScanner();
 
   static const MethodChannel _channel = MethodChannel('janus/scanner');
 
   @override
-  Future<ScanResult> scan(ScannerTexts texts) async {
+  Future<ScanResult<T>> scan<T extends Object>(CodeShape<T> shape, ScannerTexts texts) async {
+    final String? text;
     try {
-      final text = await _channel.invokeMethod<String>('scan', {
-        'prefix': AccessCode.prefix,
+      text = await _channel.invokeMethod<String>('scan', {
+        'prefix': shape.prefix,
         'title': texts.title,
         'hint': texts.hint,
         'wrong': texts.wrong,
         'close': texts.close,
       });
-      if (text == null) {
-        return const ScanCancelled();
-      }
-      final access = AccessCode.parse(text);
-      return access == null ? const ScanCancelled() : Scanned(access);
     } on PlatformException catch (error) {
       return ScanUnavailable(refused: error.message == 'refused');
     } on MissingPluginException {
       return const ScanUnavailable();
     }
+    final value = text == null ? null : shape.parse(text);
+    return value == null ? const ScanCancelled() : Scanned(value);
   }
 }

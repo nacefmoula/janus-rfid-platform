@@ -160,6 +160,24 @@ void main() {
     expect(first.tag, isNotNull);
     expect((first.unchanged, again.unchanged), (false, true));
   });
+
+  test('un titre se contrôle avec ce que le serveur donne, et les deux réponses sont les mêmes', () async {
+    await signIn();
+    await phone.inspections.refreshPasses();
+    expect(phone.inspections.canCheckPasses, isTrue);
+    final line = (await phone.inspections.network()).value.first;
+    final place = (line: line.code, stop: line.stops.first.code);
+    for (final (code, reason) in [
+      ('JP1|pas un titre', PassReason.unreadable),
+      (await PassMint().ticket(), PassReason.otherOrganization),
+      ((await PassMint().ticket()).replaceFirst('|DEMO|', '|DEMO-TRANSIT|'), PassReason.forged),
+    ]) {
+      Inspection? first;
+      final last = await phone.inspections.checkPass(code, place, written: (seen) => first = seen);
+      expect((first!.reason, last.reason, last.answer?.reason), (reason.code, reason.code, reason.code));
+      expect(last.holder, isNull);
+    }
+  });
 }
 
 /// Un téléphone d'essai devant le vrai serveur.
@@ -175,6 +193,7 @@ class _Phone {
       clock: clock,
       outbox: Outbox(store: MemoryOutbox(), api: api, clock: clock),
       sessions: sessions,
+      verifier: const SoftwareVerifier(),
     );
   }
 

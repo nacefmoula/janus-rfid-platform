@@ -7,6 +7,7 @@ import '../data/inspection.dart';
 import '../src/l10n/texts.dart';
 import 'advice.dart';
 import 'duty.dart';
+import 'pass_panel.dart';
 
 /// Réponse à un contrôle, lisible à bout de bras : une couleur, un signe et un mot. Le détail vient en dessous, ou à côté quand le
 /// téléphone est couché.
@@ -55,7 +56,10 @@ class VerdictView extends StatelessWidget {
             spacing: 12,
             children: [
               if (said case final said?) Notice(said, tone: Tone.good),
-              _Details(inspection: inspection, duty: duty),
+              if (inspection.isPass)
+                PassPanel(inspection: inspection, duty: duty)
+              else
+                _Details(inspection: inspection, duty: duty),
             ],
           ),
         );
@@ -174,7 +178,7 @@ class _Answer extends StatelessWidget {
     final verdict = inspection.verdict;
     final (ground, ink, icon) = VerdictView.lookOf(verdict);
     final stop = verdict == Verdict.invalid || verdict == Verdict.blocked;
-    final proof = verdict == Verdict.valid && inspection.answer!.needsProof;
+    final proof = verdict == Verdict.valid && (inspection.answer?.needsProof ?? false);
     final drawing = ExcludeSemantics(
       child: Container(
         width: sign,
@@ -190,7 +194,7 @@ class _Answer extends StatelessWidget {
     final word = MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.25,
       child: Text(
-        verdictText(texts, verdict),
+        verdictText(texts, verdict, isPass: inspection.isPass),
         textAlign: TextAlign.center,
         style: styles.displayLarge!.copyWith(color: ink),
       ),
@@ -294,7 +298,7 @@ class _Details extends StatelessWidget {
         children: [
           for (final (index, (label, value)) in rows.indexed) ...[
             if (index > 0) Divider(color: colors.rule),
-            _DetailRow(label: label, value: value),
+            DetailRow(label: label, value: value),
           ],
           const SizedBox(height: 8),
           Text(
@@ -309,8 +313,8 @@ class _Details extends StatelessWidget {
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
+class DetailRow extends StatelessWidget {
+  const DetailRow({super.key, required this.label, required this.value});
 
   final String label;
   final String value;

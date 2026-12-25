@@ -49,6 +49,27 @@ class DeviceTest {
         }
     }
 
+    /** Titres signés par le serveur, les mêmes que dans les tests du serveur et de l'application. */
+    @Test
+    fun `a server signature is recognised, and nothing close to it`() {
+        val cases = File("../../../../tests/data/pass-cases.json").readText()
+        val key = bytes(Regex("\"serverKey\": \"([^\"]+)\"").find(cases)!!.groupValues[1])
+        val codes = Regex("\"code\": \"(JP1[^\"]+)\",[^}]*\"reason\": \"VALID\"").findAll(cases).map { it.groupValues[1].split('|') }.toList()
+        assertTrue(codes.size > 1)
+        for (fields in codes) {
+            val text = fields.take(14).joinToString("|").toByteArray()
+            val signature = bytes(fields[14])
+            assertTrue(SignatureCheck.verify(key, text, signature))
+            assertFalse(SignatureCheck.verify(key, text + 1, signature))
+            assertFalse(SignatureCheck.verify(key, text, signature.copyOf().also { it[40] = (it[40] + 1).toByte() }))
+            assertFalse(SignatureCheck.verify(ByteArray(64) { 1 }, text, signature))
+            assertFalse(SignatureCheck.verify(key, text, ByteArray(64)))
+            assertFalse(SignatureCheck.verify(key, text, ByteArray(12)))
+        }
+    }
+
+    private fun bytes(text: String): ByteArray = java.util.Base64.getUrlDecoder().decode(text)
+
     @Test
     fun `short and long numbers take exactly 32 bytes`() {
         assertContentEquals(ByteArray(32).also { it[31] = 1 }, EcFormat.fixed(BigInteger.ONE))

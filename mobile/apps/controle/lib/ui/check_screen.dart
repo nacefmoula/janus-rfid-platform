@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:janus_core/janus_core.dart';
 import 'package:janus_device/janus_device.dart';
+import 'package:janus_scanner/janus_scanner.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,7 +15,11 @@ import 'report_sheet.dart';
 import 'scope.dart';
 import 'verdict_view.dart';
 
-/// Contrôle des cartes. Le lecteur écoute en continu : la carte suivante remplace la réponse affichée, sans toucher l'écran.
+/// Titres attendus par l'appareil photo ; le contrôle du code se fait ensuite, champ par champ.
+const CodeShape<String> passShape = (prefix: PassTicket.prefix, parse: _asRead);
+String? _asRead(String text) => text;
+
+/// Contrôle des cartes et des titres. Le lecteur écoute en continu : la carte suivante remplace la réponse affichée, sans toucher l'écran.
 class CheckScreen extends StatefulWidget {
   const CheckScreen({super.key, required this.active});
 
@@ -49,6 +54,7 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
   String? _said;
   List<DemoCard> _demo = const [];
   bool _storageFull = false;
+  ScanUnavailable<String>? _noCamera;
   bool _opened = false;
 
   @override
@@ -230,6 +236,58 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Lit le code d'un téléphone ou d'une feuille. Le téléphone répond tout de suite, avec ou sans réseau.
+  Future<void> _scanPass() async {
+    final place = _scope.duty.place;
+    if (place == null) {
+      return;
+    }
+    _awake.touch();
+    final texts = Texts.of(context);
+    final result = await _scope.scanner.scan(passShape, (
+      title: texts.scanPass,
+      hint: texts.scanHint,
+      wrong: texts.scanWrong,
+      close: texts.cancel,
+    ));
+    if (!mounted) {
+      return;
+    }
+    _awake.touch();
+    setState(() => _noCamera = result is ScanUnavailable<String> ? result : null);
+    if (result case Scanned(value: final code)) {
+      final rank = ++_rank;
+      setState(() {
+        _busy = true;
+        _storageFull = false;
+        _said = null;
+        _shown = null;
+      });
+      try {
+        final inspection = await _scope.inspections.checkPass(
+          code,
+          place,
+          written: (first) {
+            if (mounted && rank == _rank && first.verdict != Verdict.unverified) {
+              _show(first);
+            }
+          },
+        );
+        if (mounted && rank == _rank && (_busy || _shown?.requestId == inspection.requestId)) {
+          final before = _shown?.verdict;
+          _show(inspection, felt: inspection.verdict != before);
+        }
+      } on PhoneFailure {
+        if (mounted && rank == _rank) {
+          setState(() {
+            _busy = false;
+            _storageFull = true;
+          });
+        }
+      }
+    }
+  }
+
   void _show(Inspection inspection, {bool felt = true}) {
     if (felt) {
       _feel(inspection);
@@ -242,6 +300,7 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
 
   /// Chaque réponse se sent sans regarder l'écran : une impulsion pour oui, deux longues pour non, trois courtes à vérifier.
   void _feel(Inspection inspection) => _signal(switch (inspection.verdict) {
+    Verdict.valid when inspection.isPass => PhoneSignal.yes,
     Verdict.valid when inspection.answer!.needsProof => PhoneSignal.proof,
     Verdict.valid => PhoneSignal.yes,
     Verdict.invalid || Verdict.blocked => PhoneSignal.no,
@@ -303,8 +362,8 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
                       duty: duty,
                       reported: _scope.inspections.isReported(shown),
                       said: _said,
-                      nextLabel: texts.nextCard,
-                      onNext: _next,
+                      nextLabel: shown.isPass ? texts.nextPass : texts.nextCard,
+                      onNext: shown.isPass ? () => unawaited(_scanPass()) : _next,
                       onReport: shown.verdict == Verdict.refused ? null : () => unawaited(_report(shown)),
                     ),
             ),
@@ -376,6 +435,15 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
                   children: [
                     if (_storageFull) Notice(UiTexts.of(context).failurePhone, tone: Tone.problem),
                     if (!duty.online) _offline(texts, duty),
+                    if (_noCamera case final problem?)
+                      Notice(
+                        problem.refused ? texts.cameraRefused : texts.cameraMissing,
+                        tone: Tone.warning,
+                        action: problem.refused ? texts.openSettings : null,
+                        onAction: problem.refused
+                            ? () => unawaited(_scope.services.phone.openSettings(PhoneSettings.application))
+                            : null,
+                      ),
                   ],
                 ),
               ),
@@ -405,6 +473,14 @@ class _CheckScreenState extends State<CheckScreen> with WidgetsBindingObserver {
                     if (state.action case final action?) ...[
                       const SizedBox(height: 16),
                       FilledButton(onPressed: state.onAction, child: Text(action)),
+                    ],
+                    if (!_busy) ...[
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: () => unawaited(_scanPass()),
+                        icon: const Icon(Icons.qr_code_scanner_rounded),
+                        label: Text(texts.scanPass),
+                      ),
                     ],
                   ],
                 ),

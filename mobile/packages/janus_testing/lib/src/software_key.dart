@@ -52,16 +52,32 @@ class SoftwareKey implements DeviceKey {
   }
 
   /// Vérifie une signature de cette clé.
-  bool verify(Uint8List message, Uint8List signature) {
-    final verifier = ECDSASigner(SHA256Digest())..init(false, PublicKeyParameter<ECPublicKey>(_current.publicKey));
-    return verifier.verifySignature(
-      message,
-      ECSignature(_number(signature.sublist(0, 32)), _number(signature.sublist(32))),
-    );
-  }
+  bool verify(Uint8List message, Uint8List signature) => _verify(_current.publicKey, message, signature);
 
   static Uint8List _bytes(BigInt value) =>
       Uint8List.fromList([for (var i = 31; i >= 0; i--) ((value >> (8 * i)) & BigInt.from(0xff)).toInt()]);
+}
 
-  static BigInt _number(Uint8List bytes) => bytes.fold(BigInt.zero, (sum, byte) => (sum << 8) | BigInt.from(byte));
+BigInt _number(Uint8List bytes) => bytes.fold(BigInt.zero, (sum, byte) => (sum << 8) | BigInt.from(byte));
+
+bool _verify(ECPublicKey key, Uint8List message, Uint8List signature) =>
+    (ECDSASigner(SHA256Digest())..init(false, PublicKeyParameter<ECPublicKey>(key))).verifySignature(
+      message,
+      ECSignature(_number(signature.sublist(0, 32)), _number(signature.sublist(32))),
+    );
+
+/// Vérification en Dart, à la place de celle d'Android. Pour les tests.
+class SoftwareVerifier implements SignatureVerifier {
+  const SoftwareVerifier();
+
+  @override
+  Future<bool> verify({required Uint8List point, required Uint8List message, required Uint8List signature}) async {
+    final domain = ECCurve_secp256r1();
+    final (x, y) = (_number(point.sublist(0, 32)), _number(point.sublist(32)));
+    try {
+      return _verify(ECPublicKey(domain.curve.createPoint(x, y), domain), message, signature);
+    } on ArgumentError {
+      return false;
+    }
+  }
 }

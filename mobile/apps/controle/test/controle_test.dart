@@ -3,6 +3,7 @@ import 'package:janus_controle/data/inspection.dart';
 import 'package:janus_controle/ui/check_screen.dart';
 import 'package:janus_core/janus_core.dart';
 import 'package:janus_device/janus_device.dart';
+import 'package:janus_scanner/janus_scanner.dart';
 import 'package:janus_testing/janus_testing.dart';
 import 'package:janus_ui/janus_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -229,7 +230,7 @@ void main() {
     // Sans réponse du serveur, l'application ne devine pas le motif : le contrôleur choisit.
     expect(find.text('Choisissez un motif.'), findsOneWidget);
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Envoyer')).enabled, isFalse);
-    await app.tapText('Carte d’une autre personne');
+    await app.tapText('Carte ou titre d’une autre personne');
     await app.tapText('Envoyer');
     expect(find.text('Constat gardé. Il partira avec le réseau.'), findsOneWidget);
     app.server.online = true;
@@ -426,7 +427,7 @@ void main() {
     expect(find.text('Contrôle de 09:58'), findsOneWidget);
     await app.tapText('Faire un constat');
     expect(find.text('Pas de titre valable'), findsNothing, reason: 'le titre était valable');
-    await app.tapText('Carte d’une autre personne');
+    await app.tapText('Carte ou titre d’une autre personne');
     await app.tapText('Envoyer');
     expect(app.server.asked(ControleHarness.reports).single.body, containsPair('checkId', 30));
     expect(find.text('Constat fait'), findsOneWidget);
@@ -768,5 +769,121 @@ void main() {
       expect(light > dark ? light / dark : dark / light, greaterThan(4.5), reason: line.code);
     }
     expect(lineColor('red'), lineColor('#4a566f'));
+  });
+
+  // ---------------------------------------------------------------- titre numérique
+
+  /// Le serveur redit la réponse du téléphone, et peut montrer la photo.
+  Map<String, Object?> passAnswer(Map<String, Object?> body, {String reason = 'VALID', bool shared = false}) => {
+    'id': 500,
+    'checkedAt': '2026-12-23T09:12:00Z',
+    'accepted': reason == 'VALID',
+    'reason': reason,
+    'passId': 42,
+    'displayName': 'أميرة ط.',
+    'birthYear': 2004,
+    'profileNature': 'UNIVERSITY',
+    'kind': 'MOBILE',
+    'firstServiceDay': '2026-12-22',
+    'lastServiceDay': '2026-12-28',
+    'shared': shared,
+    'hasPhoto': false,
+  };
+
+  testWidgets('un titre se contrôle sans réseau, et sa réponse part ensuite', (tester) async {
+    final app = await open(tester);
+    final traveller = SoftwareKey();
+    final ticket = await app.mint.ticket(phone: traveller);
+    app.server.online = false;
+    app.scanner.text = await presentPass(ticket, app.server.now, traveller);
+    await app.tapText('Scanner un titre');
+    expect(find.text('En règle'), findsOneWidget);
+    expect(find.text('أميرة ط.'), findsOneWidget);
+    expect(find.textContaining('la photo ne s’affiche pas'), findsOneWidget);
+    expect(app.felt.last, PhoneSignal.yes);
+
+    // La même copie, une minute plus tard : trop vieille, et déjà vue.
+    app.server.now = app.server.now.add(const Duration(minutes: 1));
+    await app.tapText('Titre suivant');
+    expect(find.text('Pas en règle'), findsOneWidget);
+    expect(find.textContaining('comme une capture d’écran'), findsOneWidget);
+    expect(find.textContaining('déjà contrôlé ce titre'), findsOneWidget);
+    expect(app.felt.last, PhoneSignal.no);
+
+    app.server
+      ..online = true
+      ..use({ControleHarness.passChecks: (Received request) => passAnswer(request.body!)});
+    await app.flush();
+    final sent = app.server.asked(ControleHarness.passChecks).map((request) => request.body!).toList();
+    expect(sent, hasLength(2));
+    expect(sent.first, containsPair('deferred', true));
+    expect(sent.first, containsPair('occurredAt', '2026-12-23T09:12:00.000Z'));
+    await app.close();
+  });
+
+  testWidgets('chaque titre refusé dit pourquoi, et un texte fabriqué ne montre aucun nom', (tester) async {
+    final app = await open(tester);
+    app.server.use({
+      ControleHarness.passMaterial: (Received _) => app.mint.material(blocked: ['BBBBBBBBBBBBBBBB']),
+    });
+    await app.inspections.refreshPasses();
+    app.server.online = false;
+    final traveller = SoftwareKey();
+    final good = await app.mint.ticket(phone: traveller);
+    for (final (code, text) in [
+      (good, 'c’est une copie'),
+      (await presentPass(good.replaceFirst('|2004|', '|1999|'), app.server.now, traveller), 'fabriqué ou modifié'),
+      (await app.mint.ticket(credential: 'BBBBBBBBBBBBBBBB'), 'a été bloqué'),
+      (await app.mint.ticket(perimeter: 'TGM:LA-GOULETTE'), 'ne comprend pas cette ligne'),
+      ('JP1|DEMO', 'abîmé ou incomplet'),
+    ]) {
+      app.scanner.text = code;
+      await app.tapText(find.text('Titre suivant').evaluate().isEmpty ? 'Scanner un titre' : 'Titre suivant');
+      expect(find.textContaining(text), findsOneWidget, reason: text);
+      if (text.contains('fabriqué') || text.contains('abîmé')) {
+        expect(find.text('أميرة ط.'), findsNothing);
+      }
+    }
+    await app.close();
+  });
+
+  testWidgets('la réponse du serveur remplace celle du téléphone, et un constat la suit', (tester) async {
+    final app = await open(tester);
+    app.server.use({
+      ControleHarness.passChecks: (Received request) => passAnswer(request.body!, reason: 'BLOCKED', shared: true),
+    });
+    app.scanner.text = await app.mint.ticket();
+    await app.tapText('Scanner un titre');
+    expect(find.text('Titre bloqué'), findsOneWidget);
+    expect(find.textContaining('sur une autre ligne'), findsOneWidget);
+    await app.tapText('Faire un constat');
+    await app.tapText('Carte ou titre d’une autre personne');
+    await app.tapText('Envoyer');
+    final report = app.server.asked(ControleHarness.reports).single.body!;
+    expect((report['passCheckId'], report.containsKey('checkId'), report['kind']), (500, false, 'OTHER_PERSON'));
+    expect(find.text('Constat fait'), findsOneWidget);
+    await app.close();
+  });
+
+  testWidgets('sans rien pour vérifier, un titre reste à vérifier ; sans appareil photo, l’écran le dit', (
+    tester,
+  ) async {
+    final app = await open(tester);
+    app.scanner.problem = const ScanUnavailable(refused: true);
+    await app.tapText('Scanner un titre');
+    expect(find.textContaining('Permettez l’appareil photo'), findsOneWidget);
+    await app.tapText('Ouvrir les réglages');
+    expect(app.phone.last, ('openSettings', 'application'));
+    await app.close();
+
+    final fresh = ControleHarness(tester)..useDefaults();
+    fresh.server.use({ControleHarness.passMaterial: Reply.refusal(503, 'unavailable')});
+    await fresh.open();
+    fresh.server.online = false;
+    fresh.scanner.text = await fresh.mint.ticket();
+    await fresh.tapText('Scanner un titre');
+    expect(find.text('À vérifier'), findsOneWidget);
+    expect(find.textContaining('n’a pas encore reçu'), findsOneWidget);
+    await fresh.close();
   });
 }

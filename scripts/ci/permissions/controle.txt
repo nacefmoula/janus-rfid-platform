@@ -4,6 +4,8 @@ android.permission.INTERNET
 # Lire une carte, faire vibrer la réponse.
 android.permission.NFC
 android.permission.VIBRATE
+# Lire le code d'un titre numérique.
+android.permission.CAMERA
 # Empêcher une autre application de recouvrir les boutons.
 android.permission.HIDE_OVERLAY_WINDOWS
 # Interne à l'application, ajoutée par AndroidX.

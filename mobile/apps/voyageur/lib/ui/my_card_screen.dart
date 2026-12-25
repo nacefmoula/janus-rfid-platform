@@ -10,6 +10,7 @@ import '../src/l10n/texts.dart';
 import 'card_picture.dart';
 import 'dates.dart';
 import 'loss_sheet.dart';
+import 'pass_panel.dart';
 import 'reading_notice.dart';
 import 'scope.dart';
 
@@ -66,7 +67,12 @@ class _MyCardScreenState extends State<MyCardScreen> {
           ),
           const SizedBox(height: 16),
           ReadingNotice(reading: traveller.cards),
-          if (mine != null && card == null) Notice(texts.cardNone, tone: Tone.warning),
+          for (final pass in traveller.currentPasses) ...[
+            PassPanel(key: ValueKey(pass.id), pass: pass),
+            const SizedBox(height: 14),
+          ],
+          if (mine != null && card == null && traveller.currentPasses.isEmpty)
+            Notice(texts.cardNone, tone: Tone.warning),
           if (mine != null && card != null) ...[
             Center(
               child: ConstrainedBox(

@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:janus_core/janus_core.dart';
 import 'package:janus_scanner/janus_scanner.dart';
 import 'package:janus_testing/janus_testing.dart';
 import 'package:janus_voyageur/data/phone_services.dart';
+import 'package:janus_voyageur/ui/qr_picture.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/harness.dart';
@@ -29,7 +32,7 @@ void main() {
       },
       'POST /api/mobile/session/password': {'token': 'jm_2', 'session': VoyageurHarness.session()},
     });
-    app.scanner.result = const Scanned(AccessCode(login: 'voyageur-42', password: 'provisoire-du-guichet'));
+    app.scanner.text = 'JANUS1:voyageur-42\nprovisoire-du-guichet';
     await app.tapText('Scanner le code reçu au guichet');
     expect(app.scanner.texts!.wrong, 'Ce code n’est pas un accès Janus.');
     expect(
@@ -49,11 +52,11 @@ void main() {
 
   testWidgets('sans appareil photo, on recopie le papier', (tester) async {
     final app = await open(tester, signedIn: false);
-    app.scanner.result = const ScanUnavailable();
+    app.scanner.problem = const ScanUnavailable();
     await app.tapText('Scanner le code reçu au guichet');
     expect(find.textContaining('L’appareil photo n’est pas disponible'), findsOneWidget);
     expect(app.server.received.where((request) => request.method == 'POST'), isEmpty);
-    app.scanner.result = const ScanUnavailable(refused: true);
+    app.scanner.problem = const ScanUnavailable(refused: true);
     await app.tapText('Scanner le code reçu au guichet');
     expect(find.textContaining('Android ne laisse pas Janus'), findsOneWidget);
     await app.tapText('Ouvrir les réglages');
@@ -479,4 +482,157 @@ void main() {
       expect(values(read('ar')), values(read('fr')), reason: name);
     }
   });
+
+  // ---------------------------------------------------------------- titre numérique
+
+  const passRoute = 'POST /api/traveller/passes/42/phone';
+  const boardings = 'POST /api/traveller/boardings';
+  Map<String, Object?> pass({
+    String? phoneSince,
+    bool here = false,
+    bool blocked = false,
+    String last = '2026-12-28',
+  }) => {
+    'id': 42,
+    'productName': 'Réseau 30 jours',
+    'productArabicName': 'كل الشبكة 30 يوما',
+    'firstServiceDay': '2026-12-22',
+    'lastServiceDay': last,
+    'blocked': blocked,
+    'phoneSince': phoneSince,
+    'onThisPhone': here,
+  };
+
+  /// Ouvre l'application d'une personne qui a un titre, sans carte.
+  Future<VoyageurHarness> withPass(WidgetTester tester, Map<String, Object?> pass, {String language = 'fr'}) async {
+    final app = VoyageurHarness(tester)..useDefaults();
+    app.server.use({
+      VoyageurHarness.cards: VoyageurHarness.myCards(cards: []),
+      VoyageurHarness.passes: [pass],
+      passRoute: (Received _) async => {
+        'ticket': await app.mint.ticket(phone: app.key),
+        'expiresAt': '2026-12-25T09:12:00Z',
+      },
+    });
+    await app.open(language: language);
+    return app;
+  }
+
+  Future<PassReason> inspect(VoyageurHarness app) async {
+    final code = shownBy(app).text;
+    final decision = await const PassInspector(SoftwareVerifier()).decide(
+      code,
+      PassMaterial.read(Json.from(await app.mint.material())),
+      line: '4',
+      section: 'BARDO',
+      now: app.server.now,
+    );
+    return decision.reason;
+  }
+
+  testWidgets('le titre s’installe seul, et son code vaut quinze secondes, même sans réseau', (tester) async {
+    final app = await withPass(tester, pass());
+    expect(find.textContaining('Aucune carte'), findsNothing);
+    expect(app.server.asked(passRoute), hasLength(1));
+    app.server.online = false;
+    await app.tapText('Montrer mon titre');
+    expect(await inspect(app), PassReason.valid);
+    expect(app.phone, contains(('showCode', true)));
+    final first = shownBy(app).text;
+    app.server.now = app.server.now.add(const Duration(seconds: 50));
+    await tester.pump(const Duration(seconds: 16));
+    await app.settle();
+    expect(shownBy(app).text, isNot(first));
+    expect(await inspect(app), PassReason.valid);
+    await app.back();
+    expect(app.phone.last, ('showCode', false));
+  });
+
+  testWidgets('deux jours sans réseau : le titre se renouvelle avant de se montrer', (tester) async {
+    final app = await withPass(tester, pass());
+    app.server
+      ..online = false
+      ..now = DateTime.utc(2026, 12, 25, 9, 13);
+    await app.tapText('Montrer mon titre');
+    expect(find.byType(QrPicture), findsNothing);
+    await app.tapText('Renouveler');
+    expect(find.textContaining('Pas de connexion'), findsOneWidget);
+    app.server
+      ..online = true
+      ..use({
+        passRoute: (Received _) async => {
+          'ticket': await app.mint.ticket(phone: app.key),
+          'expiresAt': '2026-12-27T09:12:00Z',
+        },
+      });
+    await app.tapText('Renouveler');
+    expect(find.byType(QrPicture), findsOneWidget);
+    await app.back();
+  });
+
+  testWidgets('un titre d’un autre téléphone ne se prend qu’après une confirmation', (tester) async {
+    final app = await withPass(tester, pass(phoneSince: '2026-12-22T08:00:00Z'));
+    expect(app.server.asked(passRoute), isEmpty);
+    expect(find.text('Montrer mon titre'), findsNothing);
+    await app.tapText('Utiliser ce téléphone');
+    await app.tapText('Annuler');
+    expect(app.server.asked(passRoute), isEmpty);
+    app.server.use({passRoute: Reply.refusal(409, 'too_many_phones')});
+    await app.tapText('Utiliser ce téléphone');
+    await app.tap(find.text('Utiliser ce téléphone').last);
+    expect(find.textContaining('trop souvent'), findsOneWidget);
+  });
+
+  testWidgets('une montée se note d’un scan, avec ou sans réseau', (tester) async {
+    final app = await withPass(tester, pass());
+    app.server.use({
+      boardings: (Received request) => {
+        'results': [
+          {'requestId': 'x', 'result': 'RECORDED'},
+        ],
+      },
+    });
+    await app.tapText('Montrer mon titre');
+    app.scanner.text = 'https://example.com';
+    await app.tapText('Je monte dans un bus');
+    expect(app.server.asked(boardings), isEmpty);
+    app.scanner.text = 'JV1|DEMO|BUS-101';
+    await app.tapText('Je monte dans un bus');
+    expect(find.textContaining('Montée notée'), findsOneWidget);
+    final item = (app.server.asked(boardings).single.body!['items']! as List).single as Map;
+    expect((item['passId'], item['vehicleCode'], item['boardedAt']), (42, 'BUS-101', '2026-12-23T09:12:00.000Z'));
+    app.server.online = false;
+    await app.tapText('Je monte dans un bus');
+    expect(find.textContaining('Elle partira avec le réseau'), findsOneWidget);
+    await app.back();
+    app.server.online = true;
+    await tester.pump(const Duration(minutes: 5));
+    await app.settle();
+    expect(app.server.asked(boardings), hasLength(2));
+  });
+
+  testWidgets('un titre bloqué se dit, et une personne qui part n’en laisse rien', (tester) async {
+    final app = await withPass(tester, pass(blocked: true));
+    expect(find.textContaining('Ce titre est bloqué'), findsOneWidget);
+    expect(app.server.asked(passRoute), isEmpty);
+    app.server.use({
+      VoyageurHarness.passes: [pass()],
+    });
+    await app.pullDown();
+    expect(app.documents.values.keys, contains('pass-tickets'));
+    unawaited(app.sessions.signOut());
+    await app.settle();
+    expect(app.documents.values.keys, isNot(contains('pass-tickets')));
+  });
+
+  testWidgets('le titre se lit en arabe', (tester) async {
+    final app = await withPass(tester, pass(), language: 'ar');
+    expect(find.text('كل الشبكة 30 يوما'), findsOneWidget);
+    await app.tapText('إظهار تذكرتي');
+    expect(await inspect(app), PassReason.valid);
+    await app.back();
+  });
 }
+
+/// Code dessiné à l'écran.
+QrPicture shownBy(VoyageurHarness app) => app.tester.widget<QrPicture>(find.byType(QrPicture));

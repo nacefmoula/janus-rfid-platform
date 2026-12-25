@@ -7,6 +7,7 @@ import 'package:janus_controle/data/inspection_repository.dart';
 import 'package:janus_controle/ui/app.dart';
 import 'package:janus_core/janus_core.dart';
 import 'package:janus_device/janus_device.dart';
+import 'package:janus_scanner/testing.dart';
 import 'package:janus_testing/janus_testing.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -40,6 +41,8 @@ class ControleHarness {
   static const String day = 'GET /api/inspection/checks';
   static const String reports = 'POST /api/inspection/reports';
   static const String messages = 'GET /api/inspection/messages';
+  static const String passMaterial = 'GET /api/inspection/pass-material';
+  static const String passChecks = 'POST /api/inspection/pass-checks';
   static const String blocked = 'GET /api/inspection/blocked-cards';
 
   final WidgetTester tester;
@@ -54,6 +57,11 @@ class ControleHarness {
   SessionRepository? _sessions;
   final MemoryOutbox outbox = MemoryOutbox();
   late final _TestReader _simulated = _TestReader(readerState);
+
+  final FakeScanner scanner = FakeScanner();
+
+  /// Serveur qui délivre les titres d'essai.
+  final PassMint mint = PassMint();
 
   /// Ce que l'application a demandé au téléphone : `signal`, `keepScreenOn`…
   final List<(String, Object?)> phone = [];
@@ -138,6 +146,7 @@ class ControleHarness {
     day: dayAnswer(),
     checks: (Received request) => checkAnswer(request.body!),
     reports: {'id': 900, 'category': 'OFFENCE'},
+    passMaterial: (Received _) => mint.material(),
     'GET /api/simulator/inspection/cards': [
       {'cardUid': '04A1B2C3D4E5F6', 'situation': 'RUNNING', 'productName': 'Réseau 30 jours'},
       {'cardUid': '04A1B2C3D4E5F7', 'situation': 'ENDED', 'productName': 'Ligne 4, 7 jours'},
@@ -308,6 +317,7 @@ class ControleHarness {
       clock: clock,
       outbox: Outbox(store: outbox, api: api, clock: clock),
       sessions: sessions,
+      verifier: const SoftwareVerifier(),
     );
     await tester.pumpWidget(
       ControleApp(
@@ -320,9 +330,12 @@ class ControleHarness {
           documents: documents,
           outbox: outbox,
           sessions: sessions,
+          key: key,
+          verifier: const SoftwareVerifier(),
         ),
         inspections: repository,
         reader: _simulated,
+        scanner: scanner,
         themeMode: theme,
       ),
     );

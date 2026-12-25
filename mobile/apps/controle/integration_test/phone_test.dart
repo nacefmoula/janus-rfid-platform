@@ -29,6 +29,20 @@ void main() {
       );
     });
 
+    test('une signature du téléphone se vérifie, et rien qui lui ressemble', () async {
+      final key = HardwareDeviceKey();
+      final point = await key.publicPoint();
+      final message = Uint8List.fromList('JP1|titre'.codeUnits);
+      final signature = await key.sign(message);
+      Future<bool> verify(Uint8List text) => const PhoneVerifier().verify(
+        point: Uint8List.fromList([...point.x, ...point.y]),
+        message: text,
+        signature: signature,
+      );
+      expect(await verify(message), isTrue);
+      expect(await verify(Uint8List.fromList('JP1|autre'.codeUnits)), isFalse);
+    });
+
     test('la clé signe, puis disparaît pour toujours', () async {
       final key = HardwareDeviceKey();
       final point = await key.publicPoint();
