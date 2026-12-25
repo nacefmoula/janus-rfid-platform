@@ -18,4 +18,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Janus.Domain\Janus.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Exemples communs avec l'application du contrôleur (ADR-017 §2.2). -->
+    <None Include="..\data\pass-cases.json" Link="pass-cases.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
