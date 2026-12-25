@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, DOCUMENT, DestroyRef, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -40,7 +40,7 @@ function insideUrl(asked: string | undefined, origin: string): URL | null {
   styleUrl: './sign-in.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class SignInComponent {
+export class SignInComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly loadPage = inject(LOAD_PAGE);
@@ -74,9 +74,14 @@ export class SignInComponent {
     return this.session.expired() ? 'Votre session est terminée. Connectez-vous de nouveau.' : '';
   });
 
+  private readonly online = inject(OnlineApiService);
+
   constructor() {
-    void this.shop.load(inject(OnlineApiService).shop());
     void this.session.load().then(account => account && this.enter());
+  }
+
+  ngOnInit(): void {
+    void this.shop.load(this.online.shop());
   }
 
   arrive(stop: number): void {

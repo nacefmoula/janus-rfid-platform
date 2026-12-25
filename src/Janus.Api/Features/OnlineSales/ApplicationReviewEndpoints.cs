@@ -197,9 +197,9 @@ public static class ApplicationReviewEndpoints
         var view = await ApplicationStore.ViewAsync(db, application, clock.ServiceDayOf(now), now, cancellationToken);
         var holder = await db.Holders.AsNoTracking().SingleAsync(h => h.Id == application.HolderId, cancellationToken);
         var same = holder.IsErased ? 0 : await db.Holders.CountAsync(h => h.OrganizationId == holder.OrganizationId && h.Id != holder.Id && h.BirthDate == holder.BirthDate
-#pragma warning disable CA1304, CA1311 // Comparaison faite par PostgreSQL : la culture de .NET n'y change rien.
+#pragma warning disable CA1304, CA1311, CA1862 // Comparaison faite par PostgreSQL : la culture de .NET n'y change rien.
             && h.LastName!.ToLower() == holder.LastName!.ToLower() && h.FirstName!.ToLower() == holder.FirstName!.ToLower(), cancellationToken);
-#pragma warning restore CA1304, CA1311
+#pragma warning restore CA1304, CA1311, CA1862
         var payments = await db.OnlinePayments.AsNoTracking().Where(p => p.ApplicationId == application.Id).OrderBy(p => p.Id)
             .Select(p => new PaymentView(p.Id, p.Status, p.AmountMillimes, p.Provider, p.ProviderPaymentId, p.Method, p.CreatedAt, p.SettledAt, p.RefundedAt, p.RefundedBy)).ToListAsync(cancellationToken);
         var events = await db.ApplicationEvents.AsNoTracking().Where(e => e.ApplicationId == application.Id).OrderBy(e => e.Id)

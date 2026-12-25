@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -21,7 +21,7 @@ const SHORTEST_PASSWORD = 15;
   templateUrl: './sign-up.component.html',
   styleUrl: './online.shared.css'
 })
-export class SignUpComponent {
+export class SignUpComponent implements OnInit {
   private readonly api = inject(OnlineApiService);
   private readonly session = inject(SessionService);
   private readonly router = inject(Router);
@@ -41,7 +41,7 @@ export class SignUpComponent {
   private readonly requestId = crypto.randomUUID();
   private password = '';
 
-  constructor() {
+  ngOnInit(): void {
     void this.shop.load(this.api.shop());
   }
 

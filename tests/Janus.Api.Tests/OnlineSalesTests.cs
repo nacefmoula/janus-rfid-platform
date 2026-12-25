@@ -72,7 +72,7 @@ public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
 
     private static string Text(JsonElement json, string name) => json.GetProperty(name).GetString()!;
 
-    private object Choice(string profile = "CIVIL", string product = "RESEAU-30", DateOnly? first = null, string? guardian = null, bool consent = true) =>
+    private static object Choice(string profile = "CIVIL", string product = "RESEAU-30", DateOnly? first = null, string? guardian = null, bool consent = true) =>
         new { requestId = Guid.NewGuid(), productCode = product, profileCode = profile, firstServiceDay = Iso(first ?? Today), guardianName = guardian, consent };
 
     /// <summary>S'inscrit par la vraie route et ouvre sa session.</summary>
@@ -94,7 +94,7 @@ public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
     private static async Task<JsonElement> PostAsync(HttpClient browser, string step, HttpStatusCode expected = HttpStatusCode.OK, string? error = null) =>
         await ReadAsync(await browser.PostAsync("/api/traveller/application" + step, null), expected, error);
 
-    private async Task<string> PayAsync(HttpClient browser, bool paid = true, string method = OnlinePaymentMethods.Mobile)
+    private static async Task<string> PayAsync(HttpClient browser, bool paid = true, string method = OnlinePaymentMethods.Mobile)
     {
         var url = Text(await PostAsync(browser, "/payment"), "paymentUrl");
         var id = url[(url.LastIndexOf('/') + 1)..];

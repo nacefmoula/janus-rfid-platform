@@ -347,7 +347,7 @@ public static class TravellerApplicationEndpoints
         return id is { } known ? await ApplicationStore.LockAsync(db, known, cancellationToken) : null;
     }
 
-    private static Task HolderLock(JanusDbContext db, Holder holder, CancellationToken cancellationToken) =>
+    private static Task<int> HolderLock(JanusDbContext db, Holder holder, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"Holders\" WHERE \"Id\" = {holder.Id} FOR NO KEY UPDATE", cancellationToken);
 
     private static Task<SubscriptionApplication?> LatestAsync(JanusDbContext db, long holderId, CancellationToken cancellationToken) =>

@@ -19,25 +19,24 @@ public sealed class OnlineSalesRulesTests
         Assert.Equal([PhotoIssues.NoFace], PhotoRules.Assess(Clear with { Faces = [Face with { Score = 0.55 }] }).Issues);
     }
 
-    public static TheoryData<string, PhotoMeasures> Refusals => new()
-    {
-        { PhotoIssues.SeveralFaces, Clear with { Faces = [Face, Face with { Left = 0.02, Height = 0.2 }] } },
-        { PhotoIssues.FaceTooSmall, Clear with { Faces = [Face with { Height = 0.1 }] } },
-        { PhotoIssues.FaceCut, Clear with { Faces = [Face with { Left = -0.05 }] } },
-        { PhotoIssues.FaceTilted, Clear with { Faces = [Face with { TiltDegrees = -20 }] } },
-        { PhotoIssues.FaceTilted, Clear with { Faces = [Face with { Turn = 0.6 }] } },
-        { PhotoIssues.Blurred, Clear with { Sharpness = 3 } },
-        { PhotoIssues.TooDark, Clear with { Brightness = 15 } },
-        { PhotoIssues.TooBright, Clear with { Brightness = 250 } }
-    };
+    private static readonly (string Issue, PhotoMeasures Measures)[] Refusals =
+    [
+        (PhotoIssues.SeveralFaces, Clear with { Faces = [Face, Face with { Left = 0.02, Height = 0.2 }] }),
+        (PhotoIssues.FaceTooSmall, Clear with { Faces = [Face with { Height = 0.1 }] }),
+        (PhotoIssues.FaceCut, Clear with { Faces = [Face with { Left = -0.05 }] }),
+        (PhotoIssues.FaceTilted, Clear with { Faces = [Face with { TiltDegrees = -20 }] }),
+        (PhotoIssues.FaceTilted, Clear with { Faces = [Face with { Turn = 0.6 }] }),
+        (PhotoIssues.Blurred, Clear with { Sharpness = 3 }),
+        (PhotoIssues.TooDark, Clear with { Brightness = 15 }),
+        (PhotoIssues.TooBright, Clear with { Brightness = 250 })
+    ];
 
-    [Theory]
-    [MemberData(nameof(Refusals))]
-    public void Photo03_EachDefect_IsNamed(string issue, PhotoMeasures measures)
+    [Fact]
+    public void Photo03_EachDefect_IsNamed() => Assert.All(Refusals, refusal =>
     {
-        var assessment = PhotoRules.Assess(measures);
-        Assert.Equal((PhotoVerdicts.Refused, issue), (assessment.Verdict, Assert.Single(assessment.Issues)));
-    }
+        var assessment = PhotoRules.Assess(refusal.Measures);
+        Assert.Equal((PhotoVerdicts.Refused, refusal.Issue), (assessment.Verdict, Assert.Single(assessment.Issues)));
+    });
 
     [Fact]
     public void Photo04_APasserbyFarBehind_DoesNotCount() =>
