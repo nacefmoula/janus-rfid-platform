@@ -184,7 +184,8 @@ export interface Spread {
 export interface LineShares {
   readonly month: string;
   readonly earnedNetMillimes: number;
-  readonly lines: readonly { readonly lineCode: string; readonly passages: number; readonly netMillimes: number }[];
+  readonly passNetMillimes: number;
+  readonly lines: readonly { readonly lineCode: string; readonly passages: number; readonly boardings: number; readonly netMillimes: number }[];
   readonly passagesWithoutLine: number;
 }
 

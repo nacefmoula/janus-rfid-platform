@@ -4,7 +4,7 @@
   </h1>
   @if (change()) {
     <p class="change">
-      {{ change() }} par rapport à
+      {{ change() }} {{ cardsCompared() ? 'aux bornes ' : '' }}par rapport à
       <select class="inline" aria-label="Comparer à" [ngModel]="comparison()" (ngModelChange)="comparison.set($event)">
         @for (item of comparisons; track item[0]) {
           <option [value]="item[0]">{{ item[1] }}</option>
@@ -38,6 +38,13 @@
         <option [value]="product.code">{{ product.name }}</option>
       }
     </select>
+    @if (scans() || selection().source) {
+      <select class="inline" aria-label="Moyen" [ngModel]="selection().source ?? ''" (ngModelChange)="chooseSource($event)">
+        <option value="">cartes et scans</option>
+        <option value="CARD">cartes aux bornes</option>
+        <option value="PASS">autocollants scannés</option>
+      </select>
+    }
     @if (selection().hours; as hours) {
       <button type="button" class="chip" (click)="chooseHours(hours[0], hours[1])">
         de {{ hours[0] }} h à {{ (hours[1] + 1) % 24 }} h <app-icon name="close" [size]="14" /><span class="visually-hidden">Retirer ce filtre</span>
@@ -124,9 +131,12 @@
   @if (view() !== 'year' && !table()) {
     <span>
       @if (view() === 'city') {
-        Hauteur : passages de chaque arrêt
+        Hauteur : passages aux bornes de chaque arrêt
       } @else {
         <i class="dot"></i> Un point, {{ count(unit()) }} passage{{ unit() > 1 ? 's' : '' }}
+        @if (view() === 'answers' && scans()) {
+          , cartes seules : un autocollant ne refuse jamais
+        }
         @if (view() === 'hours') {
           <i class="ghost"></i> {{ partial() ? 'À la même heure, ' : '' }}la période comparée
         }
@@ -153,6 +163,20 @@
       <p class="muted">{{ loading() ? 'Lecture des passages…' : 'Rien à lire sur ce choix.' }}</p>
     }
   </section>
+  @if (scans(); as s) {
+    <section class="scans">
+      <h2>Autocollants scannés</h2>
+      <p><b>{{ count(s.count) }}</b> sur tout le réseau, {{ s.share }} des passages acceptés.</p>
+      @if (s.covered) {
+        <p>
+          Au contrôle, {{ s.covered }} des {{ count(s.checked) }} voyageurs au titre valable avaient scanné{{ s.paper ? ' ; ' + count(s.paper) + ' avaient un titre papier, qui ne scanne pas' : '' }}.
+          {{ s.missing ? 'Ce nombre est donc un minimum.' : '' }}
+        </p>
+      } @else {
+        <p>Un scan est volontaire : ce nombre est un minimum. Il faut au moins 30 contrôles sur la période pour dire ce qui manque.</p>
+      }
+    </section>
+  }
   <section class="week">
     <h2>Les 7 derniers jours</h2>
     <div>

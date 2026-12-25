@@ -29,7 +29,7 @@ internal sealed record MonthWindow(int OrganizationId, DateOnly Month, Accountin
 
 /// <summary>Ventes identiques, regroupées.</summary>
 internal sealed record SaleGroup(
-    string CounterCode, string? ProductCode, DateOnly Day, string Type, long Amount, DateOnly? First, DateOnly? Last, bool ByCard, int VatPermille, long Count)
+    string CounterCode, string? ProductCode, DateOnly Day, string Type, long Amount, DateOnly? First, DateOnly? Last, bool ByCard, int VatPermille, long Count, bool Digital = false)
 {
     /// <summary>Montant hors taxe d'une vente.</summary>
     public long UnitNet => RevenueSpread.WithoutVat(Amount, VatPermille);
@@ -158,7 +158,7 @@ internal static class AccountingStore
             })
             .GroupBy(p => p).Select(g => new { g.Key, Count = g.LongCount() }).ToListAsync(cancellationToken);
         return [.. rows.Select(r => new SaleGroup(
-            r.Key.Counter, r.Key.ProductCode, r.Key.SoldOn, SaleTypes.Subscription, r.Key.AmountMillimes, r.Key.FirstServiceDay, r.Key.LastServiceDay, !r.Key.InCash, r.Key.Vat, r.Count))];
+            r.Key.Counter, r.Key.ProductCode, r.Key.SoldOn, SaleTypes.Subscription, r.Key.AmountMillimes, r.Key.FirstServiceDay, r.Key.LastServiceDay, !r.Key.InCash, r.Key.Vat, r.Count, Digital: true))];
     }
 
     /// <summary>Titres numériques vendus aux guichets entre deux journées de service comprises, avec leur journée.</summary>

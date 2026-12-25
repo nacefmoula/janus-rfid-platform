@@ -1,5 +1,5 @@
 import { LINES, NETWORK, TODAY } from '../../../testing/answers/network';
-import { RIDERSHIP, statisticsOf } from '../../../testing/answers/ridership';
+import { RIDERSHIP, statisticsOf, statisticsWithScans } from '../../../testing/answers/ridership';
 import { Screen } from '../../../testing/screen';
 
 const PATH = '/exploitation/lignes';
@@ -19,6 +19,12 @@ describe('Lignes', () => {
     expect(s.url).toBe(`${PATH}?ligne=TGM`);
     await s.pressText('30 jours');
     expect(s.server.asked('GET passages/statistics').at(-1)).toBe(`GET passages/statistics?from=2026-11-23&to=${TODAY}&line=TGM`);
+  });
+
+  it('devrait dire les autocollants scannés, qui n\'ont pas d\'arrêt', async () => {
+    const s = await Screen.open('MANAGER', PATH, { ...NETWORK, ...RIDERSHIP, 'GET lines/4/versions': [LINES[0]], 'GET passages/statistics': statisticsWithScans(TODAY, TODAY) });
+    expect(s.one('.sum').textContent).toContain('250');
+    expect(s.one('.panel .notice').textContent).toContain('Dont 50\u00a0autocollants scannés');
   });
 
   it('devrait écrire chaque nombre de passages sur une seule ligne, même au dernier arrêt', async () => {

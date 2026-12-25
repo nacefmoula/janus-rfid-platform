@@ -234,18 +234,24 @@ public static class MonthEndpoints
     /// <summary>Lundi de la semaine d'une journée.</summary>
     private static DateOnly WeekOf(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
 
-    private static Task<IResult> LineSharesAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken) =>
+    private static Task<IResult> LineSharesAsync(string organizationCode, string month, JanusDbContext db, ServiceDayClock clock, CancellationToken cancellationToken) =>
         WithMonthAsync(organizationCode, month, db, async window =>
         {
             var groups = await AccountingStore.MonthGroupsAsync(db, window, cancellationToken);
             var running = await AccountingStore.RunningGroupsAsync(db, window, cancellationToken);
-            var earned = AccountingStore.SubscriptionsEarned(window, groups, running) + groups.Where(g => !g.IsSpread).Sum(g => g.Net);
+            long Earned(bool digital) => AccountingStore.SubscriptionsEarned(window, groups.Where(g => g.Digital == digital), running.Where(g => g.Digital == digital))
+                + groups.Where(g => g.Digital == digital && !g.IsSpread).Sum(g => g.Net);
+            var (cards, passes) = (Earned(false), Earned(true));
             var passages = await db.EdgePassages.AsNoTracking()
                 .Accepted().Where(p => p.OrganizationId == window.OrganizationId && p.ServiceDay >= window.Month && p.ServiceDay <= window.End)
                 .GroupBy(p => p.LineId).Select(g => new { Line = g.Key, Count = g.LongCount() }).ToListAsync(cancellationToken);
-            var lines = passages.Where(p => p.Line is not null).OrderByDescending(p => p.Count).ThenBy(p => p.Line, StringComparer.Ordinal).ToList();
-            var shares = LargestRemainder.Split(earned, [.. lines.Select(l => l.Count)]);
-            return Results.Ok(new LineSharesView(window.Code, earned, [.. lines.Select((l, i) => new LineShare(l.Line!, l.Count, shares[i]))], passages.Where(p => p.Line is null).Sum(p => p.Count)));
+            var boardings = await PassageQueries.BoardingsByLineAsync(db, window.OrganizationId, window.Month, window.End, clock, cancellationToken);
+            var lines = passages.Where(p => p.Line is not null).Select(p => p.Line!).Union(boardings.Keys.Where(l => l != JourneySources.UnknownLine), StringComparer.Ordinal)
+                .Select(l => (Line: l, Passages: passages.Where(p => p.Line == l).Sum(p => p.Count), Boardings: boardings.GetValueOrDefault(l)))
+                .OrderByDescending(l => l.Passages + l.Boardings).ThenBy(l => l.Line, StringComparer.Ordinal).ToList();
+            var shares = LineAllocation.Split(cards, passes, [.. lines.Select(l => l.Passages)], [.. lines.Select(l => l.Boardings)]);
+            return Results.Ok(new LineSharesView(window.Code, cards + passes, passes, [.. lines.Select((l, i) => new LineShare(l.Line, l.Passages, l.Boardings, shares[i]))],
+                passages.Where(p => p.Line is null).Sum(p => p.Count) + boardings.GetValueOrDefault(JourneySources.UnknownLine)));
         }, cancellationToken);
 
     private static Task<IResult> EntriesAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken) =>

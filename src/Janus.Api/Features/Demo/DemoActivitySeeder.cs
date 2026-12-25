@@ -57,6 +57,7 @@ public static partial class DemoActivitySeeder
         LogWritten(app.Logger, written.Sales, written.Passages);
         // Le voyageur de démonstration a besoin d'une carte et de trajets : son compte ne peut être créé qu'ici.
         await DemoAccounts.SeedAsync(app);
+        LogJourneys(app.Logger, await new DemoJourneys(db, app.Services.GetRequiredService<ServiceDayClock>(), app.Services.GetRequiredService<TimeProvider>().GetUtcNow(), OrganizationDefaults.DemoOrganizationId).WriteAsync());
         return 0;
     }
 
@@ -314,6 +315,9 @@ public static partial class DemoActivitySeeder
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Demo activity written: {Sales} sales, {Passages} passages (0 when it already exists).")]
     private static partial void LogWritten(ILogger logger, int sales, int passages);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Demo digital passes written: {Boardings} scanned boardings (0 when they already exist).")]
+    private static partial void LogJourneys(ILogger logger, int boardings);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "--seed-demo-activity is refused outside Development.")]
     private static partial void LogRefused(ILogger logger);

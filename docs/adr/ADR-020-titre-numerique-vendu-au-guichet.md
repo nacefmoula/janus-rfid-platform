@@ -38,4 +38,4 @@ Le projet s'oriente vers le code QR seul, sans carte. Or un agent de guichet ne 
 - Le même agent vérifie le document, prend la photo et encaisse, comme pour les cartes. Chaque geste garde son nom, la photo comprise ; le comptable compte la caisse.
 - La preuve de ces ventes est la table en ajout seul du serveur, protégée par des déclencheurs. Elle est moins forte qu'une ligne signée ailleurs : celui qui administre la base peut lever la protection.
 - Si la personne paie au guichet alors qu'une page de paiement est restée ouverte chez elle, un paiement en ligne tardif est marqué « à rembourser ».
-- « En direct », « Fréquentation » et « Part des lignes » ne comptent pas encore les montées des titres numériques.
+- Les montées des titres numériques sont comptées à part des cartes : voir l'[ADR-021](ADR-021-trajets-comptes-par-autocollant.md).
