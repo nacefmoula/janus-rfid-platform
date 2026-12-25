@@ -9,6 +9,10 @@ description = "Exemple publié de la RFC 9449 : clé publique, jeton et signatur
 paths = ['''tests/Janus\.Domain\.Tests/DeviceProofTests\.cs''']
 
 [[allowlists]]
+description = "Titres d'essai communs au serveur et aux applications : clés publiques et signatures, aucune clé privée"
+paths = ['''tests/data/pass-cases\.json''']
+
+[[allowlists]]
 description = "Nom de type .NET pris pour une clé"
 regexTarget = "match"
 regexes = ['''X509Certificate2 certificate''', '''X509Certificate2''']

@@ -33,7 +33,7 @@ public sealed class OnlineSalesTests : IClassFixture<OnlineSalesTests.Shop>
     /// <summary>Société de démonstration dont l'analyse de photo obéit au test.</summary>
     public sealed class Shop : IAsyncLifetime
     {
-        public DemoOrganization Demo { get; } = new();
+        public DemoOrganization Demo { get; } = new() { WithActivity = false };
 
         public Task InitializeAsync()
         {
