@@ -52,6 +52,8 @@ public static class TillEndpoints
         var (counter, error) = await FindCounterAsync(organizationCode, counterCode, user, db, cancellationToken);
         if (counter is null)
             return error!;
+        if (!counter.Active)
+            return Revoked();
         return await ReferentialTransaction.RunAsync(db, configuration, organizationCode, async organization =>
         {
             await LockAsync(db, counter.Id, cancellationToken);
@@ -127,7 +129,7 @@ public static class TillEndpoints
                 return Results.Conflict(new { error = "till_not_open", message = "This till is not open." });
 
             var covered = await LastCoveredAsync(db, counter.Id, cancellationToken);
-            var totals = await TotalsAsync(db, counter.Id, covered, cancellationToken);
+            var totals = await TotalsAsync(db, counter.Id, covered, opening.Id, cancellationToken);
             var closing = new TillClosing
             {
                 OrganizationId = organization.Id, CounterId = counter.Id, CounterCode = counter.Code, OpeningId = opening.Id, RequestId = request.RequestId,
@@ -147,12 +149,12 @@ public static class TillEndpoints
         c.ExpectedCashMillimes, c.CountedCashMillimes, c.CountedCashMillimes - c.ExpectedCashMillimes,
         c.ExpectedCardMillimes, c.CountedCardMillimes, c.CountedCardMillimes - c.ExpectedCardMillimes, c.Denominations, c.Note);
 
-    private sealed record Counter(int Id, string Code, string Label);
+    internal sealed record Counter(int Id, string Code, string Label, bool Active);
 
     private sealed record Totals(long LastNumber, int Count, long Cash, long Card);
 
     /// <summary>Guichet de la société. Un agent n'agit que sur le guichet qui lui est confié ; un responsable agit sur tous.</summary>
-    private static async Task<(Counter? Counter, IResult? Error)> FindCounterAsync(
+    internal static async Task<(Counter? Counter, IResult? Error)> FindCounterAsync(
         string organizationCode, string counterCode, ClaimsPrincipal user, JanusDbContext db, CancellationToken cancellationToken)
     {
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
@@ -161,7 +163,7 @@ public static class TillEndpoints
         var code = OrganizationCodes.Normalize(counterCode);
         var counter = await db.Terminals.AsNoTracking()
             .Where(t => t.OrganizationId == organization.Id && t.Code == code && t.EquipmentType == EquipmentTypes.Counter)
-            .Select(t => new Counter(t.Id, t.Code, t.Label)).SingleOrDefaultAsync(cancellationToken);
+            .Select(t => new Counter(t.Id, t.Code, t.Label, t.Status == TerminalStatus.Active)).SingleOrDefaultAsync(cancellationToken);
         if (counter is null)
             return (null, Results.NotFound(new { error = "counter_not_found", message = "This organization has no such counter." }));
         if (user.IsInRole(AccountRoles.CounterClerk))
@@ -178,30 +180,42 @@ public static class TillEndpoints
         var opening = await OpenTillAsync(db, counter.Id, cancellationToken);
         var last = await db.TillClosings.AsNoTracking().Where(c => c.CounterId == counter.Id).OrderByDescending(c => c.Id).FirstOrDefaultAsync(cancellationToken);
         var covered = last?.LastSaleNumber ?? 0;
-        var sales = opening is null ? 0 : await db.Sales.CountAsync(s => s.CounterId == counter.Id && s.SaleNumber > covered, cancellationToken);
+        var sales = opening is null ? 0
+            : await db.Sales.CountAsync(s => s.CounterId == counter.Id && s.SaleNumber > covered, cancellationToken)
+                + await db.CounterPassSales.CountAsync(s => s.OpeningId == opening.Id, cancellationToken);
         return new TillStateResponse(counter.Code, counter.Label, opening is not null, opening?.ServiceDay, opening?.OpenedAt, opening?.OpenedBy, opening?.FloatMillimes,
             sales, last is null ? null : ViewOf(last));
     }
 
-    private static Task<TillOpening?> OpenTillAsync(JanusDbContext db, int counterId, CancellationToken cancellationToken) =>
+    internal static Task<TillOpening?> OpenTillAsync(JanusDbContext db, int counterId, CancellationToken cancellationToken) =>
         db.TillOpenings.AsNoTracking().Where(o => o.CounterId == counterId && !db.TillClosings.Any(c => c.OpeningId == o.Id)).SingleOrDefaultAsync(cancellationToken);
 
     private static async Task<long> LastCoveredAsync(JanusDbContext db, int counterId, CancellationToken cancellationToken) =>
         await db.TillClosings.Where(c => c.CounterId == counterId).MaxAsync(c => (long?)c.LastSaleNumber, cancellationToken) ?? 0;
 
-    /// <summary>Ventes reçues après le numéro <paramref name="covered"/> : leur total par moyen, espèces par défaut.</summary>
-    private static async Task<Totals> TotalsAsync(JanusDbContext db, int counterId, long covered, CancellationToken cancellationToken)
+    /// <summary>
+    /// Ventes signées reçues après le numéro <paramref name="covered"/> et titres vendus dans cette caisse : leur total par moyen, espèces
+    /// par défaut.
+    /// </summary>
+    private static async Task<Totals> TotalsAsync(JanusDbContext db, int counterId, long covered, long openingId, CancellationToken cancellationToken)
     {
         var rows = await db.Sales.AsNoTracking().Where(s => s.CounterId == counterId && s.SaleNumber > covered)
             .Select(s => new { s.SaleNumber, s.AmountMillimes, ByCard = db.SalePayments.Any(p => p.CounterId == counterId && p.SaleNumber == s.SaleNumber && p.Method == PaymentMethods.BankCard) })
             .GroupBy(s => s.ByCard)
             .Select(g => new { ByCard = g.Key, Last = g.Max(s => s.SaleNumber), Count = g.Count(), Amount = g.Sum(s => (long)s.AmountMillimes) })
             .ToListAsync(cancellationToken);
-        return new Totals(rows.Count == 0 ? covered : rows.Max(r => r.Last), rows.Sum(r => r.Count), rows.Where(r => !r.ByCard).Sum(r => r.Amount), rows.Where(r => r.ByCard).Sum(r => r.Amount));
+        var passes = await db.CounterPassSales.AsNoTracking().Where(s => s.OpeningId == openingId)
+            .GroupBy(s => s.Method == PaymentMethods.BankCard).Select(g => new { ByCard = g.Key, Count = g.Count(), Amount = g.Sum(s => (long)s.AmountMillimes) }).ToListAsync(cancellationToken);
+        long Of(bool byCard) => rows.Where(r => r.ByCard == byCard).Sum(r => r.Amount) + passes.Where(p => p.ByCard == byCard).Sum(p => p.Amount);
+        return new Totals(rows.Count == 0 ? covered : rows.Max(r => r.Last), rows.Sum(r => r.Count) + passes.Sum(p => p.Count), Of(false), Of(true));
     }
 
-    private static Task<int> LockAsync(JanusDbContext db, int counterId, CancellationToken cancellationToken) =>
+    internal static Task<int> LockAsync(JanusDbContext db, int counterId, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({TillLockKey}, {counterId})", cancellationToken);
+
+    /// <summary>Un guichet retiré du service ne vend plus ; sa caisse ouverte peut encore être comptée.</summary>
+    internal static IResult Revoked() =>
+        Results.Conflict(new { error = "counter_revoked", message = "This counter is no longer in service." });
 
     private static IResult InvalidRequestId() =>
         Results.BadRequest(new { error = "invalid_request_id", message = "A client-generated requestId (UUID) is required." });

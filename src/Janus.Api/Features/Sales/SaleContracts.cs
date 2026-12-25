@@ -121,7 +121,11 @@ public sealed record SaleSummaryLine(string Type, long Count, long AmountMillime
 /// <summary>Recette d'une organisation sur une période de journées de service (bornes incluses).</summary>
 public sealed record SaleSummaryDto(
     string OrganizationCode, DateOnly From, DateOnly To, IReadOnlyList<SaleSummaryLine> Types, long TotalCount, long TotalAmountMillimes,
-    IReadOnlyList<SaleSummaryDay> Days, IReadOnlyList<SaleSummaryCounter> Counters);
+    IReadOnlyList<SaleSummaryDay> Days, IReadOnlyList<SaleSummaryCounter> Counters)
+{
+    /// <summary>Titres numériques, dans la recette par type : ils ne sont pas dans le journal signé des guichets.</summary>
+    public const string DigitalPass = "DIGITAL_PASS";
+}
 
 /// <summary>Recette d'une journée ; une journée sans vente n'est pas listée.</summary>
 public sealed record SaleSummaryDay(DateOnly ServiceDay, long Count, long AmountMillimes);
