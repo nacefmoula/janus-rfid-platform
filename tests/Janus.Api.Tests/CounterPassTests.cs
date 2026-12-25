@@ -322,6 +322,8 @@ public sealed class CounterPassTests : IClassFixture<OnlineSalesTests.Shop>
             await db.SaveChangesAsync();
         }
         await SellAsync(counter, id, 30_000, "CASH", HttpStatusCode.Conflict, "proof_required");
+        await using var after = _demo.Factory.CreateDbContext();
+        Assert.False(await after.DigitalPasses.AnyAsync(p => p.ApplicationId == id));
     }
 
     [Fact]
