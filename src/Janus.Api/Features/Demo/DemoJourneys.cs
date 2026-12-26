@@ -45,7 +45,7 @@ internal sealed class DemoJourneys(JanusDbContext db, ServiceDayClock clock, Dat
             return 0;
         var inspector = await db.Accounts.AsNoTracking().Where(a => a.OrganizationId == organizationId && a.Role == AccountRoles.Inspector).OrderBy(a => a.Id).Select(a => (long?)a.Id).FirstOrDefaultAsync();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var buses = lines.SelectMany(l => new[] { 1, 2 }.Select(n => new Vehicle { OrganizationId = organizationId, Code = BusCode(l, n), LineCode = l.Code, CreatedAt = now, CreatedBy = DemoActivitySeeder.Actor })).ToList();
+        var buses = lines.SelectMany(l => Enumerable.Range(1, 2).Select(n => new Vehicle { OrganizationId = organizationId, Code = BusCode(l, n), LineCode = l.Code, CreatedAt = now, CreatedBy = DemoActivitySeeder.Actor })).ToList();
         // Un bus de réserve, sans ligne : ses montées sont comptées sans ligne.
         buses.Add(new Vehicle { OrganizationId = organizationId, Code = "BUS-RESERVE", CreatedAt = now, CreatedBy = DemoActivitySeeder.Actor });
         db.Vehicles.AddRange(buses);

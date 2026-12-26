@@ -57,7 +57,8 @@ public static partial class DemoActivitySeeder
         LogWritten(app.Logger, written.Sales, written.Passages);
         // Le voyageur de démonstration a besoin d'une carte et de trajets : son compte ne peut être créé qu'ici.
         await DemoAccounts.SeedAsync(app);
-        LogJourneys(app.Logger, await new DemoJourneys(db, app.Services.GetRequiredService<ServiceDayClock>(), app.Services.GetRequiredService<TimeProvider>().GetUtcNow(), OrganizationDefaults.DemoOrganizationId).WriteAsync());
+        var boardings = await new DemoJourneys(db, app.Services.GetRequiredService<ServiceDayClock>(), app.Services.GetRequiredService<TimeProvider>().GetUtcNow(), OrganizationDefaults.DemoOrganizationId).WriteAsync();
+        LogJourneys(app.Logger, boardings);
         return 0;
     }
 
