@@ -226,6 +226,7 @@ erDiagram
 | `OrganizationStatusChanges` | Suspensions et réactivations, avec leur motif | Append-only (triggers) |
 | `SalePayments` | Espèces ou carte bancaire, à côté de la vente signée | Append-only (triggers), un moyen par vente |
 | `TillOpenings`, `TillClosings` | Fond, compté et attendu | Append-only (triggers), une fermeture par ouverture |
+| `CounterPassSales` | Titre numérique vendu à un guichet, dans une caisse ouverte (ADR-020) | Append-only (triggers), une vente par titre, moyen de paiement absent seulement si le titre est gratuit |
 | `TillReviews`, `BankDeposits`, `BankDepositTills` | Validation et remise en banque | Append-only (triggers), une caisse dans une seule remise |
 | `BankLines`, `BankMatches` | Relevé importé et rapprochements | Référence unique ; un rapprochement s'annule avec un motif, il ne s'efface pas |
 | `AccountingSettings` | Comptes et TVA de la société | Append-only (triggers), versionné |
@@ -339,7 +340,7 @@ Le guichet de démonstration (`/api/simulator/counter/cards`, `/sales`, `/profil
 
 ### 8.10 Statistiques de passages
 
-`GET …/passages/statistics` agrège les passages réels en une lecture : heures, lignes, sections, titres, refus, jours, comparaison à une période antérieure. `untilNow=true` arrête la dernière journée à la durée déjà écoulée aujourd'hui, pour qu'une journée en cours ne paraisse pas en baisse ; `…/sales/summary` accepte le même réglage. `…/passages/live` donne la journée en cours, la dernière heure, la même heure une semaine plus tôt et l'arrêt du dernier passage de chaque borne. Sur la carte, un véhicule est une borne réelle posée à cet arrêt : rien n'est simulé entre deux passages.
+`GET …/passages/statistics` agrège en une lecture les passages réels des bornes (`EdgePassages`) et les autocollants scannés (`Boardings`), chacun avec son origine (`CARD` ou `PASS`) : heures, lignes, sections, titres, refus, jours, comparaison à une période antérieure. `untilNow=true` arrête la dernière journée à la durée déjà écoulée aujourd'hui, pour qu'une journée en cours ne paraisse pas en baisse ; `…/sales/summary` accepte le même réglage. `…/passages/live` donne la journée en cours, la dernière heure, la même heure une semaine plus tôt et l'arrêt du dernier passage de chaque borne. Sur la carte, un véhicule est une borne réelle posée à cet arrêt : rien n'est simulé entre deux passages. Un bus à autocollant n'y est pas : il ne connaît pas son arrêt. `coverage` dit combien de voyageurs contrôlés avaient scanné ; rien n'est corrigé avec ce nombre ([ADR-021](adr/ADR-021-trajets-comptes-par-autocollant.md)).
 
 ### 8.11 Caisse, banque et mois
 
@@ -370,6 +371,7 @@ sequenceDiagram
     C-->>S: Contrôle envoyé quand le réseau revient
 ```
 - `Features/OnlineSales` : catalogue public, inscription, dossier, images, paiement, tâche de fond (paiements sans réponse, dossiers fermés, images à effacer).
+- `CounterApplicationEndpoints` (`…/holders/{id}/application`) prépare le même dossier au guichet ; `POST …/till/passes` l'accorde, délivre le titre et l'attache à la caisse en une transaction ([ADR-020](adr/ADR-020-titre-numerique-vendu-au-guichet.md)). Le site : `/guichet` pour les titres, `/guichet/cartes` pour les cartes.
 - `Features/Passes` : signature, remise au téléphone ou au papier, contrôle, bus et montées.
 - `Janus.Domain/Passes` et `janus_core/src/passes` contiennent **la même règle**, vérifiée par `tests/data/pass-cases.json`.
 - Les modèles tournent dans l'API (ONNX Runtime) : YuNet est embarqué ; OpenNSFW est ajouté à l'image Docker, reconnu à son empreinte. Sans lui, aucune photo n'est acceptée sans agent.

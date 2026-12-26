@@ -14,7 +14,7 @@ import { MonthPickerComponent } from './month-picker.component';
 /** Hauteur de la ligne qui gagne le plus, en mètres. */
 const WALL = 3300;
 
-/** La recette gagnée dans le mois, partagée entre les lignes d'après les cartes validées. */
+/** La recette gagnée dans le mois, partagée entre les lignes : celle des cartes d'après les bornes, celle des titres numériques d'après les scans (ADR-021). */
 @Component({
   selector: 'app-finance-shares',
   imports: [CityStageComponent, LineBadgeComponent, MonthPickerComponent],
@@ -36,7 +36,7 @@ export class FinanceSharesComponent {
   readonly monthName = computed(() => formatMonthName(this.finance.month()));
   readonly lines = computed(() => this.reading.value()?.lines ?? []);
   readonly highest = computed(() => Math.max(1, ...this.lines().map(line => line.netMillimes)));
-  readonly passages = computed(() => Math.max(1, this.lines().reduce((sum, line) => sum + line.passages, 0)));
+  readonly total = computed(() => Math.max(1, this.lines().reduce((sum, line) => sum + line.netMillimes, 0)));
   readonly modes = computed(() => {
     const sums = new Map<TransportMode, number>();
     for (const line of this.lines()) {

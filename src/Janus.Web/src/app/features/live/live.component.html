@@ -3,7 +3,10 @@
 
 <div class="facts" data-edge="top">
   <a class="fact" routerLink="/exploitation/frequentation" data-island><span>Refusés</span><b>{{ count(live().refused) }}</b><small>{{ refusedShare() }}</small></a>
-  <a class="fact" routerLink="/exploitation/equipements" data-island><span>Bornes vues aujourd'hui</span><b>{{ count(live().terminals.length) }}</b></a>
+  @if (live().terminals.length || !live().passBoardings) {
+    <a class="fact" routerLink="/exploitation/equipements" data-island><span>Bornes vues aujourd'hui</span><b>{{ count(live().terminals.length) }}</b></a>
+  }
+  <a class="fact" routerLink="/exploitation/bus" data-island><span>Autocollants scannés</span><b>{{ count(live().passBoardings) }}</b><small>{{ live().buses ? count(live().buses) + ' bus' : '' }}</small></a>
   <p class="fact" data-island><span>Dernière heure</span><b>{{ count(live().lastHour.accepted + live().lastHour.refused) }}</b></p>
   <span class="spacer"></span>
   <div class="segmented" role="group" aria-label="Montrer sur la ville" data-island>
@@ -37,7 +40,7 @@
         } @else {
           passages aujourd'hui
           @if (change() && !focus() && !mode()) {
-            <br />{{ change() }} sur la même heure la semaine dernière
+            <br />{{ change() }} {{ live().passBoardings && live().terminals.length ? 'aux bornes ' : '' }}sur la même heure la semaine dernière
           }
         }
       </p>
@@ -69,15 +72,15 @@
       </ul>
     } @else {
       <ul class="recent">
-        @for (passage of recent(); track passage.id) {
+        @for (passage of recent(); track passage.source + passage.id) {
           <li>
-            <button type="button" (click)="follow(passage.terminalCode)">
+            <button type="button" (click)="passage.source === 'CARD' ? follow(passage.terminalCode) : chooseLine(passage.lineCode)">
               <app-line-badge [code]="passage.lineCode" [color]="network.color(passage.lineCode)" small />
               <span>
-                <b>{{ network.stopName(passage.lineCode, passage.sectionCode) }}</b>
-                <small>{{ time(passage.at) }}, carte …{{ passage.cardEnd }}</small>
+                <b>{{ passage.sectionCode ? network.stopName(passage.lineCode, passage.sectionCode) : passage.terminalCode }}</b>
+                <small>{{ time(passage.at) }}, {{ passage.source === 'CARD' ? 'carte …' + passage.cardEnd : 'titre numérique' }}</small>
               </span>
-              <em class="status" [class.ok]="passage.accepted" [class.bad]="!passage.accepted">{{ passage.accepted ? 'Accepté' : refusal(passage.reason) }}</em>
+              <em class="status" [class.ok]="passage.accepted" [class.bad]="!passage.accepted">{{ passage.source === 'PASS' ? 'Scanné' : passage.accepted ? 'Accepté' : refusal(passage.reason) }}</em>
             </button>
           </li>
         } @empty {
@@ -86,7 +89,12 @@
       </ul>
     }
     @if (focus(); as code) {
-      <a class="btn btn-primary" routerLink="/exploitation/lignes" [queryParams]="{ ligne: code }">Ouvrir la ligne {{ code }}</a>
+      @if (network.line(code)) {
+        <a class="btn btn-primary" routerLink="/exploitation/lignes" [queryParams]="{ ligne: code }">Ouvrir la ligne {{ code }}</a>
+      }
+    }
+    @if (relief() && live().passBoardings) {
+      <p class="notice">Le relief montre les passages aux bornes. Un autocollant scanné ne connaît pas son arrêt.</p>
     }
   }
   @if (unreachable()) {

@@ -65,14 +65,21 @@ public static class MonthEndpoints
             var groups = await AccountingStore.MonthGroupsAsync(db, window, cancellationToken);
             var running = await AccountingStore.RunningGroupsAsync(db, window, cancellationToken);
             var tills = await AccountingStore.TillsAsync(db, window.OrganizationId, window.Month, window.End, cancellationToken);
-            var counters = await sales.GroupBy(s => new { s.CounterId, s.CounterCode })
-                .Select(g => new MonthCounter(g.Key.CounterCode, db.Terminals.Where(t => t.Id == g.Key.CounterId).Select(t => t.Label).Single(), g.Sum(s => (long)s.AmountMillimes)))
-                .ToListAsync(cancellationToken);
-            var saleCount = await sales.LongCountAsync(cancellationToken);
+            var passes = await AccountingStore.CounterPasses(db, window.OrganizationId, window.Month, window.End)
+                .GroupBy(p => new { p.CounterId, p.CounterCode, p.ByCard, p.Counted })
+                .Select(g => new { g.Key.CounterId, g.Key.CounterCode, g.Key.ByCard, g.Key.Counted, Count = g.LongCount(), Amount = g.Sum(p => p.AmountMillimes) }).ToListAsync(cancellationToken);
+            var signed = await sales.GroupBy(s => new { s.CounterId, s.CounterCode })
+                .Select(g => new { g.Key.CounterId, g.Key.CounterCode, Amount = g.Sum(s => (long)s.AmountMillimes) }).ToListAsync(cancellationToken);
+            var sold = signed.Concat(passes.Select(p => new { p.CounterId, p.CounterCode, p.Amount })).GroupBy(c => new { c.CounterId, c.CounterCode }).ToList();
+            var sellers = sold.Select(g => g.Key.CounterId).ToList();
+            var labels = await db.Terminals.AsNoTracking().Where(t => sellers.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Label, cancellationToken);
+            var counters = sold.Select(g => new MonthCounter(g.Key.CounterCode, labels[g.Key.CounterId], g.Sum(c => c.Amount))).ToList();
+            var saleCount = await sales.LongCountAsync(cancellationToken) + passes.Sum(p => p.Count);
             var late = await sales.LongCountAsync(s => s.ServiceDay < window.Month, cancellationToken);
             var notCounted = AccountingStore.NotCovered(db, sales).Select(s => new { s.AmountMillimes, ByCard = db.SalePayments.Any(p => p.CounterId == s.CounterId && p.SaleNumber == s.SaleNumber && p.Method == PaymentMethods.BankCard) });
-            var cashNotCounted = await notCounted.Where(s => !s.ByCard).SumAsync(s => (long)s.AmountMillimes, cancellationToken);
-            var cardNotCounted = await notCounted.Where(s => s.ByCard).SumAsync(s => (long)s.AmountMillimes, cancellationToken);
+            long PassesNotCounted(bool byCard) => passes.Where(p => !p.Counted && p.ByCard == byCard).Sum(p => p.Amount);
+            var cashNotCounted = await notCounted.Where(s => !s.ByCard).SumAsync(s => (long)s.AmountMillimes, cancellationToken) + PassesNotCounted(false);
+            var cardNotCounted = await notCounted.Where(s => s.ByCard).SumAsync(s => (long)s.AmountMillimes, cancellationToken) + PassesNotCounted(true);
             var cardDays = await db.BankMatches.AsNoTracking()
                 .Where(m => m.OrganizationId == window.OrganizationId && m.CancelledAt == null && m.CardDay >= window.Month && m.CardDay <= window.End)
                 .Select(m => m.CardDay!.Value).ToListAsync(cancellationToken);
@@ -227,18 +234,24 @@ public static class MonthEndpoints
     /// <summary>Lundi de la semaine d'une journée.</summary>
     private static DateOnly WeekOf(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
 
-    private static Task<IResult> LineSharesAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken) =>
+    private static Task<IResult> LineSharesAsync(string organizationCode, string month, JanusDbContext db, ServiceDayClock clock, CancellationToken cancellationToken) =>
         WithMonthAsync(organizationCode, month, db, async window =>
         {
             var groups = await AccountingStore.MonthGroupsAsync(db, window, cancellationToken);
             var running = await AccountingStore.RunningGroupsAsync(db, window, cancellationToken);
-            var earned = AccountingStore.SubscriptionsEarned(window, groups, running) + groups.Where(g => !g.IsSpread).Sum(g => g.Net);
+            long Earned(bool digital) => AccountingStore.SubscriptionsEarned(window, groups.Where(g => g.Digital == digital), running.Where(g => g.Digital == digital))
+                + groups.Where(g => g.Digital == digital && !g.IsSpread).Sum(g => g.Net);
+            var (cards, passes) = (Earned(false), Earned(true));
             var passages = await db.EdgePassages.AsNoTracking()
                 .Accepted().Where(p => p.OrganizationId == window.OrganizationId && p.ServiceDay >= window.Month && p.ServiceDay <= window.End)
                 .GroupBy(p => p.LineId).Select(g => new { Line = g.Key, Count = g.LongCount() }).ToListAsync(cancellationToken);
-            var lines = passages.Where(p => p.Line is not null).OrderByDescending(p => p.Count).ThenBy(p => p.Line, StringComparer.Ordinal).ToList();
-            var shares = LargestRemainder.Split(earned, [.. lines.Select(l => l.Count)]);
-            return Results.Ok(new LineSharesView(window.Code, earned, [.. lines.Select((l, i) => new LineShare(l.Line!, l.Count, shares[i]))], passages.Where(p => p.Line is null).Sum(p => p.Count)));
+            var boardings = await PassageQueries.BoardingsByLineAsync(db, window.OrganizationId, window.Month, window.End, clock, cancellationToken);
+            var lines = passages.Where(p => p.Line is not null).Select(p => p.Line!).Union(boardings.Keys.Where(l => l != JourneySources.UnknownLine), StringComparer.Ordinal)
+                .Select(l => (Line: l, Passages: passages.Where(p => p.Line == l).Sum(p => p.Count), Boardings: boardings.GetValueOrDefault(l)))
+                .OrderByDescending(l => l.Passages + l.Boardings).ThenBy(l => l.Line, StringComparer.Ordinal).ToList();
+            var shares = LineAllocation.Split(cards, passes, [.. lines.Select(l => l.Passages)], [.. lines.Select(l => l.Boardings)]);
+            return Results.Ok(new LineSharesView(window.Code, cards + passes, passes, [.. lines.Select((l, i) => new LineShare(l.Line, l.Passages, l.Boardings, shares[i]))],
+                passages.Where(p => p.Line is null).Sum(p => p.Count) + boardings.GetValueOrDefault(JourneySources.UnknownLine)));
         }, cancellationToken);
 
     private static Task<IResult> EntriesAsync(string organizationCode, string month, JanusDbContext db, CancellationToken cancellationToken) =>
@@ -297,7 +310,8 @@ public static class MonthEndpoints
             if (blockers.Count > 0)
                 return Results.Conflict(new { error = "month_not_ready", message = "This month cannot be closed yet.", blockers });
 
-            var lastSaleId = await db.Sales.Where(s => s.OrganizationId == organization.Id).MaxAsync(s => s.Id, cancellationToken);
+            // Une société qui ne vend que des titres numériques n'a aucune vente signée.
+            var lastSaleId = await db.Sales.Where(s => s.OrganizationId == organization.Id).MaxAsync(s => (long?)s.Id, cancellationToken) ?? 0;
             var closing = await AccountingStore.CloseAsync(db, window, lastSaleId, ReferentialTransaction.ActorOf(user), timeProvider.GetUtcNow(), cancellationToken);
             return Results.Json(AccountingStore.ItemOf(first, closing), statusCode: StatusCodes.Status201Created);
         }, cancellationToken);

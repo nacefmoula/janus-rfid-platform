@@ -5,6 +5,8 @@ export interface NavigationItem {
   readonly path: string;
   readonly label: string;
   readonly icon: IconName;
+  /** D'autres entrées du menu sont rangées sous cette adresse. */
+  readonly exact?: boolean;
 }
 
 export interface NavigationGroup {
@@ -39,7 +41,8 @@ export const OPERATIONS_MENU: readonly NavigationGroup[] = [
       { path: '/exploitation/cartes', label: 'Cartes', icon: 'cards' },
       { path: '/exploitation/clients', label: 'Clients', icon: 'clients' },
       { path: '/exploitation/demandes', label: 'Demandes en ligne', icon: 'online' },
-      { path: '/guichet', label: 'Guichet', icon: 'till' }
+      { path: '/guichet', label: 'Guichet', icon: 'till' },
+      { path: '/guichet/cartes', label: 'Guichet des cartes', icon: 'card' }
     ]
   },
   {
@@ -86,7 +89,10 @@ export const ACCOUNTING_MENU: readonly NavigationGroup[] = [
 
 /** Menu de l'agent de guichet hors de son guichet. */
 const COUNTER_MENU: readonly NavigationGroup[] = [
-  { label: 'Guichet', items: [{ path: '/guichet', label: 'Vendre', icon: 'till' }, { path: '/demandes', label: 'Demandes en ligne', icon: 'online' }] }
+  { label: 'Guichet', items: [
+    { path: '/guichet', label: 'Vendre un titre', icon: 'phone', exact: true }, { path: '/guichet/caisse', label: 'Caisse', icon: 'till' }, { path: '/demandes', label: 'Demandes en ligne', icon: 'online' },
+    { path: '/guichet/cartes', label: 'Vendre une carte', icon: 'card' }
+  ] }
 ];
 
 const BACK_TO_OPERATIONS: NavigationGroup = { label: 'Exploitation', items: [{ path: '/exploitation/direct', label: "Retour à l'exploitation", icon: 'previous' }] };

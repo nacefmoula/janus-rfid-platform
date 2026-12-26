@@ -2293,7 +2293,7 @@ namespace Janus.Api.Migrations
 
                     b.ToTable("ApplicationEvents", null, t =>
                         {
-                            t.HasCheckConstraint("CK_ApplicationEvents_Type", "\"Type\" IN ('CREATED', 'CHANGED', 'PHOTO_CHECKED', 'PROOF_ADDED', 'PROOF_REMOVED', 'SUBMITTED', 'FILE_VIEWED', 'APPROVED', 'FIX_REQUESTED', 'REJECTED', 'CANCELLED', 'PAID', 'REFUND_NEEDED', 'REFUNDED', 'ISSUED', 'EXPIRED', 'PASS_BLOCKED', 'PAPER_PRINTED')");
+                            t.HasCheckConstraint("CK_ApplicationEvents_Type", "\"Type\" IN ('CREATED', 'CHANGED', 'PHOTO_CHECKED', 'PHOTO_REUSED', 'PROOF_ADDED', 'PROOF_REMOVED', 'SUBMITTED', 'FILE_VIEWED', 'APPROVED', 'FIX_REQUESTED', 'REJECTED', 'CANCELLED', 'PAID', 'REFUND_NEEDED', 'REFUNDED', 'ISSUED', 'EXPIRED', 'PASS_BLOCKED', 'PAPER_PRINTED')");
                         });
                 });
 
@@ -3488,6 +3488,65 @@ namespace Janus.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Janus.Domain.Tills.CounterPassSale", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AmountMillimes")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CounterCode")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("CounterId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Method")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<long>("OpeningId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("PassId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("SoldAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SoldBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PassId")
+                        .IsUnique();
+
+                    b.HasIndex("CounterId", "OrganizationId");
+
+                    b.HasIndex("OpeningId", "OrganizationId");
+
+                    b.HasIndex("PassId", "OrganizationId");
+
+                    b.ToTable("CounterPassSales", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CounterPassSales_Amount", "\"AmountMillimes\" >= 0 AND (\"AmountMillimes\" = 0) = (\"Method\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_CounterPassSales_Method", "\"Method\" IS NULL OR \"Method\" IN ('CASH', 'CARD')");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.Tills.SalePayment", b =>
                 {
                     b.Property<long>("Id")
@@ -4657,6 +4716,30 @@ namespace Janus.Api.Migrations
                     b.HasOne("Janus.Domain.Terminals.Terminal", null)
                         .WithMany()
                         .HasForeignKey("TerminalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Tills.CounterPassSale", b =>
+                {
+                    b.HasOne("Janus.Domain.Terminals.Terminal", null)
+                        .WithMany()
+                        .HasForeignKey("CounterId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Tills.TillOpening", null)
+                        .WithMany()
+                        .HasForeignKey("OpeningId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Janus.Domain.Passes.DigitalPass", null)
+                        .WithMany()
+                        .HasForeignKey("PassId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

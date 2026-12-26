@@ -2,6 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { City } from '../../city/engine/city.js';
 import type { LineCaption } from '../../city/labels';
+import { UNKNOWN_LINE } from '../models/passage.model';
 import { LineVersion, TransportMode } from '../models/referential.model';
 import { CLOCK } from '../utils/clock';
 import { serviceDayAt } from '../utils/service-day';
@@ -54,7 +55,7 @@ export class NetworkService {
 
   /** Nom court d'une ligne : son terminus d'arrivée. */
   shortName(code: string): string {
-    return this.line(code)?.sections.at(-1)?.name ?? `Ligne ${code}`;
+    return this.line(code)?.sections.at(-1)?.name ?? (code === UNKNOWN_LINE ? 'Bus sans ligne' : `Ligne ${code}`);
   }
 
   stopIndex(code: string, section: string): number {

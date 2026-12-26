@@ -29,7 +29,7 @@ internal sealed record MonthWindow(int OrganizationId, DateOnly Month, Accountin
 
 /// <summary>Ventes identiques, regroupées.</summary>
 internal sealed record SaleGroup(
-    string CounterCode, string? ProductCode, DateOnly Day, string Type, long Amount, DateOnly? First, DateOnly? Last, bool ByCard, int VatPermille, long Count)
+    string CounterCode, string? ProductCode, DateOnly Day, string Type, long Amount, DateOnly? First, DateOnly? Last, bool ByCard, int VatPermille, long Count, bool Digital = false)
 {
     /// <summary>Montant hors taxe d'une vente.</summary>
     public long UnitNet => RevenueSpread.WithoutVat(Amount, VatPermille);
@@ -41,6 +41,23 @@ internal sealed record SaleGroup(
     /// <summary>Part gagnée jusqu'à un jour compris. Un abonnement qui a commencé avant sa vente rattrape le début d'un coup.</summary>
     public long EarnedThrough(DateOnly day) =>
         Count * (IsSpread ? RevenueSpread.EarnedThrough(UnitNet, First!.Value, Last!.Value, day) : UnitNet);
+}
+
+/// <summary>Titre numérique vendu à un guichet.</summary>
+internal sealed class CounterPassLine
+{
+    /// <summary>Guichet.</summary>
+    public int CounterId { get; init; }
+    /// <summary>Code du guichet.</summary>
+    public required string CounterCode { get; init; }
+    /// <summary>Journée de service.</summary>
+    public DateOnly ServiceDay { get; init; }
+    /// <summary>Montant encaissé.</summary>
+    public long AmountMillimes { get; init; }
+    /// <summary>Payé par carte.</summary>
+    public bool ByCard { get; init; }
+    /// <summary>La caisse qui le contient est fermée.</summary>
+    public bool Counted { get; init; }
 }
 
 /// <summary>Lectures communes aux écrans et aux écritures de la comptabilité.</summary>
@@ -126,27 +143,40 @@ internal static class AccountingStore
     }
 
     /// <summary>
-    /// Abonnements vendus en ligne, regroupés comme ceux d'un guichet et payés par carte. Leur date est celle du serveur : aucun
-    /// n'arrive en retard, donc aucun ne change un mois fermé.
+    /// Titres numériques, regroupés comme les ventes signées : au nom de leur guichet et avec leur moyen de paiement (ADR-020), ou en
+    /// ligne et payés par carte. Leur date est celle du serveur : aucun n'arrive en retard, donc aucun ne change un mois fermé.
     /// </summary>
-    private static async Task<List<SaleGroup>> OnlineGroupsAsync(JanusDbContext db, IQueryable<DigitalPass> passes, int openVat, CancellationToken cancellationToken)
+    private static async Task<List<SaleGroup>> PassGroupsAsync(JanusDbContext db, IQueryable<DigitalPass> passes, int openVat, CancellationToken cancellationToken)
     {
         var rows = await passes.Where(p => p.AmountMillimes > 0)
             .Select(p => new
             {
                 p.ProductCode, p.SoldOn, p.AmountMillimes, p.FirstServiceDay, p.LastServiceDay,
+                Counter = db.CounterPassSales.Where(s => s.PassId == p.Id).Select(s => s.CounterCode).FirstOrDefault() ?? OnlineCounter,
+                InCash = db.CounterPassSales.Any(s => s.PassId == p.Id && s.Method == PaymentMethods.Cash),
                 Vat = db.AccountingMonths.Where(m => m.OrganizationId == p.OrganizationId && p.SoldOn >= m.Month && p.SoldOn < m.Month.AddMonths(1)).Select(m => (int?)m.VatPermille).FirstOrDefault() ?? openVat
             })
             .GroupBy(p => p).Select(g => new { g.Key, Count = g.LongCount() }).ToListAsync(cancellationToken);
         return [.. rows.Select(r => new SaleGroup(
-            OnlineCounter, r.Key.ProductCode, r.Key.SoldOn, SaleTypes.Subscription, r.Key.AmountMillimes, r.Key.FirstServiceDay, r.Key.LastServiceDay, true, r.Key.Vat, r.Count))];
+            r.Key.Counter, r.Key.ProductCode, r.Key.SoldOn, SaleTypes.Subscription, r.Key.AmountMillimes, r.Key.FirstServiceDay, r.Key.LastServiceDay, !r.Key.InCash, r.Key.Vat, r.Count, Digital: true))];
     }
+
+    /// <summary>Titres numériques vendus aux guichets entre deux journées de service comprises, avec leur journée.</summary>
+    public static IQueryable<CounterPassLine> CounterPasses(JanusDbContext db, int organizationId, DateOnly from, DateOnly to) =>
+        from s in db.CounterPassSales.AsNoTracking()
+        join p in db.DigitalPasses.AsNoTracking() on s.PassId equals p.Id
+        where s.OrganizationId == organizationId && p.SoldOn >= @from && p.SoldOn <= to
+        select new CounterPassLine
+        {
+            CounterId = s.CounterId, CounterCode = s.CounterCode, ServiceDay = p.SoldOn, AmountMillimes = s.AmountMillimes, ByCard = s.Method == PaymentMethods.BankCard,
+            Counted = db.TillClosings.Any(c => c.OpeningId == s.OpeningId)
+        };
 
     /// <summary>Ventes du mois regroupées, au guichet et en ligne.</summary>
     public static async Task<List<SaleGroup>> MonthGroupsAsync(JanusDbContext db, MonthWindow window, CancellationToken cancellationToken) =>
     [
         .. await GroupsAsync(db, SalesOf(db, window), window.Settings.VatPermille, cancellationToken),
-        .. await OnlineGroupsAsync(db, db.DigitalPasses.AsNoTracking().Where(p => p.OrganizationId == window.OrganizationId && p.SoldOn >= window.Month && p.SoldOn <= window.End),
+        .. await PassGroupsAsync(db, db.DigitalPasses.AsNoTracking().Where(p => p.OrganizationId == window.OrganizationId && p.SoldOn >= window.Month && p.SoldOn <= window.End),
             window.Settings.VatPermille, cancellationToken)
     ];
 
@@ -154,7 +184,7 @@ internal static class AccountingStore
     public static async Task<List<SaleGroup>> RunningGroupsAsync(JanusDbContext db, MonthWindow window, CancellationToken cancellationToken) =>
     [
         .. await GroupsAsync(db, SalesBefore(db, window).Where(s => s.LastServiceDay >= window.Month), window.Settings.VatPermille, cancellationToken),
-        .. await OnlineGroupsAsync(db, db.DigitalPasses.AsNoTracking().Where(p => p.OrganizationId == window.OrganizationId && p.SoldOn < window.Month && p.LastServiceDay >= window.Month),
+        .. await PassGroupsAsync(db, db.DigitalPasses.AsNoTracking().Where(p => p.OrganizationId == window.OrganizationId && p.SoldOn < window.Month && p.LastServiceDay >= window.Month),
             window.Settings.VatPermille, cancellationToken)
     ];
 

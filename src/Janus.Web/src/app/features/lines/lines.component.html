@@ -51,6 +51,9 @@
     @if (unread()) {
       <p class="notice bad" role="alert">Les passages n'ont pas pu être lus.</p>
     }
+    @if (scans(); as scanned) {
+      <p class="notice">Dont {{ plural(scanned, 'autocollant scanné', 'autocollants scannés') }} : l'arrêt n'est pas connu, ils ne sont pas dans le dessin.</p>
+    }
     <ol class="route" [style.--line]="current.color">
       @for (stop of stops(); track stop.code) {
         <li [title]="stop.name + ', ' + plural(stop.count, 'passage')">

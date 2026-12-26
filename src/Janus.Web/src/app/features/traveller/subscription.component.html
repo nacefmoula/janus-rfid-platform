@@ -124,7 +124,7 @@
           } @else {
             <p>{{ documentName(mine.documentTypes[0]) }}, avec votre nom et le cachet.</p>
           }
-          <label class="btn">
+          <label class="btn" [class.waiting]="busy() === 'proof'">
             {{ busy() === 'proof' ? 'Envoi…' : 'Photographier le document' }}
             <input #proofField type="file" id="proofField" class="hidden-field" accept="image/jpeg,image/png" capture="environment" [disabled]="!!busy()" (change)="sendProof(proofField)" />
           </label>
@@ -155,7 +155,7 @@
             <p class="notice"><span>Un paiement est en cours. <button type="button" class="btn-link" id="checkPayment" (click)="checkPayment()">J'ai payé, vérifier</button></span></p>
           }
           <button type="button" class="btn btn-primary btn-lg" id="pay" [disabled]="!!busy()" (click)="pay()">{{ busy() === 'pay' ? 'Un instant…' : 'Payer ' + money(mine.priceMillimes) }}</button>
-          <p class="text-muted">{{ shop.value()?.simulatedPayment ? "Paiement d'essai : aucun argent n'est débité." : 'Paiement mobile ou carte bancaire, sur la page sécurisée du prestataire. Janus ne voit jamais votre numéro de carte.' }}</p>
+          <p class="text-muted">{{ shop.value()?.simulatedPayment ? "Paiement d'essai : aucun argent n'est débité." : 'Paiement mobile ou carte bancaire, sur la page sécurisée du prestataire. Janus ne voit jamais votre numéro de carte.' }} Vous pouvez aussi payer à un guichet, en espèces ou par carte.</p>
           <button type="button" class="btn-link" id="cancelApplication" (click)="cancel()">Annuler le dossier</button>
         </section>
       }

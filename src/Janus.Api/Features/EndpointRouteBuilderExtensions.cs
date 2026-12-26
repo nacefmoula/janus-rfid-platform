@@ -68,6 +68,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapTravellerAccessEndpoints();
         endpoints.MapJournalEndpoints();
         endpoints.MapTillEndpoints();
+        endpoints.MapCounterPassSaleEndpoints();
         endpoints.MapAccountingMonthEndpoints();
         endpoints.MapTillReviewEndpoints();
         endpoints.MapBankEndpoints();
@@ -76,6 +77,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapSignUpEndpoints();
         endpoints.MapTravellerApplicationEndpoints();
         endpoints.MapApplicationReviewEndpoints();
+        endpoints.MapCounterApplicationEndpoints();
         endpoints.MapPaymentEndpoints(environment);
         endpoints.MapTravellerPassEndpoints();
         endpoints.MapPassInspectionEndpoints();

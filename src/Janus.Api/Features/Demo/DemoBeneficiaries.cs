@@ -9,9 +9,9 @@ namespace Janus.Api.Features.Demo;
 /// <summary>Clients fictifs des tarifs réduits et gratuits, avec leurs justificatifs. Aucun nom ne désigne une vraie personne.</summary>
 internal static class DemoBeneficiaries
 {
-    private static readonly string[] FirstNames =
+    internal static readonly string[] FirstNames =
         ["Amine", "Yasmine", "Skander", "Emna", "Khalil", "Nour", "Aziz", "Farah", "Malek", "Ines", "Rayen", "Salma", "Oussama", "Mariem", "Ghassen", "Cyrine", "Iheb", "Asma", "Wassim", "Hela"];
-    private static readonly string[] LastNames =
+    internal static readonly string[] LastNames =
         ["Trabelsi", "Gharbi", "Mejri", "Ayari", "Jlassi", "Riahi", "Chebbi", "Dridi", "Khelifi", "Zouari", "Belhadj", "Mansouri", "Saidi", "Toumi", "Ferjani", "Guesmi", "Abidi", "Karoui", "Maaloul", "Selmi"];
     /// <summary>Un profil par rang : cinq élèves, trois étudiants, un militaire et une personne handicapée sur dix clients.</summary>
     private static readonly string[] Mix =

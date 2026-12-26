@@ -1,5 +1,40 @@
 namespace Janus.Api.Features.Passages;
 
+/// <summary>Passages d'un moment de la journée.</summary>
+/// <param name="Accepted">Acceptés, autocollants scannés compris.</param>
+/// <param name="Refused">Refusés.</param>
+/// <param name="Boardings">Autocollants scannés : les deux mesures se comparent séparément.</param>
+public sealed record PassageMoment(int Accepted, int Refused, int Boardings);
+
+/// <summary>D'où vient un trajet compté.</summary>
+public static class JourneySources
+{
+    /// <summary>Carte passée à une borne.</summary>
+    public const string Card = "CARD";
+    /// <summary>Autocollant du bus scanné avec un titre numérique.</summary>
+    public const string Pass = "PASS";
+    /// <summary>Réponse d'une montée : l'autocollant compte, il ne refuse jamais.</summary>
+    public const string Boarded = "BOARDED";
+    /// <summary>Ligne d'un bus à qui aucune ligne n'est donnée. Ce n'est pas un code de ligne valable : aucune confusion possible.</summary>
+    public const string UnknownLine = "?";
+}
+
+/// <summary>Trajets d'une origine.</summary>
+/// <param name="Source">Borne ou autocollant (<see cref="JourneySources"/>).</param>
+/// <param name="Accepted">Trajets acceptés.</param>
+/// <param name="Refused">Refus ; toujours zéro pour un autocollant.</param>
+/// <param name="Holders">Cartes ou titres différents.</param>
+public sealed record SourcePassages(string Source, int Accepted, int Refused, int Holders);
+
+/// <summary>
+/// Ce que les contrôles disent du comptage par autocollant : un scan est volontaire, donc des montées manquent. Rien n'est corrigé
+/// dans les chiffres ; la part est montrée à côté.
+/// </summary>
+/// <param name="Checked">Voyageurs contrôlés avec un titre numérique valable.</param>
+/// <param name="Scanned">Parmi eux, ceux qui avaient scanné leur bus.</param>
+/// <param name="Paper">Parmi eux, ceux qui avaient un titre papier : ils ne peuvent pas scanner.</param>
+public sealed record ScanCoverage(int Checked, int Scanned, int Paper);
+
 /// <summary>Nombre de passages acceptés et refusés d'un regroupement.</summary>
 /// <param name="Accepted">Passages acceptés (feu vert).</param>
 /// <param name="Refused">Passages refusés, y compris une carte retirée trop tôt.</param>
@@ -35,9 +70,10 @@ public sealed record RefusalPassages(string Reason, int Refused);
 /// <param name="ProductCode">Produit d'un passage accepté ; null s'il est inconnu ou si le passage est refusé.</param>
 /// <param name="Refusal">Motif d'un refus ; null pour un passage accepté.</param>
 /// <param name="Count">Nombre de passages.</param>
-public sealed record PassageCell(int Hour, string LineCode, string? ProductCode, string? Refusal, int Count);
+/// <param name="Source">Borne ou autocollant (<see cref="JourneySources"/>).</param>
+public sealed record PassageCell(int Hour, string LineCode, string? ProductCode, string? Refusal, int Count, string Source);
 
-/// <summary>Fréquentation d'une période, comptée sur les passages remontés par les bornes.</summary>
+/// <summary>Fréquentation d'une période, comptée sur les passages remontés par les bornes et les montées scannées.</summary>
 /// <param name="OrganizationCode">Société.</param>
 /// <param name="From">Première journée de service.</param>
 /// <param name="To">Dernière journée de service.</param>
@@ -48,7 +84,7 @@ public sealed record PassageCell(int Hour, string LineCode, string? ProductCode,
 /// <param name="ToHour">Dernière heure demandée (comprise), ou null.</param>
 /// <param name="Accepted">Passages acceptés.</param>
 /// <param name="Refused">Passages refusés.</param>
-/// <param name="Cards">Cartes différentes présentées.</param>
+/// <param name="Cards">Cartes différentes présentées aux bornes.</param>
 /// <param name="Days">Par journée, dans l'ordre ; une journée sans passage est absente.</param>
 /// <param name="Hours">Par heure de la journée.</param>
 /// <param name="WeekHours">Par jour de la semaine et heure.</param>
@@ -56,7 +92,9 @@ public sealed record PassageCell(int Hour, string LineCode, string? ProductCode,
 /// <param name="Sections">Par section.</param>
 /// <param name="Products">Par produit accepté.</param>
 /// <param name="Refusals">Par motif de refus.</param>
-/// <param name="Cells">Par heure, ligne et produit ou motif de refus.</param>
+/// <param name="Cells">Par heure, ligne, produit ou motif de refus, et origine.</param>
+/// <param name="Sources">Par origine.</param>
+/// <param name="Coverage">Part des montées scannées, d'après les contrôles de la période.</param>
 public sealed record PassageStatisticsDto(
     string OrganizationCode, DateOnly From, DateOnly To, string? LineCode, string? SectionCode, string? ProductCode,
     int? FromHour, int? ToHour,
@@ -68,7 +106,9 @@ public sealed record PassageStatisticsDto(
     IReadOnlyList<SectionPassages> Sections,
     IReadOnlyList<ProductPassages> Products,
     IReadOnlyList<RefusalPassages> Refusals,
-    IReadOnlyList<PassageCell> Cells);
+    IReadOnlyList<PassageCell> Cells,
+    IReadOnlyList<SourcePassages> Sources,
+    ScanCoverage Coverage);
 
 /// <summary>Dernier endroit connu d'une borne : la ligne et la section de son dernier passage de la journée.</summary>
 /// <param name="TerminalCode">Borne.</param>
@@ -79,9 +119,12 @@ public sealed record PassageStatisticsDto(
 /// <param name="Refused">Passages refusés de la journée.</param>
 public sealed record TerminalPosition(string TerminalCode, string LineCode, string SectionCode, DateTimeOffset At, int Accepted, int Refused);
 
-/// <summary>Passage récent. La carte n'est montrée que par ses quatre derniers caractères.</summary>
+/// <summary>
+/// Trajet récent. Une carte n'est montrée que par ses quatre derniers caractères ; un titre numérique, pas du tout : son numéro suivrait
+/// une personne. Une montée n'a pas d'arrêt.
+/// </summary>
 public sealed record RecentPassage(
-    long Id, DateTimeOffset At, string TerminalCode, string LineCode, string SectionCode, bool Accepted, string Reason, string? ProductCode, string CardEnd);
+    long Id, DateTimeOffset At, string TerminalCode, string LineCode, string? SectionCode, bool Accepted, string Reason, string? ProductCode, string? CardEnd, string Source);
 
 /// <summary>Réseau en direct : la journée de service en cours.</summary>
 /// <param name="OrganizationCode">Société.</param>
@@ -97,12 +140,16 @@ public sealed record RecentPassage(
 /// <param name="Cells">Par heure, ligne et produit ou motif de refus.</param>
 /// <param name="Terminals">Dernier endroit connu de chaque borne active aujourd'hui.</param>
 /// <param name="Recent">Derniers passages, le plus récent d'abord.</param>
+/// <param name="PassBoardings">Montées scannées de la journée, comprises dans les passages acceptés.</param>
+/// <param name="Buses">Bus différents scannés aujourd'hui.</param>
 public sealed record LivePassagesDto(
     string OrganizationCode, DateOnly ServiceDay, DateTimeOffset At, int Accepted, int Refused,
-    PassageCount LastHour, PassageCount SameTimeLastWeek,
+    PassageMoment LastHour, PassageMoment SameTimeLastWeek,
     IReadOnlyList<HourPassages> Hours,
     IReadOnlyList<LinePassages> Lines,
     IReadOnlyList<SectionPassages> Sections,
     IReadOnlyList<PassageCell> Cells,
     IReadOnlyList<TerminalPosition> Terminals,
-    IReadOnlyList<RecentPassage> Recent);
+    IReadOnlyList<RecentPassage> Recent,
+    int PassBoardings,
+    int Buses);

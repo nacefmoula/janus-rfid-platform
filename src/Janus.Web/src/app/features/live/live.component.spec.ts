@@ -1,5 +1,5 @@
 import { LINES, NETWORK } from '../../../testing/answers/network';
-import { RIDERSHIP } from '../../../testing/answers/ridership';
+import { LIVE_WITH_SCANS, RIDERSHIP } from '../../../testing/answers/ridership';
 import { Screen } from '../../../testing/screen';
 
 describe('En direct', () => {
@@ -76,6 +76,30 @@ describe('En direct', () => {
     expect(s.text).not.toContain('SUBSCRIPTION_');
     await s.press('.recent button', 1);
     expect(s.one('.followed').textContent).toContain('METRO-4-01');
+  });
+
+  it('devrait compter les autocollants scannés, sans dessiner leur bus ni inventer leur arrêt', async () => {
+    const s = await Screen.open('MANAGER', '/exploitation/direct', { ...NETWORK, ...RIDERSHIP, 'GET passages/live': LIVE_WITH_SCANS });
+    expect(s.one('.total .big').textContent).toBe('250');
+    // 200 cartes contre 160 : les cinquante scans, tout nouveaux, ne sont pas une hausse.
+    expect(s.one('.total').textContent).toContain('+25,0\u00a0% aux bornes');
+    expect(s.texts('.lines button').at(-1)).toBe('?Bus sans ligne4');
+    expect(s.texts('.fact')[0]).toContain('5,0');
+    expect(s.texts('.fact')[2]).toBe('Autocollants scannés503 bus');
+    expect(s.city.fleet.length).toBe(4);
+    await s.pressText('Bus');
+    expect(s.one('.total .big').textContent).toBe('72');
+    await s.pressText('Tout');
+    await s.pressText('Affluence');
+    expect(s.one('.side .notice').textContent).toContain('ne connaît pas son arrêt');
+    await s.pressText('Derniers passages');
+    expect(s.texts('.recent li').length).toBe(3);
+    expect(s.texts('.recent li')[0]).toContain('BUS-20B-Q1');
+    expect(s.texts('.recent li')[0]).toContain('titre numérique');
+    expect(s.texts('.recent li')[0]).toContain('Scanné');
+    await s.press('.recent button');
+    expect(s.city.state.focus).toBe('20B');
+    expect(s.has('.followed')).toBeFalse();
   });
 
   it('devrait garder l\'écran et prévenir quand le serveur ne répond plus', async () => {

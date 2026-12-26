@@ -52,7 +52,11 @@ internal static class ApplicationStore
             if (await db.HolderProofWithdrawals.AnyAsync(w => w.ProofId == proofId, cancellationToken))
                 return null;
             var proof = await db.HolderProofs.AsNoTracking().SingleAsync(p => p.Id == proofId, cancellationToken);
-            profileEnd = ProfileEndRule.LastServiceDay(profile.Nature, today, profile.EndOfYear, proof.LastValidDay);
+            // Périmé depuis l'accord, il n'ouvre plus rien ; encore valable, il n'ouvre pas l'année d'après.
+            if (proof.LastValidDay < today)
+                return null;
+            var ruleEnd = ProfileEndRule.LastServiceDay(profile.Nature, today, profile.EndOfYear, proof.LastValidDay);
+            profileEnd = ruleEnd > proof.LastValidDay ? proof.LastValidDay : ruleEnd;
         }
         else if (ProfileNatures.HasEndOfYear(profile.Nature))
             profileEnd = ProfileEndRule.EndOfYearAfter(today, profile.EndOfYear!.Value);
@@ -112,6 +116,9 @@ internal static class ApplicationStore
         await EraseFilesAsync(db, application.Id, now, cancellationToken);
     }
 
+    /// <summary>Justificatifs du dossier : ses images, et celui qu'un agent a vu au guichet sans en garder d'image.</summary>
+    private static int ProofCount(SubscriptionApplication application, int pictures) => pictures + (application.ProofId is null ? 0 : 1);
+
     /// <summary>Photos essayées par ce client dans les dernières vingt-quatre heures.</summary>
     public static Task<int> PhotosTriedAsync(JanusDbContext db, long holderId, DateTimeOffset now, CancellationToken cancellationToken) =>
         db.ApplicationFiles.CountAsync(f => f.Kind == ApplicationFileKinds.Photo && f.CreatedAt > now.AddDays(-1)
@@ -137,7 +144,7 @@ internal static class ApplicationStore
             application.Id, application.Status, names.ProductCode, names.ProductName, names.Arabic.GetValueOrDefault(names.ProductName), names.ProfileCode, names.ProfileName,
             names.Arabic.GetValueOrDefault(names.ProfileName), names.Nature, application.RequestedFirstDay, pass?.FirstServiceDay ?? term?.FirstServiceDay, pass?.LastServiceDay ?? term?.LastServiceDay,
             term?.TruncatedByProfile ?? false, names.Nature == ProfileNatures.Free ? 0 : price, minor, application.GuardianName, ProofDocumentTypes.For(names.Nature), photo, proofs,
-            ApplicationStatuses.IsEditable(application.Status) ? ApplicationRules.MissingPart(names.Nature, photo?.Verdict, proofs.Count, minor, application.GuardianName) : null,
+            ApplicationStatuses.IsEditable(application.Status) ? ApplicationRules.MissingPart(names.Nature, photo?.Verdict, ProofCount(application, proofs.Count), minor, application.GuardianName) : null,
             application.DecisionReason, Math.Max(0, ApplicationRules.MaxPhotosPerDay - await PhotosTriedAsync(db, application.HolderId, now, cancellationToken)), payment,
             ApplicationRules.ExpiresAt(application.CreatedAt, application.SubmittedAt, application.DecidedAt), pass?.Id);
     }
