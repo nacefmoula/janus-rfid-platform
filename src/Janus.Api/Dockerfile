@@ -35,7 +35,7 @@ RUN dotnet publish src/Janus.Api/Janus.Api.csproj -c Release -o /out --no-restor
     # SQLite et l'analyse des photos sont livrés pour une vingtaine de systèmes : l'image garde les deux qui peuvent les faire tourner.
     && find /out/runtimes -mindepth 1 -maxdepth 1 ! -name linux-x64 ! -name linux-arm64 -exec rm -rf {} +
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:e83845da0084bbd5e7ec2caf16a003804bfe8758096e83bb6490e3b4081f432b AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb AS runtime
 WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
