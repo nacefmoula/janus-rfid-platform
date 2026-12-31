@@ -11,8 +11,12 @@ public static class JourneySources
 {
     /// <summary>Carte passée à une borne.</summary>
     public const string Card = "CARD";
+    /// <summary>Titre QR lu par une borne (ADR-022).</summary>
+    public const string Reader = "READER";
     /// <summary>Autocollant du bus scanné avec un titre numérique.</summary>
     public const string Pass = "PASS";
+    /// <summary>Toutes les origines.</summary>
+    public static IReadOnlyList<string> All { get; } = [Card, Reader, Pass];
     /// <summary>Réponse d'une montée : l'autocollant compte, il ne refuse jamais.</summary>
     public const string Boarded = "BOARDED";
     /// <summary>Ligne d'un bus à qui aucune ligne n'est donnée. Ce n'est pas un code de ligne valable : aucune confusion possible.</summary>
@@ -31,8 +35,8 @@ public sealed record SourcePassages(string Source, int Accepted, int Refused, in
 /// dans les chiffres ; la part est montrée à côté.
 /// </summary>
 /// <param name="Checked">Voyageurs contrôlés avec un titre numérique valable.</param>
-/// <param name="Scanned">Parmi eux, ceux qui avaient scanné leur bus.</param>
-/// <param name="Paper">Parmi eux, ceux qui avaient un titre papier : ils ne peuvent pas scanner.</param>
+/// <param name="Scanned">Parmi eux, ceux qui avaient scanné leur bus ou montré leur code à la borne.</param>
+/// <param name="Paper">Parmi eux, ceux qui avaient un titre papier : ils ne peuvent pas scanner un autocollant.</param>
 public sealed record ScanCoverage(int Checked, int Scanned, int Paper);
 
 /// <summary>Nombre de passages acceptés et refusés d'un regroupement.</summary>

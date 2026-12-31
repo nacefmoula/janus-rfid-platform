@@ -1,5 +1,5 @@
 import { LINES, NETWORK } from '../../../testing/answers/network';
-import { LIVE_WITH_SCANS, RIDERSHIP } from '../../../testing/answers/ridership';
+import { LIVE, LIVE_WITH_SCANS, RIDERSHIP } from '../../../testing/answers/ridership';
 import { Screen } from '../../../testing/screen';
 
 describe('En direct', () => {
@@ -100,6 +100,16 @@ describe('En direct', () => {
     await s.press('.recent button');
     expect(s.city.state.focus).toBe('20B');
     expect(s.has('.followed')).toBeFalse();
+  });
+
+  it("devrait montrer un titre QR lu par une borne, sans rien dire de son voyageur", async () => {
+    const reading = { ...LIVE.recent[1], id: 9, reason: 'ALREADY_USED', accepted: false, productCode: null, cardEnd: null, source: 'READER' as const };
+    const s = await Screen.open('MANAGER', '/exploitation/direct', { ...NETWORK, ...RIDERSHIP, 'GET passages/live': { ...LIVE, recent: [reading, ...LIVE.recent] } });
+    await s.pressText('Derniers passages');
+    expect(s.texts('.recent li')[0]).toContain('titre QR');
+    expect(s.texts('.recent li')[0]).toContain('Déjà validé dans ce bus');
+    await s.press('.recent button');
+    expect(s.one('.followed').textContent).toContain('METRO-4-01');
   });
 
   it('devrait garder l\'écran et prévenir quand le serveur ne répond plus', async () => {

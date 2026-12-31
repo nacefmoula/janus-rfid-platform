@@ -6,7 +6,7 @@ import { catchError, combineLatest, filter, map, of, startWith, switchMap } from
 import { CityScene, CityStageComponent } from '../../city/city-stage.component';
 import { CityService } from '../../city/city.service';
 import { lineLabelsOf, placeLabelsOf, stopLabelsOf } from '../../city/labels';
-import { PassageCell, PassageSource, PassageStatistics, StatisticsFilter, UNKNOWN_LINE } from '../../core/models/passage.model';
+import { PassageCell, PassageSource, PassageStatistics, StatisticsFilter, UNKNOWN_LINE, atTerminal } from '../../core/models/passage.model';
 import { Product, TransportMode } from '../../core/models/referential.model';
 import { MODE_NAMES, NetworkService } from '../../core/services/network.service';
 import { PassageApiService } from '../../core/services/passage-api.service';
@@ -117,21 +117,21 @@ export class RidershipComponent {
   readonly picked = computed(() => this.keep(this.cells()));
   readonly pickedReference = computed(() => this.keep(this.reference()));
   readonly passages = computed(() => total(this.picked()));
-  /** Cartes et scans mélangés : seules les bornes se comparent, sinon de nouveaux autocollants passeraient pour des voyageurs en plus. */
-  readonly cardsCompared = computed(() => new Set(this.picked().map(cell => cell.source)).size > 1);
+  /** Bornes et scans mélangés : seules les bornes se comparent, sinon de nouveaux autocollants passeraient pour des voyageurs en plus. */
+  readonly terminalsCompared = computed(() => new Set(this.picked().map(atTerminal)).size > 1);
   readonly change = computed(() => {
-    const compared = (cells: readonly PassageCell[]): number => total(this.cardsCompared() ? cells.filter(cell => cell.source === 'CARD') : cells);
-    const source = this.picked()[0]?.source;
-    return formatChange(compared(this.picked()), compared(this.pickedReference().filter(cell => this.cardsCompared() || cell.source === source)));
+    const compared = (cells: readonly PassageCell[]): number => total(this.terminalsCompared() ? cells.filter(atTerminal) : cells);
+    const terminals = this.picked().some(atTerminal);
+    return formatChange(compared(this.picked()), compared(this.pickedReference().filter(cell => this.terminalsCompared() || atTerminal(cell) === terminals)));
   });
   /** Une journée en cours se compare à la même durée, pas à une journée entière. */
   readonly partial = computed(() => this.period().from === this.today() && this.period().to === this.today());
 
   private readonly facetCells = computed(() => {
     const facet = FACETS[this.view()];
-    // Un autocollant ne répond pas : la vue des réponses se lit sur les cartes seules.
+    // Un autocollant ne répond pas : la vue des réponses se lit sur les bornes seules.
     const answers = this.view() === 'answers';
-    return this.cells().filter(cell => (!answers || cell.source === 'CARD') && matches(cell, this.selection(), this.modeOf, facet));
+    return this.cells().filter(cell => (!answers || atTerminal(cell)) && matches(cell, this.selection(), this.modeOf, facet));
   });
   readonly unit = computed(() => unitFor(total(this.cells())));
   readonly points = computed(() => toPoints(this.facetCells(), this.unit()));
@@ -178,6 +178,8 @@ export class RidershipComponent {
   readonly productChoices = computed(() => totalsBy(this.cells(), productOf).map(([code]) => ({ code, name: this.productName(code) })));
   readonly filtered = computed(() => this.selection() !== WHOLE);
   readonly facts = computed(() => this.readFacts());
+  /** Plusieurs origines : on peut en choisir une. */
+  readonly severalSources = computed(() => new Set(this.cells().map(cell => cell.source)).size > 1);
   /** Montées scannées de la période, et ce que les contrôles disent de celles qui manquent ; sur tout le réseau, sans les filtres. */
   readonly scans = computed(() => {
     const current = this.shown().current;
@@ -197,7 +199,7 @@ export class RidershipComponent {
       switchMap(({ period, selection }) =>
         this.api
           .statistics(this.session.organization(), {
-            ...period, product: selection.product === UNKNOWN_PRODUCT ? undefined : (selection.product ?? undefined), fromHour: selection.hours?.[0], toHour: selection.hours?.[1]
+            ...period, source: selection.source ?? undefined, product: selection.product === UNKNOWN_PRODUCT ? undefined : (selection.product ?? undefined), fromHour: selection.hours?.[0], toHour: selection.hours?.[1]
           })
           .pipe(map(statistics => (selection.source === 'PASS' ? [] : statistics.sections)), catchError(() => of([])))
       )
@@ -336,12 +338,12 @@ export class RidershipComponent {
     }
     const refused = totalsBy(cells, cell => cell.refusal);
     const refusedSum = refused.reduce((all, [, count]) => all + count, 0);
-    // Un autocollant ne refuse jamais : sans carte, la part des refus n'a pas de sens.
-    const shown = cells.filter(cell => cell.source === 'CARD');
+    // Un autocollant ne refuse jamais : sans borne, la part des refus n'a pas de sens.
+    const shown = cells.filter(atTerminal);
     if (shown.length) facts.push(
       refusedSum
         ? { view: 'answers', title: `${formatShare(refusedSum / total(shown))} de refus`, detail: `Premier motif : ${refusalName(refused[0][0]).toLowerCase()}, ${formatCount(refused[0][1])} fois.` }
-        : { view: 'answers', title: 'Aucun refus', detail: 'Toutes les cartes présentées sont passées.' }
+        : { view: 'answers', title: 'Aucun refus', detail: 'Tout ce qui a été présenté aux bornes est passé.' }
     );
     if (!selection.product) {
       const products = totalsBy(cells, productOf);

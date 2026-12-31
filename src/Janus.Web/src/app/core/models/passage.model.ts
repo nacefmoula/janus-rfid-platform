@@ -1,5 +1,8 @@
-/** D'où vient un passage : une carte à une borne, ou l'autocollant d'un bus scanné avec un titre numérique. */
-export type PassageSource = 'CARD' | 'PASS';
+/** D'où vient un passage : une carte ou un titre QR à une borne, ou l'autocollant d'un bus scanné avec un titre numérique. */
+export type PassageSource = 'CARD' | 'READER' | 'PASS';
+
+/** Une borne décide et connaît son arrêt ; un autocollant ne fait que compter. */
+export const atTerminal = (passage: { readonly source: PassageSource }): boolean => passage.source !== 'PASS';
 
 /** Ligne d'un bus à qui aucune ligne n'est donnée. */
 export const UNKNOWN_LINE = '?';
@@ -95,6 +98,7 @@ export interface StatisticsFilter {
   readonly to: string;
   readonly line?: string;
   readonly product?: string;
+  readonly source?: PassageSource;
   readonly fromHour?: number;
   readonly toHour?: number;
   /** Arrête la dernière journée à l'heure qu'il est maintenant : une journée en cours se compare à la même durée. */

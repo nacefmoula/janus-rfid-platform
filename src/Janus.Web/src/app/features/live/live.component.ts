@@ -90,15 +90,15 @@ export class LiveComponent {
   readonly total = computed(() => this.lines().reduce((sum, line) => sum + (!this.focus() || line.code === this.focus() ? line.count : 0), 0));
   readonly refusedShare = computed(() => {
     const { accepted, refused, passBoardings } = this.live();
-    // Un autocollant ne refuse jamais : la part se lit sur les seules cartes.
-    const cards = accepted + refused - passBoardings;
-    return cards ? formatShare(refused / cards) : '';
+    // Un autocollant ne refuse jamais : la part se lit sur les seules bornes.
+    const terminals = accepted + refused - passBoardings;
+    return terminals ? formatShare(refused / terminals) : '';
   });
   readonly change = computed(() => {
     const { accepted, refused, passBoardings, sameTimeLastWeek: week } = this.live();
-    const cards = accepted + refused - passBoardings;
+    const terminals = accepted + refused - passBoardings;
     // Des bus qui reçoivent leur autocollant ne sont pas des voyageurs en plus : chaque mesure se compare à elle-même.
-    return cards ? formatChange(cards, week.accepted + week.refused - week.boardings) : formatChange(passBoardings, week.boardings);
+    return terminals ? formatChange(terminals, week.accepted + week.refused - week.boardings) : formatChange(passBoardings, week.boardings);
   });
   readonly terminal = computed<TerminalPosition | null>(() => this.live().terminals.find(t => t.terminalCode === this.terminalCode()) ?? null);
   /** Les arrêts autour de la borne suivie, dans l'ordre de la ligne. */

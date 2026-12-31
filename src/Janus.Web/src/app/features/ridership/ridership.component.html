@@ -4,7 +4,7 @@
   </h1>
   @if (change()) {
     <p class="change">
-      {{ change() }} {{ cardsCompared() ? 'aux bornes ' : '' }}par rapport à
+      {{ change() }} {{ terminalsCompared() ? 'aux bornes ' : '' }}par rapport à
       <select class="inline" aria-label="Comparer à" [ngModel]="comparison()" (ngModelChange)="comparison.set($event)">
         @for (item of comparisons; track item[0]) {
           <option [value]="item[0]">{{ item[1] }}</option>
@@ -38,10 +38,11 @@
         <option [value]="product.code">{{ product.name }}</option>
       }
     </select>
-    @if (scans() || selection().source) {
+    @if (severalSources() || selection().source) {
       <select class="inline" aria-label="Moyen" [ngModel]="selection().source ?? ''" (ngModelChange)="chooseSource($event)">
-        <option value="">cartes et scans</option>
+        <option value="">tous les moyens</option>
         <option value="CARD">cartes aux bornes</option>
+        <option value="READER">titres QR aux bornes</option>
         <option value="PASS">autocollants scannés</option>
       </select>
     }
@@ -135,7 +136,7 @@
       } @else {
         <i class="dot"></i> Un point, {{ count(unit()) }} passage{{ unit() > 1 ? 's' : '' }}
         @if (view() === 'answers' && scans()) {
-          , cartes seules : un autocollant ne refuse jamais
+          &nbsp;: bornes seules, un autocollant ne refuse jamais
         }
         @if (view() === 'hours') {
           <i class="ghost"></i> {{ partial() ? 'À la même heure, ' : '' }}la période comparée
@@ -169,7 +170,7 @@
       <p><b>{{ count(s.count) }}</b> sur tout le réseau, {{ s.share }} des passages acceptés.</p>
       @if (s.covered) {
         <p>
-          Au contrôle, {{ s.covered }} des {{ count(s.checked) }} voyageurs au titre valable avaient scanné{{ s.paper ? ' ; ' + count(s.paper) + ' avaient un titre papier, qui ne scanne pas' : '' }}.
+          Au contrôle, {{ s.covered }} des {{ count(s.checked) }} voyageurs au titre valable avaient validé ou scanné{{ s.paper ? ' ; ' + count(s.paper) + ' avaient un titre papier, qui ne scanne pas' : '' }}.
           {{ s.missing ? 'Ce nombre est donc un minimum.' : '' }}
         </p>
       } @else {

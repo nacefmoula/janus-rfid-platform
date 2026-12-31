@@ -74,11 +74,11 @@
       <ul class="recent">
         @for (passage of recent(); track passage.source + passage.id) {
           <li>
-            <button type="button" (click)="passage.source === 'CARD' ? follow(passage.terminalCode) : chooseLine(passage.lineCode)">
+            <button type="button" (click)="passage.source !== 'PASS' ? follow(passage.terminalCode) : chooseLine(passage.lineCode)">
               <app-line-badge [code]="passage.lineCode" [color]="network.color(passage.lineCode)" small />
               <span>
                 <b>{{ passage.sectionCode ? network.stopName(passage.lineCode, passage.sectionCode) : passage.terminalCode }}</b>
-                <small>{{ time(passage.at) }}, {{ passage.source === 'CARD' ? 'carte …' + passage.cardEnd : 'titre numérique' }}</small>
+                <small>{{ time(passage.at) }}, {{ passage.source === 'CARD' ? 'carte …' + passage.cardEnd : passage.source === 'READER' ? 'titre QR' : 'titre numérique' }}</small>
               </span>
               <em class="status" [class.ok]="passage.accepted" [class.bad]="!passage.accepted">{{ passage.source === 'PASS' ? 'Scanné' : passage.accepted ? 'Accepté' : refusal(passage.reason) }}</em>
             </button>

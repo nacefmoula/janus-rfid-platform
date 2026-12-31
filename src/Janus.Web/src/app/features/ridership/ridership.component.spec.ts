@@ -1,5 +1,5 @@
 import { NETWORK, TODAY } from '../../../testing/answers/network';
-import { RIDERSHIP, statisticsOf, statisticsWithScans } from '../../../testing/answers/ridership';
+import { CELLS, READINGS, RIDERSHIP, statisticsOf, statisticsWithScans } from '../../../testing/answers/ridership';
 import { Screen } from '../../../testing/screen';
 
 const PATH = '/exploitation/frequentation';
@@ -134,7 +134,7 @@ describe('Fréquentation', () => {
     // Dans les réponses aussi : 190 cartes acceptées sur 200, sans les scans.
     expect((await table(s, 'Réponses'))[0]).toContain('Acceptés 19095,0 %');
     await s.pressText('Dessin');
-    expect(s.one('.legend').textContent).toContain('cartes seules');
+    expect(s.one('.legend').textContent).toContain('bornes seules');
     await choose(s, 'Moyen', 'PASS');
     expect(s.one('.change').textContent).not.toContain('aux bornes');
     expect(total(s)).toBe('50');
@@ -145,6 +145,18 @@ describe('Fréquentation', () => {
     expect(total(s)).toBe('200');
     await s.pressText('Tout afficher');
     expect(total(s)).toBe('250');
+  });
+
+  it('devrait compter les titres QR lus par les bornes, avec leurs refus et leurs arrêts', async () => {
+    const s = await Screen.open('MANAGER', PATH, { ...NETWORK, ...RIDERSHIP, 'GET passages/statistics': statisticsOf(TODAY, TODAY, [...CELLS, ...READINGS]) });
+    expect(total(s)).toBe('220');
+    expect(s.one('.change').textContent).not.toContain('aux bornes'); // rien d'autre que des bornes
+    expect(s.texts('.reading section:first-child button')[2]).toContain('6,4 % de refus');
+    await choose(s, 'Moyen', 'READER');
+    expect(total(s)).toBe('20');
+    expect(s.one('.reading section:first-child').textContent).toContain('déjà validé dans ce bus, 4 fois');
+    await s.pressText('Dans la ville');
+    expect(s.server.asked('GET passages/statistics').at(-1)).toContain('source=READER');
   });
 
   it('ne devrait pas présenter de nouveaux autocollants comme une hausse', async () => {
