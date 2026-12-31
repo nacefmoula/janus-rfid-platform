@@ -67,6 +67,16 @@ public static class PassTicketFormat
     private const string DayFormat = "yyyyMMdd";
     internal const int FieldCount = 15;
 
+    /// <summary>
+    /// Partie d'un code qui ne change pas quand le téléphone le renouvelle : deux lectures du même support se reconnaissent à elle. Rien
+    /// n'est vérifié.
+    /// </summary>
+    public static string SupportOf(string code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        return string.Join(Separator, code.Split(Separator).Take(FieldCount));
+    }
+
     /// <summary>Tire l'identifiant d'un nouveau support.</summary>
     public static string NewCredentialCode() => System.Buffers.Text.Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(12));
 

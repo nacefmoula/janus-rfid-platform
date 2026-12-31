@@ -40,4 +40,8 @@ public interface IPassengerSignal
 /// <summary>Signal voyageur : vert (accepté) ou rouge, avec la raison.</summary>
 /// <param name="Accepted">Vert si vrai.</param>
 /// <param name="Reason">Raison de la décision ou de l'incident (liste fermée).</param>
-public sealed record PassengerSignal(bool Accepted, string Reason);
+public sealed record PassengerSignal(bool Accepted, string Reason)
+{
+    /// <summary>Titre papier accepté : le code se recopie, le conducteur ou l'agent compare le visage à la photo imprimée.</summary>
+    public bool CheckPhoto { get; init; }
+}

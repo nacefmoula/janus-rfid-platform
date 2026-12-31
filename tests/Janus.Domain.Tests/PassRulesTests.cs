@@ -143,6 +143,27 @@ public sealed class PassRulesTests : IDisposable
         Assert.Null(PassPerimeter.Write(SubscriptionPerimeter.ForLines(Enumerable.Range(1, 40).Select(i => new LineSections($"L{i}", ["SECTION-1"])))));
     }
 
+    [Theory]
+    [InlineData(-600, false)]
+    [InlineData(-601, true)]
+    [InlineData(600, false)]
+    [InlineData(601, true)]
+    public void Pass12_ASecondBoarding_WaitsTenMinutes_OnBothSidesOfTheClock(int seconds, bool accepted)
+    {
+        var code = PassInspection.Present(PassTicketFormat.Sign(Ticket(), _server), Now, _phone);
+        var earlier = Now.AddSeconds(seconds);
+        var result = PassPassageRules.Decide(code, Material(), "4", "BARDO", Now, (pass, from, to) => pass == 42 && earlier >= from && earlier <= to);
+        Assert.Equal((accepted, accepted ? PassReasons.Valid : PassPassageReasons.AlreadyUsed), (result.Accepted, result.Reason));
+    }
+
+    [Fact]
+    public void Pass13_ARefusal_KeepsItsOwnReason_WithoutLookingForAnEarlierBoarding()
+    {
+        var blocked = Ticket();
+        var code = PassInspection.Present(PassTicketFormat.Sign(blocked, _server), Now, _phone);
+        Assert.Equal(PassReasons.Blocked, PassPassageRules.Decide(code, Material([blocked.CredentialCode]), "4", "BARDO", Now, (_, _, _) => throw new InvalidOperationException("not asked")).Reason);
+    }
+
     [Fact]
     public void Pass11_TheSharedCases_GiveTheExpectedAnswers()
     {

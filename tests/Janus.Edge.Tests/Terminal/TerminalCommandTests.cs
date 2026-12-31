@@ -137,6 +137,7 @@ public sealed class TerminalCommandTests : IDisposable
             {
                 _bench.Clock.Advance(TimeSpan.FromMilliseconds(50));
                 _bench.Passages.Step();
+                _bench.Codes.Step();
                 _bench.Status.Step();
                 await Task.Delay(20);
             }
@@ -144,6 +145,10 @@ public sealed class TerminalCommandTests : IDisposable
         // Écrit comme sur la carte, avec des espaces.
         await AnswersAsync(0, "VERT  Abonnement valable", "tap", uid[..4], uid[4..]);
         await AnswersAsync(3, SubscriptionValidationReasons.AlreadyValidated, "tap", uid);
+        Console.SetIn(new StringReader("bonjour"));
+        await AnswersAsync(3, "ROUGE Ce n'est pas un titre", "scan");
+        Console.SetIn(new StringReader(""));
+        await AnswersAsync(2, "Aucun code reçu", "scan");
         await stop.CancelAsync();
         await running;
         await AnswersAsync(1, "n'a pas répondu", "tap", uid);

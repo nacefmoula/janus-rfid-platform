@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Janus.Domain.EdgeSync;
+using Janus.Domain.Passes;
 using Janus.Domain.Subscriptions;
 using Janus.Edge.Hardware;
 using Janus.Edge.Processing;
@@ -15,6 +16,8 @@ internal static class Problem
     public const string DiskRefuses = "Le disque de la borne refuse d'écrire : vérifiez la place libre et son état.";
     public const string ListsLate = "Les listes n'arrivent pas : la borne garde les siennes et les redemande.";
     public const string IncompleteAnswer = "La plateforme n'a pas répondu pour tous les passages : ils sont gardés et repartiront.";
+    public const string CodeReaderDown = "Lecteur de codes QR injoignable : vérifiez qu'il est branché.";
+    public const string ClockGap = "L'horloge de la borne s'écarte de celle de la plateforme : réglez l'heure, sinon des titres sur téléphone seront refusés.";
     private const string LateClock = "L'horloge de la borne retarde : réglez l'heure.";
 
     /// <summary>Phrase pour une panne.</summary>
@@ -66,6 +69,18 @@ internal static class Problem
         SubscriptionValidationReasons.CardDataInvalid => "Carte illisible",
         SubscriptionValidationReasons.CardCounterRewind => "Copie de carte possible",
         SubscriptionValidationReasons.SamUnavailable => "Module de sécurité absent",
+        PassReasons.Valid => "Titre valable",
+        PassReasons.Unreadable => "Ce n'est pas un titre",
+        PassReasons.OtherOrganization => "Titre d'une autre société",
+        PassReasons.Forged => "Titre faux",
+        PassReasons.Blocked => "Titre bloqué",
+        PassReasons.CredentialExpired => "Titre à renouveler dans l'application",
+        PassReasons.WrongDevice => "Code d'un autre téléphone",
+        PassReasons.Stale => "Code trop ancien",
+        PassReasons.NotStarted => "Abonnement pas commencé",
+        PassReasons.Expired => "Abonnement fini",
+        PassReasons.PlaceNotCovered => "Ligne ou section non comprise",
+        PassPassageReasons.AlreadyUsed => "Titre déjà validé dans ce bus",
         EdgeSignalReasons.CardWriteAborted => "Carte retirée trop tôt",
         EdgeSignalReasons.JournalUnavailable => "Disque de la borne en panne",
         EdgeSignalReasons.TerminalNotReady => "Borne pas encore prête",

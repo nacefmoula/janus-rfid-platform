@@ -31,7 +31,7 @@ internal static class TapCommand
         {
             for (var waited = TimeSpan.Zero; waited < Patience; waited += TimeSpan.FromMilliseconds(100))
             {
-                if (TerminalSnapshot.Read(files.Status) is { LastPassage: { } passage } && passage.At != before)
+                if (TerminalSnapshot.Read(files.Status) is { LastPassage: { Qr: null } passage } && passage.At != before)
                 {
                     await Console.Out.WriteLineAsync($"{(passage.Accepted ? "VERT " : "ROUGE")} {Problem.ReasonName(passage.Reason)} ({passage.Reason})  carte {passage.Card}");
                     return passage.Accepted ? 0 : 3;

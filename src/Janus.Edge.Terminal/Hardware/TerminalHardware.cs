@@ -1,4 +1,5 @@
 using Janus.CardSecurity;
+using Janus.Domain.Passes;
 using Janus.Edge.Hardware;
 using Janus.Edge.PcSc;
 using Janus.Edge.Simulated;
@@ -18,6 +19,8 @@ internal interface ITerminalHardware : IDisposable
     string Description { get; }
     /// <summary>Lecteur de cartes.</summary>
     ICardReader Reader { get; }
+    /// <summary>Lecteur de codes QR.</summary>
+    ICodeReader CodeReader { get; }
     /// <summary>Module de sécurité.</summary>
     ISecureModule SecureModule { get; }
     /// <summary>Signal du voyageur.</summary>
@@ -38,11 +41,13 @@ internal sealed class SimulatedHardware : ITerminalHardware
         _field = physical ? new PcScCardField(options.Value.ReaderName is { Length: > 0 } name ? name : null) : new FileCardField(files.Field, time);
         Description = physical ? "lecteur PC/SC, cartes simulées" : "tout est simulé";
         Reader = new TwinCardReader(_field, new TwinCards(files.Cards, new PlatformCardSource(platform, health), loggers.CreateLogger<TwinCards>()));
+        CodeReader = new FileCodeReader(files.Code, time);
         Signal = new LoggedSignal(loggers.CreateLogger<LoggedSignal>());
     }
 
     public string Description { get; }
     public ICardReader Reader { get; }
+    public ICodeReader CodeReader { get; }
     public ISecureModule SecureModule { get; } = new SoftwareSam(SimulationKeySet.Test);
     public IPassengerSignal Signal { get; }
 
@@ -63,6 +68,30 @@ internal sealed class FileCardField(string path, TimeProvider time) : ICardField
                 return null;
             var uid = File.ReadAllText(path).Trim().ToUpperInvariant();
             return uid.Length > 0 ? uid : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null; // fichier en cours d'écriture ou déjà retiré
+        }
+    }
+}
+
+/// <summary>Lecteur de codes simulé : le code montré est le texte d'un fichier (<c>janus-terminal scan</c>).</summary>
+internal sealed class FileCodeReader(string path, TimeProvider time) : ICodeReader
+{
+    // Plus long qu'un titre : la règle le refusera, sans que le fichier entier soit lu.
+    private const int MaxRead = PassTicketFormat.MaxLength + 1;
+
+    public string? ReadCode()
+    {
+        try
+        {
+            if (!File.Exists(path) || time.GetUtcNow() - File.GetLastWriteTimeUtc(path) > FileCardField.MaxAge)
+                return null;
+            using var reader = new StreamReader(path);
+            var buffer = new char[MaxRead];
+            var code = new string(buffer, 0, reader.ReadBlock(buffer)).Trim();
+            return code.Length > 0 ? code : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

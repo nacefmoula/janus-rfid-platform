@@ -188,6 +188,32 @@ internal sealed class BoardingConfiguration : IEntityTypeConfiguration<Boarding>
     }
 }
 
+internal sealed class PassPassageConfiguration : IEntityTypeConfiguration<PassPassage>
+{
+    public void Configure(EntityTypeBuilder<PassPassage> e)
+    {
+        e.ToTable("PassPassages", t =>
+        {
+            t.HasCheckConstraint("CK_PassPassages_Reason", $"\"Reason\" IN ({AccountConfiguration.SqlList(PassPassageReasons.All)})");
+            t.HasCheckConstraint("CK_PassPassages_Accepted", $"\"Accepted\" = (\"Reason\" = '{PassReasons.Valid}')");
+            t.HasCheckConstraint("CK_PassPassages_Flag", $"\"Flag\" IS NULL OR \"Flag\" IN ({AccountConfiguration.SqlList(PassPassageFlags.All)})");
+        });
+        e.HasKey(x => x.Id);
+        e.HasIndex(x => new { x.TerminalId, x.EventId }).IsUnique();
+        e.HasIndex(x => new { x.PassId, x.OccurredAt });
+        e.HasIndex(x => new { x.OrganizationId, x.ServiceDay });
+        e.Property(x => x.TerminalId).HasMaxLength(JanusSchemaLimits.TerminalCodeMaxLength).IsRequired();
+        e.Property(x => x.CredentialCode).HasMaxLength(PassTicketFormat.CredentialCodeLength);
+        e.Property(x => x.Reason).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength).IsRequired();
+        e.Property(x => x.LineCode).HasMaxLength(JanusSchemaLimits.NetworkCodeMaxLength).IsRequired();
+        e.Property(x => x.SectionCode).HasMaxLength(JanusSchemaLimits.NetworkCodeMaxLength).IsRequired();
+        e.Property(x => x.SectionSource).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength).IsRequired();
+        e.Property(x => x.Flag).HasMaxLength(JanusSchemaLimits.SaleCodeMaxLength);
+        e.HasOne<DigitalPass>().WithMany().HasForeignKey(x => new { x.PassId, x.OrganizationId }).HasPrincipalKey(p => new { p.Id, p.OrganizationId })
+            .IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 internal sealed class PassCheckConfiguration : IEntityTypeConfiguration<PassCheck>
 {
     public void Configure(EntityTypeBuilder<PassCheck> e)

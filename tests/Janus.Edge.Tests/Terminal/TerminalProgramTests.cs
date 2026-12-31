@@ -351,6 +351,7 @@ public sealed class TerminalProgramTests : IDisposable
         public bool Poisoned { get; set; }
         public string Description => inner.Description;
         public ICardReader Reader => this;
+        public ICodeReader CodeReader => inner.CodeReader;
         public ISecureModule SecureModule => Poisoned ? throw new InvalidOperationException("poisoned") : inner.SecureModule;
         public IPassengerSignal Signal => inner.Signal;
         public ICardSession? DetectCard() => Unplugged ? throw new CardReaderUnavailableException() : inner.Reader.DetectCard();

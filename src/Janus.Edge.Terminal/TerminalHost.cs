@@ -55,12 +55,14 @@ internal static class TerminalHost
         builder.Services.AddSingleton<PassageBell>();
         builder.Services.AddSingleton(sp => SqliteEdgeStore.Open(sp.GetRequiredService<TerminalFiles>().Memory, sp.GetRequiredService<IOptions<TerminalOptions>>().Value.Code));
         builder.Services.AddSingleton<IEventJournal>(sp => sp.GetRequiredService<SqliteEdgeStore>().Journal);
+        builder.Services.AddSingleton<IPassJournal>(sp => sp.GetRequiredService<SqliteEdgeStore>().Passes);
         builder.Services.AddSingleton<ICardCounterHistory>(sp => sp.GetRequiredService<SqliteEdgeStore>().CounterHistory);
         builder.Services.AddSingleton(sp => new EdgeLists(
             sp.GetRequiredService<SqliteEdgeStore>().Lists, () => sp.GetRequiredService<PlatformConnection>().ListsPublicKey,
             sp.GetRequiredService<IOptions<TerminalOptions>>().Value.Organization, sp.GetRequiredService<TimeProvider>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<FileVehicle>());
         builder.Services.AddHostedService<PassageService>();
+        builder.Services.AddHostedService<PassService>();
         builder.Services.AddHostedService<SyncService>();
         builder.Services.AddHostedService<StatusService>();
         configure?.Invoke(builder);

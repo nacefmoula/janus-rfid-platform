@@ -48,6 +48,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapEquipmentListsEndpoints();
         endpoints.MapEdgeBatchEndpoints();
         endpoints.MapEdgeAnomalyEndpoints();
+        endpoints.MapPassPassageEndpoints();
         endpoints.MapPassageEndpoints();
         endpoints.MapNetworkEndpoints();
         endpoints.MapHolidayEndpoints();

@@ -27,11 +27,14 @@ internal sealed partial class SyncService(
     private static readonly TimeSpan KeyChangeInterval = TimeSpan.FromHours(1);
     // Des listes qui n'arrivent pas, alors que les passages partent, ne sont pas redemandées à chaque envoi.
     private static readonly TimeSpan ListsRetry = TimeSpan.FromMinutes(1);
+    // Le code d'un téléphone accepte 45 secondes d'écart : la borne prévient avant de refuser de bons titres.
+    private static readonly TimeSpan ClockWarning = TimeSpan.FromSeconds(20);
     // Une borne sans identité regarde souvent si « enroll » en a posé une.
     private static readonly TimeSpan IdentityLook = TimeSpan.FromSeconds(5);
 
     private readonly SqliteEventJournal _journal = store.Journal;
     private readonly EdgeUploader _uploader = new(store.Journal, platform);
+    private readonly PassUploader _passUploader = new(store.Passes, platform);
     private readonly Backoff _backoff = new(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(5));
     private readonly Backoff _renewalBackoff = new(TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
     private readonly Deadline _lists = new(time), _renewal = new(time), _purge = new(time);
@@ -201,7 +204,9 @@ internal sealed partial class SyncService(
         try
         {
             lists.Apply(await platform.GetListsAsync(cancellationToken).ConfigureAwait(false));
-            health.Lists(DateTimeOffset.FromUnixTimeSeconds(lists.Current!.IssuedAt));
+            var issuedAt = DateTimeOffset.FromUnixTimeSeconds(lists.Current!.IssuedAt);
+            health.Lists(issuedAt);
+            health.Clock((time.GetUtcNow() - issuedAt).Duration() > ClockWarning ? Problem.ClockGap : null);
             _lists.In(options.Value.SyncInterval * 0.8);
             return (true, null);
         }
@@ -224,13 +229,19 @@ internal sealed partial class SyncService(
     private async Task<EdgeUploadRun> UploadAsync(CancellationToken cancellationToken)
     {
         var run = await _uploader.RunAsync(lists.Current?.Version ?? 0, cancellationToken).ConfigureAwait(false);
+        if (run.Reached)
+        {
+            var passes = await _passUploader.RunAsync(cancellationToken).ConfigureAwait(false);
+            run = new EdgeUploadRun([.. run.Results, .. passes.Results]) { Reached = passes.Reached, Complete = run.Complete && passes.Complete };
+        }
         if (run.Results.Count > 0)
-            Uploaded(logger, run.Results.Count, _journal.UnsentCount);
+            Uploaded(logger, run.Results.Count, _journal.UnsentCount + store.Passes.UnsentCount);
         foreach (var refused in run.Results.Where(r => r.Result is EdgeEventResults.Invalid or EdgeEventResults.Conflict))
             PassageRefused(logger, refused.Sequence, refused.Result, refused.Reason);
         if (_purge.IsDue)
         {
             _journal.PurgeSent(time.GetUtcNow() - options.Value.SentRetention);
+            store.Passes.PurgeSent(time.GetUtcNow() - options.Value.SentRetention);
             _purge.In(PurgeInterval);
         }
         return run;

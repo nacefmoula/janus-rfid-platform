@@ -106,7 +106,7 @@ internal sealed partial class StatusService(
     {
         try
         {
-            return store.Journal.UnsentCount;
+            return store.Journal.UnsentCount + store.Passes.UnsentCount;
         }
         catch (JournalUnavailableException ex)
         {

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Janus.Domain.Passes;
 using Janus.Domain.Sales;
 using Janus.Domain.Subscriptions;
 
@@ -29,10 +30,20 @@ public sealed record EquipmentLists(
     string TimeZone,
     int ServiceDayEndMinutes)
 {
+    /// <summary>Clés publiques des titres numériques (ADR-022) ; vide si la plateforme n'en signe pas.</summary>
+    public IReadOnlyList<string> PassKeys { get; init; } = [];
+
+    /// <summary>Supports de titres numériques bloqués.</summary>
+    public IReadOnlyList<string> BlockedPasses { get; init; } = [];
+
     /// <summary>Listes au format de la règle de validation.</summary>
     public SubscriptionLists ToSubscriptionLists() => new(
         Version, DateTimeOffset.FromUnixTimeSeconds(IssuedAt), Cards, Equipment,
         new HolidayCalendar(Holidays.Select(day => DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture))));
+
+    /// <summary>De quoi vérifier un titre numérique sans réseau.</summary>
+    public PassInspectionMaterial ToPassMaterial() => new(
+        Organization, PassKeys, BlockedPasses.ToHashSet(StringComparer.Ordinal), ToSubscriptionLists().Holidays, ToServiceDayClock());
 
     /// <summary>Journée de service de la société.</summary>
     public ServiceDayClock ToServiceDayClock() => ServiceDayClock.Create(TimeZone, TimeSpan.FromMinutes(ServiceDayEndMinutes));
