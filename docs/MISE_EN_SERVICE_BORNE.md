@@ -51,7 +51,13 @@ Démarrez la pile locale ([README](../README.md)), puis, à la racine du dépôt
    ```
    Réponse attendue : `VERT`. Les cartes du guichet de démonstration sont effacées quand l'API redémarre.
 
-Le passage apparaît dans **En direct**. Pour couper le réseau : `docker compose stop web` (le site s'arrête aussi). La borne continue avec les cartes déjà posées une fois ; une carte simulée jamais vue est refusée, car son contenu vient de la plateforme. `docker compose start web` rétablit le réseau, et les passages partent.
+7. Pour un titre QR, montrez le texte du code (n'importe quelle application qui lit les codes le donne) :
+   ```bash
+   dotnet run --project src/Janus.Edge.Terminal -- scan
+   ```
+   La commande lit ce texte sur l'entrée standard, jamais en argument. Le code d'un téléphone vaut 45 secondes ; celui d'une feuille ne change pas. Le même titre est ensuite refusé pendant dix minutes.
+
+Le passage d'une carte apparaît dans **En direct**. Pour couper le réseau : `docker compose stop web` (le site s'arrête aussi). La borne continue avec les cartes déjà posées une fois ; une carte simulée jamais vue est refusée, car son contenu vient de la plateforme. `docker compose start web` rétablit le réseau, et les passages partent.
 
 ## 2. Avec un vrai lecteur et n'importe quelle carte
 
@@ -109,14 +115,14 @@ Une mise à jour se fait avec le même `install.sh` ; réglages, identité et jo
 
 | État | Sens | Que faire |
 |---|---|---|
-| `InService` | En service, avec ou sans réseau | Rien ; `problem` dit ce qui gêne les échanges |
+| `InService` | En service, avec ou sans réseau | Rien ; `problem` dit ce qui gêne les échanges, ou que l'horloge s'écarte |
 | `Degraded` | Listes de plus de 24 h : une carte bloquée depuis peu peut passer | Rétablir le réseau |
 | `NotReady` | Pas de listes utilisables : toutes les cartes sont refusées | Rétablir le réseau, vérifier l'horloge (`check`) |
 | `NotEnrolled` | Pas d'identité | `sudo janus-terminal enroll` |
-| `Fault` | Lecteur ou disque en panne : toutes les cartes sont refusées | Lire `problem` ; la borne reprend seule dès que la panne cesse |
+| `Fault` | Lecteur de cartes, lecteur de codes ou disque en panne. Un lecteur en panne n'arrête pas l'autre ; sans disque, tout est refusé | Lire `problem` ; la borne reprend seule dès que la panne cesse |
 | `Stopped` | Arrêtée proprement | `sudo systemctl start janus-terminal` |
 
-Codes de sortie : 0 réussi (`status` : en service, même `Degraded`), 1 échec, 2 commande mal écrite, 3 carte refusée (`tap`), 78 réglages à corriger. Avec 78, le service s'arrête au lieu de recommencer sans fin : corrigez, puis redémarrez-le.
+Codes de sortie : 0 réussi (`status` : en service, même `Degraded`), 1 échec, 2 commande mal écrite, 3 carte ou titre refusé (`tap`, `scan`), 78 réglages à corriger. Avec 78, le service s'arrête au lieu de recommencer sans fin : corrigez, puis redémarrez-le.
 
 **Nouvelle clé** (réparation, clé vue par quelqu'un, `problem` qui annonce une identité refusée) : **Donner une nouvelle clé** dans « Équipements », puis `sudo janus-terminal enroll --replace`. La borne en marche prend sa nouvelle identité à l'échange suivant, en cinq minutes au plus ; ses passages en attente sont gardés. La clé d'une autre borne est refusée, mais elle a alors servi : il en faut une nouvelle pour l'autre aussi.
 

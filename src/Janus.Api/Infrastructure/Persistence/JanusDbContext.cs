@@ -146,6 +146,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<Boarding> Boardings => Set<Boarding>();
     /// <summary>Contrôles de titres numériques, en ajout seul.</summary>
     public DbSet<PassCheck> PassChecks => Set<PassCheck>();
+    /// <summary>Titres numériques présentés aux bornes, en ajout seul.</summary>
+    public DbSet<PassPassage> PassPassages => Set<PassPassage>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

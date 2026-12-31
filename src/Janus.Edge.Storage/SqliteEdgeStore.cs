@@ -18,7 +18,7 @@ namespace Janus.Edge.Storage;
 /// </remarks>
 public sealed class SqliteEdgeStore : IDisposable
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
 
     // AUTOINCREMENT : une séquence n'est jamais réutilisée, même quand les événements qui la portaient ont été effacés.
     private const string Schema = """
@@ -45,6 +45,22 @@ public sealed class SqliteEdgeStore : IDisposable
         ) STRICT;
         """;
 
+    // Ajouté au format 2 (ADR-022) : une borne déjà en service garde tout ce que son fichier contient.
+    private const string PassSchema = """
+        CREATE TABLE Passes (
+            Sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+            EventId TEXT NOT NULL UNIQUE,
+            PassId INTEGER,
+            Accepted INTEGER NOT NULL,
+            OccurredAtMs INTEGER NOT NULL,
+            Content TEXT NOT NULL,
+            UploadResult TEXT
+        ) STRICT;
+        CREATE INDEX IX_Passes_Unsent ON Passes (Sequence) WHERE UploadResult IS NULL;
+        CREATE INDEX IX_Passes_Sent ON Passes (OccurredAtMs) WHERE UploadResult IS NOT NULL;
+        CREATE INDEX IX_Passes_Accepted ON Passes (PassId, OccurredAtMs) WHERE Accepted = 1;
+        """;
+
     private readonly Lock _gate = new();
     private readonly SqliteConnection _connection;
 
@@ -52,12 +68,16 @@ public sealed class SqliteEdgeStore : IDisposable
     {
         _connection = connection;
         Journal = new SqliteEventJournal(this);
+        Passes = new SqlitePassJournal(this);
         CounterHistory = new SqliteCardCounterHistory(this);
         Lists = new SqliteEquipmentListStore(this);
     }
 
     /// <summary>Journal des passages et file d'envoi.</summary>
     public SqliteEventJournal Journal { get; }
+
+    /// <summary>Journal des titres numériques et file d'envoi.</summary>
+    public SqlitePassJournal Passes { get; }
 
     /// <summary>Dernier compteur connu de chaque carte.</summary>
     public SqliteCardCounterHistory CounterHistory { get; }
@@ -200,7 +220,13 @@ public sealed class SqliteEdgeStore : IDisposable
         if (version == 0)
         {
             Execute(connection, Schema);
+            Execute(connection, PassSchema);
             Execute(connection, "INSERT INTO Meta (EquipmentId) VALUES ($equipment)", ("$equipment", equipmentId));
+            Execute(connection, $"PRAGMA user_version = {SchemaVersion}");
+        }
+        else if (version == 1)
+        {
+            Execute(connection, PassSchema);
             Execute(connection, $"PRAGMA user_version = {SchemaVersion}");
         }
         else if (version != SchemaVersion)

@@ -260,6 +260,9 @@ class TerminalInService(unittest.TestCase):
         self.assertIn("ALREADY_VALIDATED", self.tap(first))
         self.assertIn("CARD_NOT_AUTHENTICATED", self.tap("04FFFFFFFFFFFF"))
         self.assertIn("VERT", self.tap(second))
+        scan = self.terminal.command("scan", stdin="https://example.com/\n", check=False)
+        self.assertEqual(3, scan.returncode, scan.stderr + self.terminal.logs())
+        self.assertIn("UNREADABLE", scan.stdout)
         self.wait_for("envoi", lambda s: s["unsent"] == 0)
 
         run(*CUT)

@@ -195,6 +195,25 @@ public sealed class SqliteEdgeStoreTests : IDisposable
     }
 
     [Fact]
+    public void AMemoryFromBeforeTheCodeReader_IsUpgraded_AndKeepsItsPassages()
+    {
+        using (var store = _disk.Open())
+            store.Journal.Append(Entry());
+        using (var connection = new SqliteConnection($"Data Source={_disk.Path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DROP TABLE Passes; PRAGMA user_version = 1";
+            command.ExecuteNonQuery();
+        }
+        for (var start = 0; start < 2; start++)
+        {
+            using var store = _disk.Open();
+            Assert.Equal((1, 0), (store.Journal.UnsentCount, store.Passes.UnsentCount));
+        }
+    }
+
+    [Fact]
     public void AFileThatIsNotAMemory_OrFromALaterVersion_IsRefused()
     {
         using (_disk.Open()) { }
@@ -202,10 +221,10 @@ public sealed class SqliteEdgeStoreTests : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "PRAGMA user_version = 2";
+            command.CommandText = "PRAGMA user_version = 3";
             command.ExecuteNonQuery();
         }
-        Assert.Contains("format 2", Assert.Throws<JournalUnavailableException>(() => _disk.Open()).Message, StringComparison.Ordinal);
+        Assert.Contains("format 3", Assert.Throws<JournalUnavailableException>(() => _disk.Open()).Message, StringComparison.Ordinal);
 
         File.WriteAllText(_disk.Path, new string('x', 5000));
         Assert.Throws<JournalUnavailableException>(() => _disk.Open());

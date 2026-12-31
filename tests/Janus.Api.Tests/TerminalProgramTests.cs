@@ -6,6 +6,7 @@ using Janus.Api.Configuration;
 using Janus.Api.Features.Simulator;
 using Janus.Api.Security;
 using Janus.Domain.EdgeSync;
+using Janus.Domain.Passes;
 using Janus.Edge.Counter;
 using Janus.Edge.Hardware;
 using Janus.Edge.Identity;
@@ -183,6 +184,33 @@ public sealed class TerminalProgramTests : IAsyncDisposable
         await TapAsync("08123456");
         Assert.False(await SyncAsync());
         Assert.Equal(1, _terminal!.Services.GetRequiredService<IEventJournal>().UnsentCount);
+    }
+
+    [Fact]
+    public async Task ADigitalPass_IsDecidedByTheTerminal_AndReachesThePlatform()
+    {
+        OpenApi(certificates: true);
+        var code = await EnterServiceAsync();
+        using var key = PassKeys.CreateDemoKey();
+        var now = _terminal!.Services.GetRequiredService<TimeProvider>().GetUtcNow();
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        // Bien signé, mais d'un titre que cette base ne connaît pas : la borne ouvre, la plateforme le marque.
+        var paper = PassTicketFormat.Sign(new PassTicket
+        {
+            OrganizationCode = OrganizationDefaults.DemoOrganizationCode, CredentialCode = PassTicketFormat.NewCredentialCode(), PassId = 987_654_321, Kind = PassKinds.Paper,
+            ProfileNature = "CIVIL", Variant = "ALL_DAYS", FirstServiceDay = today.AddDays(-2), LastServiceDay = today.AddDays(2), ExpiresAt = now.AddDays(2), DisplayName = "Sami T.",
+            BirthYear = 1996, Perimeter = PassPerimeter.WholeNetwork
+        }, key);
+        var files = _terminal.Services.GetRequiredService<TerminalFiles>();
+        await File.WriteAllTextAsync(files.Code, paper);
+        Assert.True(Service<PassService>().Step());
+        Service<StatusService>().Step();
+        Assert.Equal((true, "VALID", true), (TerminalSnapshot.Read(files.Status)!.LastPassage!.Accepted, TerminalSnapshot.Read(files.Status)!.LastPassage!.Reason, TerminalSnapshot.Read(files.Status)!.LastPassage!.CheckPhoto));
+        Assert.True(await SyncAsync());
+        await using var db = _factory.CreateDbContext();
+        var passage = await db.PassPassages.AsNoTracking().SingleAsync(p => p.TerminalId == code);
+        Assert.Equal((true, "VALID", "UNKNOWN_PASS", "L1", "S1"), (passage.Accepted, passage.Reason, passage.Flag, passage.LineCode, passage.SectionCode));
+        Assert.Equal(0, _terminal.Services.GetRequiredService<IPassJournal>().UnsentCount);
     }
 
     [Fact]

@@ -232,6 +232,7 @@ erDiagram
 | `AccountingSettings` | Comptes et TVA de la société | Append-only (triggers), versionné |
 | `AccountingMonths`, `AccountingEntries` | Mois fermé et ses écritures | Append-only (triggers), empreinte chaînée au mois précédent |
 | `InspectionChecks`, `FieldReports`, `FieldMessages` | Contrôles, constats, pannes, messages | Append-only (triggers), sans nom de voyageur |
+| `PassPassages` | Titre QR présenté à une borne : réponse, ligne, section, remarque (ADR-022). Jamais le texte du code | Append-only (triggers), unique `(TerminalId, EventId)`, accepté si et seulement si la réponse est `VALID` |
 
 **Décisions de modélisation**
 
@@ -299,6 +300,8 @@ Une erreur de transaction non récupérable (`503`) interrompt le lot entier ; l
 
 7. lots 6A.2 et 7.0b : `EdgeSettlementService.SettleBatchAsync` règle ensuite chaque carte touchée, sans argent (voir §8.3). La réponse est celle de l'étape 6, et un règlement en échec ne la change pas.
 
+**Titres QR.** `POST /api/terminals/me/pass-passages` reçoit les titres présentés au lecteur de codes, 100 au plus. Chaque événement a sa réponse (`RECORDED`, `DUPLICATE`, `ANOMALY`, `CONFLICT`, `INVALID`) : un mauvais ne retient pas les autres. Sur la borne, `PassService` lit le code, `PassProcessor` décide avec la règle du contrôleur, écrit la réponse dans la table `Passes` de sa mémoire, puis allume le feu. Raisons : [ADR-022](adr/ADR-022-lecteur-de-codes-a-la-montee.md).
+
 ### 8.3 Règlement d'une carte par son compteur
 
 `EdgeSettlementService.SettleCardAsync`, une `FinancialOperation` par carte :
@@ -330,7 +333,7 @@ Le guichet de démonstration (`/api/simulator/counter/cards`, `/sales`, `/profil
 
 ### 8.8 Listes signées des bornes
 
-`GET /api/terminals/me/lists` remet un instantané signé (ES256) : cartes bloquées, équipements révoqués, jours fériés, fin de la journée. La borne refuse une signature inconnue, une autre société ou une version plus ancienne que la sienne.
+`GET /api/terminals/me/lists` remet un instantané signé (ES256) : cartes et titres numériques bloqués, clés publiques des titres, équipements révoqués, jours fériés, fin de la journée. La borne refuse une signature inconnue, une autre société ou une version plus ancienne que la sienne.
 
 ### 8.9 Connexion
 

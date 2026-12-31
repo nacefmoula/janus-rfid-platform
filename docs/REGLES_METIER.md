@@ -473,7 +473,7 @@ L'accès est remis au guichet, après contrôle de l'identité ; l'identifiant e
 
 ### 8.19 Listes signées des bornes
 
-Cartes bloquées, équipements révoqués, jours fériés et fin de la journée de service, en une seule liste signée. Une borne refuse une liste falsifiée, d'une autre société, ou plus ancienne que la sienne. Au-delà de 24 heures sans liste neuve, elle passe en mode dégradé et ses passages le disent.
+Cartes et titres numériques bloqués, clés publiques des titres, équipements révoqués, jours fériés et fin de la journée de service, en une seule liste signée. Une borne refuse une liste falsifiée, d'une autre société, ou plus ancienne que la sienne. Au-delà de 24 heures sans liste neuve, elle passe en mode dégradé et ses passages le disent.
 
 ### 8.20 Abonnement en ligne (prototype)
 Le voyageur s'inscrit avec son nom, sa date de naissance et un mot de passe, puis reçoit un identifiant. Il choisit un tarif, un abonnement et un premier jour (dans les trente jours), donne son accord et envoie sa photo.
@@ -521,6 +521,18 @@ Raisons et limites : [ADR-020](adr/ADR-020-titre-numerique-vendu-au-guichet.md).
 5. L'arrêt d'un scan n'est pas connu, et aucun numéro de titre n'est montré.
 
 Un scan est volontaire : le total est un minimum. Raisons et limites : [ADR-021](adr/ADR-021-trajets-comptes-par-autocollant.md).
+
+### 8.24 Titre QR à la montée (prototype)
+Le voyageur montre son code au lecteur du bus. La borne décide sans réseau et allume un feu vert ou rouge.
+
+1. La règle est celle du contrôleur (§8.21).
+2. Un titre accepté est refusé pendant dix minutes dans le même bus. Un refus ne prolonge pas cette attente.
+3. Un téléphone laissé devant le lecteur compte une seule fois.
+4. Le feu ne montre ni nom ni tarif. Pour un titre papier, il demande de regarder la photo.
+5. Si le disque de la borne ne répond pas, le feu est rouge.
+6. La plateforme garde toutes les réponses, les bonnes et les mauvaises. Elle marque un titre inconnu, un titre bloqué accepté et une heure dans le futur.
+
+Le lecteur et le feu sont simulés. Raisons et limites : [ADR-022](adr/ADR-022-lecteur-de-codes-a-la-montee.md).
 
 ## 9. Hors périmètre actuel
 

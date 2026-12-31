@@ -25,6 +25,8 @@ internal sealed class TerminalFiles(IOptions<TerminalOptions> options)
     public string Status => Path.Combine(_runtime, "status.json");
     /// <summary>Carte posée par <c>janus-terminal tap</c> (simulation).</summary>
     public string Field => Path.Combine(_runtime, "field");
+    /// <summary>Code QR montré par <c>janus-terminal scan</c> (simulation).</summary>
+    public string Code => Path.Combine(_runtime, "code");
 
     /// <summary>
     /// Remplace un fichier d'un seul coup : un lecteur voit l'ancien ou le nouveau, jamais un morceau. Seul le compte de la borne peut le

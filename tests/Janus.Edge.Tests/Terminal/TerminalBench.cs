@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Janus.CardSecurity;
 using Janus.Domain.EdgeSync;
+using Janus.Domain.Passes;
 using Janus.Edge.Hardware;
 using Janus.Edge.Identity;
 using Janus.Edge.Processing;
@@ -48,6 +49,16 @@ internal sealed class StubPlatform : IDisposable
 
     public Dictionary<string, VirtualCardFile> Cards { get; } = [];
     public List<string> Opposed { get; } = [];
+    /// <summary>Clé qui signe les titres numériques.</summary>
+    public ECDsa PassKey { get; } = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    /// <summary>Faux : la plateforme ne signe pas de titres.</summary>
+    public bool SignsPasses { get; set; } = true;
+    public List<string> BlockedPasses { get; } = [];
+    public List<JsonElement> ReceivedPasses { get; } = [];
+    /// <summary>Résultat donné à chaque titre reçu.</summary>
+    public string PassResult { get; set; } = "RECORDED";
+    /// <summary>Avance de l'heure écrite dans les listes sur celle de la borne.</summary>
+    public TimeSpan ClockLead { get; set; }
     public List<JsonElement> Received { get; } = [];
     public List<string> Requests { get; } = [];
     public string Token { get; private set; } = EnrollmentKey;
@@ -84,6 +95,7 @@ internal sealed class StubPlatform : IDisposable
             "/api/terminals/me/lists" => Text(HttpStatusCode.OK, ForgedLists ?? Lists()),
             "/api/terminals/me/validation-batches" when OddBatchAnswer is { } odd => Text(HttpStatusCode.OK, odd),
             "/api/terminals/me/validation-batches" => Batch(body!),
+            "/api/terminals/me/pass-passages" => Passes(body!),
             "/api/terminals/me/simulated-card" => Cards.TryGetValue(JsonDocument.Parse(body!).RootElement.GetProperty("cardUid").GetString()!, out var card)
                 ? Json(HttpStatusCode.OK, JsonSerializer.Serialize(card, JsonSerializerOptions.Web))
                 : Json(HttpStatusCode.NotFound, """{"error":"card_not_found"}"""),
@@ -92,11 +104,15 @@ internal sealed class StubPlatform : IDisposable
     });
 
     public string Lists(string organization = "DEMO") => SignedLists.Sign(
-        new EquipmentLists(organization, _time.GetUtcNow().ToUnixTimeSeconds(), _time.GetUtcNow().ToUnixTimeSeconds(), Opposed, [], [], "Africa/Tunis", 180), _listsKey);
+        new EquipmentLists(organization, _time.GetUtcNow().ToUnixTimeSeconds(), (_time.GetUtcNow() + ClockLead).ToUnixTimeSeconds(), Opposed, [], [], "Africa/Tunis", 180)
+        {
+            PassKeys = SignsPasses ? [PassKeys.ExportPoint(PassKey)] : [], BlockedPasses = [.. BlockedPasses]
+        }, _listsKey);
 
     public void Dispose()
     {
         _authorityKey.Dispose();
+        PassKey.Dispose();
         _listsKey.Dispose();
     }
 
@@ -113,6 +129,13 @@ internal sealed class StubPlatform : IDisposable
             token = Token, tokenExpiresAt = now.AddDays(90), certificate = certificate.ExportCertificatePem(),
             listsPublicKey = Convert.ToBase64String(_listsKey.ExportSubjectPublicKeyInfo()), lastSequence = LastSequence
         }));
+    }
+
+    private HttpResponseMessage Passes(string body)
+    {
+        var events = JsonDocument.Parse(body).RootElement.GetProperty("events").EnumerateArray().Select(e => e.Clone()).ToList();
+        ReceivedPasses.AddRange(events);
+        return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new { results = events.Select(e => new { eventId = e.GetProperty("eventId").GetGuid(), result = PassResult }) }));
     }
 
     private static ECDsa ECDsaOf(CertificateRequest request) => request.PublicKey.GetECDsaPublicKey()!;
@@ -150,11 +173,15 @@ internal sealed class TerminalBench : IDisposable
     public SqliteEdgeStore Store => Services.GetRequiredService<SqliteEdgeStore>();
     public IEventJournal Journal => Store.Journal;
     public PassageService Passages => Services.GetServices<IHostedService>().OfType<PassageService>().Single();
+    public PassService Codes => Services.GetServices<IHostedService>().OfType<PassService>().Single();
     public SyncService Sync => Services.GetServices<IHostedService>().OfType<SyncService>().Single();
     public StatusService Status => Services.GetServices<IHostedService>().OfType<StatusService>().Single();
     public RecordingPassengerSignal Signal { get; } = new();
     /// <summary>La prochaine carte est posée, mais ne donne pas son numéro.</summary>
     public bool NextCardIsUnreadable { get; set; }
+
+    /// <summary>Le lecteur de codes est débranché.</summary>
+    public bool CodeReaderUnplugged { get; set; }
 
     /// <summary>Allume la borne ; une borne déjà allumée est redémarrée sur le même disque.</summary>
     public TerminalBench Start(params string[] settings)
@@ -211,6 +238,25 @@ internal sealed class TerminalBench : IDisposable
         return Signal.Signals[^1];
     }
 
+    /// <summary>Montre un code, laisse la borne le voir, puis le retire.</summary>
+    public PassengerSignal Scan(string code)
+    {
+        var before = Signal.Signals.Count;
+        Show(code);
+        File.Delete(Files.Code);
+        Clock.Advance(PassService.RemovalDelay);
+        Assert.True(Codes.Step());
+        Assert.Equal(before + 1, Signal.Signals.Count);
+        return Signal.Signals[^1];
+    }
+
+    public void Show(string code)
+    {
+        File.WriteAllText(Files.Code, code);
+        File.SetLastWriteTimeUtc(Files.Code, Clock.GetUtcNow().UtcDateTime);
+        Assert.True(Codes.Step());
+    }
+
     public void Put(string uid)
     {
         File.WriteAllText(Files.Field, uid);
@@ -238,10 +284,12 @@ internal sealed class TerminalBench : IDisposable
         _root.Delete(recursive: true);
     }
 
-    private sealed class HardwareSpy(ITerminalHardware inner, TerminalBench bench) : ITerminalHardware, ICardReader
+    private sealed class HardwareSpy(ITerminalHardware inner, TerminalBench bench) : ITerminalHardware, ICardReader, ICodeReader
     {
         public string Description => inner.Description;
         public ICardReader Reader => this;
+        public ICodeReader CodeReader => this;
+        public string? ReadCode() => bench.CodeReaderUnplugged ? throw new CodeReaderUnavailableException() : inner.CodeReader.ReadCode();
         public ISecureModule SecureModule => inner.SecureModule;
         public IPassengerSignal Signal => bench.Signal;
         public void Dispose() => inner.Dispose();

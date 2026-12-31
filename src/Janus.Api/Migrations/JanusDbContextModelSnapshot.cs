@@ -2896,6 +2896,95 @@ namespace Janus.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Janus.Domain.Passes.PassPassage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Accepted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("CredentialCode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Flag")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("LineCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<long>("ListVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("ListsStale")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("PassId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SectionCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("SectionSource")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateOnly>("ServiceDay")
+                        .HasColumnType("date");
+
+                    b.Property<string>("TerminalId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "ServiceDay");
+
+                    b.HasIndex("PassId", "OccurredAt");
+
+                    b.HasIndex("PassId", "OrganizationId");
+
+                    b.HasIndex("TerminalId", "EventId")
+                        .IsUnique();
+
+                    b.ToTable("PassPassages", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PassPassages_Accepted", "\"Accepted\" = (\"Reason\" = 'VALID')");
+
+                            t.HasCheckConstraint("CK_PassPassages_Flag", "\"Flag\" IS NULL OR \"Flag\" IN ('UNKNOWN_PASS', 'CLOCK_SKEW', 'BLOCKED_PASS')");
+
+                            t.HasCheckConstraint("CK_PassPassages_Reason", "\"Reason\" IN ('VALID', 'UNREADABLE', 'OTHER_ORGANIZATION', 'FORGED', 'BLOCKED', 'CREDENTIAL_EXPIRED', 'WRONG_DEVICE', 'STALE', 'NOT_STARTED', 'EXPIRED', 'DAY_NOT_COVERED', 'PLACE_NOT_COVERED', 'ALREADY_USED')");
+                        });
+                });
+
             modelBuilder.Entity("Janus.Domain.Passes.Vehicle", b =>
                 {
                     b.Property<int>("Id")
@@ -4567,6 +4656,15 @@ namespace Janus.Api.Migrations
                         .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Janus.Domain.Passes.PassPassage", b =>
+                {
+                    b.HasOne("Janus.Domain.Passes.DigitalPass", null)
+                        .WithMany()
+                        .HasForeignKey("PassId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Janus.Domain.Passes.Vehicle", b =>

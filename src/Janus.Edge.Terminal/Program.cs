@@ -22,8 +22,9 @@ internal static class TerminalProgram
           status               Affiche l'état de la borne en marche.
           card [LECTEUR]       Identifie la prochaine carte posée sur le lecteur PC/SC.
           tap NUMÉRO           Pose une carte simulée sur la borne en marche.
+          scan                 Montre un code QR à la borne en marche ; le texte du code se lit sur l'entrée standard.
 
-        Codes de sortie : 0 réussi (status : borne en service), 1 échec, 2 commande mal écrite, 3 carte refusée, 78 réglages à corriger.
+        Codes de sortie : 0 réussi (status : borne en service), 1 échec, 2 commande mal écrite, 3 carte ou titre refusé, 78 réglages à corriger.
 
         Réglages : /etc/janus-terminal/appsettings.json, ou le fichier désigné par JANUS_TERMINAL_SETTINGS, ou des variables
         Terminal__Code, Terminal__Platform…
@@ -53,6 +54,8 @@ internal static class TerminalProgram
                     return await CardCommand.RunAsync(args.Length > 1 ? string.Join(' ', args[1..]) : null);
                 case "tap" when args.Length > 1:
                     return await TapCommand.RunAsync(string.Concat(args[1..]));
+                case "scan" when args.Length == 1:
+                    return await ScanCommand.RunAsync();
                 default:
                     await Console.Out.WriteLineAsync(Help);
                     return command is "help" or "--help" or "-h" ? 0 : 2;

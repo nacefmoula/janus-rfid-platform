@@ -58,13 +58,14 @@ public sealed class EdgePlatformException : Exception
 }
 
 /// <summary>
-/// Plateforme jointe par HTTP avec le jeton de la borne : <c>POST /api/terminals/me/validation-batches</c> et
-/// <c>GET /api/terminals/me/lists</c>, les routes réelles.
+/// Plateforme jointe par HTTP avec le jeton de la borne : <c>POST /api/terminals/me/validation-batches</c>,
+/// <c>POST /api/terminals/me/pass-passages</c> et <c>GET /api/terminals/me/lists</c>, les routes réelles.
 /// Le code de la borne vient du jeton, jamais du corps ; un UID de carte n'est jamais placé dans une URL.
 /// </summary>
-public sealed class HttpEdgePlatform : IEdgePlatform
+public sealed class HttpEdgePlatform : IEdgePlatform, IPassPlatform
 {
     private const string BatchPath = "/api/terminals/me/validation-batches";
+    private const string PassesPath = "/api/terminals/me/pass-passages";
     private const string ListsPath = "/api/terminals/me/lists";
 
     private readonly HttpClient _http;
@@ -99,6 +100,17 @@ public sealed class HttpEdgePlatform : IEdgePlatform
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<PassPassageAnswer>> SendPassesAsync(IReadOnlyList<PassPassageBody> events, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(PassesPath, UriKind.Relative)) { Content = JsonContent.Create(new PassesBody(events), options: PlatformHttp.Json) };
+        var body = await SendAsync(request, content => content.ReadFromJsonAsync<PassesResponseBody>(PlatformHttp.Json, cancellationToken), cancellationToken).ConfigureAwait(false);
+        if (body.Results is null || body.Results.Any(r => r is null))
+            throw new EdgePlatformException(200, PlatformHttp.UnreadableAnswer);
+        return [.. body.Results.Select(r => new PassPassageAnswer(r!.EventId, r.Result ?? "", r.Reason))];
+    }
+
+    /// <inheritdoc />
     public async Task<string> GetListsAsync(CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ListsPath, UriKind.Relative));
@@ -109,6 +121,12 @@ public sealed class HttpEdgePlatform : IEdgePlatform
         where T : class => PlatformHttp.SendAsync(_http, request, _token, read, cancellationToken);
 
     private sealed record BatchBody(Guid BatchId, string EdgeSoftwareVersion, long ListVersion, IReadOnlyList<EdgeBatchEventBody> Events);
+
+    private sealed record PassesBody(IReadOnlyList<PassPassageBody> Events);
+
+    private sealed record PassesResponseBody(IReadOnlyList<PassResultBody?>? Results);
+
+    private sealed record PassResultBody(Guid EventId, string? Result, string? Reason);
 
     private sealed record BatchResponseBody(IReadOnlyList<ResultBody?>? Results);
 
