@@ -51,7 +51,7 @@ public static class PassageEndpoints
     }
 
     private static async Task<IResult> StatisticsAsync(
-        string organizationCode, string? from, string? to, string? line, string? section, string? product, int? fromHour, int? toHour, bool? untilNow,
+        string organizationCode, string? from, string? to, string? line, string? section, string? product, int? fromHour, int? toHour, bool? untilNow, string? source,
         JanusDbContext db, TimeProvider timeProvider, ServiceDayClock clock, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
@@ -67,13 +67,15 @@ public static class PassageEndpoints
         if (!TryCode(product, out var productCode))
             return Results.BadRequest(new { error = "invalid_product_code", message = "Invalid product code." });
 
+        if (!string.IsNullOrWhiteSpace(source) && !JourneySources.All.Contains(source))
+            return Results.BadRequest(new { error = "invalid_source", message = $"source must be one of {string.Join(", ", JourneySources.All)}." });
         if (!TryHours(fromHour, toHour, clock, out var hours))
             return Results.BadRequest(new { error = "invalid_hours", message = "fromHour and toHour go together: hours 0 to 23, in the order of the service day." });
 
         var (organization, error) = await ReferentialTransaction.FindOrganizationAsync(db, organizationCode, cancellationToken);
         if (organization is null)
             return error!;
-        var filter = new PassageFilter(first, last, lineCode, sectionCode, productCode, hours, untilNow == true ? clock.SameTimeOn(last, now) : null);
+        var filter = new PassageFilter(first, last, lineCode, sectionCode, productCode, hours, untilNow == true ? clock.SameTimeOn(last, now) : null, string.IsNullOrWhiteSpace(source) ? null : source);
         var groups = await PassageQueries.GroupAsync(db, organization.Id, filter, clock, cancellationToken);
         var holders = (await PassageQueries.CountHoldersAsync(db, organization.Id, filter, clock, cancellationToken)).ToDictionary(h => h.Source, h => h.Count, StringComparer.Ordinal);
         var coverage = await PassageQueries.CoverageAsync(db, organization.Id, filter, clock, cancellationToken);

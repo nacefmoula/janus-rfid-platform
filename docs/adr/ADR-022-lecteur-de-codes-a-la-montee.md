@@ -24,6 +24,7 @@ Les cartes sans contact sont suspendues à cause de leur prix. Le code QR sert d
 | 11 | La borne prévient quand son **horloge s'écarte de plus de vingt secondes**. | Un code vaut 45 secondes : au-delà, elle refuserait de bons téléphones sans que personne comprenne. |
 
 | 12 | La démonstration présente de **vrais titres signés de voyageurs fictifs** : téléphone, papier, capture d'écran, copie, titre modifié. Un voyageur créé par une personne n'y sert jamais. | Montrer la vraie règle, sans jamais déplacer le titre du téléphone de quelqu'un. |
+| 13 | Un titre lu par une borne est un **trajet, avec sa propre origine** à côté des cartes et des autocollants. Un autocollant scanné par le même titre à moins de dix minutes, sur la même ligne, ne compte plus. | La borne connaît l'arrêt et les refus, l'autocollant non. Sans cette règle, un voyageur appliqué compterait deux fois. |
 
 ## 3. Le lecteur à acheter plus tard
 
@@ -44,4 +45,5 @@ Un lecteur fixe, branché en **USB série**, qui lit un écran à faible lumièr
 - Deux bus ne se parlent pas : le même téléphone peut servir dans les deux.
 - Un titre bloqué passe encore tant que la borne n'a pas reçu ses nouvelles listes : une minute avec du réseau. Le titre d'un téléphone expire en 48 heures ; un papier vaut jusqu'à la fin de l'abonnement.
 - Une borne sans réseau depuis plus de 24 heures continue ; ses réponses portent cette mention.
+- La recette des titres numériques se partage selon les titres lus **et** les autocollants. Une ligne équipée d'une borne compte mieux qu'une ligne à autocollants : tant que les deux coexistent, sa part est trop forte.
 - Restent à faire : le pilote d'un vrai lecteur, un vrai feu, le partage entre bus, les billets à l'unité.

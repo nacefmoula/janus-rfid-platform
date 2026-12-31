@@ -136,7 +136,7 @@ public sealed record SpreadView(DateOnly From, IReadOnlyList<long> SoldNetMillim
 /// <summary>Part d'une ligne dans la recette gagnée du mois.</summary>
 /// <param name="LineCode">Ligne.</param>
 /// <param name="Passages">Cartes acceptées aux bornes.</param>
-/// <param name="Boardings">Montées scannées avec un titre numérique.</param>
+/// <param name="Boardings">Trajets faits avec un titre numérique : lus par une borne ou scannés sur l'autocollant.</param>
 /// <param name="NetMillimes">Part de la ligne.</param>
 public sealed record LineShare(string LineCode, long Passages, long Boardings, long NetMillimes);
 

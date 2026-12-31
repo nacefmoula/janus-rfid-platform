@@ -2,6 +2,7 @@
 
 - **Statut :** Proposé le 26 décembre 2026 ; prototype. À valider par l'encadrant.
 - **Complète :** l'[ADR-017](ADR-017-titre-numerique-et-bus-sans-machine.md) (autocollant) et l'[ADR-013](ADR-013-comptabilite-calculee-des-ventes-signees.md) (part des lignes).
+- **Complété par :** l'[ADR-022](ADR-022-lecteur-de-codes-a-la-montee.md) (titres lus par une borne, décision 13).
 
 ## 1. Contexte
 

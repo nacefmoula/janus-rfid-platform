@@ -10,13 +10,13 @@
   <div class="two">
     <app-city-stage [scene]="scene()" free description="La part de recette de chaque ligne, dressée au-dessus de son tracé" (pick)="toggle($event.line!)" />
     <section class="panel" [attr.aria-busy]="reading.busy()">
-      <p><b>{{ dinars(reading.value()?.earnedNetMillimes ?? 0) }}</b> gagnés en {{ monthName() }}, hors taxe. L'argent des cartes suit les passages aux bornes ; celui des titres numériques, {{ dinars(reading.value()?.passNetMillimes ?? 0) }}, suit les autocollants scannés.</p>
+      <p><b>{{ dinars(reading.value()?.earnedNetMillimes ?? 0) }}</b> gagnés en {{ monthName() }}, hors taxe. L'argent des cartes suit les passages aux bornes ; celui des titres numériques, {{ dinars(reading.value()?.passNetMillimes ?? 0) }}, suit les titres QR lus aux bornes et les autocollants scannés.</p>
       <ul>
         @for (line of lines(); track line.lineCode) {
           <li>
             <button type="button" [attr.aria-pressed]="focus() === line.lineCode" (click)="toggle(line.lineCode)">
               <app-line-badge [code]="line.lineCode" [color]="network.color(line.lineCode)" small />
-              <span>{{ network.shortName(line.lineCode) }}<small>{{ percent(line.netMillimes / total()) }} : {{ plural(line.passages, 'passage') }}, {{ plural(line.boardings, 'scan') }}</small></span>
+              <span>{{ network.shortName(line.lineCode) }}<small>{{ percent(line.netMillimes / total()) }} : {{ plural(line.passages, 'passage') }}, {{ plural(line.boardings, 'titre QR', 'titres QR') }}</small></span>
               <b>{{ dinars(line.netMillimes) }}</b>
               <i><u [style.width.%]="(line.netMillimes / highest()) * 100" [style.background]="network.color(line.lineCode)"></u></i>
             </button>

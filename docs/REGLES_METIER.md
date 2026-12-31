@@ -512,13 +512,14 @@ L'agent cherche la personne, ou crée sa fiche. Il choisit le tarif, l'abonnemen
 Raisons et limites : [ADR-020](adr/ADR-020-titre-numerique-vendu-au-guichet.md).
 
 ### 8.23 Trajets comptés
-« En direct », « Fréquentation » et « Lignes » additionnent les cartes passées aux bornes et les autocollants scannés, et gardent l'origine visible.
+« En direct », « Fréquentation » et « Lignes » additionnent les cartes et les titres QR lus par les bornes, et les autocollants scannés, et gardent l'origine visible.
 
 1. Un scan à moins de dix minutes du précédent, avec le même titre dans le même bus, ne compte pas.
 2. Un scan ne compte que si le titre couvrait la journée (dates, dimanches et jours fériés) et n'était pas bloqué.
 3. Un contrôle n'ajoute jamais un trajet. Il sert à dire quelle part des voyageurs avait scanné, à partir de 30 contrôles sur la période.
-4. Un autocollant ne refuse jamais : la part des refus se lit sur les cartes seules. Quand il y a les deux, la comparaison avec une autre période aussi.
+4. Un autocollant ne refuse jamais : la part des refus se lit sur les bornes seules. Quand il y a les deux, la comparaison avec une autre période aussi.
 5. L'arrêt d'un scan n'est pas connu, et aucun numéro de titre n'est montré.
+6. Un titre lu par une borne compte avec son arrêt. L'autocollant scanné par le même titre à moins de dix minutes, sur la même ligne ou dans un bus sans ligne, ne compte plus.
 
 Un scan est volontaire : le total est un minimum. Raisons et limites : [ADR-021](adr/ADR-021-trajets-comptes-par-autocollant.md).
 

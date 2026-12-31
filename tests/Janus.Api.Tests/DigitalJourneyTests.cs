@@ -202,9 +202,11 @@ public sealed class DigitalJourneyTests : IAsyncLifetime
     public async Task Jrn04_InspectionsTellHowManyScan_AndNeverAddAJourney()
     {
         var (scanned, silent, paper, late) = (await PassAsync(), await PassAsync(), await PassAsync(), await PassAsync());
+        var read = await PassAsync();
         var bus = await BusAsync("4");
         var at = Now.AddHours(-1);
         await BoardAsync(scanned, bus, at.AddMinutes(-15));
+        await ReadAtTerminalAsync(read, "4", at.AddMinutes(-15));
         // Ce matin, dans un autre trajet : le voyageur contrôlé maintenant n'a pas scanné.
         await BoardAsync(late, bus, at.AddHours(-5));
         await using (var db = _demo.Factory.CreateDbContext())
@@ -222,13 +224,13 @@ public sealed class DigitalJourneyTests : IAsyncLifetime
                 OrganizationId = _demo.Id, AccountId = account, RequestId = Guid.NewGuid(), PassId = pass?.Id, CredentialCode = code, LineCode = "4", SectionCode = "BARDO", CheckedAt = when, ServiceDay = Today, Reason = reason
             };
             db.PassChecks.AddRange(Check(scanned, PassReasons.Valid, at), Check(scanned, PassReasons.Valid, at.AddMinutes(20)), Check(silent, PassReasons.Valid, at), Check(paper, PassReasons.Valid, at, sheet),
-                Check(late, PassReasons.Valid, at), Check(silent, PassReasons.Expired, at), Check(null, PassReasons.Forged, at));
+                Check(late, PassReasons.Valid, at), Check(read, PassReasons.Valid, at), Check(silent, PassReasons.Expired, at), Check(null, PassReasons.Forged, at));
             await db.SaveChangesAsync();
         }
         var statistics = await GetAsync($"/passages/statistics?from={Day(Today)}&to={Day(Today)}");
         var coverage = statistics.GetProperty("coverage");
-        Assert.Equal((4, 1, 1), (Number(coverage, "checked"), Number(coverage, "scanned"), Number(coverage, "paper")));
-        Assert.Equal((2, 0), (Number(statistics, "accepted"), Number(statistics, "refused")));
+        Assert.Equal((5, 2, 1), (Number(coverage, "checked"), Number(coverage, "scanned"), Number(coverage, "paper")));
+        Assert.Equal((3, 0), (Number(statistics, "accepted"), Number(statistics, "refused")));
         Assert.Equal(0, Number((await GetAsync($"/passages/statistics?from={Day(Today)}&to={Day(Today)}&line=TGM")).GetProperty("coverage"), "checked"));
     }
 
@@ -250,6 +252,56 @@ public sealed class DigitalJourneyTests : IAsyncLifetime
         Assert.Equal((0, 2), (Number(lines["33"], "passages"), Number(lines["33"], "boardings")));
         Assert.Equal(earned, lines.Values.Sum(l => l.GetProperty("netMillimes").GetInt64()));
         Assert.InRange(lines["33"].GetProperty("netMillimes").GetInt64() - 2 * lines["4"].GetProperty("netMillimes").GetInt64(), -2, 2);
+    }
+
+    /// <summary>Réponse d'une borne à un titre QR ; sans titre, un code illisible.</summary>
+    private async Task ReadAtTerminalAsync(DigitalPass? pass, string line, DateTimeOffset at, string reason = PassReasons.Valid)
+    {
+        await using var db = _demo.Factory.CreateDbContext();
+        db.PassPassages.Add(new PassPassage
+        {
+            OrganizationId = _demo.Id, TerminalId = "BORNE-QR", EventId = Guid.NewGuid(), PassId = pass?.Id, CredentialCode = pass is null ? null : PassTicketFormat.NewCredentialCode(),
+            Accepted = reason == PassReasons.Valid, Reason = reason, LineCode = line, SectionCode = "BARDO", SectionSource = "GPS", OccurredAt = at, ServiceDay = Clock.ServiceDayOf(at), ReceivedAt = at
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Jrn09_APassReadByATerminal_IsAJourney_AndNeverTwiceWithTheSticker()
+    {
+        var (pass, other) = (await PassAsync(new DateOnly(2026, 3, 1)), await PassAsync(new DateOnly(2026, 3, 1)));
+        var (bus, elsewhere, unknown) = (await BusAsync("4"), await BusAsync("33"), await BusAsync(null));
+        var at = Now.AddHours(-2);
+        await TapAsync("4", 1, at);
+        await ReadAtTerminalAsync(pass, "4", at);
+        await ReadAtTerminalAsync(pass, "4", at.AddMinutes(1), PassPassageReasons.AlreadyUsed);
+        await ReadAtTerminalAsync(null, "4", at.AddMinutes(2), PassReasons.Unreadable);
+        // L'autocollant scanné avant ou après la borne, sur la même ligne ou dans un bus sans ligne : le même trajet.
+        await BoardAsync(pass, bus, at.AddMinutes(3));
+        await BoardAsync(pass, unknown, at.AddMinutes(-9));
+        // Une autre ligne, une autre personne ou dix minutes plus tard : un autre trajet.
+        await BoardAsync(pass, elsewhere, at.AddMinutes(9));
+        await BoardAsync(other, bus, at.AddMinutes(3));
+        await BoardAsync(pass, await BusAsync("4"), at.AddMinutes(10));
+
+        var url = $"/passages/statistics?from={Day(Today)}&to={Day(Today)}";
+        var statistics = await GetAsync(url);
+        Assert.Equal([("CARD", 1, 0, 1), ("PASS", 3, 0, 2), ("READER", 1, 2, 1)],
+            statistics.GetProperty("sources").EnumerateArray().Select(s => (Text(s, "source"), Number(s, "accepted"), Number(s, "refused"), Number(s, "holders"))));
+        Assert.Equal([("ALREADY_USED", 1), ("UNREADABLE", 1)], statistics.GetProperty("refusals").EnumerateArray().Select(r => (Text(r, "reason"), Number(r, "refused"))));
+        var readings = await GetAsync(url + "&source=READER");
+        Assert.Equal((1, 2), (Number(readings, "accepted"), Number(readings, "refused")));
+        Assert.Equal(("BARDO", 1), readings.GetProperty("sections").EnumerateArray().Select(s => (Text(s, "sectionCode"), Number(s, "accepted"))).Single());
+        using (var wrong = await (await _demo.AsAsync(Manager)).GetAsync(_demo.Base + url + "&source=FAX"))
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, wrong.StatusCode);
+
+        var live = await GetAsync("/passages/live");
+        Assert.Equal((5, 2, 3), (Number(live, "accepted"), Number(live, "refused"), Number(live, "passBoardings")));
+        Assert.Contains(live.GetProperty("terminals").EnumerateArray(), t => Text(t, "terminalCode") == "BORNE-QR" && Text(t, "sectionCode") == "BARDO");
+        Assert.All(live.GetProperty("recent").EnumerateArray().Where(r => Text(r, "source") != "CARD"), r => Assert.Equal(JsonValueKind.Null, r.GetProperty("cardEnd").ValueKind));
+
+        var shares = await GetAsync("/accounting/months/2026-03/line-shares", AccountRoles.Accountant);
+        Assert.Equal([("33", 0, 1), ("4", 1, 3)], shares.GetProperty("lines").EnumerateArray().Select(l => (Text(l, "lineCode"), Number(l, "passages"), Number(l, "boardings"))).Order());
     }
 
     [Fact]

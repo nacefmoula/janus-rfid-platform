@@ -1,4 +1,4 @@
-import { LivePassages, PassageCell, PassageSource, PassageStatistics, RecentPassage, SectionPassages, TerminalPosition } from '../../app/core/models/passage.model';
+import { LivePassages, PassageCell, PassageSource, PassageStatistics, RecentPassage, SectionPassages, TerminalPosition, atTerminal } from '../../app/core/models/passage.model';
 import { Answers } from '../server';
 import { TODAY } from './network';
 
@@ -16,6 +16,11 @@ export const SCANS: readonly PassageCell[] = ([[8, '20B', 40], [17, '20B', 6], [
   hour, lineCode, productCode: 'RESEAU-30', refusal: null, count, source: 'PASS'
 }));
 
+/** Titres QR lus par les bornes. */
+export const READINGS: readonly PassageCell[] = ([[8, '4', null, 16], [17, '4', 'ALREADY_USED', 4]] as const).map(([hour, lineCode, refusal, count]) => ({
+  hour, lineCode, productCode: refusal ? null : 'RESEAU-30', refusal, count, source: 'READER'
+}));
+
 const sum = (cells: readonly PassageCell[]) => cells.reduce((total, cell) => total + cell.count, 0);
 const counts = (cells: readonly PassageCell[]) => ({ accepted: sum(cells.filter(cell => !cell.refusal)), refused: sum(cells.filter(cell => cell.refusal)) });
 const by = <K extends string | number>(cells: readonly PassageCell[], key: (cell: PassageCell) => K): [K, PassageCell[]][] => [
@@ -23,7 +28,7 @@ const by = <K extends string | number>(cells: readonly PassageCell[], key: (cell
 ];
 /** Les trois quarts des passages au premier arrêt de la ligne, le reste au suivant. */
 const sectionsOf = (cells: readonly PassageCell[]): SectionPassages[] =>
-  by(cells.filter(cell => cell.source === 'CARD'), cell => cell.lineCode).flatMap(([lineCode, own]) => {
+  by(cells.filter(atTerminal), cell => cell.lineCode).flatMap(([lineCode, own]) => {
     const { accepted, refused } = counts(own);
     const first = Math.round(accepted * 0.75);
     return [{ lineCode, sectionCode: 'S01', accepted: first, refused }, { lineCode, sectionCode: 'S02', accepted: accepted - first, refused: 0 }];

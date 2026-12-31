@@ -15,13 +15,13 @@ namespace Janus.Api.Features.Passages;
 /// instant : il coupe la dernière journée quand elle se compare à une journée en cours.
 /// </summary>
 public sealed record PassageFilter(DateOnly From, DateOnly To, string? LineCode, string? SectionCode, string? ProductCode,
-    HourRange? Hours = null, DateTimeOffset? Until = null);
+    HourRange? Hours = null, DateTimeOffset? Until = null, string? Source = null);
 
 /// <summary>Heures de la journée de service, bornes comprises : de 22 h à 1 h, la nuit reste dans la même journée.</summary>
 public sealed record HourRange(int From, int To);
 
 /// <summary>
-/// Lectures groupées des trajets : passages remontés par les bornes, et montées scannées avec un titre numérique (ADR-021). Une montée n'est
+/// Lectures groupées des trajets : cartes et titres QR lus par les bornes (ADR-022), et montées scannées avec un titre numérique (ADR-021). Une montée n'est
 /// jamais un refus : l'autocollant compte, il ne décide pas. Un passage est accepté quand la borne a allumé le feu vert :
 /// décision ACCEPTED et écriture de la carte non abandonnée. Tout le reste est un refus, compté sous son motif. Les lignes de
 /// l'ancien contrat (porte-monnaie) n'ont ni section ni journée de service : elles ne sont pas comptées.
@@ -43,9 +43,17 @@ public static class PassageQueries
         WHERE e."OrganizationId" = @organization AND e."FormatVersion" = 2 AND e."ServiceDay" BETWEEN @from AND @to
         """;
 
+    /// <summary>Titres QR lus par les bornes. Le feu a déjà décidé : vert est un trajet, rouge un refus.</summary>
+    private const string Readings = $$"""
+        SELECT r."Id", r."TerminalId", r."ServiceDay", r."LineCode" AS "LineId", r."SectionCode" AS "SectionId", 'P' || r."PassId" AS "Holder", p."ProductCode",
+               r."OccurredAt" AS "At", r."Accepted", r."Reason", '{{JourneySources.Reader}}' AS "Source"
+        FROM "PassPassages" r LEFT JOIN "DigitalPasses" p ON p."Id" = r."PassId"
+        WHERE r."OrganizationId" = @organization AND r."ServiceDay" BETWEEN @from AND @to
+        """;
+
     /// <summary>
     /// Montées scannées qui comptent (ADR-021) : le titre couvrait la journée et n'était pas bloqué, et son scan précédent dans ce bus a au
-    /// moins dix minutes. Toutes restent en base ; c'est la lecture qui choisit. La veille est lue aussi, pour un trajet à cheval sur deux journées.
+    /// moins dix minutes. Une borne qui a lu ce titre au même moment sur cette ligne compte déjà le trajet, avec son arrêt. Toutes restent en base ; c'est la lecture qui choisit. La veille est lue aussi, pour un trajet à cheval sur deux journées.
     /// </summary>
     private const string Boardings = $$"""
         SELECT b."Id", v."Code" AS "TerminalId", b."ServiceDay", coalesce(b."LineCode", '{{JourneySources.UnknownLine}}') AS "LineId", NULL AS "SectionId", 'P' || b."PassId" AS "Holder",
@@ -58,15 +66,17 @@ public static class PassageQueries
           AND b."ServiceDay" BETWEEN p."FirstServiceDay" AND p."LastServiceDay" AND (p."BlockedAt" IS NULL OR b."BoardedAt" < p."BlockedAt")
           AND (p."Variant" <> '{{ProductVariants.SundaysAndHolidays}}' OR extract(isodow FROM b."ServiceDay") = 7
                OR (SELECT h."Action" FROM "PublicHolidayEvents" h WHERE h."OrganizationId" = @organization AND h."Day" = b."ServiceDay" ORDER BY h."Id" DESC LIMIT 1) = '{{HolidayActions.Added}}')
+          AND NOT EXISTS (SELECT 1 FROM "PassPassages" r WHERE r."PassId" = b."PassId" AND r."Accepted" AND (b."LineCode" IS NULL OR r."LineCode" = b."LineCode")
+                          AND r."OccurredAt" > b."BoardedAt" - interval '10 minutes' AND r."OccurredAt" < b."BoardedAt" + interval '10 minutes')
         """;
 
     private const string Passages = $$"""
-        SELECT * FROM ({{Taps}} UNION ALL {{Boardings}}) j
+        SELECT * FROM ({{Taps}} UNION ALL {{Readings}} UNION ALL {{Boardings}}) j
         WHERE (@firstHour IS NULL OR (extract(hour FROM j."At" AT TIME ZONE @zone)::int - @dayStart + 24) % 24
               BETWEEN (@firstHour - @dayStart + 24) % 24 AND (@lastHour - @dayStart + 24) % 24)
           AND (@line IS NULL OR j."LineId" = @line) AND (@section IS NULL OR j."SectionId" = @section)
           AND (@product IS NULL OR j."ProductCode" = @product)
-          AND (@last IS NULL OR j."At" <= @last)
+          AND (@last IS NULL OR j."At" <= @last) AND (@source IS NULL OR j."Source" = @source)
         """;
 
     private const string GroupedSql = $$"""
@@ -93,7 +103,7 @@ public static class PassageQueries
         SELECT DISTINCT ON ("TerminalId") "TerminalId" AS "TerminalCode", "LineId" AS "LineCode", "SectionId" AS "SectionCode", "At",
                (count(*) FILTER (WHERE "Accepted") OVER (PARTITION BY "TerminalId"))::int AS "Accepted",
                (count(*) FILTER (WHERE NOT "Accepted") OVER (PARTITION BY "TerminalId"))::int AS "Refused"
-        FROM ({{Passages}}) p WHERE "Source" = '{{JourneySources.Card}}' ORDER BY "TerminalId", "At" DESC, "Id" DESC
+        FROM ({{Passages}}) p WHERE "Source" <> '{{JourneySources.Pass}}' ORDER BY "TerminalId", "At" DESC, "Id" DESC
         """;
 
     private const string BusesSql = $$"""
@@ -115,7 +125,9 @@ public static class PassageQueries
                      AND (@line IS NULL OR c."LineCode" = @line)
                    ORDER BY c."PassId", c."ServiceDay", c."LineCode", c."CheckedAt")
         SELECT count(*)::int AS "Checked", (count(*) FILTER (WHERE EXISTS (SELECT 1 FROM "Boardings" b WHERE b."PassId" = c."PassId"
-                   AND b."BoardedAt" BETWEEN c."CheckedAt" - interval '3 hours' AND c."CheckedAt")))::int AS "Scanned",
+                   AND b."BoardedAt" BETWEEN c."CheckedAt" - interval '3 hours' AND c."CheckedAt")
+                   OR EXISTS (SELECT 1 FROM "PassPassages" r WHERE r."PassId" = c."PassId" AND r."Accepted"
+                   AND r."OccurredAt" BETWEEN c."CheckedAt" - interval '3 hours' AND c."CheckedAt")))::int AS "Scanned",
                (count(*) FILTER (WHERE "Paper"))::int AS "Paper"
         FROM c
         """;
@@ -136,11 +148,11 @@ public static class PassageQueries
         return db.Database.SqlQueryRaw<HolderCount>(HoldersSql, Parameters(organizationId, filter, clock)).ToListAsync(cancellationToken);
     }
 
-    /// <summary>Montées qui comptent, par ligne ; <see cref="JourneySources.UnknownLine"/> pour un bus sans ligne.</summary>
+    /// <summary>Trajets faits avec un titre numérique, à une borne ou par autocollant, par ligne ; <see cref="JourneySources.UnknownLine"/> pour un bus sans ligne.</summary>
     public static Task<Dictionary<string, long>> BoardingsByLineAsync(JanusDbContext db, int organizationId, DateOnly from, DateOnly to, ServiceDayClock clock, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
-        return db.Database.SqlQueryRaw<LineCount>($$"""SELECT "LineId" AS "Line", count(*) AS "Count" FROM ({{Boardings}}) b GROUP BY "LineId" """, Parameters(organizationId, new PassageFilter(from, to, null, null, null), clock))
+        return db.Database.SqlQueryRaw<LineCount>($$"""SELECT "LineId" AS "Line", count(*) AS "Count" FROM ({{Readings}} UNION ALL {{Boardings}}) b WHERE "Accepted" GROUP BY "LineId" """, Parameters(organizationId, new PassageFilter(from, to, null, null, null), clock))
             .ToDictionaryAsync(r => r.Line, r => r.Count, cancellationToken);
     }
 
@@ -151,7 +163,7 @@ public static class PassageQueries
         return db.Database.SqlQueryRaw<int>(BusesSql, Parameters(organizationId, filter, clock)).SingleAsync(cancellationToken);
     }
 
-    /// <summary>Voyageurs contrôlés avec un titre valable, et combien avaient scanné leur bus.</summary>
+    /// <summary>Voyageurs contrôlés avec un titre valable, et combien avaient scanné leur bus ou montré leur code à la borne.</summary>
     public static Task<ScanCoverage> CoverageAsync(JanusDbContext db, int organizationId, PassageFilter filter, ServiceDayClock clock, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -188,6 +200,7 @@ public static class PassageQueries
         Text("line", filter.LineCode),
         Text("section", filter.SectionCode),
         Text("product", filter.ProductCode),
+        Text("source", filter.Source),
         Number("firstHour", filter.Hours?.From),
         Number("lastHour", filter.Hours?.To),
         new NpgsqlParameter("last", NpgsqlDbType.TimestampTz) { Value = (object?)filter.Until?.ToUniversalTime() ?? DBNull.Value },
@@ -235,7 +248,7 @@ public static class PassageQueries
         /// <summary>Par produit accepté ; null quand la vente n'est pas arrivée.</summary>
         public IReadOnlyList<ProductPassages> Products => [.. Of(PassageQueries.Product).Where(r => r.Accepted > 0).OrderByDescending(r => r.Accepted).ThenBy(r => r.Product, StringComparer.Ordinal)
             .Select(r => new ProductPassages(r.Product, r.Accepted))];
-        /// <summary>Par origine : borne ou autocollant.</summary>
+        /// <summary>Par origine : carte ou titre QR à une borne, ou autocollant.</summary>
         public IReadOnlyList<SourceCount> Sources => [.. Of(PassageQueries.Source).OrderBy(r => r.Source, StringComparer.Ordinal).Select(r => new SourceCount(r.Source!, r.Accepted, r.Refused))];
         /// <summary>Par motif de refus.</summary>
         public IReadOnlyList<RefusalPassages> Refusals => [.. Of(PassageQueries.Reason).Where(r => r.Refused > 0).OrderByDescending(r => r.Refused).ThenBy(r => r.Reason, StringComparer.Ordinal)
