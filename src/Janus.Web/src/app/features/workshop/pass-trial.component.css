@@ -1,0 +1,63 @@
+/* Le feu se lit de loin et sans les couleurs : un dessin, un mot, puis la raison. */
+.light {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: calc(100dvh - 118px);
+  padding: 24px;
+  border-radius: var(--radius-panel);
+  background: #18213a;
+  color: #fff;
+  text-align: center;
+}
+.light.green {
+  background: #0b6b35;
+}
+.light.red {
+  background: #a81a22;
+}
+.lamp {
+  display: grid;
+  width: 200px;
+  height: 200px;
+  border: 8px solid currentColor;
+  border-radius: 50%;
+  place-items: center;
+}
+.light b {
+  font-size: 44px;
+  line-height: 1.1;
+}
+.why {
+  font-size: 22px;
+}
+.photo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  background: #fff;
+  color: #18213a;
+  font-weight: 650;
+}
+.how {
+  margin-bottom: 16px;
+}
+@media (max-width: 1240px) {
+  .light {
+    grid-column: 1 / -1;
+    min-height: 420px;
+  }
+}
+@media (max-width: 760px) {
+  .light {
+    min-height: 340px;
+  }
+  .lamp {
+    width: 150px;
+    height: 150px;
+  }
+}

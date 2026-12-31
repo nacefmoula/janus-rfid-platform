@@ -62,7 +62,7 @@ public sealed class EdgePlatformException : Exception
 /// <c>POST /api/terminals/me/pass-passages</c> et <c>GET /api/terminals/me/lists</c>, les routes réelles.
 /// Le code de la borne vient du jeton, jamais du corps ; un UID de carte n'est jamais placé dans une URL.
 /// </summary>
-public sealed class HttpEdgePlatform : IEdgePlatform, IPassPlatform
+public sealed class HttpEdgePlatform : ITerminalPlatform
 {
     private const string BatchPath = "/api/terminals/me/validation-batches";
     private const string PassesPath = "/api/terminals/me/pass-passages";

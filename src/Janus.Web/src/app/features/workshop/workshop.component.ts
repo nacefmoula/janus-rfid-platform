@@ -16,14 +16,15 @@ import { RULE_STEPS, failedStep } from '../../core/utils/validation-rule';
 import { cardFace } from '../../objects/card-face';
 import { TerminalStageComponent } from '../../objects/terminal-stage.component';
 import { IconComponent } from '../../shared/components/icon/icon.component';
+import { PassTrialComponent } from './pass-trial.component';
 
 /** Les dernières cartes suffisent pour un essai. */
 const SHOWN_CARDS = 8;
 
-/** La borne : une vraie décision, prise par le vrai logiciel de borne, sur une carte d'essai. */
+/** La borne : une vraie décision, prise par le vrai logiciel de borne, sur un titre QR ou une carte d'essai. */
 @Component({
   selector: 'app-workshop',
-  imports: [IconComponent, TerminalStageComponent],
+  imports: [IconComponent, PassTrialComponent, TerminalStageComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './workshop.component.html',
   styleUrl: './workshop.component.css'
@@ -36,6 +37,8 @@ export class WorkshopComponent implements OnInit {
   private readonly session = inject(SessionService);
   private readonly stage = viewChild.required(TerminalStageComponent);
 
+  /** Les cartes sont suspendues : le titre QR s'ouvre en premier. */
+  readonly mode = signal<'pass' | 'card'>('pass');
   readonly cards = signal<readonly CardImage[] | null>(null);
   readonly chosen = signal<string | null>(null);
   readonly lineCode = signal('');

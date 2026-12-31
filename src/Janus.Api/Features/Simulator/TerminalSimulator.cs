@@ -16,10 +16,10 @@ namespace Janus.Api.Features.Simulator;
 /// de la borne. Les tests la remplacent par un client du serveur de test.
 /// </summary>
 /// <param name="create">Crée le client à partir du jeton.</param>
-public sealed class TerminalSimulatorPlatformFactory(Func<string, IEdgePlatform> create)
+public sealed class TerminalSimulatorPlatformFactory(Func<string, ITerminalPlatform> create)
 {
     /// <summary>Crée le client de plateforme.</summary>
-    public IEdgePlatform Create(string token) => create(token);
+    public ITerminalPlatform Create(string token) => create(token);
 }
 
 /// <summary>Issue d'un passage sur la borne hébergée.</summary>
@@ -95,7 +95,7 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
     {
         private readonly SqliteEdgeStore? _store;
 
-        public State(string organizationCode, long lastSequence, string? journalPath, IEdgePlatform platform, string listsPublicKey, TimeProvider time)
+        public State(string organizationCode, long lastSequence, string? journalPath, ITerminalPlatform platform, string listsPublicKey, TimeProvider time)
         {
             _store = string.IsNullOrWhiteSpace(journalPath) ? null : SqliteEdgeStore.Open(journalPath, TerminalCode, lastSequence);
             Journal = _store is null ? new InMemoryEventJournal(lastSequence) : _store.Journal;
@@ -104,6 +104,9 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
             Lists = new EdgeLists(_store?.Lists ?? (IEquipmentListStore)new InMemoryEquipmentListStore(), listsPublicKey, organizationCode, time);
             Platform = platform;
             Uploader = new EdgeUploader(Journal, platform);
+            Passes = _store is null ? new InMemoryPassJournal() : _store.Passes;
+            PassUploader = new PassUploader(Passes, platform);
+            PassProcessor = new PassProcessor(Passes, Signal, time);
             Processor = new PassageProcessor(Reader, new SoftwareSam(SimulationKeySet.Test), Journal,
                 _store?.CounterHistory ?? (ICardCounterHistory)new InMemoryCardCounterHistory(), Signal, time, TerminalCode);
         }
@@ -116,6 +119,9 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
         public IEdgePlatform Platform { get; }
         public EdgeUploader Uploader { get; }
         public PassageProcessor Processor { get; }
+        public IPassJournal Passes { get; }
+        public PassUploader PassUploader { get; }
+        public PassProcessor PassProcessor { get; }
 
         public void Dispose() => _store?.Dispose();
     }
@@ -170,6 +176,36 @@ public sealed class DevelopmentTerminalSimulator : IDisposable
             var results = await state.Uploader.SyncAsync(state.Lists.Current!.Version, cancellationToken).ConfigureAwait(false);
             state.Journal.PurgeSent(_timeProvider.GetUtcNow() - state.SentRetention);
             return new TerminalTapResult(outcome, results.LastOrDefault(r => r.Sequence == outcome.JournalSequence), state.Journal.UnsentCount);
+        }
+        catch (JournalUnavailableException ex)
+        {
+            throw new TerminalSimulatorUnavailableException(ex.Message, ex);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Montre un code QR à la borne : décision, journal, feu, puis envoi. Rend aussi si la plateforme a noté ce passage.</summary>
+    /// <exception cref="TerminalSimulatorUnavailableException">Jeton absent, borne non enrôlée ou mémoire illisible.</exception>
+    /// <exception cref="EdgePlatformException">La plateforme a refusé la demande.</exception>
+    public async Task<(PassOutcome Outcome, bool Received, int Unsent)> ScanAsync(string code, BoardingRequest boarding, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _state ??= await StartAsync(cancellationToken).ConfigureAwait(false);
+            var state = _state;
+            if (state.Passes.UnsentCount >= MaxUnsent)
+                throw new TerminalSimulatorUnavailableException($"The demo terminal already holds {MaxUnsent} passages the platform has not received.");
+            await DecisionDataAsync(state, cancellationToken).ConfigureAwait(false);
+            var outcome = state.PassProcessor.Process(code, boarding, state.Lists.Current);
+            await state.PassUploader.RunAsync(cancellationToken).ConfigureAwait(false);
+            // Un passage reçu sert encore : il refuse le même titre pendant dix minutes.
+            state.Passes.PurgeSent(_timeProvider.GetUtcNow() - DevelopmentTerminalSimulator.SentRetention);
+            var unsent = state.Passes.UnsentCount;
+            return (outcome, unsent == 0, unsent);
         }
         catch (JournalUnavailableException ex)
         {
@@ -258,6 +294,7 @@ public static class TerminalSimulatorServiceCollectionExtensions
             new HttpEdgePlatform(new HttpClient { BaseAddress = CounterSimulatorServiceCollectionExtensions.LoopbackAddress(sp), Timeout = TimeSpan.FromSeconds(30) },
                 token, DevelopmentTerminalSimulator.SoftwareVersion)));
         services.AddSingleton<DevelopmentTerminalSimulator>();
+        services.AddSingleton<DemoPassHolder>();
         return services;
     }
 }

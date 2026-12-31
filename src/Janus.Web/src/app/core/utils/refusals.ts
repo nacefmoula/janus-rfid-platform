@@ -28,7 +28,11 @@ const REFUSALS: Readonly<Record<string, string>> = {
   STALE: "Capture d'écran possible",
   NOT_STARTED: 'Abonnement pas commencé',
   EXPIRED: 'Abonnement fini',
-  PLACE_NOT_COVERED: 'Ligne non comprise'
+  PLACE_NOT_COVERED: 'Ligne non comprise',
+  // Réponses propres au lecteur d'un bus (ADR-022).
+  ALREADY_USED: 'Déjà validé dans ce bus',
+  JOURNAL_UNAVAILABLE: 'Borne en panne',
+  TERMINAL_NOT_READY: 'Borne pas encore prête'
 };
 
 export const refusalName = (reason: string): string => textOf(REFUSALS, reason);

@@ -34,6 +34,9 @@ public interface IPassPlatform
     Task<IReadOnlyList<PassPassageAnswer>> SendPassesAsync(IReadOnlyList<PassPassageBody> events, CancellationToken cancellationToken);
 }
 
+/// <summary>Tout ce qu'une borne demande à la plateforme.</summary>
+public interface ITerminalPlatform : IEdgePlatform, IPassPlatform;
+
 /// <summary>
 /// File d'envoi des titres numériques. La plateforme répond événement par événement, donc un événement refusé ne retient pas les autres.
 /// Un envoi répété est sans effet.

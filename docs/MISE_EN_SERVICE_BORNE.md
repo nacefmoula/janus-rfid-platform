@@ -57,6 +57,8 @@ Démarrez la pile locale ([README](../README.md)), puis, à la racine du dépôt
    ```
    La commande lit ce texte sur l'entrée standard, jamais en argument. Le code d'un téléphone vaut 45 secondes ; celui d'une feuille ne change pas. Le même titre est ensuite refusé pendant dix minutes.
 
+   Sans ligne de commande : connecté en `nizar.baccar`, ouvrez **Borne**, choisissez un voyageur fictif et ce qu'il présente (téléphone, papier, capture d'écran, copie, titre modifié). La page montre le feu et la vérification qui a échoué.
+
 Le passage d'une carte apparaît dans **En direct**. Pour couper le réseau : `docker compose stop web` (le site s'arrête aussi). La borne continue avec les cartes déjà posées une fois ; une carte simulée jamais vue est refusée, car son contenu vient de la plateforme. `docker compose start web` rétablit le réseau, et les passages partent.
 
 ## 2. Avec un vrai lecteur et n'importe quelle carte
