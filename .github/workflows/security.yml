@@ -22,8 +22,10 @@ defaults:
     shell: bash
 
 jobs:
+  # GitHub réserve CodeQL aux dépôts publics, sauf option payante. Il reprend seul si le dépôt redevient public.
   code:
     name: CodeQL (${{ matrix.language }})
+    if: github.event.repository.private != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -74,8 +76,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Même limite que CodeQL. Sur un dépôt privé, l'étape suivante contrôle toujours les versions verrouillées.
       - name: Refuse a new dependency with a known vulnerability
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.repository.private != true
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
