@@ -450,7 +450,7 @@ Les données d'un porteur ne sont gardées que le temps du but : vendre et contr
 | Validation d'une caisse | Par le comptable. Une explication est obligatoire s'il reste un écart. |
 | Banque | Une remise contient des caisses validées entières. Le relevé s'importe en entier ou pas du tout ; une ligne déjà connue n'est pas ajoutée deux fois. Un écart avec la banque demande une explication. |
 | Recette gagnée | Un abonnement se gagne jour après jour, du premier au dernier jour. Les frais de carte sont gagnés tout de suite. |
-| Part des lignes | La recette gagnée du mois, partagée selon les passages acceptés. La somme des parts est toujours égale au total. |
+| Part des lignes | La recette gagnée du mois, en deux partages : celle des cartes selon les passages acceptés aux bornes, celle des titres numériques selon les autocollants scannés. Une recette sans aucun trajet suit ceux de l'autre. La somme des parts est toujours égale au total. Indicateur interne, jamais un paiement ([ADR-021](adr/ADR-021-trajets-comptes-par-autocollant.md)). |
 | Compensation | Pour les titres à tarif réduit avec justificatif : prix plein moins prix payé. Un titre sans justificatif est compté à part. |
 | Fermeture d'un mois | Mois terminé, mois précédent fermé, toutes les ventes dans une caisse, toutes les caisses fermées et validées. Ensuite, rien n'y change ; une vente reçue plus tard va dans le premier mois ouvert. |
 | Preuve | Le journal signé d'un guichet peut être relu en entier : empreintes refaites, signatures vérifiées. |
@@ -510,6 +510,17 @@ L'agent cherche la personne, ou crée sa fiche. Il choisit le tarif, l'abonnemen
 9. Si la personne renonce, sa photo est effacée tout de suite.
 
 Raisons et limites : [ADR-020](adr/ADR-020-titre-numerique-vendu-au-guichet.md).
+
+### 8.23 Trajets comptés
+« En direct », « Fréquentation » et « Lignes » additionnent les cartes passées aux bornes et les autocollants scannés, et gardent l'origine visible.
+
+1. Un scan à moins de dix minutes du précédent, avec le même titre dans le même bus, ne compte pas.
+2. Un scan ne compte que si le titre couvrait la journée (dates, dimanches et jours fériés) et n'était pas bloqué.
+3. Un contrôle n'ajoute jamais un trajet. Il sert à dire quelle part des voyageurs avait scanné, à partir de 30 contrôles sur la période.
+4. Un autocollant ne refuse jamais : la part des refus se lit sur les cartes seules. Quand il y a les deux, la comparaison avec une autre période aussi.
+5. L'arrêt d'un scan n'est pas connu, et aucun numéro de titre n'est montré.
+
+Un scan est volontaire : le total est un minimum. Raisons et limites : [ADR-021](adr/ADR-021-trajets-comptes-par-autocollant.md).
 
 ## 9. Hors périmètre actuel
 

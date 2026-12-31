@@ -134,10 +134,19 @@ public sealed record SpreadWeek(DateOnly Week, string ProductCode, string Produc
 public sealed record SpreadView(DateOnly From, IReadOnlyList<long> SoldNetMillimes, IReadOnlyList<long> EarnedNetMillimes, IReadOnlyList<SpreadWeek> Weeks);
 
 /// <summary>Part d'une ligne dans la recette gagnée du mois.</summary>
-public sealed record LineShare(string LineCode, long Passages, long NetMillimes);
+/// <param name="LineCode">Ligne.</param>
+/// <param name="Passages">Cartes acceptées aux bornes.</param>
+/// <param name="Boardings">Montées scannées avec un titre numérique.</param>
+/// <param name="NetMillimes">Part de la ligne.</param>
+public sealed record LineShare(string LineCode, long Passages, long Boardings, long NetMillimes);
 
-/// <summary>Répartition de la recette gagnée du mois.</summary>
-public sealed record LineSharesView(string Month, long EarnedNetMillimes, IReadOnlyList<LineShare> Lines, long PassagesWithoutLine);
+/// <summary>Répartition de la recette gagnée du mois (ADR-021).</summary>
+/// <param name="Month">Mois.</param>
+/// <param name="EarnedNetMillimes">Recette gagnée.</param>
+/// <param name="PassNetMillimes">Part des titres numériques dans cette recette.</param>
+/// <param name="Lines">Part de chaque ligne.</param>
+/// <param name="PassagesWithoutLine">Trajets dont la ligne n'est pas connue, hors du partage.</param>
+public sealed record LineSharesView(string Month, long EarnedNetMillimes, long PassNetMillimes, IReadOnlyList<LineShare> Lines, long PassagesWithoutLine);
 
 /// <summary>Écriture comptable.</summary>
 public sealed record EntryView(DateOnly Day, string Journal, string Account, string Label, long DebitMillimes, long CreditMillimes);

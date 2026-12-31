@@ -6,7 +6,7 @@ import { catchError, combineLatest, filter, map, of, startWith, switchMap } from
 import { CityScene, CityStageComponent } from '../../city/city-stage.component';
 import { CityService } from '../../city/city.service';
 import { lineLabelsOf, placeLabelsOf, stopLabelsOf } from '../../city/labels';
-import { PassageCell, PassageStatistics, StatisticsFilter } from '../../core/models/passage.model';
+import { PassageCell, PassageSource, PassageStatistics, StatisticsFilter, UNKNOWN_LINE } from '../../core/models/passage.model';
 import { Product, TransportMode } from '../../core/models/referential.model';
 import { MODE_NAMES, NetworkService } from '../../core/services/network.service';
 import { PassageApiService } from '../../core/services/passage-api.service';
@@ -31,6 +31,9 @@ const VIEWS: readonly (readonly [RidershipView, string])[] = [
 ];
 const FACETS: Partial<Record<RidershipView, Facet>> = { hours: 'hours', lines: 'line', products: 'product' };
 
+/** En dessous, une part tirée des contrôles tromperait. */
+const ENOUGH_CHECKS = 30;
+
 interface Reading {
   readonly current: PassageStatistics | null;
   readonly reference: PassageStatistics | null;
@@ -41,7 +44,8 @@ const NOTHING: Reading = { current: null, reference: null, failed: false };
 
 /**
  * Fréquentation. La phrase est le filtre, et la foule est la réponse : les mêmes points se rangent par heure, par ligne, par
- * titre ou par réponse de la borne. Tous les chiffres viennent des passages remontés, aucun n'est estimé.
+ * titre ou par réponse de la borne. Tous les chiffres viennent des passages remontés et des autocollants scannés, aucun n'est estimé : ce qui
+ * manque aux scans est dit à côté, d'après les contrôles.
  */
 @Component({
   selector: 'app-ridership',
@@ -113,13 +117,21 @@ export class RidershipComponent {
   readonly picked = computed(() => this.keep(this.cells()));
   readonly pickedReference = computed(() => this.keep(this.reference()));
   readonly passages = computed(() => total(this.picked()));
-  readonly change = computed(() => formatChange(this.passages(), total(this.pickedReference())));
+  /** Cartes et scans mélangés : seules les bornes se comparent, sinon de nouveaux autocollants passeraient pour des voyageurs en plus. */
+  readonly cardsCompared = computed(() => new Set(this.picked().map(cell => cell.source)).size > 1);
+  readonly change = computed(() => {
+    const compared = (cells: readonly PassageCell[]): number => total(this.cardsCompared() ? cells.filter(cell => cell.source === 'CARD') : cells);
+    const source = this.picked()[0]?.source;
+    return formatChange(compared(this.picked()), compared(this.pickedReference().filter(cell => this.cardsCompared() || cell.source === source)));
+  });
   /** Une journée en cours se compare à la même durée, pas à une journée entière. */
   readonly partial = computed(() => this.period().from === this.today() && this.period().to === this.today());
 
   private readonly facetCells = computed(() => {
     const facet = FACETS[this.view()];
-    return this.cells().filter(cell => matches(cell, this.selection(), this.modeOf, facet));
+    // Un autocollant ne répond pas : la vue des réponses se lit sur les cartes seules.
+    const answers = this.view() === 'answers';
+    return this.cells().filter(cell => (!answers || cell.source === 'CARD') && matches(cell, this.selection(), this.modeOf, facet));
   });
   readonly unit = computed(() => unitFor(total(this.cells())));
   readonly points = computed(() => toPoints(this.facetCells(), this.unit()));
@@ -166,6 +178,17 @@ export class RidershipComponent {
   readonly productChoices = computed(() => totalsBy(this.cells(), productOf).map(([code]) => ({ code, name: this.productName(code) })));
   readonly filtered = computed(() => this.selection() !== WHOLE);
   readonly facts = computed(() => this.readFacts());
+  /** Montées scannées de la période, et ce que les contrôles disent de celles qui manquent ; sur tout le réseau, sans les filtres. */
+  readonly scans = computed(() => {
+    const current = this.shown().current;
+    const pass = current?.sources.find(source => source.source === 'PASS');
+    if (!current || (!pass && !current.coverage.checked)) return null;
+    const { checked, scanned, paper } = current.coverage;
+    return {
+      count: pass?.accepted ?? 0, share: formatShare((pass?.accepted ?? 0) / Math.max(1, current.accepted)), checked, paper, missing: scanned < checked,
+      covered: checked >= ENOUGH_CHECKS ? formatShare(scanned / checked) : null
+    };
+  });
 
   /** Passages par arrêt, relus avec les filtres : les cellules ne portent pas l'arrêt. */
   private readonly sections = toSignal(
@@ -176,7 +199,7 @@ export class RidershipComponent {
           .statistics(this.session.organization(), {
             ...period, product: selection.product === UNKNOWN_PRODUCT ? undefined : (selection.product ?? undefined), fromHour: selection.hours?.[0], toHour: selection.hours?.[1]
           })
-          .pipe(map(statistics => statistics.sections), catchError(() => of([])))
+          .pipe(map(statistics => (selection.source === 'PASS' ? [] : statistics.sections)), catchError(() => of([])))
       )
     ),
     { initialValue: [] }
@@ -245,6 +268,10 @@ export class RidershipComponent {
     this.refine({ product: value || null });
   }
 
+  chooseSource(value: string): void {
+    this.refine({ source: (value || null) as PassageSource | null });
+  }
+
   chooseDay(day: string): void {
     if (!day) return;
     this.day.set(day);
@@ -258,7 +285,7 @@ export class RidershipComponent {
 
   private refine(part: Partial<Selection>): void {
     const next = { ...this.selection(), ...part };
-    this.selection.set(next.hours || next.mode || next.line || next.product ? next : WHOLE);
+    this.selection.set(next.hours || next.mode || next.line || next.product || next.source ? next : WHOLE);
   }
 
   private readUntilToday(key: 'week' | 'year') {
@@ -305,13 +332,15 @@ export class RidershipComponent {
     }
     if (!selection.line) {
       const [line, count] = totalsBy(cells, cell => cell.lineCode)[0];
-      facts.push({ view: 'lines', title: `La ligne ${line} est en tête`, detail: `${this.network.shortName(line)} fait ${formatShare(count / sum)} des passages.` });
+      facts.push({ view: 'lines', title: line === UNKNOWN_LINE ? 'Des bus sans ligne en tête' : `La ligne ${line} est en tête`, detail: `${this.network.shortName(line)} fait ${formatShare(count / sum)} des passages.` });
     }
     const refused = totalsBy(cells, cell => cell.refusal);
     const refusedSum = refused.reduce((all, [, count]) => all + count, 0);
-    facts.push(
+    // Un autocollant ne refuse jamais : sans carte, la part des refus n'a pas de sens.
+    const shown = cells.filter(cell => cell.source === 'CARD');
+    if (shown.length) facts.push(
       refusedSum
-        ? { view: 'answers', title: `${formatShare(refusedSum / sum)} de refus`, detail: `Premier motif : ${refusalName(refused[0][0]).toLowerCase()}, ${formatCount(refused[0][1])} fois.` }
+        ? { view: 'answers', title: `${formatShare(refusedSum / total(shown))} de refus`, detail: `Premier motif : ${refusalName(refused[0][0]).toLowerCase()}, ${formatCount(refused[0][1])} fois.` }
         : { view: 'answers', title: 'Aucun refus', detail: 'Toutes les cartes présentées sont passées.' }
     );
     if (!selection.product) {

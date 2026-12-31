@@ -35,6 +35,19 @@ public class AccountingRulesTests
     }
 
     [Fact]
+    public void LineAllocation_KeepsTheTwoRevenuesApart()
+    {
+        // Mille passages de cartes sur la première ligne ne lui donnent rien de la recette des titres, scannés sur la seconde.
+        Assert.Equal([100, 50], LineAllocation.Split(100, 50, [1000, 0], [0, 3]));
+        Assert.Equal([75, 75], LineAllocation.Split(100, 50, [3, 1], [0, 9]));
+        // Une recette sans trajet suit ceux de l'autre ; sans aucun trajet, elle reste à l'appelant.
+        Assert.Equal([113, 37], LineAllocation.Split(100, 50, [3, 1], [0, 0]));
+        Assert.Equal([0, 150], LineAllocation.Split(100, 50, [0, 0], [0, 9]));
+        Assert.Equal([0, 0], LineAllocation.Split(100, 50, [0, 0], [0, 0]));
+        Assert.Throws<ArgumentException>(() => LineAllocation.Split(1, 1, [1], [1, 2]));
+    }
+
+    [Fact]
     public void Spread_EarnsTheTitleDayAfterDay()
     {
         var first = new DateOnly(2026, 12, 20);

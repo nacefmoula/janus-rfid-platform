@@ -1,4 +1,4 @@
-import { PassageCell } from '../../core/models/passage.model';
+import { PassageCell, PassageSource } from '../../core/models/passage.model';
 import { TransportMode } from '../../core/models/referential.model';
 import { hourRank } from '../../core/utils/day-hours';
 
@@ -10,10 +10,11 @@ export interface Selection {
   readonly line: string | null;
   /** Code d'un produit ; `UNKNOWN` pour un abonnement dont la vente n'est pas arrivée. */
   readonly product: string | null;
+  readonly source: PassageSource | null;
 }
 
 export const UNKNOWN_PRODUCT = 'UNKNOWN';
-export const WHOLE: Selection = { hours: null, mode: null, line: null, product: null };
+export const WHOLE: Selection = { hours: null, mode: null, line: null, product: null, source: null };
 
 export type Facet = 'hours' | 'line' | 'product';
 
@@ -21,7 +22,8 @@ export const productOf = (cell: PassageCell): string | null => (cell.refusal ? n
 
 /** Vrai si la cellule répond aux filtres ; `except` laisse libre l'axe affiché, pour comparer le choix au reste. */
 export function matches(cell: PassageCell, selection: Selection, modeOf: (line: string) => TransportMode, except?: Facet): boolean {
-  const { hours, mode, line, product } = selection;
+  const { hours, mode, line, product, source } = selection;
+  if (source && cell.source !== source) return false;
   if (hours && except !== 'hours' && (hourRank(cell.hour) < hourRank(hours[0]) || hourRank(cell.hour) > hourRank(hours[1]))) return false;
   if (mode && except !== 'line' && modeOf(cell.lineCode) !== mode) return false;
   if (line && except !== 'line' && cell.lineCode !== line) return false;

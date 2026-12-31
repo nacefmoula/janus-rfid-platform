@@ -1,3 +1,9 @@
+/** D'où vient un passage : une carte à une borne, ou l'autocollant d'un bus scanné avec un titre numérique. */
+export type PassageSource = 'CARD' | 'PASS';
+
+/** Ligne d'un bus à qui aucune ligne n'est donnée. */
+export const UNKNOWN_LINE = '?';
+
 /** Passages acceptés et refusés d'un regroupement. */
 export interface PassageCount {
   readonly accepted: number;
@@ -19,6 +25,7 @@ export interface PassageCell {
   readonly productCode: string | null;
   readonly refusal: string | null;
   readonly count: number;
+  readonly source: PassageSource;
 }
 
 export interface PassageStatistics extends PassageCount {
@@ -34,6 +41,15 @@ export interface PassageStatistics extends PassageCount {
   readonly products: readonly { readonly productCode: string | null; readonly accepted: number }[];
   readonly refusals: readonly { readonly reason: string; readonly refused: number }[];
   readonly cells: readonly PassageCell[];
+  readonly sources: readonly (PassageCount & { readonly source: PassageSource; readonly holders: number })[];
+  readonly coverage: ScanCoverage;
+}
+
+/** Voyageurs contrôlés avec un titre numérique valable : combien avaient scanné leur bus, combien avaient un titre papier. */
+export interface ScanCoverage {
+  readonly checked: number;
+  readonly scanned: number;
+  readonly paper: number;
 }
 
 /** Dernier endroit connu d'une borne : la ligne et la section de son dernier passage. */
@@ -47,12 +63,14 @@ export interface RecentPassage {
   readonly at: string;
   readonly terminalCode: string;
   readonly lineCode: string;
-  readonly sectionCode: string;
+  /** Absent pour un autocollant : il ne connaît pas l'arrêt. */
+  readonly sectionCode: string | null;
   readonly accepted: boolean;
   readonly reason: string;
   readonly productCode: string | null;
-  /** Quatre derniers caractères de la carte. */
-  readonly cardEnd: string;
+  /** Quatre derniers caractères de la carte ; absent pour un titre numérique. */
+  readonly cardEnd: string | null;
+  readonly source: PassageSource;
 }
 
 export interface LivePassages extends PassageCount {
@@ -60,12 +78,16 @@ export interface LivePassages extends PassageCount {
   readonly serviceDay: string;
   readonly at: string;
   readonly lastHour: PassageCount;
-  readonly sameTimeLastWeek: PassageCount;
+  /** `boardings` : autocollants scannés, compris dans les acceptés. */
+  readonly sameTimeLastWeek: PassageCount & { readonly boardings: number };
   readonly lines: readonly LinePassages[];
   readonly sections: readonly SectionPassages[];
   readonly cells: readonly PassageCell[];
   readonly terminals: readonly TerminalPosition[];
   readonly recent: readonly RecentPassage[];
+  /** Autocollants scannés, compris dans les passages acceptés. */
+  readonly passBoardings: number;
+  readonly buses: number;
 }
 
 export interface StatisticsFilter {

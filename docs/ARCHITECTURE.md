@@ -340,7 +340,7 @@ Le guichet de démonstration (`/api/simulator/counter/cards`, `/sales`, `/profil
 
 ### 8.10 Statistiques de passages
 
-`GET …/passages/statistics` agrège les passages réels en une lecture : heures, lignes, sections, titres, refus, jours, comparaison à une période antérieure. `untilNow=true` arrête la dernière journée à la durée déjà écoulée aujourd'hui, pour qu'une journée en cours ne paraisse pas en baisse ; `…/sales/summary` accepte le même réglage. `…/passages/live` donne la journée en cours, la dernière heure, la même heure une semaine plus tôt et l'arrêt du dernier passage de chaque borne. Sur la carte, un véhicule est une borne réelle posée à cet arrêt : rien n'est simulé entre deux passages.
+`GET …/passages/statistics` agrège en une lecture les passages réels des bornes (`EdgePassages`) et les autocollants scannés (`Boardings`), chacun avec son origine (`CARD` ou `PASS`) : heures, lignes, sections, titres, refus, jours, comparaison à une période antérieure. `untilNow=true` arrête la dernière journée à la durée déjà écoulée aujourd'hui, pour qu'une journée en cours ne paraisse pas en baisse ; `…/sales/summary` accepte le même réglage. `…/passages/live` donne la journée en cours, la dernière heure, la même heure une semaine plus tôt et l'arrêt du dernier passage de chaque borne. Sur la carte, un véhicule est une borne réelle posée à cet arrêt : rien n'est simulé entre deux passages. Un bus à autocollant n'y est pas : il ne connaît pas son arrêt. `coverage` dit combien de voyageurs contrôlés avaient scanné ; rien n'est corrigé avec ce nombre ([ADR-021](adr/ADR-021-trajets-comptes-par-autocollant.md)).
 
 ### 8.11 Caisse, banque et mois
 

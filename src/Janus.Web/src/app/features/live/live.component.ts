@@ -18,19 +18,20 @@ import { LineBadgeComponent } from '../../shared/components/line-badge/line-badg
 import { DayRibbonComponent } from './day-ribbon.component';
 import { hourColumns } from '../../core/utils/day-hours';
 
-/** Rythme de lecture : une borne en ligne envoie ses passages en quelques secondes. */
+/** Rythme de lecture : une borne en ligne ou un téléphone envoie ses passages en quelques secondes. */
 export const REFRESH_MS = 10_000;
 
 const EMPTY: LivePassages = {
-  organizationCode: '', serviceDay: '', at: '', accepted: 0, refused: 0, lastHour: { accepted: 0, refused: 0 }, sameTimeLastWeek: { accepted: 0, refused: 0 },
-  lines: [], sections: [], cells: [], terminals: [], recent: []
+  organizationCode: '', serviceDay: '', at: '', accepted: 0, refused: 0, lastHour: { accepted: 0, refused: 0 }, sameTimeLastWeek: { accepted: 0, refused: 0, boardings: 0 },
+  lines: [], sections: [], cells: [], terminals: [], recent: [], passBoardings: 0, buses: 0
 };
 
 type Panel = 'lines' | 'passages';
 
 /**
  * Le réseau en direct. Chaque véhicule dessiné est une borne réelle, posée à l'arrêt de son dernier passage : rien n'est
- * simulé entre deux passages. Le relief montre les passages du jour à chaque arrêt.
+ * simulé entre deux passages. Le relief montre les passages du jour à chaque arrêt. Un autocollant scanné compte dans les totaux, mais il ne
+ * connaît pas son arrêt : son bus n'est jamais dessiné.
  */
 @Component({
   selector: 'app-live',
@@ -69,7 +70,7 @@ export class LiveComponent {
   readonly columns = computed(() =>
     hourColumns(
       this.live().cells.filter(cell => this.shows(cell.lineCode)),
-      line => this.network.line(line)?.mode ?? 'BUS'
+      line => this.modeOf(line)
     )
   );
 
@@ -83,17 +84,21 @@ export class LiveComponent {
     const unknown = [...totals.keys()].filter(code => !this.network.line(code));
     const highest = Math.max(1, ...totals.values());
     return [...this.network.lines().map(line => line.lineCode), ...unknown]
-      .filter(code => !this.mode() || this.network.line(code)?.mode === this.mode())
+      .filter(code => !this.mode() || this.modeOf(code) === this.mode())
       .map(code => ({ code, name: this.network.shortName(code), color: this.network.color(code), count: totals.get(code) ?? 0, share: (totals.get(code) ?? 0) / highest }));
   });
   readonly total = computed(() => this.lines().reduce((sum, line) => sum + (!this.focus() || line.code === this.focus() ? line.count : 0), 0));
   readonly refusedShare = computed(() => {
-    const { accepted, refused } = this.live();
-    return accepted + refused ? formatShare(refused / (accepted + refused)) : '';
+    const { accepted, refused, passBoardings } = this.live();
+    // Un autocollant ne refuse jamais : la part se lit sur les seules cartes.
+    const cards = accepted + refused - passBoardings;
+    return cards ? formatShare(refused / cards) : '';
   });
   readonly change = computed(() => {
-    const { accepted, refused, sameTimeLastWeek: week } = this.live();
-    return formatChange(accepted + refused, week.accepted + week.refused);
+    const { accepted, refused, passBoardings, sameTimeLastWeek: week } = this.live();
+    const cards = accepted + refused - passBoardings;
+    // Des bus qui reçoivent leur autocollant ne sont pas des voyageurs en plus : chaque mesure se compare à elle-même.
+    return cards ? formatChange(cards, week.accepted + week.refused - week.boardings) : formatChange(passBoardings, week.boardings);
   });
   readonly terminal = computed<TerminalPosition | null>(() => this.live().terminals.find(t => t.terminalCode === this.terminalCode()) ?? null);
   /** Les arrêts autour de la borne suivie, dans l'ordre de la ligne. */
@@ -162,8 +167,13 @@ export class LiveComponent {
     this.terminalCode.set(terminalCode);
   }
 
+  /** Un bus à autocollant peut ne pas avoir de ligne : il reste un bus. */
+  private modeOf(line: string): TransportMode {
+    return this.network.line(line)?.mode ?? 'BUS';
+  }
+
   private shows(line: string): boolean {
-    return (!this.mode() || this.network.line(line)?.mode === this.mode()) && (!this.focus() || this.focus() === line);
+    return (!this.mode() || this.modeOf(line) === this.mode()) && (!this.focus() || this.focus() === line);
   }
 
   private fleet(): ParkedVehicle[] {

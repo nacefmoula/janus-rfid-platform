@@ -123,7 +123,7 @@ export class TravellerSubscriptionComponent implements OnInit {
 
   async sendPhoto(field: HTMLInputElement): Promise<void> {
     this.photoIssues.set([]);
-    const picture = await this.read(field);
+    const picture = await this.read('photo', field);
     if (!picture) return;
     const answer = await this.run('photo', this.api.sendPhoto(picture), upload => upload.application);
     if (!answer) return;
@@ -131,7 +131,7 @@ export class TravellerSubscriptionComponent implements OnInit {
   }
 
   async sendProof(field: HTMLInputElement): Promise<void> {
-    const picture = await this.read(field);
+    const picture = await this.read('proof', field);
     const type = this.documentType() || this.application()!.documentTypes[0];
     if (picture) await this.run('proof', this.api.sendProof(type, picture));
   }
@@ -179,13 +179,15 @@ export class TravellerSubscriptionComponent implements OnInit {
   }
 
   /** Image choisie, réduite dans la page ; null si rien n'est choisi ou si ce n'est pas une image. */
-  private async read(field: HTMLInputElement): Promise<Blob | null> {
+  private async read(what: 'photo' | 'proof', field: HTMLInputElement): Promise<Blob | null> {
     const chosen = field.files?.[0];
     // Le même fichier peut être choisi deux fois de suite.
     field.value = '';
-    if (!chosen) return null;
+    if (!chosen || this.busy()) return null;
     this.error.set('');
-    const picture = await preparePicture(chosen);
+    // Réduire une grande photo prend du temps sur un petit téléphone : la page le montre, et n'en prend pas une seconde.
+    this.busy.set(what);
+    const picture = await preparePicture(chosen).finally(() => this.busy.set(''));
     if (!picture) this.error.set("Ce fichier n'est pas une image. Prenez une photo, ou une capture d'écran du document.");
     return picture;
   }

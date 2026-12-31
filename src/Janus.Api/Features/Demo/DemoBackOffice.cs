@@ -174,7 +174,7 @@ internal sealed class DemoBackOffice(JanusDbContext db, int organizationId, IRea
         }
     }
 
-    /// <summary>Un message du responsable. Les contrôles, eux, se font avec le compte du contrôleur : aucun n'est inventé.</summary>
+    /// <summary>Un message du responsable. Les contrôles de cartes, eux, se font avec le compte du contrôleur : aucun n'est inventé.</summary>
     private async Task FieldAsync()
     {
         db.FieldMessages.Add(new FieldMessage

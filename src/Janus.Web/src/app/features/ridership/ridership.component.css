@@ -195,6 +195,17 @@ input.inline {
   color: var(--ink-2);
   font-size: 14.5px;
 }
+.scans p {
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+.scans p + p {
+  margin-top: 8px;
+}
+.scans b {
+  display: inline;
+  color: var(--ink);
+}
 .week div {
   display: grid;
   grid-template-columns: repeat(7, 1fr);

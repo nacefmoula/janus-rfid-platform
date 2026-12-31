@@ -8,7 +8,7 @@ using Janus.Domain.Subscriptions;
 namespace Janus.Api.Features.Passages;
 
 /// <summary>
-/// Fréquentation d'une société, comptée sur les passages remontés par les bornes : réseau en direct et statistiques d'une
+/// Fréquentation d'une société, comptée sur les passages remontés par les bornes et les montées scannées : réseau en direct et statistiques d'une
 /// période. Lecture seule ; aucun montant, aucune identité de voyageur.
 /// </summary>
 public static class PassageEndpoints
@@ -46,7 +46,8 @@ public static class PassageEndpoints
         var previous = await PassageQueries.CountBetweenAsync(db, organization.Id, Whole(lastWeek), clock, clock.StartOf(lastWeek).AddDays(-1), clock.SameTimeOn(lastWeek, now), cancellationToken);
         var terminals = await PassageQueries.PositionsAsync(db, organization.Id, filter, clock, cancellationToken);
         var recent = await PassageQueries.RecentAsync(db, organization.Id, filter, clock, RecentPassages, cancellationToken);
-        return Results.Ok(new LivePassagesDto(organization.Code, today, now, groups.Total.Accepted, groups.Total.Refused, lastHour, previous, groups.Hours, groups.Lines, groups.Sections, groups.Cells, terminals, recent));
+        return Results.Ok(new LivePassagesDto(organization.Code, today, now, groups.Total.Accepted, groups.Total.Refused, lastHour, previous, groups.Hours, groups.Lines, groups.Sections, groups.Cells, terminals, recent,
+            groups.Sources.Where(s => s.Source == JourneySources.Pass).Sum(s => s.Accepted), await PassageQueries.CountBusesAsync(db, organization.Id, filter, clock, cancellationToken)));
     }
 
     private static async Task<IResult> StatisticsAsync(
@@ -74,9 +75,11 @@ public static class PassageEndpoints
             return error!;
         var filter = new PassageFilter(first, last, lineCode, sectionCode, productCode, hours, untilNow == true ? clock.SameTimeOn(last, now) : null);
         var groups = await PassageQueries.GroupAsync(db, organization.Id, filter, clock, cancellationToken);
-        var cards = await PassageQueries.CountCardsAsync(db, organization.Id, filter, clock, cancellationToken);
+        var holders = (await PassageQueries.CountHoldersAsync(db, organization.Id, filter, clock, cancellationToken)).ToDictionary(h => h.Source, h => h.Count, StringComparer.Ordinal);
+        var coverage = await PassageQueries.CoverageAsync(db, organization.Id, filter, clock, cancellationToken);
         return Results.Ok(new PassageStatisticsDto(organization.Code, first, last, lineCode, sectionCode, productCode, hours?.From, hours?.To,
-            groups.Total.Accepted, groups.Total.Refused, cards, groups.Days, groups.Hours, groups.WeekHours, groups.Lines, groups.Sections, groups.Products, groups.Refusals, groups.Cells));
+            groups.Total.Accepted, groups.Total.Refused, holders.GetValueOrDefault(JourneySources.Card), groups.Days, groups.Hours, groups.WeekHours, groups.Lines, groups.Sections, groups.Products, groups.Refusals, groups.Cells,
+            [.. groups.Sources.Select(s => new SourcePassages(s.Source, s.Accepted, s.Refused, holders.GetValueOrDefault(s.Source)))], coverage));
     }
 
     private static PassageFilter Whole(DateOnly day) => new(day, day, null, null, null);

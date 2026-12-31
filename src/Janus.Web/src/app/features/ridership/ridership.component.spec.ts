@@ -1,5 +1,5 @@
 import { NETWORK, TODAY } from '../../../testing/answers/network';
-import { RIDERSHIP } from '../../../testing/answers/ridership';
+import { RIDERSHIP, statisticsOf, statisticsWithScans } from '../../../testing/answers/ridership';
 import { Screen } from '../../../testing/screen';
 
 const PATH = '/exploitation/frequentation';
@@ -119,6 +119,52 @@ describe('Fréquentation', () => {
     expect(s.server.asked('GET passages/statistics')).toContain('GET passages/statistics?from=2026-12-01&to=2026-12-01');
     for (const period of ['week', 'month', 'year', 'today']) await choose(s, 'Période', period);
     expect(s.server.asked('GET passages/statistics').some(key => key.endsWith(`from=${TODAY}&to=${TODAY}`))).toBeTrue();
+  });
+
+  it('devrait compter les autocollants scannés et dire combien de montées manquent, d\'après les contrôles', async () => {
+    const s = await Screen.open('MANAGER', PATH, { ...NETWORK, ...RIDERSHIP, 'GET passages/statistics': statisticsWithScans(TODAY, TODAY) });
+    expect(total(s)).toBe('250');
+    expect(s.texts('.scans p')[0]).toContain('50 sur tout le réseau, 20,8');
+    expect(s.texts('.scans p')[1]).toContain('50,0 % des 80 voyageurs');
+    expect(s.texts('.scans p')[1]).toContain('16 avaient un titre papier');
+    // La part des refus se lit sur les seules cartes : un autocollant ne refuse jamais.
+    expect(s.texts('.reading section:first-child button')[2]).toContain('5,0 % de refus');
+    expect(s.one('.change').textContent).toContain('aux bornes');
+    await s.pressText('Tableau');
+    // Dans les réponses aussi : 190 cartes acceptées sur 200, sans les scans.
+    expect((await table(s, 'Réponses'))[0]).toContain('Acceptés 19095,0 %');
+    await s.pressText('Dessin');
+    expect(s.one('.legend').textContent).toContain('cartes seules');
+    await choose(s, 'Moyen', 'PASS');
+    expect(s.one('.change').textContent).not.toContain('aux bornes');
+    expect(total(s)).toBe('50');
+    expect(s.one('.reading section:first-child').textContent).not.toContain('refus');
+    await s.pressText('Dans la ville');
+    expect(s.city.state.flow!('4', 0, 10)).toBe(0);
+    await choose(s, 'Moyen', 'CARD');
+    expect(total(s)).toBe('200');
+    await s.pressText('Tout afficher');
+    expect(total(s)).toBe('250');
+  });
+
+  it('ne devrait pas présenter de nouveaux autocollants comme une hausse', async () => {
+    const s = await Screen.open('MANAGER', PATH, {
+      ...NETWORK, ...RIDERSHIP, 'GET passages/statistics': request => (request.params.get('from') === TODAY ? statisticsWithScans(TODAY, TODAY) : statisticsOf(TODAY, TODAY))
+    });
+    expect(total(s)).toBe('250');
+    expect(s.one('.change').textContent).toContain('0,0');
+    await choose(s, 'Moyen', 'PASS');
+    expect(s.has('.change')).toBeFalse();
+    // Le filtre actif reste visible, même quand la période n'a aucun scan.
+    s.server.use({ 'GET passages/statistics': statisticsOf(TODAY, TODAY) });
+    await choose(s, 'Période', 'yesterday');
+    expect(total(s)).toBe('0');
+    expect(s.has('select[aria-label="Moyen"]')).toBeTrue();
+  });
+
+  it('devrait se taire sur les montées manquantes quand il y a trop peu de contrôles', async () => {
+    const s = await Screen.open('MANAGER', PATH, { ...NETWORK, ...RIDERSHIP, 'GET passages/statistics': statisticsWithScans(TODAY, TODAY, 20) });
+    expect(s.texts('.scans p')[1]).toContain('au moins 30 contrôles');
   });
 
   it('devrait dire que la lecture a échoué, sans effacer les chiffres déjà lus', async () => {

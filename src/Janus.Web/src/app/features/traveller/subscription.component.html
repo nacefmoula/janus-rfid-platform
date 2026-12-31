@@ -124,7 +124,7 @@
           } @else {
             <p>{{ documentName(mine.documentTypes[0]) }}, avec votre nom et le cachet.</p>
           }
-          <label class="btn">
+          <label class="btn" [class.waiting]="busy() === 'proof'">
             {{ busy() === 'proof' ? 'Envoi…' : 'Photographier le document' }}
             <input #proofField type="file" id="proofField" class="hidden-field" accept="image/jpeg,image/png" capture="environment" [disabled]="!!busy()" (change)="sendProof(proofField)" />
           </label>

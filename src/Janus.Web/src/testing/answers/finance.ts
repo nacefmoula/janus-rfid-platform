@@ -92,8 +92,8 @@ export const SPREAD: Spread = {
 };
 
 export const SHARES: LineShares = {
-  month: '2026-12', earnedNetMillimes: 640_000, passagesWithoutLine: 3,
-  lines: [{ lineCode: '4', passages: 600, netMillimes: 480_000 }, { lineCode: 'TGM', passages: 200, netMillimes: 160_000 }]
+  month: '2026-12', earnedNetMillimes: 640_000, passNetMillimes: 40_000, passagesWithoutLine: 3,
+  lines: [{ lineCode: '4', passages: 600, boardings: 0, netMillimes: 480_000 }, { lineCode: 'TGM', passages: 200, boardings: 12, netMillimes: 160_000 }]
 };
 
 export const SETTINGS: AccountingSettings = {

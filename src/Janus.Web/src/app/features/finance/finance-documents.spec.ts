@@ -82,9 +82,10 @@ describe('Étalement', () => {
 describe('Part des lignes', () => {
   it('devrait partager la recette entre les lignes et isoler celle qu\'on choisit', async () => {
     const s = await open('repartition');
-    expect(s.texts('.panel li span small')).toEqual(['600 passages, 75,0 %', '200 passages, 25,0 %']);
+    expect(s.texts('.panel li span small')).toEqual(['75,0 % : 600 passages, 0 scan', '25,0 % : 200 passages, 12 scans']);
     expect(s.texts('.panel dl div')).toEqual(['Métro480 DT', 'Train160 DT']);
-    expect(s.one('.notice.warn').textContent).toContain('3\u00a0passages sans ligne connue');
+    expect(s.one('.notice.warn').textContent).toContain('3\u00a0trajets sans ligne connue');
+    expect(s.one('.panel > p').textContent).toContain('40\u00a0DT, suit les autocollants scannés');
     expect(s.city.state.flow!('4', 0, 0)).toBe(3300);
     await s.press('.panel li button', 1);
     expect(s.city.state.focus).toBe('TGM');

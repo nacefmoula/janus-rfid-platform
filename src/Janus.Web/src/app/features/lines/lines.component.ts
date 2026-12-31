@@ -74,7 +74,10 @@ export class LinesComponent {
   readonly unread = computed(() => this.statistics() === null);
   readonly total = computed(() => (this.statistics()?.accepted ?? 0) + (this.statistics()?.refused ?? 0));
 
-  /** Passages à chaque arrêt, dans l'ordre du trajet. */
+  /** Autocollants scannés : comptés dans le total, mais sans arrêt connu. */
+  readonly scans = computed(() => this.statistics()?.sources.find(source => source.source === 'PASS')?.accepted ?? 0);
+
+  /** Passages aux bornes de chaque arrêt, dans l'ordre du trajet. */
   readonly stops = computed(() => {
     const counts = new Map(this.statistics()?.sections.map(section => [section.sectionCode, section.accepted + section.refused]));
     const stops = (this.line()?.sections ?? []).map(({ code, name }) => ({ code, name, count: counts.get(code) ?? 0 }));
