@@ -40,6 +40,8 @@ flowchart LR
 | Image remplacée après publication | Provenance et inventaire (SBOM) signés, vérifiés avant l'installation |
 | Mise en production ratée | Sauvegarde avant, retour automatique à la version précédente |
 
+**Dépôt privé.** GitHub réserve CodeQL et l'examen des dépendances d'une proposition aux dépôts publics, sauf option payante. Ces deux contrôles sont alors sautés, et reprennent seuls si le dépôt redevient public. Restent SonarQube, les analyseurs, l'audit à la restauration, Trivy et gitleaks. Une faille moyenne dans une nouvelle dépendance n'arrête donc plus une proposition : elle se voit dans les alertes Dependabot.
+
 CodeQL ne lit ni Dart ni Kotlin : ces deux langages sont couverts par leurs analyseurs stricts, SonarQube et les essais sur Android.
 
 ## Essai sur Android
