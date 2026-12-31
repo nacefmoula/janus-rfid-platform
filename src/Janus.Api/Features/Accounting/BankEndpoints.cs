@@ -173,9 +173,13 @@ public static class BankEndpoints
         {
             var tills = await AccountingStore.TillsAsync(db, window.OrganizationId, window.Month, window.End, cancellationToken);
             var ownSales = db.Sales.AsNoTracking().Where(s => s.OrganizationId == window.OrganizationId && s.ServiceDay >= window.Month && s.ServiceDay <= window.End);
-            var sales = await ownSales.GroupBy(s => s.ServiceDay).Select(g => new { Day = g.Key, Amount = g.Sum(s => (long)s.AmountMillimes) }).ToDictionaryAsync(g => g.Day, g => g.Amount, cancellationToken);
-            var notClosed = await AccountingStore.NotCovered(db, ownSales).Select(s => new { s.ServiceDay, s.CounterId }).Distinct()
-                .GroupBy(s => s.ServiceDay).Select(g => new { Day = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Day, g => g.Count, cancellationToken);
+            var passes = AccountingStore.CounterPasses(db, window.OrganizationId, window.Month, window.End);
+            var signedDays = await ownSales.GroupBy(s => s.ServiceDay).Select(g => new { Day = g.Key, Amount = g.Sum(s => (long)s.AmountMillimes) }).ToListAsync(cancellationToken);
+            var passDays = await passes.GroupBy(p => p.ServiceDay).Select(g => new { Day = g.Key, Amount = g.Sum(p => p.AmountMillimes) }).ToListAsync(cancellationToken);
+            var sales = signedDays.Concat(passDays).GroupBy(d => d.Day).ToDictionary(g => g.Key, g => g.Sum(d => d.Amount));
+            var signedOpen = await AccountingStore.NotCovered(db, ownSales).Select(s => new { s.ServiceDay, s.CounterId }).Distinct().ToListAsync(cancellationToken);
+            var passesOpen = await passes.Where(p => !p.Counted).Select(p => new { p.ServiceDay, p.CounterId }).Distinct().ToListAsync(cancellationToken);
+            var notClosed = signedOpen.Union(passesOpen).GroupBy(s => s.ServiceDay).ToDictionary(g => g.Key, g => g.Count());
             var deposits = await (from x in db.BankDepositTills.AsNoTracking()
                                   join c in db.TillClosings.AsNoTracking() on x.ClosingId equals c.Id
                                   where x.OrganizationId == window.OrganizationId && c.ServiceDay >= window.Month && c.ServiceDay <= window.End

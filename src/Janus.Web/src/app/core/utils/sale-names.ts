@@ -9,4 +9,7 @@ export const SALE_TYPE_NAMES: Readonly<Record<string, string>> = {
   NEW_CARD_FEE: 'Frais de nouvelle carte'
 };
 
-export const saleTypeName = (type: string): string => textOf(SALE_TYPE_NAMES, type);
+/** Titres numériques : ils comptent dans la recette, mais n'ont pas de ligne dans le journal signé des guichets de cartes. */
+const DIGITAL_PASS = 'DIGITAL_PASS';
+
+export const saleTypeName = (type: string): string => (type === DIGITAL_PASS ? 'Titre numérique' : textOf(SALE_TYPE_NAMES, type));

@@ -18,7 +18,7 @@
       </div>
     </dl>
     <p class="lead">{{ plural(result.saleCount, 'vente') }}. Remettez le tiroir et le ticket du terminal de paiement au comptable : lui seul peut vérifier cette caisse.</p>
-    <div><button type="button" class="big main" id="tillHome" (click)="flow.home()">Retour à l'accueil</button></div>
+    <div><button type="button" class="big main" id="tillHome" (click)="left.emit()">Retour à l'accueil</button></div>
   } @else if (till.state.value(); as state) {
     @if (state.open) {
       <p class="lead">Ouverte le {{ moment(state.openedAt!) }} avec {{ money(state.floatMillimes!) }} de fond. {{ plural(state.salesSinceOpening ?? 0, 'vente') }} depuis. Comptez tout le tiroir, fond compris.</p>
@@ -30,7 +30,7 @@
           <label class="field">Remarque (facultatif)<input id="tillNote" maxlength="240" autocomplete="off" [value]="note()" (input)="note.set($any($event.target).value)" /></label>
           <p class="note warn"><app-icon name="warning" /><span>{{ blocked() || "La clôture est définitive. L'écart s'affiche ensuite." }}</span></p>
           <button type="button" class="big main" id="closeTill" [disabled]="busy() || !!blocked()" (click)="close()">{{ busy() ? 'Un instant…' : 'Clôturer la caisse' }}</button>
-          <button type="button" class="big later" id="tillBack" [disabled]="busy()" (click)="flow.home()">Continuer à vendre</button>
+          <button type="button" class="big later" id="tillBack" [disabled]="busy()" (click)="left.emit()">Continuer à vendre</button>
         </div>
       </div>
     } @else {
@@ -38,7 +38,7 @@
       <label class="field float">Fond de caisse, en dinars<input id="tillFloat" inputmode="decimal" autocomplete="off" maxlength="12" [value]="float()" (input)="float.set($any($event.target).value)" /></label>
       <div class="row">
         <button type="button" class="big main" id="openTill" [disabled]="busy()" (click)="open()">{{ busy() ? 'Un instant…' : 'Ouvrir la caisse' }}</button>
-        <button type="button" class="big" id="tillBack" (click)="flow.home()">Retour</button>
+        <button type="button" class="big" id="tillBack" (click)="left.emit()">Retour</button>
       </div>
       @if (state.lastClosing; as last) {
         <p class="muted">Dernière clôture le {{ moment(last.closedAt) }} : {{ money(last.countedCashMillimes) }} comptés, espèces {{ gap(last.cashDifferenceMillimes).toLowerCase() }}.</p>
@@ -46,7 +46,7 @@
     }
   } @else if (till.state.error()) {
     <p class="note bad" role="alert"><app-icon name="warning" /><span>{{ till.state.error() }} <button type="button" class="link" (click)="till.load()">Réessayer</button></span></p>
-    <div><button type="button" class="big" id="tillBack" (click)="flow.home()">Retour</button></div>
+    <div><button type="button" class="big" id="tillBack" (click)="left.emit()">Retour</button></div>
   } @else {
     <p role="status">Lecture de la caisse…</p>
   }

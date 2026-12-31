@@ -9,7 +9,7 @@ describe('Recette', () => {
   it('devrait donner le total signé, ce qui a été vendu et où', async () => {
     const s = await open();
     expect(s.one('.huge').textContent).toContain('125');
-    expect(s.one('.under').textContent).toContain('3\u00a0ventes signées');
+    expect(s.one('.under').textContent).toContain('3\u00a0ventes');
     expect(s.texts('.side .panel:first-child li')).toEqual(['Abonnement 2120 DT', 'Frais de nouvelle carte 15 DT']);
     expect(s.texts('.data-table tbody tr')[1]).toContain('À vérifier');
   });
@@ -18,7 +18,7 @@ describe('Recette', () => {
     const s = await open();
     await s.press('app-day-bars button', -1);
     expect(listed(s)).toBe('GET sales?from=2026-12-22&to=2026-12-22');
-    expect(s.text).toContain('Ventes du mardi 22 décembre');
+    expect(s.text).toContain('Ventes de cartes du mardi 22 décembre');
     await s.pressText('GUICHET-REPUBLIQUE');
     expect(listed(s)).toBe('GET sales?from=2026-12-22&to=2026-12-22&counter=GUICHET-REPUBLIQUE');
     await s.write('select[aria-label="Type de vente"]', 'SUBSCRIPTION');

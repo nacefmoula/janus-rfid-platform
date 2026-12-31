@@ -1,4 +1,4 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, computed, inject, output, signal, viewChild } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Observable, firstValueFrom } from 'rxjs';
 import type { TillClosing } from '../../../core/models/accounting.model';
@@ -7,8 +7,7 @@ import { formatGap, formatMoment, formatMoney, formatPlural } from '../../../cor
 import { formatMillimesInput, readAmount } from '../../../core/utils/millimes-input';
 import { CashPiecesComponent, Pieces, totalOf } from '../../../shared/components/cash-pieces/cash-pieces.component';
 import { IconComponent } from '../../../shared/components/icon/icon.component';
-import { CounterFlow } from '../shared/counter-flow';
-import { CounterStore } from '../shared/counter-store';
+import { TillOwner } from '../shared/till-owner';
 import { TillStore } from '../shared/till-store';
 
 /**
@@ -23,9 +22,10 @@ import { TillStore } from '../shared/till-store';
   styleUrls: ['../shared/counter.shared.css', './till-screen.component.css']
 })
 export class TillScreenComponent implements AfterViewInit {
-  readonly flow = inject(CounterFlow);
-  readonly store = inject(CounterStore);
+  private readonly owner = inject(TillOwner);
   readonly till = inject(TillStore);
+  /** L'agent a fini avec sa caisse. */
+  readonly left = output();
   private readonly title = viewChild.required<ElementRef<HTMLElement>>('title');
 
   readonly money = formatMoney;
@@ -49,7 +49,7 @@ export class TillScreenComponent implements AfterViewInit {
     return this.till.state.value()?.open ? 'Comptez votre caisse' : 'Ouvrir la caisse';
   });
   readonly blocked = computed(() => {
-    if (this.store.waiting()) return "Des ventes attendent l'envoi. La caisse se clôture une fois toutes les ventes envoyées.";
+    if (this.owner.waiting()) return "Des ventes de cartes attendent l'envoi. La caisse se clôture une fois toutes les ventes envoyées.";
     if (this.till.unrecorded().length) return "Un paiement par carte n'est pas encore enregistré. Réessayez depuis l'accueil.";
     return '';
   });
@@ -62,7 +62,7 @@ export class TillScreenComponent implements AfterViewInit {
     const amount = readAmount(this.float());
     if (amount === null || amount < 0) this.error.set('Écrivez une somme comme 50 ou 12,500.');
     // Caisse ouverte : l'agent vend. L'écran de comptage ne vient qu'à la clôture.
-    else if (await this.send(this.till.open(amount, this.request))) this.flow.home();
+    else if (await this.send(this.till.open(amount, this.request))) this.left.emit();
   }
 
   async close(): Promise<void> {

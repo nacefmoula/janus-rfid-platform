@@ -47,7 +47,7 @@
           @case ('card') { <app-card-screen></app-card-screen> }
           @case ('done') { <app-done-screen></app-done-screen> }
           @case ('replaced') { <app-replaced-screen></app-replaced-screen> }
-          @case ('till') { <app-till-screen></app-till-screen> }
+          @case ('till') { <app-till-screen (left)="flow.home()" /> }
           @case ('journey') {
             @switch (flow.step()) {
               @case ('tariff') { <app-tariff-step></app-tariff-step> }

@@ -1,0 +1,220 @@
+<div class="page">
+  <header class="page-head no-print">
+    <h1>Vendre un titre</h1>
+    <span class="spacer"></span>
+    @if (desk.choices().length > 1) {
+      <select class="form-select counter" id="counter" aria-label="Guichet" [value]="desk.counterCode()" (change)="desk.choose($any($event.target).value)">
+        @for (counter of desk.choices(); track counter.code) { <option [value]="counter.code" [selected]="counter.code === desk.counterCode()">{{ counter.label }}</option> }
+      </select>
+    }
+    @if (till.state.value(); as open) {
+      <a class="btn" id="till" routerLink="/guichet/caisse"><app-icon name="till" [size]="20" />{{ open.open ? 'Caisse ouverte, ' + plural(open.salesSinceOpening, 'vente') : 'Ouvrir la caisse' }}</a>
+    }
+  </header>
+
+  @if (desk.ready() && !desk.counterCode()) {
+    <p class="notice warn no-print" id="noCounter">Aucun guichet ne vous est confié. Demandez au responsable.</p>
+  } @else {
+    @if (till.state.error()) {
+      <p class="notice bad no-print" role="alert"><span>{{ till.state.error() }} <button type="button" class="btn-link" (click)="till.load()">Réessayer</button></span></p>
+    } @else if (till.closed()) {
+      <p class="notice warn no-print" id="tillClosed"><span>La caisse est fermée. <a class="btn-link" routerLink="/guichet/caisse">Ouvrez-la</a> avant la première vente.</span></p>
+    }
+
+    @if (sheet(); as paper) {
+      <app-pass-sheet [sheet]="paper" (closed)="closeSheet()" />
+    }
+
+    <div class="desk no-print">
+      @if (!client()) {
+        <section class="panel" aria-labelledby="who">
+          <h2 id="who">Qui est la personne&nbsp;?</h2>
+          <p class="text-muted">Demandez sa pièce d'identité. On cherche d'abord si elle a déjà un dossier.</p>
+          <app-client-finder (chosen)="choose($event)" />
+        </section>
+      } @else {
+        @if (error()) {
+          <p class="notice bad" role="alert" id="deskError">{{ error() }}</p>
+        }
+        @if (holder.error() || state.error()) {
+          <p class="notice bad" role="alert">{{ holder.error() || state.error() }}</p>
+          <button type="button" class="btn" (click)="choose(null)">Autre personne</button>
+        } @else if (holder.value() && state.value(); as now) {
+          <section class="panel" aria-labelledby="person">
+            <div class="person">
+              <div>
+                <h2 id="person">{{ fullName() }}</h2>
+                <p>Date de naissance : {{ day(holder.value()!.birthDate!) }}{{ now.minor ? ', moins de 18 ans' : '' }}</p>
+              </div>
+              @if (!sold() && !unanswered()) { <button type="button" class="btn" id="otherClient" [disabled]="!!busy()" (click)="choose(null)">Autre personne</button> }
+            </div>
+            @if (now.passes.length && !sold()) {
+              <ul class="titles" id="titles">
+                @for (pass of now.passes; track pass.id) {
+                  <li>
+                    <span><b>{{ pass.productName }}</b><small>{{ pass.profileName }}, du {{ day(pass.firstServiceDay) }} au {{ day(pass.lastServiceDay) }}</small></span>
+                    @if (pass.blocked) { <span class="status bad">Bloqué</span> } @else { <button type="button" class="btn btn-sm" [disabled]="!!busy()" (click)="reprint(pass)">Imprimer de nouveau</button> }
+                  </li>
+                }
+              </ul>
+            }
+          </section>
+
+          @if (sold(); as sale) {
+            <section class="panel" aria-labelledby="doneTitle">
+              <h2 id="doneTitle">Titre vendu</h2>
+              <p class="lead">{{ application()?.productName }}, du {{ day(sale.firstServiceDay) }} au {{ day(sale.lastServiceDay) }}. {{ sale.amountMillimes ? money(sale.amountMillimes) + (sale.method === 'CARD' ? ' par carte.' : ' en espèces.') : 'Gratuit.' }}</p>
+              <div class="handover">
+                <div>
+                  <h3>Sur papier</h3>
+                  <p>Une feuille avec la photo et le code, à garder sur soi.</p>
+                  <button type="button" class="btn btn-primary" id="printPass" [disabled]="!!busy()" (click)="print(sale.applicationId, sale.passId)">{{ busy() === 'print' ? 'Un instant…' : 'Préparer la feuille' }}</button>
+                </div>
+                <div>
+                  <h3>Sur son téléphone Android</h3>
+                  <p>S'il utilise déjà Janus Voyageur, le titre s'y installe seul. Sinon, donnez-lui un accès.</p>
+                  <button type="button" class="btn" id="giveAccess" (click)="giveAccess()">Donner un accès</button>
+                </div>
+              </div>
+              <div class="actions"><button type="button" class="btn btn-primary btn-lg" id="nextClient" (click)="choose(null)">Client suivant</button></div>
+            </section>
+          } @else if (unanswered()) {
+            <section class="panel" aria-labelledby="unansweredTitle">
+              <h2 id="unansweredTitle">La réponse s'est perdue</h2>
+              <p role="alert">On ne sait pas encore si ce titre est vendu. N'encaissez pas une seconde fois : vérifiez d'abord, le titre ne sera pas vendu deux fois.</p>
+              <div class="actions"><button type="button" class="btn btn-primary btn-lg" id="verifySale" [disabled]="!!busy()" (click)="verify()">{{ busy() ? 'Un instant…' : 'Vérifier la vente' }}</button></div>
+            </section>
+          } @else if (waiting()) {
+            <p class="notice warn" id="waitingOnline"><span>Cette personne a envoyé une demande en ligne. Décidez-la d'abord, avec sa photo et son document. <a class="btn-link" [routerLink]="reviewPath()" [queryParams]="{ dossier: application()!.id }">Ouvrir la demande</a></span></p>
+          } @else if (!now.catalog) {
+            <p class="notice warn">Aucun tarif n'est en vigueur aujourd'hui. Prévenez le responsable.</p>
+          } @else {
+            <ol class="steps" aria-label="Étapes">
+              <li [attr.aria-current]="step() === 'choice' ? 'step' : null">Abonnement</li>
+              <li [attr.aria-current]="step() === 'photo' ? 'step' : null">Photo</li>
+              <li [attr.aria-current]="step() === 'payment' ? 'step' : null">Paiement</li>
+            </ol>
+
+            @if (step() === 'choice') {
+              <form class="panel" [formGroup]="form" (ngSubmit)="saveChoice()" aria-label="Abonnement">
+                <fieldset>
+                  <legend>Tarif</legend>
+                  <div class="choices">
+                    @for (item of now.catalog.profiles; track item.code) {
+                      <label class="choice"><input type="radio" formControlName="profileCode" [value]="item.code" (change)="chooseProfile()" /><span>{{ item.name }}@if (item.documentTypes.length) {<small>Sur document</small>}</span></label>
+                    }
+                  </div>
+                </fieldset>
+                @if (profile()) {
+                  <fieldset>
+                    <legend>Abonnement</legend>
+                    <div class="choices">
+                      @for (product of products(); track product.code) {
+                        <label class="choice"><input type="radio" formControlName="productCode" [value]="product.code" /><span>{{ product.name }}@if (product.variant === 'SUNDAYS_AND_HOLIDAYS') {<small>Dimanches et jours fériés</small>}</span><b>{{ product.price ? money(product.price) : 'Gratuit' }}</b></label>
+                      }
+                    </div>
+                  </fieldset>
+                }
+                @if (needsDocument()) {
+                  <fieldset id="document">
+                    <legend>Son document</legend>
+                    <p>{{ documentNames() }}. Regardez-le : aucune copie n'est gardée, seulement son numéro.</p>
+                    @if (documents().length) {
+                      <div class="choices">
+                        @for (proof of documents(); track proof.id) {
+                          <label class="choice"><input type="radio" formControlName="proofId" [value]="proof.id" /><span>{{ proof.documentReference }}<small>Déjà vu, valable jusqu'au {{ day(proof.lastValidDay) }}</small></span></label>
+                        }
+                        <label class="choice"><input type="radio" formControlName="proofId" [value]="0" /><span>Un nouveau document</span></label>
+                      </div>
+                    }
+                    @if (newDocument()) {
+                      <div class="fields">
+                        <label class="field"><span>Numéro du document</span><input id="reference" formControlName="reference" maxlength="32" autocomplete="off" /></label>
+                        <label class="field"><span>Établissement (facultatif)</span><input id="issuer" formControlName="issuer" maxlength="80" autocomplete="off" /></label>
+                        @if (profile()!.nature === 'FREE') {
+                          <label class="field"><span>Valable jusqu'au</span><input id="validUntil" type="date" formControlName="validUntil" [min]="today" /></label>
+                        }
+                      </div>
+                    }
+                  </fieldset>
+                }
+                <div class="fields">
+                  <label class="field"><span>Premier jour</span><input type="date" id="firstDay" formControlName="firstServiceDay" [min]="today" [max]="latest" /></label>
+                  @if (now.minor) {
+                    <label class="field"><span>Parent ou tuteur présent</span><input id="guardian" formControlName="guardianName" maxlength="128" autocomplete="off" /></label>
+                  }
+                </div>
+                <label class="consent"><input type="checkbox" id="consent" formControlName="consent" /><span>J'ai dit à la personne que sa photo sert à vérifier son titre, et qu'elle est effacée trente jours après la fin. Elle est d'accord.</span></label>
+                <div class="actions">
+                  <button type="submit" class="btn btn-primary btn-lg" id="saveChoice" [disabled]="!!busy()">{{ busy() === 'choice' ? 'Un instant…' : 'Continuer' }}</button>
+                  @if (application()) { <button type="button" class="btn-link" id="giveUp" (click)="giveUp()">Abandonner la vente</button> }
+                </div>
+              </form>
+            } @else if (application(); as file) {
+              <section class="panel summary">
+                <p><b>{{ file.productName }}</b><small>{{ file.profileName }}, du {{ day(file.firstServiceDay!) }} au {{ day(file.lastServiceDay!) }}{{ file.shortenedByProfile ? ', fin de son tarif réduit' : '' }}</small></p>
+                <strong>{{ amount() ? money(amount()) : 'Gratuit' }}</strong>
+                @if (file.status !== 'APPROVED') { <button type="button" class="btn-link" id="changeChoice" [disabled]="!!busy()" (click)="step.set('choice')">Modifier</button> }
+              </section>
+
+              @if (step() === 'photo') {
+                <section class="panel" aria-labelledby="photoTitle">
+                  <h2 id="photoTitle">Sa photo</h2>
+                  <p>De face, visage découvert, seul et bien éclairé. C'est elle que le contrôleur regarde.</p>
+                  <div class="portrait">
+                    @if (picture()) { <img [src]="picture()" [class.blurred]="blurred()" alt="Photo de la personne" /> }
+                    <div>
+                      @if (file.photo?.verdict === 'ACCEPTED') {
+                        <p class="text-success" id="photoOk"><b>Photo acceptée.</b> Est-ce bien la personne devant vous&nbsp;?</p>
+                      } @else if (file.photo) {
+                        <p class="notice warn" id="photoDoubt"><span><b>L'analyse hésite.</b> Gardez cette photo si on reconnaît bien la personne, sinon refaites-la.</span></p>
+                      }
+                      @if (blurred()) {
+                        <button type="button" class="btn btn-sm" id="showPhoto" (click)="blurred.set(false)">Voir la photo quand même</button>
+                      }
+                      @if (photoIssues().length) {
+                        <p class="notice bad" role="alert" id="photoIssues"><span><b>Photo refusée.</b>@for (issue of photoIssues(); track issue) { {{ issue }}}</span></p>
+                      }
+                      <app-camera [busy]="busy() === 'photo'" [again]="!!file.photo" (taken)="sendPhoto($event)" />
+                      @if (now.previousPhoto && !file.photo) {
+                        <button type="button" class="btn" id="previousPhoto" [disabled]="!!busy()" (click)="reusePhoto()">Reprendre la photo de son titre précédent</button>
+                      }
+                    </div>
+                  </div>
+                  <div class="actions">
+                    <button type="button" class="btn btn-primary btn-lg" id="toPayment" [disabled]="!!busy() || file.missing !== null || blurred()" (click)="toPayment()">Continuer</button>
+                    <button type="button" class="btn-link" id="giveUp" (click)="giveUp()">Abandonner la vente</button>
+                  </div>
+                </section>
+              } @else {
+                <section class="panel" aria-labelledby="payTitle">
+                  <h2 id="payTitle">{{ amount() ? 'Encaissez, puis validez' : 'Rien à payer, validez' }}</h2>
+                  @if (file.status === 'APPROVED') {
+                    <p>Cette personne a fait sa demande en ligne et vient payer ici.</p>
+                    @if (file.paymentStatus === 'PENDING') {
+                      <p class="notice warn" id="pendingOnline">Un paiement en ligne est resté ouvert. Demandez-lui si elle a déjà payé. Si l'argent arrive quand même, il sera marqué « à rembourser ».</p>
+                    }
+                  }
+                  @if (picture()) {
+                    <div class="check">
+                      <img [src]="picture()" [class.blurred]="blurred()" alt="Photo de la personne" />
+                      <p>C'est bien la personne devant vous&nbsp;? Son titre portera cette photo.@if (blurred()) { <button type="button" class="btn btn-sm" id="showPhoto" (click)="blurred.set(false)">Voir la photo</button> }</p>
+                    </div>
+                  }
+                  @if (amount()) { <app-cash [amount]="amount()" /> }
+                  <p class="notice warn">Une vente validée ne s'annule pas. Vérifiez l'abonnement et les dates avec la personne.</p>
+                  <div class="actions">
+                    <button type="button" class="btn btn-primary btn-lg" id="sell" [disabled]="!payable()" (click)="sell()">{{ payLabel() }}</button>
+                    @if (file.status !== 'APPROVED') { <button type="button" class="btn-link" id="backToPhoto" [disabled]="!!busy()" (click)="step.set('photo')">Revenir à la photo</button> }
+                  </div>
+                </section>
+              }
+            }
+          }
+        } @else {
+          <p class="empty" role="status">Lecture du dossier…</p>
+        }
+      }
+    </div>
+  }
+</div>

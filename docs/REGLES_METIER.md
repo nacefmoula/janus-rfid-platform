@@ -10,9 +10,9 @@
 
 | Acteur | Ce qu'il fait | Ce qu'il ne peut jamais faire |
 |---|---|---|
-| **Voyageur** | Passer à une borne ; voir sa carte, ses trajets, les lignes et ses rappels ; déclarer sa perte | Voir la carte d'un autre, acheter en ligne |
-| **Contrôleur** | Contrôler une carte, dresser un constat, signaler une panne, lire les messages | Lire un nom, écrire sur une carte |
-| **Agent de guichet** | Vendre, renouveler, remplacer, tenir sa caisse | Voir le montant attendu avant d'avoir compté, corriger une caisse fermée |
+| **Voyageur** | S'abonner en ligne ou au guichet ; montrer son titre ; voir sa carte, ses trajets, les lignes et ses rappels ; déclarer sa perte | Voir le dossier ou la carte d'un autre, délivrer son titre sans paiement |
+| **Contrôleur** | Contrôler une carte ou un titre, dresser un constat, signaler une panne, lire les messages | Lire un nom complet, écrire sur une carte |
+| **Agent de guichet** | Vendre un titre ou une carte, étudier les demandes en ligne, renouveler, remplacer, tenir sa caisse | Voir le montant attendu avant d'avoir compté, corriger une caisse fermée |
 | **Comptable** | Valider les caisses, rapprocher la banque, fermer un mois, contrôler la preuve des ventes | Vendre, modifier une vente ou une écriture |
 | **Responsable** | Suivre l'activité ; gérer cartes, clients, lignes, tarifs, équipements, comptes et messages ; lire la comptabilité | Changer la comptabilité, effacer une trace |
 | **Plateforme** | Créer, suspendre et réactiver une société ; créer son premier responsable | Voir une carte, un nom ou un montant d'une société |
@@ -446,7 +446,7 @@ Les données d'un porteur ne sont gardées que le temps du but : vendre et contr
 
 | Règle | Détail |
 |---|---|
-| Source | Les ventes signées, et rien d'autre ([ADR-013](adr/ADR-013-comptabilite-calculee-des-ventes-signees.md)). |
+| Source | Les ventes signées des guichets de cartes ([ADR-013](adr/ADR-013-comptabilite-calculee-des-ventes-signees.md)) et les titres numériques vendus en ligne ou au guichet ([ADR-018](adr/ADR-018-abonnement-en-ligne-et-paiement.md), [ADR-020](adr/ADR-020-titre-numerique-vendu-au-guichet.md)). Rien n'est saisi à la main. |
 | Validation d'une caisse | Par le comptable. Une explication est obligatoire s'il reste un écart. |
 | Banque | Une remise contient des caisses validées entières. Le relevé s'importe en entier ou pas du tout ; une ligne déjà connue n'est pas ajoutée deux fois. Un écart avec la banque demande une explication. |
 | Recette gagnée | Un abonnement se gagne jour après jour, du premier au dernier jour. Les frais de carte sont gagnés tout de suite. |
@@ -469,7 +469,7 @@ Les données d'un porteur ne sont gardées que le temps du but : vendre et contr
 
 ### 8.18 Espace du voyageur
 
-L'accès est remis au guichet, après contrôle de l'identité ; l'identifiant est le numéro du dossier, sans donnée personnelle. Le voyageur voit ses cartes, ses derniers trajets, les lignes et les jours fériés. Il peut déclarer sa carte perdue ou volée : elle est bloquée pour de bon, et le remplacement se fait au guichet. Il n'achète rien en ligne (ADR-010).
+L'accès est remis au guichet, après contrôle de l'identité ; l'identifiant est le numéro du dossier, sans donnée personnelle. Le voyageur voit ses cartes, ses derniers trajets, les lignes et les jours fériés. Il peut déclarer sa carte perdue ou volée : elle est bloquée pour de bon, et le remplacement se fait au guichet. Il s'abonne en ligne (§8.20) ; une carte, elle, se vend au guichet.
 
 ### 8.19 Listes signées des bornes
 
@@ -496,9 +496,24 @@ Sans téléphone Android, le guichet imprime le titre avec la photo ; la feuille
 
 Chaque bus porte un autocollant avec son numéro. Le voyageur le scanne en montant : cela compte les montées, sans rien payer ni autoriser. Raisons : [ADR-017](adr/ADR-017-titre-numerique-et-bus-sans-machine.md).
 
+### 8.22 Titre numérique vendu au guichet (prototype)
+L'agent cherche la personne, ou crée sa fiche. Il choisit le tarif, l'abonnement et le premier jour, regarde le document d'un tarif réduit et recopie sa référence, puis prend la photo. Il encaisse et remet le titre : une feuille avec la photo, ou un accès à l'application.
+
+1. **Il faut une caisse ouverte.** La vente y est rattachée, et la clôture compte son argent avec le reste.
+2. L'accord, le titre et l'encaissement se font ensemble ou pas du tout. Une demande répétée ne vend pas deux fois.
+3. Le prix, l'abonnement, les dates et la photo montrés sont vérifiés : si l'un a changé, rien n'est vendu.
+4. La photo passe par la même analyse qu'en ligne, sans limite d'essais. L'agent peut garder une photo douteuse, jamais une photo refusée.
+5. Un mineur vient avec un parent ou son tuteur, dont le nom est noté.
+6. Un document périmé n'ouvre plus le tarif, et un document de cette année n'ouvre pas l'année suivante.
+7. Une demande accordée en ligne peut être payée ici. Une demande envoyée et pas encore étudiée se décide d'abord.
+8. Au renouvellement, la photo du titre précédent se reprend si elle a moins de deux ans.
+9. Si la personne renonce, sa photo est effacée tout de suite.
+
+Raisons et limites : [ADR-020](adr/ADR-020-titre-numerique-vendu-au-guichet.md).
+
 ## 9. Hors périmètre actuel
 
-- Paiement par le voyageur, carnets de trajets, tarif selon la distance ou l'heure.
+- Vrai encaissement en ligne (le paiement est simulé), carnets de trajets, tarif selon la distance ou l'heure.
 - Vraies cartes DESFire EV3, vrais lecteurs et modules de sécurité : le protocole est simulé derrière les mêmes interfaces.
 - Taux de remboursement des tarifs réduits par l'État et plan de comptes officiel : la société saisit les siens.
 - Isolation des sociétés par la base elle-même (Row-Level Security, [ADR-007](adr/ADR-007-isolation-multi-organisation-rls.md)) : suspendue.

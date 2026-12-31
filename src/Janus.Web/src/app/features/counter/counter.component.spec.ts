@@ -143,8 +143,8 @@ describe('CounterComponent', () => {
   });
 
   describe('ouverture', () => {
-    it('devrait être servi par /guichet et demander avant de quitter', async () => {
-      const route = routes.find(r => r.path === 'guichet')!;
+    it('devrait être servi par /guichet/cartes et demander avant de quitter', async () => {
+      const route = routes.find(r => r.path === 'guichet/cartes')!;
       expect(await route.loadComponent!()).toBe(CounterComponent);
       const guard = route.canDeactivate![0] as (c: CounterComponent) => unknown;
       spyOn(h.component, 'canLeave').and.returnValue(true);
@@ -287,6 +287,21 @@ describe('CounterComponent', () => {
       expect(h.component.store.waiting()).toBe(1);
       synced();
       readJournal([sale(1, 'CARD_ISSUE'), sale(2, 'SUBSCRIPTION')]);
+      expect(state()).toBe('Tout est envoyé');
+    });
+
+    it('devrait attendre avant de renvoyer quand le serveur répond sans rien accepter', async () => {
+      const timers: (() => void)[] = [];
+      const real = window.setTimeout.bind(window);
+      spyOn(window, 'setTimeout').and.callFake(((run: () => void, delay?: number) => delay === RETRY_MS ? timers.push(run) : real(run, delay)) as typeof setTimeout);
+      await ready([kept(1, 'CARD_ISSUE')]);
+      synced();
+      readJournal([kept(1, 'CARD_ISSUE')]);
+      h.http.expectNone(`${SIM}/sync`);
+      expect(timers.length).toBe(1);
+      timers[0]();
+      synced();
+      readJournal(issued);
       expect(state()).toBe('Tout est envoyé');
     });
 

@@ -2,7 +2,7 @@
 
 La pile locale (`docker compose up`) convient au développement et à la démonstration. Ce guide décrit la mise en production sur une machine avec Docker, avec [`compose.production.yaml`](../compose.production.yaml). Les raisons des choix sont dans l'[ADR-012](adr/ADR-012-transport-et-identite-des-equipements.md).
 
-> **Ce qui manque avant une exploitation réelle.** La carte et le module de sécurité (SAM) sont simulés, et le programme `janus-terminal` refuse donc la production. Le poste de guichet n'existe que dans la démonstration : son logiciel reste à écrire à partir de `Janus.Edge.Core`. Une installation de production ne peut aujourd'hui ni vendre ni valider. Hors Development, aucune clé de sceau n'est chargée : les passages et les ventes signés avec les clés de démonstration sont refusés.
+> **Ce qui manque avant une exploitation réelle.** La carte et le module de sécurité (SAM) sont simulés, et le programme `janus-terminal` refuse donc la production. Le poste de guichet n'existe que dans la démonstration : son logiciel reste à écrire à partir de `Janus.Edge.Core`. Une installation de production ne peut aujourd'hui ni vendre une carte ni valider à une borne. Un titre numérique, lui, se vend sur le site au guichet (`/guichet`, page servie en HTTPS pour que la caméra s'ouvre), dès que le guichet est enregistré et que la clé des titres existe (§5 bis). Hors Development, aucune clé de sceau n'est chargée : les passages et les ventes signés avec les clés de démonstration sont refusés.
 
 ## 1. Secrets
 

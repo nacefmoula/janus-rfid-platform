@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using Janus.Api.Features.Accounting;
 using Janus.Api.Features.Cards;
 using Janus.Api.Features.Network;
 using Janus.Api.Infrastructure.Persistence;
@@ -124,11 +125,13 @@ public static class SaleEndpoints
             return Invalid("invalid_period", $"from must not be after to, and the period lasts at most {MaxSummaryDays} days.");
 
         var sales = db.Sales.AsNoTracking().Where(s => s.OrganizationId == organization.Id && s.ServiceDay >= first && s.ServiceDay <= last);
+        var passes = db.DigitalPasses.AsNoTracking().Where(p => p.OrganizationId == organization.Id && p.SoldOn >= first && p.SoldOn <= last);
         if (untilNow == true)
         {
             // Une période en cours se compare à une période arrêtée à la même heure, sinon elle paraît toujours en baisse.
             var until = clock.SameTimeOn(last, timeProvider.GetUtcNow()).ToUniversalTime();
             sales = sales.Where(s => s.SoldAt <= until);
+            passes = passes.Where(p => p.CreatedAt <= until);
         }
         // Toute vente enregistrée compte dans la recette, avec ou sans anomalie : l'argent a été encaissé (G4).
         // Une seule lecture : les trois regroupements viennent des mêmes lignes et se recoupent toujours.
@@ -136,7 +139,13 @@ public static class SaleEndpoints
             .GroupBy(s => new { s.Type, s.ServiceDay, s.CounterCode })
             .Select(g => new { g.Key.Type, g.Key.ServiceDay, g.Key.CounterCode, Count = g.LongCount(), Amount = g.Sum(s => (long)s.AmountMillimes) })
             .ToListAsync(cancellationToken);
-        var lines = SaleTypes.All
+        // Titres numériques (ADR-018 et ADR-020) : vendus à un guichet, ou en ligne.
+        rows.AddRange(await passes
+            .Select(p => new { p.SoldOn, p.AmountMillimes, Counter = db.CounterPassSales.Where(s => s.PassId == p.Id).Select(s => s.CounterCode).FirstOrDefault() ?? AccountingStore.OnlineCounter })
+            .GroupBy(p => new { p.SoldOn, p.Counter })
+            .Select(g => new { Type = SaleSummaryDto.DigitalPass, ServiceDay = g.Key.SoldOn, CounterCode = g.Key.Counter, Count = g.LongCount(), Amount = g.Sum(p => (long)p.AmountMillimes) })
+            .ToListAsync(cancellationToken));
+        var lines = SaleTypes.All.Append(SaleSummaryDto.DigitalPass)
             .Select(t => new SaleSummaryLine(t, rows.Where(r => r.Type == t).Sum(r => r.Count), rows.Where(r => r.Type == t).Sum(r => r.Amount)))
             .ToList();
         var days = rows.GroupBy(r => r.ServiceDay).OrderBy(g => g.Key).Select(g => new SaleSummaryDay(g.Key, g.Sum(r => r.Count), g.Sum(r => r.Amount))).ToList();

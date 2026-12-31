@@ -120,23 +120,6 @@
   </div>
 
   @if (sheet(); as paper) {
-    @if (review.value(); as open) {
-      <section class="panel paper" aria-label="Titre à imprimer">
-        <div class="paper-actions no-print">
-          <button type="button" class="btn btn-primary" id="sendToPrinter" (click)="sendToPrinter()">Imprimer</button>
-          <button type="button" class="btn" (click)="sheet.set(null)">Fermer la feuille</button>
-        </div>
-        <div class="paper-title">
-          <img [src]="paper.photo" alt="Photo du voyageur" />
-          <div>
-            <h2>{{ open.firstName }} {{ open.lastName }}</h2>
-            <p>{{ open.application.productName }}</p>
-            <p><b>Du {{ day(open.application.firstServiceDay!) }} au {{ day(open.application.lastServiceDay!) }}</b></p>
-            <p>Titre personnel, valable avec la photo. Une copie ne sert à personne d'autre.</p>
-          </div>
-          <app-qr [text]="paper.ticket" label="Code du titre, à montrer au contrôleur" />
-        </div>
-      </section>
-    }
+    <app-pass-sheet [sheet]="paper" (closed)="sheet.set(null)" />
   }
 </div>

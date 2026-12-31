@@ -41,14 +41,14 @@ public static class TillReviewEndpoints
             return error!;
         var items = await AccountingStore.TillsAsync(db, organization.Id, first, last, cancellationToken);
         // Guichets qui ont vendu sans fermer leur caisse : l'agent n'a pas encore compté.
-        var notClosed = await AccountingStore.NotCovered(db, db.Sales.AsNoTracking().Where(s => s.OrganizationId == organization.Id && s.ServiceDay >= first && s.ServiceDay <= last))
-            .GroupBy(s => new { s.ServiceDay, s.CounterId, s.CounterCode })
-            .Select(g => new
-            {
-                g.Key.ServiceDay, g.Key.CounterCode, CounterLabel = db.Terminals.Where(t => t.Id == g.Key.CounterId && t.EquipmentType == EquipmentTypes.Counter).Select(t => t.Label).FirstOrDefault(),
-                Sales = g.Count(), AmountMillimes = g.Sum(s => (long)s.AmountMillimes)
-            })
-            .OrderBy(g => g.ServiceDay).ThenBy(g => g.CounterCode).ToListAsync(cancellationToken);
+        var signed = await AccountingStore.NotCovered(db, db.Sales.AsNoTracking().Where(s => s.OrganizationId == organization.Id && s.ServiceDay >= first && s.ServiceDay <= last))
+            .GroupBy(s => new { s.ServiceDay, s.CounterId, s.CounterCode }).Select(g => new { g.Key, Sales = g.Count(), Amount = g.Sum(s => (long)s.AmountMillimes) }).ToListAsync(cancellationToken);
+        var passes = await AccountingStore.CounterPasses(db, organization.Id, first, last).Where(p => !p.Counted)
+            .GroupBy(p => new { p.ServiceDay, p.CounterId, p.CounterCode }).Select(g => new { g.Key, Sales = g.Count(), Amount = g.Sum(p => p.AmountMillimes) }).ToListAsync(cancellationToken);
+        var labels = await db.Terminals.AsNoTracking().Where(t => t.OrganizationId == organization.Id && t.EquipmentType == EquipmentTypes.Counter).ToDictionaryAsync(t => t.Id, t => t.Label, cancellationToken);
+        var notClosed = signed.Concat(passes).GroupBy(g => g.Key)
+            .Select(g => new { g.Key.ServiceDay, g.Key.CounterCode, CounterLabel = labels.GetValueOrDefault(g.Key.CounterId), Sales = g.Sum(x => x.Sales), AmountMillimes = g.Sum(x => x.Amount) })
+            .OrderBy(g => g.ServiceDay).ThenBy(g => g.CounterCode, StringComparer.Ordinal).ToList();
         return Results.Ok(new { from = first, to = last, items, notClosed });
     }
 

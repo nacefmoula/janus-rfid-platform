@@ -13,12 +13,9 @@ using Janus.Domain.Sales;
 using Janus.Domain.Subscriptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using static Janus.Api.Features.OnlineSales.ApplicationEditor;
 
 namespace Janus.Api.Features.OnlineSales;
-
-/// <summary>Services des routes d'un dossier, liés en une fois par <c>[AsParameters]</c>.</summary>
-internal readonly record struct ApplicationServices(
-    JanusDbContext Db, IConfiguration Configuration, OnlineSalesSettings Settings, FileProtector Protector, TimeProvider TimeProvider, ServiceDayClock Clock, ClaimsPrincipal User);
 
 /// <summary>
 /// Dossier d'abonnement du voyageur connecté (ADR-018). Le client vient du compte, jamais de la demande : il n'existe aucun numéro de
@@ -26,10 +23,6 @@ internal readonly record struct ApplicationServices(
 /// </summary>
 public static class TravellerApplicationEndpoints
 {
-    /// <summary>Version du texte de consentement montré par le site.</summary>
-    public const string ConsentVersion = "CONSENT-2026-12";
-    private const int GuardianNameMaxLength = JanusSchemaLimits.HolderNameMaxLength * 2;
-
     /// <summary>Enregistre les routes.</summary>
     public static IEndpointRouteBuilder MapTravellerApplicationEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -59,92 +52,13 @@ public static class TravellerApplicationEndpoints
     {
         if (await HolderOfAsync(services, cancellationToken) is not { } holder)
             return NoHolder();
-        var db = services.Db;
-        if (await SignUpEndpoints.SellerAsync(db, services.Settings, cancellationToken) is not { } organization || organization.Id != holder.OrganizationId)
+        if (await SignUpEndpoints.SellerAsync(services.Db, services.Settings, cancellationToken) is not { } organization || organization.Id != holder.OrganizationId)
             return SignUpEndpoints.Closed();
-        if (request is null || request.RequestId == Guid.Empty)
-            return Invalid("invalid_request_id", "A client-generated requestId (UUID) is required.");
-        if (!request.Consent)
-            return Invalid("consent_required", "The traveller must accept the use of the photo and documents.");
-        if (!ShortText.TryRead(request.GuardianName, GuardianNameMaxLength, out var guardian))
-            return Invalid("invalid_guardian", $"guardianName has at most {GuardianNameMaxLength} characters.");
-        var now = services.TimeProvider.GetUtcNow();
-        var today = services.Clock.ServiceDayOf(now);
-        var catalog = await OnlineCatalog.ReadAsync(db, organization.Id, today, cancellationToken);
-        var product = catalog?.Products.FirstOrDefault(p => p.Code == NetworkCodes.Normalize(request.ProductCode));
-        var profile = catalog?.Profiles.FirstOrDefault(p => p.Code == NetworkCodes.Normalize(request.ProfileCode));
-        if (product is null || profile is null || catalog!.PriceOf(product.Id, profile.Id) is null)
-            return Invalid("not_sold", "This subscription is not sold online at this fare.");
-        if (request.FirstServiceDay is not { } first || !SaleRules.IsStartAllowed(today, first))
-            return Invalid("invalid_first_day", $"firstServiceDay must be from today to {SaleRules.MaxStartDelayDays} days later.");
-
-        return await OnlineTransaction.RunAsync(db, services.Configuration, async () =>
-        {
-            // La fiche est verrouillée : deux dossiers ne s'ouvrent pas en même temps.
-            await HolderLock(db, holder, cancellationToken);
-            var current = await LockCurrentAsync(db, holder.Id, cancellationToken);
-            if (current is not null && !ApplicationStatuses.IsEditable(current.Status))
-                return NotEditable();
-            if (current is null)
-            {
-                current = new SubscriptionApplication
-                {
-                    OrganizationId = organization.Id, HolderId = holder.Id, RequestId = request.RequestId, ProductId = product.Id, ProfileId = profile.Id, RequestedFirstDay = first,
-                    GuardianName = guardian, Status = ApplicationStatuses.Draft, CreatedAt = now
-                };
-                db.SubscriptionApplications.Add(current);
-                await db.SaveChangesAsync(cancellationToken);
-                ApplicationStore.Log(db, current, ApplicationEventTypes.Created, ActorOf(services.User), now, ConsentVersion);
-            }
-            else
-            {
-                // Un autre tarif demande d'autres documents : les précédents n'ont plus de raison d'être gardés.
-                if (current.ProfileId != profile.Id)
-                    await ApplicationStore.EraseFilesAsync(db, current.Id, now, cancellationToken, ApplicationFileKinds.Proof);
-                (current.ProductId, current.ProfileId, current.RequestedFirstDay, current.GuardianName) = (product.Id, profile.Id, first, guardian);
-                ApplicationStore.Log(db, current, ApplicationEventTypes.Changed, ActorOf(services.User), now);
-            }
-            await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(await ViewAsync(services, current, cancellationToken));
-        }, cancellationToken);
+        return await ApplicationEditor.SaveAsync(services, holder, request, null, cancellationToken);
     }
 
-    private static async Task<IResult> UploadPhotoAsync(HttpContext http, IPhotoAnalyzer analyzer, ImageGate gate, [AsParameters] ApplicationServices services, CancellationToken cancellationToken)
-    {
-        if (await HolderOfAsync(services, cancellationToken) is not { } holder)
-            return NoHolder();
-        var db = services.Db;
-        var now = services.TimeProvider.GetUtcNow();
-        // Ces refus viennent avant l'analyse, qui coûte cher.
-        if (await LatestAsync(db, holder.Id, cancellationToken) is not { } known || !ApplicationStatuses.IsEditable(known.Status))
-            return NotEditable();
-        if (await ApplicationStore.PhotosTriedAsync(db, holder.Id, now, cancellationToken) >= ApplicationRules.MaxPhotosPerDay)
-            return TooManyPhotos();
-        if (await gate.RunAsync(http, async content => content is null ? null : await analyzer.AnalyzeAsync(content, cancellationToken), cancellationToken) is not { } photo)
-            return NotAnImage();
-
-        return await OnlineTransaction.RunAsync(db, services.Configuration, async () =>
-        {
-            var application = (await ApplicationStore.LockAsync(db, known.Id, cancellationToken))!;
-            if (!ApplicationStatuses.IsEditable(application.Status))
-                return NotEditable();
-            // Compté de nouveau sous le verrou : dix envois partis ensemble ne passent pas tous.
-            if (await ApplicationStore.PhotosTriedAsync(db, holder.Id, now, cancellationToken) >= ApplicationRules.MaxPhotosPerDay)
-                return TooManyPhotos();
-            // Une photo refusée ne remplace pas la bonne photo d'avant, et son image n'est pas gardée.
-            if (photo.Jpeg is not null)
-                await ApplicationStore.EraseFilesAsync(db, application.Id, now, cancellationToken, ApplicationFileKinds.Photo);
-            db.ApplicationFiles.Add(new ApplicationFile
-            {
-                OrganizationId = application.OrganizationId, ApplicationId = application.Id, Kind = ApplicationFileKinds.Photo,
-                Content = photo.Jpeg is null ? null : services.Protector.Protect(photo.Jpeg, application.Id), ErasedAt = photo.Jpeg is null ? now : null,
-                Verdict = photo.Assessment.Verdict, Issues = string.Join(',', photo.Assessment.Issues), CreatedAt = now
-            });
-            ApplicationStore.Log(db, application, ApplicationEventTypes.PhotoChecked, ApplicationRules.AutomaticActor, now, string.Join(',', [photo.Assessment.Verdict, .. photo.Assessment.Issues]));
-            await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(new PhotoUploadResult(photo.Assessment.Verdict, photo.Assessment.Issues, await ViewAsync(services, application, cancellationToken)));
-        }, cancellationToken);
-    }
+    private static async Task<IResult> UploadPhotoAsync(HttpContext http, IPhotoAnalyzer analyzer, ImageGate gate, [AsParameters] ApplicationServices services, CancellationToken cancellationToken) =>
+        await HolderOfAsync(services, cancellationToken) is { } holder ? await ApplicationEditor.UploadPhotoAsync(services, holder, http, analyzer, gate, ApplicationRules.MaxPhotosPerDay, ApplicationRules.AutomaticActor, cancellationToken) : NoHolder();
 
     private static async Task<IResult> UploadProofAsync(string? documentType, HttpContext http, ImageGate gate, [AsParameters] ApplicationServices services, CancellationToken cancellationToken)
     {
@@ -340,41 +254,11 @@ public static class TravellerApplicationEndpoints
         }, cancellationToken);
     }
 
-    // Dossier ouvert du client, verrouillé ; null s'il n'y en a pas.
-    private static async Task<SubscriptionApplication?> LockCurrentAsync(JanusDbContext db, long holderId, CancellationToken cancellationToken)
-    {
-        var id = await db.SubscriptionApplications.AsNoTracking().Where(a => a.HolderId == holderId && ApplicationStatuses.Open.Contains(a.Status)).Select(a => (long?)a.Id).SingleOrDefaultAsync(cancellationToken);
-        return id is { } known ? await ApplicationStore.LockAsync(db, known, cancellationToken) : null;
-    }
-
-    private static Task<int> HolderLock(JanusDbContext db, Holder holder, CancellationToken cancellationToken) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"Holders\" WHERE \"Id\" = {holder.Id} FOR NO KEY UPDATE", cancellationToken);
-
-    private static Task<SubscriptionApplication?> LatestAsync(JanusDbContext db, long holderId, CancellationToken cancellationToken) =>
-        db.SubscriptionApplications.AsNoTracking().Where(a => a.HolderId == holderId).OrderByDescending(a => a.Id).FirstOrDefaultAsync(cancellationToken);
-
-    private static Task<ApplicationView> ViewAsync(ApplicationServices services, SubscriptionApplication application, CancellationToken cancellationToken)
-    {
-        var now = services.TimeProvider.GetUtcNow();
-        return ApplicationStore.ViewAsync(services.Db, application, services.Clock.ServiceDayOf(now), now, cancellationToken);
-    }
-
     private static async Task<Holder?> HolderOfAsync(ApplicationServices services, CancellationToken cancellationToken) =>
         JanusClaims.GetAccountId(services.User) is { } accountId
             ? await services.Db.Accounts.AsNoTracking().Where(a => a.Id == accountId && a.HolderId != null)
                 .Join(services.Db.Holders.AsNoTracking(), a => a.HolderId, h => (long?)h.Id, (a, h) => h).SingleOrDefaultAsync(h => h.ErasedAt == null, cancellationToken)
             : null;
-
-    private static string ActorOf(ClaimsPrincipal user) => Network.ReferentialTransaction.ActorOf(user);
-
-    private static IResult Invalid(string error, string message) => Results.BadRequest(new { error, message });
-
-    private static IResult NotAnImage() => Invalid("invalid_image", "Send a readable JPEG or PNG picture, at least 240 pixels wide, at most 16 megapixels and 8 MB.");
-
-    private static IResult TooManyPhotos() =>
-        Results.Json(new { error = "too_many_photos", message = $"At most {ApplicationRules.MaxPhotosPerDay} photos can be tried in a day." }, statusCode: StatusCodes.Status429TooManyRequests);
-
-    private static IResult NotEditable() => Results.Conflict(new { error = "application_not_editable", message = "This application cannot change in its current state." });
 
     private static IResult NothingToPay() => Results.Conflict(new { error = "nothing_to_pay", message = "No application waits for a payment." });
 

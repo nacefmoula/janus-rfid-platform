@@ -33,6 +33,34 @@ public sealed class SalePayment
     public DateTimeOffset RecordedAt { get; set; }
 }
 
+/// <summary>
+/// Titre numérique vendu au guichet (ADR-020), en ajout seul. Il est rattaché à une caisse ouverte : sa clôture compte cet argent, avec
+/// celui des autres ventes. Un titre délivré sans cette ligne a été payé en ligne.
+/// </summary>
+public sealed class CounterPassSale
+{
+    /// <summary>Clé interne.</summary>
+    public long Id { get; set; }
+    /// <summary>Société.</summary>
+    public int OrganizationId { get; set; }
+    /// <summary>Guichet.</summary>
+    public int CounterId { get; set; }
+    /// <summary>Code du guichet.</summary>
+    public required string CounterCode { get; set; }
+    /// <summary>Caisse ouverte au moment de la vente.</summary>
+    public long OpeningId { get; set; }
+    /// <summary>Titre vendu : une seule vente par titre.</summary>
+    public long PassId { get; set; }
+    /// <summary>Montant encaissé, en millimes.</summary>
+    public int AmountMillimes { get; set; }
+    /// <summary>Moyen (<see cref="PaymentMethods"/>) ; null si le titre est gratuit.</summary>
+    public string? Method { get; set; }
+    /// <summary>Agent.</summary>
+    public required string SoldBy { get; set; }
+    /// <summary>Heure de la vente.</summary>
+    public DateTimeOffset SoldAt { get; set; }
+}
+
 /// <summary>Ouverture d'une caisse avec son fond. Une caisse est ouverte tant qu'aucune fermeture ne la cite.</summary>
 public sealed class TillOpening
 {

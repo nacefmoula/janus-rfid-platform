@@ -64,6 +64,12 @@ export type WriteResult =
 /** Déclaration enregistrée (`plan` nul si une autre demande l'avait déjà faite), ou message à afficher. */
 export type DeclarationResult = { declared: true; plan: ReplacementPlan | null } | { declared: false; message: string };
 
+const unsentNumbers = (journal: CounterJournal | null): number[] =>
+  (journal?.entries ?? []).filter(entry => entry.status === 'Confirmed' && entry.upload !== 'Accepted').map(entry => entry.saleNumber);
+
+/** Ventes confirmées du journal que la plateforme n'a pas encore reçues. */
+export const unsentSales = (journal: CounterJournal | null): number => unsentNumbers(journal).length;
+
 /**
  * État de l'écran du guichet, en mémoire seulement et propre à la page : il disparaît avec elle et à chaque changement de
  * session, données du porteur comprises.
@@ -86,6 +92,7 @@ export class CounterStore implements OnDestroy {
   private readonly pending = new Map<string, PendingRequest>();
 
   readonly journal = signal<CounterJournal | null>(null);
+  readonly counterCode = computed(() => this.journal()?.counterCode ?? '');
   readonly catalog = signal<CounterCatalog | null>(null);
   readonly missing = signal(false);
   readonly error = signal<string | null>(null);
@@ -130,8 +137,7 @@ export class CounterStore implements OnDestroy {
   readonly locked = computed(() => this.busy() || this.unverified() !== null);
 
   /** Ventes faites ici et pas encore reçues par la plateforme. */
-  readonly waiting = computed(() => (this.journal()?.entries ?? [])
-    .filter(entry => entry.status === 'Confirmed' && entry.upload !== 'Accepted').length);
+  readonly waiting = computed(() => unsentSales(this.journal()));
   readonly sending = signal(false);
   private readonly unreachable = signal(false);
   readonly offline = computed(() => this.journal()?.online === false || this.unreachable());
@@ -211,6 +217,7 @@ export class CounterStore implements OnDestroy {
     if (this.sending() || this.waiting() === 0 || this.journal()!.stopped) return;
     clearTimeout(this.retry);
     this.sending.set(true);
+    const before = unsentNumbers(this.journal()).join();
     this.api.sync().pipe(
       switchMap(result => this.readJournal().pipe(map(() => result.status !== 'Offline'))),
       catchError(() => of(false)),
@@ -219,8 +226,9 @@ export class CounterStore implements OnDestroy {
     ).subscribe(reached => {
       this.sending.set(false);
       this.unreachable.set(!reached);
-      // Une vente a pu être faite pendant l'envoi : elle part tout de suite.
-      if (reached) this.send();
+      // Une vente a pu être faite pendant l'envoi : elle part tout de suite. Mais si rien n'est passé, on attend : sinon le guichet
+      // appellerait le serveur sans fin.
+      if (reached && unsentNumbers(this.journal()).join() !== before) this.send();
       else this.zone.runOutsideAngular(() => { this.retry = setTimeout(() => this.zone.run(() => this.send()), RETRY_MS); });
     });
   }

@@ -69,7 +69,7 @@ export class RevenueComponent {
   });
 
   readonly byType = computed(() => this.shares((this.summary.value()?.types ?? []).map(line => ({ ...line, code: line.type, name: saleTypeName(line.type) }))));
-  readonly byCounter = computed(() => this.shares((this.summary.value()?.counters ?? []).map(line => ({ ...line, code: line.counterCode, name: line.counterCode }))));
+  readonly byCounter = computed(() => this.shares((this.summary.value()?.counters ?? []).map(line => ({ ...line, code: line.counterCode, name: line.counterCode === 'EN-LIGNE' ? 'Vente en ligne' : line.counterCode }))));
   readonly dayName = computed(() => (this.day() ? formatLongDay(this.day()!) : ''));
 
   constructor() {

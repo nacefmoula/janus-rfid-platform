@@ -4,22 +4,21 @@ import { firstValueFrom } from 'rxjs';
 import { CardState, Holder, HolderProof, HolderSearchResult, KnownCard } from '../../core/models/counter.model';
 import { ProfileVersion } from '../../core/models/referential.model';
 import { CardOpening } from '../../core/services/card-opening.service';
-import { HolderPurgePreview, HoldersApiService, TravellerAccess } from '../../core/services/holders-api.service';
+import { HolderPurgePreview, HoldersApiService } from '../../core/services/holders-api.service';
 import { NetworkService } from '../../core/services/network.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { ReferentialApiService } from '../../core/services/referential-api.service';
 import { SessionService } from '../../core/services/session.service';
-import { accessCode } from '../../core/utils/access-code';
 import { shortCardNumber } from '../../core/utils/card-number';
 import { formatCount } from '../../core/utils/format';
 import { Reading } from '../../core/utils/reading';
 import { formatDay } from '../../core/utils/service-day';
 import { AskField, AskService } from '../../shared/ask/ask.service';
+import { TravellerAccessDesk } from '../../shared/ask/traveller-access';
 import { IconComponent } from '../../shared/components/icon/icon.component';
 
 const CORRECTION_REASONS = [['DATA_ENTRY_ERROR', 'Erreur de saisie'], ['HOLDER_REQUEST', 'Demande du client']] as const;
 const WITHDRAWAL_REASONS = [['DOCUMENT_INVALID', 'Document non valable'], ['DATA_ENTRY_ERROR', 'Erreur de saisie'], ['FRAUD_SUSPECTED', 'Fraude suspectée'], ['HOLDER_REQUEST', 'Demande du client']] as const;
-const ACCESS_REASONS = [['FIRST_ACCESS', 'Premier accès'], ['FORGOTTEN_PASSWORD', 'Mot de passe oublié'], ['PHONE_CHANGED', 'Téléphone perdu ou changé']] as const;
 const ERASURE_REASONS = [['HOLDER_REQUEST', 'Demande du client'], ['PURPOSE_ENDED', 'Dossier devenu inutile']] as const;
 
 const CARD_STATES: Readonly<Record<CardState, string>> = { USABLE: 'En service', BLOCKED: 'Bloquée', LOST: 'Perdue', STOLEN: 'Volée' };
@@ -41,6 +40,7 @@ export class ClientsComponent implements OnInit {
   private readonly session = inject(SessionService);
   private readonly network = inject(NetworkService);
   private readonly ask = inject(AskService);
+  private readonly access = inject(TravellerAccessDesk);
   private readonly notifications = inject(NotificationService);
   private readonly router = inject(Router);
   readonly cardOpening = inject(CardOpening);
@@ -159,22 +159,8 @@ export class ClientsComponent implements OnInit {
     this.done('Dossier effacé', "Il n'y a plus de donnée personnelle dans ce dossier.", holder.id);
   }
 
-  async giveAccess(holder: Holder): Promise<void> {
-    const answer = await this.ask.open({
-      title: `Donner un accès à ${this.fullName()} ?`,
-      text: "Vérifiez d'abord sa pièce d'identité. Il verra sa carte, ses trajets et les lignes. S'il a déjà un accès, ses appareils sont déconnectés, avec un message, et ses anciens trajets ne sont plus montrés.",
-      fields: [{ id: 'reason', label: 'Motif', type: 'select', options: ACCESS_REASONS }],
-      action: "Donner l'accès",
-      run: values => this.api.giveAccess(holder.id, values['reason'])
-    });
-    if (!answer) return;
-    const { login, temporaryPassword } = answer.result as TravellerAccess;
-    await this.ask.open({
-      title: `Accès : ${login}`,
-      text: "Remettez cet identifiant et ce mot de passe provisoire au client, ou laissez-le scanner le code avec l'application Janus Voyageur. Ils ne seront plus jamais montrés.",
-      secret: temporaryPassword,
-      scan: { text: accessCode(login, temporaryPassword), label: "Accès à scanner avec l'application Janus Voyageur" }
-    });
+  giveAccess(holder: Holder): Promise<void> {
+    return this.access.give(holder.id, this.fullName());
   }
 
   private read(id: number): void {

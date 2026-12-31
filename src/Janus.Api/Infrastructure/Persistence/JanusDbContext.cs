@@ -105,6 +105,8 @@ public sealed class JanusDbContext(DbContextOptions<JanusDbContext> options) : D
     public DbSet<FieldMessage> FieldMessages => Set<FieldMessage>();
     /// <summary>Moyens d'encaissement des ventes, en ajout seul.</summary>
     public DbSet<SalePayment> SalePayments => Set<SalePayment>();
+    /// <summary>Titres numériques vendus au guichet.</summary>
+    public DbSet<CounterPassSale> CounterPassSales => Set<CounterPassSale>();
     /// <summary>Ouvertures de caisse, en ajout seul.</summary>
     public DbSet<TillOpening> TillOpenings => Set<TillOpening>();
     /// <summary>Fermetures de caisse, en ajout seul.</summary>

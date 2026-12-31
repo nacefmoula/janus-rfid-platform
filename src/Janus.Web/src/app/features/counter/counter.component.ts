@@ -20,6 +20,7 @@ import { MarkComponent } from '../../shared/components/mark/mark.component';
 import { fullName, longDay } from './shared/labels';
 import { LossFlow } from './shared/loss-flow';
 import { RecapComponent } from './shared/recap.component';
+import { TillOwner } from './shared/till-owner';
 import { TillStore } from './shared/till-store';
 import { AgreementStepComponent } from './steps/agreement-step.component';
 import { ClientStepComponent } from './steps/client-step.component';
@@ -42,7 +43,7 @@ import { TariffStepComponent } from './steps/tariff-step.component';
     DemoToolsComponent, DoneScreenComponent, HomeComponent, IconComponent, LostCardStepComponent, MarkComponent, PaymentStepComponent, ReaderStageComponent, RecapComponent, ReplacedScreenComponent,
     ReplacementStepComponent, RouterLink, SubscriptionStepComponent, TariffStepComponent, TillScreenComponent, UnverifiedScreenComponent
   ],
-  providers: [CounterStore, TillStore, CounterFlow, LossFlow],
+  providers: [CounterStore, { provide: TillOwner, useExisting: CounterStore }, TillStore, CounterFlow, LossFlow],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './counter.component.html',
   styleUrls: ['./shared/counter.shared.css', './counter.component.css']
