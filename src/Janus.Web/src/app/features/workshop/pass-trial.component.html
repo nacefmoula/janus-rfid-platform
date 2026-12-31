@@ -1,0 +1,102 @@
+<div class="trial">
+  <section class="light" id="light" role="status" aria-label="Feu de la borne" [class.green]="result()?.signal?.accepted === true" [class.red]="result()?.signal?.accepted === false">
+    @if (result(); as shown) {
+      <span class="lamp"><app-icon [name]="shown.signal.accepted ? 'check' : 'close'" [size]="120" [weight]="2.6" /></span>
+      <b>{{ shown.signal.accepted ? 'Montez' : 'Refusé' }}</b>
+      <span class="why">{{ answer() }}</span>
+      @if (shown.signal.checkPhoto) {
+        <span class="photo" id="checkPhoto"><app-icon name="eye" [size]="22" /> Conducteur : regardez la photo</span>
+      }
+    } @else {
+      <span class="lamp"><app-icon name="phone" [size]="96" /></span>
+      <b>{{ busy() ? 'Lecture…' : 'Présentez votre code' }}</b>
+    }
+  </section>
+
+  <section class="panel" aria-labelledby="passTitle">
+    <h2 id="passTitle">Essayer un titre QR</h2>
+    <fieldset class="cards">
+      <legend>Voyageur fictif</legend>
+      @if (passes(); as list) {
+        <ul class="rows" id="trialPasses">
+          @for (item of list; track item.passId) {
+            <li>
+              <button type="button" [attr.aria-current]="item.passId === chosen()" [disabled]="busy()" (click)="choosePass(item.passId)">
+                <span class="main"
+                  ><b>{{ item.displayName }}</b
+                  ><small>{{ item.productName }}, jusqu'au {{ formatDay(item.lastServiceDay) }}</small></span
+                >
+              </button>
+            </li>
+          } @empty {
+            <li class="empty">Aucun voyageur fictif n'a de titre en cours sur ce serveur.</li>
+          }
+        </ul>
+      } @else {
+        <p class="empty" role="status">Lecture des titres…</p>
+      }
+    </fieldset>
+    <label class="field how"
+      ><span>Ce qu'il présente</span>
+      <select id="presentation" [disabled]="busy()" (change)="choosePresentation($any($event.target).value)">
+        @for (item of presentations; track item[0]) {
+          <option [value]="item[0]" [selected]="item[0] === presentation()">{{ item[1] }}</option>
+        }
+      </select>
+    </label>
+    <div class="where">
+      <label class="field"
+        ><span>Ligne</span>
+        <select id="passLine" [disabled]="busy()" (change)="chooseLine($any($event.target).value)">
+          @for (item of network.lines(); track item.lineCode) {
+            <option [value]="item.lineCode" [selected]="item.lineCode === lineCode()">{{ item.lineCode }}, {{ network.shortName(item.lineCode) }}</option>
+          }
+        </select>
+      </label>
+      <label class="field"
+        ><span>Arrêt</span>
+        <select id="passStop" [disabled]="busy()" (change)="stopCode.set($any($event.target).value)">
+          @for (stop of line()?.sections ?? []; track stop.code) {
+            <option [value]="stop.code" [selected]="stop.code === stopCode()">{{ stop.name }}</option>
+          }
+        </select>
+      </label>
+    </div>
+    <button type="button" class="btn btn-primary btn-lg" id="scan" [disabled]="busy() || chosen() === null" (click)="present()"><app-icon name="phone" [size]="20" /> {{ busy() ? 'Un instant…' : 'Présenter le code' }}</button>
+    @if (error()) {
+      <p class="notice bad" role="alert">{{ error() }}</p>
+    }
+  </section>
+
+  <section class="panel" aria-labelledby="passRuleTitle">
+    <h2 id="passRuleTitle">Ce que la borne vérifie</h2>
+    <ol class="rule">
+      @for (step of rule; track step; let rank = $index) {
+        <li [class.passed]="stoppedAt() !== null && rank < stoppedAt()!" [class.failed]="rank === stoppedAt()">
+          <i>
+            @if (stoppedAt() !== null && rank < stoppedAt()!) {
+              <app-icon name="check" [size]="16" />
+            } @else if (rank === stoppedAt()) {
+              <app-icon name="close" [size]="16" />
+            } @else {
+              {{ rank + 1 }}
+            }
+          </i>
+          <span
+            >{{ step }}
+            @if (rank === stoppedAt()) {
+              <b>{{ answer() }}</b>
+            }
+          </span>
+        </li>
+      }
+    </ol>
+    @if (result(); as shown) {
+      <p class="notice" [class.ok]="shown.received" [class.warn]="!shown.received" id="passUpload">
+        {{ shown.received ? 'Le passage est arrivé au serveur.' : 'Le passage attend le réseau dans la borne.' }}
+      </p>
+    } @else {
+      <p class="text-muted">Présentez deux fois le même titre : le second passage est refusé pendant dix minutes dans le même bus.</p>
+    }
+  </section>
+</div>

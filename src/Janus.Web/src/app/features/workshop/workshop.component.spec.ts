@@ -6,6 +6,7 @@ import { RULE_STEPS, failedStep } from '../../core/utils/validation-rule';
 
 const SIM = '/api/simulator/counter';
 const PASSAGE = 'POST /api/simulator/terminal/passages';
+const PASSES = 'GET /api/simulator/terminal/passes';
 const CONTRACT = {
   index: 0,
   productCode: 'RESEAU-30',
@@ -33,8 +34,11 @@ const refused = (reason: string) => ({
 });
 
 describe("Borne d'essai", () => {
-  const open = (answers: Answers = {}) =>
-    Screen.open('MANAGER', '/exploitation/borne', { ...COUNTER, [imageOf(CARD)]: { ...CIVIL_CARD, contracts: [CONTRACT] }, ...answers });
+  const open = async (answers: Answers = {}) => {
+    const s = await Screen.open('MANAGER', '/exploitation/borne', { ...COUNTER, [PASSES]: [], [imageOf(CARD)]: { ...CIVIL_CARD, contracts: [CONTRACT] }, ...answers });
+    await s.press('#modeCard');
+    return s;
+  };
 
   it('devrait présenter une carte et montrer les six vérifications réussies', async () => {
     const s = await open({ [PASSAGE]: accepted });
@@ -119,9 +123,10 @@ describe("Borne d'essai", () => {
   });
 
   it('devrait montrer une erreur si le guichet de démonstration ne répond pas', async () => {
-    const s = await Screen.open('MANAGER', '/compte', COUNTER);
+    const s = await Screen.open('MANAGER', '/compte', { ...COUNTER, [PASSES]: [] });
     s.server.refuse(`GET ${SIM}/journal`, 503, '');
     await s.go('/exploitation/borne');
+    await s.press('#modeCard');
     expect(s.has('.panel [role=alert]')).toBeTrue();
   });
 });

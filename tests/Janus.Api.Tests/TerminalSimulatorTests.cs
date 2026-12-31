@@ -36,7 +36,7 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
     }
 
     /// <summary>Plateforme de la borne avec une coupure réseau simulée.</summary>
-    private sealed class SwitchableEdgePlatform(IEdgePlatform inner) : IEdgePlatform
+    private sealed class SwitchableEdgePlatform(ITerminalPlatform inner) : ITerminalPlatform
     {
         public bool Offline { get; set; }
 
@@ -47,6 +47,13 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
             if (Offline) throw new EdgePlatformUnavailableException();
             if (Refusing) throw new EdgePlatformException(401, "invalid_token");
             return inner.SendBatchAsync(batchId, listVersion, events, cancellationToken);
+        }
+
+        public Task<IReadOnlyList<PassPassageAnswer>> SendPassesAsync(IReadOnlyList<PassPassageBody> events, CancellationToken cancellationToken)
+        {
+            if (Offline) throw new EdgePlatformUnavailableException();
+            if (Refusing) throw new EdgePlatformException(401, "invalid_token");
+            return inner.SendPassesAsync(events, cancellationToken);
         }
 
         /// <summary>Document servi à la place des vraies listes : un faux, ou un ancien rejoué.</summary>
@@ -65,6 +72,8 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
         public SwitchableEdgePlatform? Platform { get; set; }
 
         public bool StartOffline { get; set; }
+
+        public Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>? App { get; set; }
     }
 
     /// <summary>
@@ -89,6 +98,7 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
             { Offline = holder.StartOffline }));
         }));
         _owned.Add(app);
+        holder.App = app;
         return (factory, app.CreateClient(), holder);
     }
 
@@ -96,7 +106,8 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
     {
         using var req = new HttpRequestMessage(method, url);
         if (body is not null) req.Content = JsonContent.Create(body);
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token ?? JanusApiFactory.AdminToken);
+        if (token is not null || !client.DefaultRequestHeaders.Contains("X-Janus-Csrf")) // un compte connecté a sa session
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token ?? JanusApiFactory.AdminToken);
         return await client.SendAsync(req);
     }
 
@@ -430,6 +441,124 @@ public sealed class TerminalSimulatorTests : IAsyncDisposable
         freshHolder.StartOffline = true;
         using var refused = await SendAsync(fresh, HttpMethod.Post, PassagesUrl, body: new { cardUid = card, lineId = "L1", sectionId = "S1" });
         Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
+    }
+
+    // ---- ADR-022 : titres QR devant la borne ----
+
+    private const string PassesUrl = "/api/simulator/terminal/passes";
+    private const string ScansUrl = "/api/simulator/terminal/pass-passages";
+
+    /// <summary>API et responsable connecté de la société de démonstration : les titres ne sont montrés qu'à leur société.</summary>
+    private async Task<(JanusApiFactory Factory, HttpClient Client, PlatformHolder Holder)> StartAsManagerAsync()
+    {
+        var (factory, _, holder) = Start();
+        await using var db = factory.CreateDbContext();
+        var organization = await db.Organizations.Where(o => o.Code == "DEMO-TRANSIT").Select(o => o.Id).SingleAsync();
+        var account = await AccountSessionClient.CreateAccountAsync(factory, Janus.Domain.Accounts.AccountRoles.Manager, organization);
+        return (factory, await AccountSessionClient.SignInAsync(holder.App!, account.Login), holder);
+    }
+
+    /// <summary>Un titre réseau, commencé aujourd'hui, au nom d'un voyageur créé par <paramref name="createdBy"/>.</summary>
+    private static async Task<long> PassAsync(JanusApiFactory factory, string createdBy = Janus.Api.Features.Demo.DemoActivitySeeder.Actor)
+    {
+        var now = factory.SimulatedTime.GetUtcNow();
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        await using var db = factory.CreateDbContext();
+        var organization = await db.Organizations.Where(o => o.Code == "DEMO-TRANSIT").Select(o => o.Id).SingleAsync();
+        var holder = new Janus.Domain.Holders.Holder
+        {
+            OrganizationId = organization, RequestId = Guid.NewGuid(), LastName = "Trabelsi", FirstName = "Sami", BirthDate = new DateOnly(1990, 1, 1), IdentityRevision = 1, CreatedBy = createdBy, CreatedAt = now
+        };
+        db.Holders.Add(holder);
+        await db.SaveChangesAsync();
+        var application = new Janus.Domain.OnlineSales.SubscriptionApplication
+        {
+            OrganizationId = organization, HolderId = holder.Id, RequestId = Guid.NewGuid(), ProductId = await db.Products.Where(p => p.OrganizationId == organization && p.Code == "RESEAU-30").Select(p => p.Id).SingleAsync(),
+            ProfileId = await db.Profiles.Where(p => p.OrganizationId == organization && p.Code == "CIVIL").Select(p => p.Id).SingleAsync(), RequestedFirstDay = today,
+            Status = Janus.Domain.OnlineSales.ApplicationStatuses.Issued, PriceMillimes = 60_000, GridVersion = 1, CreatedAt = now
+        };
+        db.SubscriptionApplications.Add(application);
+        await db.SaveChangesAsync();
+        var pass = new Janus.Domain.Passes.DigitalPass
+        {
+            OrganizationId = organization, HolderId = holder.Id, ApplicationId = application.Id, ProductCode = "RESEAU-30", ProfileCode = "CIVIL", ProfileNature = "CIVIL", Variant = "ALL_DAYS", Perimeter = "*",
+            FirstServiceDay = today, LastServiceDay = today.AddDays(3_000), AmountMillimes = 60_000, GridVersion = 1, SoldOn = today, CreatedAt = now
+        };
+        db.DigitalPasses.Add(pass);
+        await db.SaveChangesAsync();
+        return pass.Id;
+    }
+
+    private static async Task<(bool Accepted, string Reason, bool CheckPhoto, bool Received, int Unsent)> ScanAsync(HttpClient client, long passId, string presentation = "PHONE")
+    {
+        var result = await OkAsync(client, HttpMethod.Post, ScansUrl, new { passId, presentation, lineId = "L1", sectionId = "S1" });
+        var signal = result.GetProperty("signal");
+        return (signal.GetProperty("accepted").GetBoolean(), signal.GetProperty("reason").GetString()!, signal.GetProperty("checkPhoto").GetBoolean(),
+            result.GetProperty("received").GetBoolean(), result.GetProperty("unsent").GetInt32());
+    }
+
+    [Fact]
+    public async Task TermSim12_EachWayToShowAPass_GetsItsLight_AndASecondPassageIsRefusedForTenMinutes()
+    {
+        var (factory, client, _) = await StartAsManagerAsync();
+        var passId = await PassAsync(factory);
+        var shown = (await OkAsync(client, HttpMethod.Get, PassesUrl)).EnumerateArray().Single(p => p.GetProperty("passId").GetInt64() == passId);
+        Assert.Equal("Sami T.", shown.GetProperty("displayName").GetString());
+
+        Assert.Equal((false, "FORGED", false, true, 0), await ScanAsync(client, passId, "FORGED"));
+        Assert.Equal((false, "STALE", false, true, 0), await ScanAsync(client, passId, "SCREENSHOT"));
+        Assert.Equal((false, "WRONG_DEVICE", false, true, 0), await ScanAsync(client, passId, "COPY"));
+        Assert.Equal((true, "VALID", false, true, 0), await ScanAsync(client, passId));
+        Assert.Equal((false, "ALREADY_USED", false, true, 0), await ScanAsync(client, passId));
+        factory.SimulatedTime.Advance(TimeSpan.FromMinutes(11));
+        Assert.Equal((true, "VALID", true, true, 0), await ScanAsync(client, passId, "PAPER"));
+
+        await using var db = factory.CreateDbContext();
+        var stored = await db.PassPassages.AsNoTracking().Where(p => p.PassId == passId).OrderBy(p => p.Id).ToListAsync();
+        Assert.Equal(["STALE", "WRONG_DEVICE", "VALID", "ALREADY_USED", "VALID"], stored.Select(p => p.Reason)); // un titre faux n'accuse personne
+        Assert.All(stored, p => Assert.Equal(DevelopmentTerminalSimulator.TerminalCode, p.TerminalId));
+    }
+
+    [Fact]
+    public async Task TermSim13_WithoutANetwork_ThePassIsStillDecided_ThenSent()
+    {
+        var (factory, client, holder) = await StartAsManagerAsync();
+        var (first, second) = (await PassAsync(factory), await PassAsync(factory));
+        Assert.Equal((true, "VALID", false, true, 0), await ScanAsync(client, first));
+        holder.Platform!.Offline = true;
+        Assert.Equal((true, "VALID", false, false, 1), await ScanAsync(client, second));
+        holder.Platform.Offline = false;
+        Assert.Equal((false, "ALREADY_USED", false, true, 0), await ScanAsync(client, second));
+        await using var db = factory.CreateDbContext();
+        Assert.Equal(2, await db.PassPassages.CountAsync(p => p.PassId == second));
+    }
+
+    [Fact]
+    public async Task TermSim14_ARealTraveller_IsNeverUsed_AndBadRequestsAreRefused()
+    {
+        var (factory, client, holder) = await StartAsManagerAsync();
+        var real = await PassAsync(factory, createdBy: "agent@janus.tn");
+        Assert.DoesNotContain((await OkAsync(client, HttpMethod.Get, PassesUrl)).EnumerateArray(), p => p.GetProperty("passId").GetInt64() == real);
+        async Task RefusedAsync(object body, HttpStatusCode status, string error)
+        {
+            using var response = await SendAsync(client, HttpMethod.Post, ScansUrl, body: body);
+            Assert.Equal(status, response.StatusCode);
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(error, doc.RootElement.GetProperty("error").GetString());
+        }
+        await RefusedAsync(new { passId = real, presentation = "PHONE", lineId = "L1", sectionId = "S1" }, HttpStatusCode.NotFound, "pass_not_in_simulator");
+        await RefusedAsync(new { passId = real, presentation = "FAX", lineId = "L1", sectionId = "S1" }, HttpStatusCode.BadRequest, "invalid_presentation");
+        await RefusedAsync(new { passId = real, presentation = "PHONE", lineId = "", sectionId = "S1" }, HttpStatusCode.BadRequest, "invalid_boarding");
+        await using (var db = factory.CreateDbContext())
+            Assert.False(await db.PassCredentials.AnyAsync(c => c.PassId == real));
+
+        using var platform = holder.App!.CreateClient();
+        Assert.Empty((await OkAsync(platform, HttpMethod.Get, PassesUrl)).EnumerateArray()); // un jeton sans société
+        using var terminal = await SendAsync(platform, HttpMethod.Get, PassesUrl, JanusApiFactory.TerminalToken);
+        Assert.Equal(HttpStatusCode.Forbidden, terminal.StatusCode);
+        var (_, without, _) = Start(f => f.ExtraSettings["CardSecurity:Mode"] = null);
+        using var absent = await SendAsync(without, HttpMethod.Get, PassesUrl);
+        Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
     }
 
     // ---- lot 6C : mémoire durable de la borne ----

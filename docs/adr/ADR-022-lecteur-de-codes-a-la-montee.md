@@ -23,6 +23,8 @@ Les cartes sans contact sont suspendues à cause de leur prix. Le code QR sert d
 | 10 | La plateforme **ne refait pas la décision**. Elle garde tout et marque un titre inconnu, un titre bloqué accepté, ou une heure dans le futur. | Le feu s'est déjà allumé. L'écart doit se voir, pas disparaître. |
 | 11 | La borne prévient quand son **horloge s'écarte de plus de vingt secondes**. | Un code vaut 45 secondes : au-delà, elle refuserait de bons téléphones sans que personne comprenne. |
 
+| 12 | La démonstration présente de **vrais titres signés de voyageurs fictifs** : téléphone, papier, capture d'écran, copie, titre modifié. Un voyageur créé par une personne n'y sert jamais. | Montrer la vraie règle, sans jamais déplacer le titre du téléphone de quelqu'un. |
+
 ## 3. Le lecteur à acheter plus tard
 
 Un lecteur fixe, branché en **USB série**, qui lit un écran à faible lumière comme en plein soleil. **Jamais en mode clavier** : un code préparé pourrait alors taper des commandes sur l'ordinateur du bus. La borne a une prise prévue (`ICodeReader`) ; le pilote est une petite classe.

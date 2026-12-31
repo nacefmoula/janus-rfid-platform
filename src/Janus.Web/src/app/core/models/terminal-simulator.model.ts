@@ -17,3 +17,36 @@ export interface TrialPassageResult {
   upload: { result: string; anomalies: string[]; reason: string | null } | null;
   unsent: number;
 }
+
+/** Façons de présenter un titre QR, bonnes et mauvaises. */
+export const PASS_PRESENTATIONS = [
+  ['PHONE', 'Son téléphone'],
+  ['PAPER', 'Sa feuille imprimée'],
+  ['SCREENSHOT', "Une capture d'écran de deux minutes"],
+  ['COPY', 'Une copie sur un autre téléphone'],
+  ['FORGED', 'Un titre dont la date a été changée']
+] as const;
+
+export type PassPresentation = (typeof PASS_PRESENTATIONS)[number][0];
+
+/** Titre en cours d'un voyageur fictif. */
+export interface TrialPass {
+  passId: number;
+  displayName: string;
+  productName: string;
+  lastServiceDay: string;
+}
+
+export interface TrialPassRequest {
+  passId: number;
+  presentation: PassPresentation;
+  lineId: string;
+  sectionId: string;
+}
+
+export interface TrialPassResult {
+  signal: { accepted: boolean; reason: string; checkPhoto: boolean };
+  /** Faux si le passage attend le réseau dans la borne. */
+  received: boolean;
+  unsent: number;
+}

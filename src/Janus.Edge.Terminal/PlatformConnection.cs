@@ -11,7 +11,7 @@ namespace Janus.Edge.Terminal;
 /// éprouvé avant toute demande d'identifiants ; s'il lâche quand même entre la demande et l'écriture, la borne travaille avec les nouveaux
 /// et réessaie de les écrire.
 /// </summary>
-internal sealed class PlatformConnection : IEdgePlatform, IPassPlatform, IDisposable
+internal sealed class PlatformConnection : ITerminalPlatform, IDisposable
 {
     private const long MaxAnswerBytes = 16 * 1024 * 1024;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
