@@ -282,7 +282,8 @@ class TerminalInService(unittest.TestCase):
 
         live = api(f"/api/organizations/{ORGANIZATION}/passages/live")
         mine = [p for p in live["recent"] if p["terminalCode"] == CODE]
-        self.assertEqual([True, False, False, True, False, False], [p["accepted"] for p in reversed(mine)], live["recent"])
+        self.assertEqual([True, False, False, True, False, False, False], [p["accepted"] for p in reversed(mine)], live["recent"])
+        self.assertEqual(["UNREADABLE"], [p["reason"] for p in mine if p["source"] == "READER"], "le code QR illisible, compté une fois")
         self.assertEqual({("4", "S04")}, {(p["lineCode"], p["sectionCode"]) for p in mine}, "la position écrite par le véhicule")
 
     @unittest.skipUnless(os.environ.get("JANUS_PCSC") == "1", "pcscd et vsmartcard-vpcd absents (JANUS_PCSC=1)")
